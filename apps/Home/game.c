@@ -1,0 +1,237 @@
+// Home: classic Palm-style launcher for PumpkinOS on Kindle.
+// Time in the title tab, a category picker (All / Apps / Games / Nextcloud), a 4-column icon grid with paging.
+// The dock is the Palm hard-button row in the Graffiti strip (Calendar, Contacts, To Do, Memos).
+#include "resource.h"
+#include "common.h"
+
+#define CREATOR   'Khom'
+#define MAX_APPS  64
+#define NCAT      4
+#define NDOCK     4
+
+typedef struct { UInt8 cat; UInt8 page; } State;
+static State s;
+
+typedef struct { LocalID dbID; UInt32 creator; char name[32]; UInt8 cat; } App;
+static App apps[MAX_APPS];
+static UInt16 napps;
+static UInt16 shown[MAX_APPS], nshown;
+
+static char *catName[NCAT] = { "All", "Apps", "Games", "Nextcloud" };
+static const UInt32 games[] = { 'F4Rw', 'LtOt', 'T48k', 'mine', 'SGTp', 'Vexd', 0 };
+static const UInt32 cloud[] = { 'date', 'addr', 'todo', 'memo', 'NCdk', 'NCsy', 0 };
+
+static char title[16];
+static Coord gridY, cellW, cellH = 38, rows, dockY;
+static Int16 lastMinute = -1;
+
+static Boolean inList(const UInt32 *l, UInt32 c) {
+  for (; *l; l++) if (*l == c) return true;
+  return false;
+}
+
+static void scanApps(void) {
+  DmSearchStateType st;
+  UInt16 card, attr;
+  LocalID id;
+  UInt32 type, creator;
+  Boolean first = true;
+  DmOpenRef ref;
+  MemHandle h;
+  char *p;
+  napps = 0;
+  while (napps < MAX_APPS && DmGetNextDatabaseByTypeCreator(first, &st, sysFileTApplication, 0, false, &card, &id) == errNone) {
+    first = false;
+    if (DmDatabaseInfo(card, id, apps[napps].name, &attr, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &type, &creator) != errNone) continue;
+    if ((attr & dmHdrAttrHidden) || creator == CREATOR || creator == sysFileCLauncher) continue;
+    apps[napps].dbID = id;
+    apps[napps].creator = creator;
+    if ((ref = DmOpenDatabase(card, id, dmModeReadOnly)) != NULL) {
+      if ((h = DmGet1Resource(ainRsc, 1000)) != NULL) {
+        if ((p = MemHandleLock(h)) != NULL) { StrNCopy(apps[napps].name, p, 31); apps[napps].name[31] = 0; MemHandleUnlock(h); }
+        DmReleaseResource(h);
+      }
+      DmCloseDatabase(ref);
+    }
+    apps[napps].cat = inList(games, creator) ? 2 : inList(cloud, creator) ? 3 : 1;
+    napps++;
+  }
+  // sort by name
+  { UInt16 i, j; App t;
+    for (i = 1; i < napps; i++) for (j = i; j > 0 && StrCaselessCompare(apps[j - 1].name, apps[j].name) > 0; j--) { t = apps[j]; apps[j] = apps[j - 1]; apps[j - 1] = t; } }
+}
+
+static void filter(void) {
+  UInt16 i;
+  nshown = 0;
+  for (i = 0; i < napps; i++) if (s.cat == 0 || apps[i].cat == s.cat) shown[nshown++] = i;
+}
+
+static void drawIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
+  DmOpenRef ref;
+  MemHandle h;
+  BitmapType *bmp;
+  Coord bw, bh, w;
+  char name[32];
+  FontID old;
+  if ((ref = DmOpenDatabase(0, apps[i].dbID, dmModeReadOnly)) != NULL) {
+    if ((h = DmGet1Resource(iconType, 1000)) != NULL) {
+      if ((bmp = MemHandleLock(h)) != NULL) {
+        BmpGetDimensions(bmp, &bw, &bh, NULL);
+        WinDrawBitmap(bmp, cx - bw / 2, y + (22 - bh) / 2);
+        MemHandleUnlock(h);
+      }
+      DmReleaseResource(h);
+    }
+    DmCloseDatabase(ref);
+  }
+  if (!label) return;
+  StrCopy(name, apps[i].name);
+  old = FntSetFont(stdFont);
+  w = cellW - 2;
+  if (FntCharsWidth(name, StrLen(name)) > w) {
+    UInt16 n = StrLen(name);
+    while (n > 1 && FntCharsWidth(name, n) + FntCharsWidth("...", 3) > w) n--;
+    StrCopy(name + n, "...");
+  }
+  WinDrawChars(name, StrLen(name), cx - FntCharsWidth(name, StrLen(name)) / 2, y + 24);
+  FntSetFont(old);
+}
+
+static Int16 findCreator(UInt32 c) {
+  UInt16 i;
+  for (i = 0; i < napps; i++) if (apps[i].creator == c) return i;
+  return -1;
+}
+
+static void setTitle(void) {
+  DateTimeType dt;
+  TimSecondsToDateTime(TimGetSeconds(), &dt);
+  lastMinute = dt.minute;
+  TimeToAscii(dt.hour, dt.minute, (TimeFormatType)PrefGetPreference(prefTimeFormat), title);
+  FrmSetTitle(FrmGetActiveForm(), title);
+}
+
+static void placeTrigger(void) {
+  FormType *frm = FrmGetActiveForm();
+  UInt16 t = FrmGetObjectIndex(frm, CatTrigger), l = FrmGetObjectIndex(frm, CatList);
+  RectangleType r;
+  ControlType *ctl = FrmGetObjectPtr(frm, t);
+  CtlSetLabel(ctl, catName[s.cat]);
+  FrmGetObjectBounds(frm, t, &r);
+  FrmSetObjectPosition(frm, t, gW - r.extent.x - 2, 1);
+  FrmSetObjectPosition(frm, l, gW - 52, 1);
+  LstSetSelection(FrmGetObjectPtr(frm, l), s.cat);
+}
+
+static void draw(void) {
+  Coord i, r, c, per, pages, footY;
+  char buf[12];
+  G_FitForm();
+  setTitle();
+  placeTrigger();
+  G_Clear();
+  filter();
+  gridY = 20;
+  footY = gH - 24;
+  cellW = gW / 4;
+  rows = (footY - gridY) / cellH;
+  if (rows < 1) rows = 1;
+  per = rows * 4;
+  pages = (nshown + per - 1) / per;
+  if (s.page >= pages) s.page = 0;
+  for (i = 0; i < per && s.page * per + i < nshown; i++) {
+    r = i / 4; c = i % 4;
+    drawIcon(shown[s.page * per + i], c * cellW + cellW / 2, gridY + r * cellH, true);
+  }
+  // status line under a dotted rule
+  { Coord x;
+    for (x = 4; x < gW - 4; x += 2) WinDrawPixel(x, footY); }
+  G_Text("Nextcloud: not connected yet", 4, footY + 3, stdFont, false);
+  if (pages > 1) {
+    StrPrintF(buf, "%u/%u", s.page + 1, pages);
+    G_Text(buf, gW - 4 - G_TextW(buf, boldFont), footY + 3, boldFont, false);
+  }
+  dockY = footY;
+}
+
+static void launch(UInt16 i) {
+  SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
+}
+
+static void tap(Coord x, Coord y) {
+  Coord per = rows * 4, pages = (nshown + per - 1) / per, i;
+  if (y >= dockY) {
+    if (pages > 1) { s.page = (s.page + 1) % pages; draw(); }
+  } else if (y >= gridY) {
+    i = ((y - gridY) / cellH) * 4 + x / cellW;
+    if ((y - gridY) / cellH < rows && s.page * per + i < nshown) launch(shown[s.page * per + i]);
+  }
+}
+
+static void loadPrefs(void) {
+  UInt16 size = sizeof(s);
+  if (PrefGetAppPreferences(CREATOR, 0, &s, &size, true) == noPreferenceFound || size != sizeof(s)) MemSet(&s, sizeof(s), 0);
+  scanApps();
+}
+
+static Boolean MainHandler(EventType *e) {
+  switch (e->eType) {
+    case frmOpenEvent:
+      draw();
+      return true;
+    case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
+    case penDownEvent: return e->screenY > 15;
+    case popSelectEvent:
+      if (e->data.popSelect.listID == CatList) { s.cat = e->data.popSelect.selection; s.page = 0; draw(); }
+      return true;
+    case penUpEvent: if (e->screenY > 15) { tap(e->screenX, e->screenY); return true; } break;
+    case nilEvent: {
+      DateTimeType dt;
+      TimSecondsToDateTime(TimGetSeconds(), &dt);
+      if (dt.minute != lastMinute) setTitle();
+      return true;
+    }
+    case keyDownEvent:
+      if (e->data.keyDown.chr == vchrPageDown || e->data.keyDown.chr == vchrPageUp) {
+        Coord per = rows * 4, pages = (nshown + per - 1) / per;
+        if (pages > 1) { s.page = (s.page + (e->data.keyDown.chr == vchrPageDown ? 1 : pages - 1)) % pages; draw(); }
+        return true;
+      }
+      break;
+    case menuEvent:
+      if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
+      return true;
+    default: break;
+  }
+  return false;
+}
+
+static Boolean AppHandleEvent(EventType *e) {
+  if (e->eType == frmLoadEvent) {
+    FormType *frm = FrmInitForm(e->data.frmLoad.formID);
+    FrmSetActiveForm(frm);
+    FrmSetEventHandler(frm, MainHandler);
+    return true;
+  }
+  return false;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  Err err;
+  if (cmd == sysAppLaunchCmdNormalLaunch) {
+    loadPrefs();
+    FrmGotoForm(MainForm);
+    do {
+      EvtGetEvent(&e, SysTicksPerSecond() * 20);   // wake up to keep the clock in the title current   // wake up to keep the clock in the title current
+      if (SysHandleEvent(&e)) continue;
+      if (MenuHandleEvent(NULL, &e, &err)) continue;
+      if (AppHandleEvent(&e)) continue;
+      FrmDispatchEvent(&e);
+    } while (e.eType != appStopEvent);
+    PrefSetAppPreferences(CREATOR, 0, 1, &s, sizeof(s), true);
+    FrmCloseAllForms();
+  }
+  return 0;
+}

@@ -1,0 +1,34 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Home"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Home"
+  POPUPTRIGGER "All" ID CatTrigger AT (110 1 AUTO AUTO) LEFTANCHOR
+  LIST "All" "Apps" "Games" "Nextcloud" ID CatList AT (110 1 50 AUTO) NONUSABLE VISIBLEITEMS 4
+  POPUPLIST ID CatTrigger CatList
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Home"
+  MESSAGE "Classic launcher for PumpkinOS on Kindle: categories, icon grid and a dock.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

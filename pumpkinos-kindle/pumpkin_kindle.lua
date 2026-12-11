@@ -36,5 +36,6 @@ else
   pumpkin.start {
     density = 144, depth = 16, mode = 1, dia = true, hdepth = lib.hdepth,
     width = (544 * lib.screen_width) // lib.screen_height, height = 480,
+    launcher = "Home",
   }
 end

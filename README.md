@@ -59,3 +59,9 @@ On the Kindle: unpack and run `pumpkin/run.sh`.
 
 ## Games (v0.4)
 `apps/`: three games written for this port in the classic Palm look (title tab, system fonts, New button, Game menu), drawn black-on-white for e-ink: **2048** (swipe or tap a side), **Four in a Row** (you against a 6-ply search), **Lights Out** (endless solvable levels). Build: copy a folder plus `common.h` into PumpkinOS `src/` and `appmain.h` next to it, then `make -C <dir>` with the same cross flags.
+
+## Home launcher (v0.5)
+`apps/Home`: classic Palm launcher used instead of the stock one (`launcher = "Home"` in `pumpkin_kindle.lua`): time in the title tab, a category picker (All / Apps / Games / Nextcloud), a 4-column icon grid with paging, and a status line. The dock is the Palm hard-button row in the Graffiti strip.
+Known limit: in PumpkinOS mode 1 an app's screen cannot grow after launch, so Home does not use the extra rows when Graffiti is collapsed.
+
+![Home](docs/home-launcher.png)
