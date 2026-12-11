@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/types.h>
 #include <time.h>
 #include <sys/time.h>
 #include <sys/select.h>
@@ -208,6 +209,7 @@ static int touchTest(void) {           // 1 when all three were tapped
 }
 
 static volatile sig_atomic_t done;
+static int unlinked;
 static void onterm(int s) { (void)s; done = 1; }
 
 static long readNum(const char *path, const char *key) {   // a number from a /proc or /sys file
@@ -264,18 +266,27 @@ int main(int argc, char **argv) {
   bar(0);
 
   // Palm OS starts now: keep the bar moving in the background until libkindle asks us to finish
-  if (fork() > 0) return 0;
-  setsid();
+  // The pid file is written by the parent, before run.sh can start Palm OS: libkindle looks for it as
+  // soon as Palm OS opens the screen, and a file written later by the child could come too late (the
+  // bar then kept drawing over Home).
   {
-    FILE *f = fopen("/tmp/bootui.pid", "w");
-    if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); }
+    pid_t child = fork();
+    if (child > 0) {
+      FILE *f = fopen("/tmp/bootui.pid", "w");
+      if (f) { fprintf(f, "%d\n", (int)child); fclose(f); }
+      return 0;
+    }
+    if (child < 0) return 0;
   }
+  setsid();
   signal(SIGTERM, onterm);
   for (i = 0; !done && i < 150; i++) {   // at most 60 s
     usleep(400000);
+    if (access("/tmp/bootui.pid", F_OK) != 0) { unlinked = 1; break; }   // Palm OS has the screen
     if (!done && barN < 14 && i % 2 == 1) bar(barN + 1);
     if (!done) cursor(line, i % 2 == 0);
   }
+  if (unlinked) return 0;   // don't draw over Palm OS
   cursor(line, 0);
   bar(16);
   line++;

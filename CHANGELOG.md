@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.15: Beam as a QR code
+- Fix: the start screen's loading bar could stay and keep drawing over Home. bootui now writes its pid file before Palm OS starts (libkindle looks for it as soon as Palm OS opens the screen), and stops by itself once that file is gone.
 - Beam without infrared: Beam Address / Event / Item / Memo shows the record as a QR code in a dialog, for a phone camera. Contacts go as vCard, events as a calendar entry (SUMMARY, DTSTART, DTEND, DESCRIPTION), to dos and memos as text; text is converted to UTF-8.
 - Underneath: the PDI library's writer (vCard / vCalendar) and the exchange writer of the UDA manager, both missing in PumpkinOS until now; ExgMgr collects what is sent and draws the QR code (Nayuki's QR Code generator, MIT).
 
