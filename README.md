@@ -70,5 +70,7 @@ Known limit: in PumpkinOS mode 1 an app's screen cannot grow after launch, so Ho
 Two-way sync between Nextcloud Calendar (CalDAV) and Date Book.
 - `apps/NCSync`: the **Nextcloud** Palm app (Sync now). It compiles Date Book's own `DateDB.c` (copy it and the `Date*.h`, `sections.h`, `ToDo.h` headers from PumpkinOS `src/DateBook`), so records always match Date Book's format.
 - `ncsync.sh`: network side on the Kindle, started by `run.sh`; uses `curl`. Pulls every calendar from 30 days back to 180 days ahead with repeating events expanded (times in UTC), pushes new/changed/deleted events.
-- Settings: `/mnt/us/nextcloud.conf` (see `nextcloud.conf.example`), with a Nextcloud app password.
+- Setup on the Kindle: Nextcloud ▸ Set up, enter the server address, Connect, scan the QR code with a phone, sign in and Grant access (Nextcloud Login Flow v2). `ncsync.sh` receives an app password and writes `/mnt/us/nextcloud.conf` (mode 600; `nextcloud.conf.example` shows the format for manual setup). QR codes: Nayuki's qrcodegen (MIT).
+
+![setup](docs/nextcloud-setup.png)
 - Limits: instances of repeating Nextcloud events are read-only on the Kindle; a repeating event created on the Kindle is sent as a series. No alarms yet. Events spanning midnight end at 23:55 in Date Book.

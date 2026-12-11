@@ -13,6 +13,7 @@
 #include "resource.h"
 #include "sections.h"
 #include "DateDB.h"
+#include "qrcodegen.h"
 
 #define CREATOR   'NCsy'
 #define MAPDB     "NextcloudMapDB"
@@ -100,8 +101,17 @@ static void show(const char *a, const char *b) {
   WinDrawChars("Status:", 7, 4, 56);
   WinDrawChars(a, StrLen(a), 44, 56);
   if (b) WinDrawChars(b, StrLen(b), 44, 68);
-  WinDrawChars("Server, user and app password are set in", 41, 4, 96);
-  WinDrawChars("/mnt/us/nextcloud.conf on the Kindle.", 37, 4, 108);
+  { char *acc = readFile(BASE "/account", NULL);
+    WinDrawChars("Account:", 8, 4, 88);
+    if (acc) {
+      char *nl = StrChr(acc, '\n');
+      if (nl) *nl = 0;
+      WinDrawChars(acc, StrLen(acc), 44, 88);
+      MemPtrFree(acc);
+    } else {
+      WinDrawChars("not set up: tap Set up", 22, 44, 88);
+    }
+  }
 }
 
 static void loadStatus(void) {
@@ -602,6 +612,158 @@ static void syncNow(void) {
   show(statusLine, line);
 }
 
+
+// ---------------------------------------------------------------- setup (Nextcloud Login Flow v2)
+// The Kindle shows a QR code; the phone signs in and grants access; Nextcloud hands ncsync.sh an app password.
+static UInt8 setupStage;   // 0 idle, 1 waiting for the login link, 2 showing QR and waiting for approval
+static UInt32 setupT0;
+
+static void setupMessage(const char *a, const char *b) {
+  RectangleType r;
+  Coord w, h;
+  WinGetDisplayExtent(&w, &h);
+  RctSetRectangle(&r, 0, 46, w, h - 46 - 16);
+  WinEraseRectangle(&r, 0);
+  FntSetFont(stdFont);
+  if (a) WinDrawChars(a, StrLen(a), 4, 50);
+  if (b) WinDrawChars(b, StrLen(b), 4, 62);
+}
+
+static void drawQR(const char *text) {
+  static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(15)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(15)];
+  Coord w, h, size, mod, x0, y0, x, y, top, bottom, side;
+  RectangleType r;
+  UInt16 prev;
+  FontID old;
+  if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, 1, 15, qrcodegen_Mask_AUTO, true)) {
+    setupMessage("Link too long for a QR code:", text);
+    return;
+  }
+  setupMessage(NULL, NULL);
+  // QR on the left, as large as the space allows; instructions on the right
+  prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  WinGetDisplayExtent(&w, &h);
+  size = qrcodegen_getSize(qr);
+  top = 48 * 2;
+  bottom = h - 16 * 2;
+  mod = (bottom - top) / (size + 4);
+  if (mod < 1) mod = 1;
+  side = (size + 4) * mod;
+  x0 = 2 * mod + 4;
+  y0 = top + 2 * mod;
+  for (y = 0; y < size; y++)
+    for (x = 0; x < size; x++)
+      if (qrcodegen_getModule(qr, x, y)) {
+        RctSetRectangle(&r, x0 + x * mod, y0 + y * mod, mod, mod);
+        WinDrawRectangle(&r, 0);
+      }
+  WinSetCoordinateSystem(prev);
+  old = FntSetFont(stdFont);
+  x = (side + 8) / 2 + 4;
+  WinDrawChars("Scan with your phone,", 21, x, 52);
+  WinDrawChars("sign in to Nextcloud", 20, x, 64);
+  WinDrawChars("and tap Grant access.", 21, x, 76);
+  FntSetFont(boldFont);
+  WinDrawChars("Waiting...", 10, x, 96);
+  FntSetFont(old);
+}
+
+static void setupConnect(void) {
+  FormType *frm = FrmGetActiveForm();
+  FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, ServerField));
+  char *server = FldGetTextPtr(fld), req[200];
+  if (!server || !server[0]) { setupMessage("Enter your Nextcloud address first,", "e.g. cloud.example.com"); return; }
+  if (vol == 0xffff && !findVolume()) { setupMessage("No card volume", NULL); return; }
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  VFSFileDelete(vol, BASE "/done");
+  VFSFileDelete(vol, BASE "/loginurl");
+  VFSFileDelete(vol, BASE "/login_result");
+  VFSFileDelete(vol, BASE "/cancel");
+  writeFile(BASE "/server", server, StrLen(server));
+  StrPrintF(req, "login %s\n", server);
+  writeFile(BASE "/request", req, StrLen(req));
+  setupStage = 1;
+  setupT0 = TimGetSeconds();
+  setupMessage("Contacting your Nextcloud...", NULL);
+}
+
+static void setupCancel(void) {
+  if (setupStage && vol != 0xffff) writeFile(BASE "/cancel", "", 0);
+  setupStage = 0;
+}
+
+// called on nilEvent while the setup form is open
+static void setupPoll(void) {
+  char *s;
+  if (setupStage == 1) {
+    if (exists(BASE "/done")) {
+      VFSFileDelete(vol, BASE "/done");
+      if ((s = readFile(BASE "/loginurl", NULL)) != NULL) {
+        char *nl = StrChr(s, '\n');
+        if (nl) *nl = 0;
+        drawQR(s);
+        MemPtrFree(s);
+        setupStage = 2;
+      } else {
+        loadStatus();
+        setupMessage(statusLine, "Check the address and try again.");
+        setupStage = 0;
+      }
+    } else if (TimGetSeconds() - setupT0 > 60) {
+      setupMessage("No answer from ncsync.sh.", "Is run.sh starting it?");
+      setupStage = 0;
+    }
+  } else if (setupStage == 2) {
+    if ((s = readFile(BASE "/login_result", NULL)) != NULL) {
+      char *nl = StrChr(s, '\n');
+      if (nl) *nl = 0;
+      setupMessage(s, "Tap Back, then Sync now.");
+      MemPtrFree(s);
+      VFSFileDelete(vol, BASE "/login_result");
+      setupStage = 0;
+    }
+  }
+}
+
+static Boolean SetupHandler(EventType *e) {
+  FormType *frm = FrmGetActiveForm();
+  switch (e->eType) {
+    case frmOpenEvent: {
+      Coord w, h;
+      RectangleType r;
+      WinGetDisplayExtent(&w, &h);
+      RctSetRectangle(&r, 0, 0, w, h);
+      WinSetBounds(FrmGetWindowHandle(frm), &r);
+      FrmDrawForm(frm);
+      FntSetFont(stdFont);
+      WinDrawChars("Enter your Nextcloud address, then Connect.", 43, 4, 34);
+      { // prefill the last address used (written by this form and by ncsync.sh)
+        char *srv;
+        if ((vol != 0xffff || findVolume()) && (srv = readFile(BASE "/server", NULL)) != NULL) {
+          FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, ServerField));
+          char *nl = StrChr(srv, '\n');
+          if (nl) *nl = 0;
+          FldInsert(fld, srv, StrLen(srv));
+          MemPtrFree(srv);
+        }
+      }
+      FrmSetFocus(frm, FrmGetObjectIndex(frm, ServerField));
+      setupStage = 0;
+      return true;
+    }
+    case nilEvent:
+      setupPoll();
+      return true;
+    case ctlSelectEvent:
+      if (e->data.ctlSelect.controlID == ConnectButton) { setupConnect(); return true; }
+      if (e->data.ctlSelect.controlID == CancelButton) { setupCancel(); FrmGotoForm(MainForm); return true; }
+      break;
+    default: break;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- app
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
@@ -612,6 +774,7 @@ static Boolean MainHandler(EventType *e) {
       return true;
     case ctlSelectEvent:
       if (e->data.ctlSelect.controlID == SyncButton) { syncNow(); return true; }
+      if (e->data.ctlSelect.controlID == SetupButton) { FrmGotoForm(SetupForm); return true; }
       if (e->data.ctlSelect.controlID == DoneButton) {
         EventType q;
         MemSet(&q, sizeof(q), 0);
@@ -634,7 +797,7 @@ static Boolean AppHandleEvent(EventType *e) {
   if (e->eType == frmLoadEvent) {
     FormType *frm = FrmInitForm(e->data.frmLoad.formID);
     FrmSetActiveForm(frm);
-    FrmSetEventHandler(frm, MainHandler);
+    FrmSetEventHandler(frm, e->data.frmLoad.formID == SetupForm ? SetupHandler : MainHandler);
     return true;
   }
   return false;
@@ -646,7 +809,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd == sysAppLaunchCmdNormalLaunch) {
     FrmGotoForm(MainForm);
     do {
-      EvtGetEvent(&e, evtWaitForever);
+      EvtGetEvent(&e, setupStage ? SysTicksPerSecond() : evtWaitForever);
       if (SysHandleEvent(&e)) continue;
       if (MenuHandleEvent(NULL, &e, &err)) continue;
       if (AppHandleEvent(&e)) continue;

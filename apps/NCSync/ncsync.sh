@@ -80,12 +80,61 @@ do_sync() {
   else status "ok $t: $got calendars, $up sent"; fi
 }
 
+# ---- setup: Nextcloud Login Flow v2. The Palm app shows the login link as a QR code; the phone approves;
+# Nextcloud returns an app password, which is written to $CONF.
+json() {  # json KEY < text : first string value of KEY, with \/ unescaped
+  sed -n "s/.*\"$1\" *: *\"\([^\"]*\)\".*/\1/p" | head -1 | sed 's#\\/#/#g'
+}
+
+do_login() {
+  url=$1
+  case $url in http://*|https://*) ;; *) url="https://$url";; esac
+  url=${url%/}
+  rm -f "$DIR/loginurl" "$DIR/login_result" "$DIR/cancel"
+  if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; touch "$DIR/done"; return; fi
+  resp=$(curl -sS -m 30 -k -X POST -A "Kindle Palm OS" "$url/index.php/login/v2")
+  token=$(echo "$resp" | json token)
+  endpoint=$(echo "$resp" | json endpoint)
+  login=$(echo "$resp" | json login)
+  if [ -z "$token" ] || [ -z "$login" ]; then
+    status "error: $url did not answer as a Nextcloud server"
+    touch "$DIR/done"; return
+  fi
+  echo "$login" > "$DIR/loginurl"
+  touch "$DIR/done"
+  log "login flow started for $url"
+  i=0
+  while [ $i -lt 400 ]; do   # about 20 minutes
+    [ -f "$DIR/cancel" ] && { rm -f "$DIR/cancel" "$DIR/loginurl"; log "login cancelled"; return; }
+    sleep 3; i=$((i+1))
+    r=$(curl -sS -m 20 -k -X POST "$endpoint" --data-urlencode "token=$token")
+    pass=$(echo "$r" | json appPassword)
+    if [ -n "$pass" ]; then
+      server=$(echo "$r" | json server); user=$(echo "$r" | json loginName)
+      old_cal=personal; old_list=
+      if [ -f "$CONF" ]; then . "$CONF"; old_cal=${NC_DEFAULT_CAL:-personal}; old_list=$NC_CALENDARS; fi
+      umask 077
+      printf 'NC_URL=%s\nNC_USER=%s\nNC_PASS=%s\nNC_DEFAULT_CAL=%s\nNC_CALENDARS="%s"\n' "$server" "$user" "$pass" "$old_cal" "$old_list" > "$CONF"
+      echo "$user @ ${server#*://}" > "$DIR/account"; echo "$server" > "$DIR/server"
+      echo "Connected as $user." > "$DIR/login_result"
+      status "ok setup: connected as $user"
+      rm -f "$DIR/loginurl"
+      return
+    fi
+  done
+  status "error: sign-in not approved within 20 minutes"
+  rm -f "$DIR/loginurl"
+}
+
+[ -f "$CONF" ] && { . "$CONF"; [ -n "$NC_USER" ] && echo "$NC_USER @ ${NC_URL#*://}" > "$DIR/account"; }
 log "ncsync started"
 while :; do
   if [ -f "$DIR/request" ]; then
-    rm -f "$DIR/request"
-    do_sync
-    touch "$DIR/done"
+    req=$(cat "$DIR/request"); rm -f "$DIR/request"
+    case $req in
+      login\ *) do_login "${req#login }";;   # do_login signals "done" itself, before waiting for approval
+      *) do_sync; touch "$DIR/done";;
+    esac
   fi
   sleep 2
 done

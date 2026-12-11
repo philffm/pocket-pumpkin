@@ -4,3 +4,8 @@
 #define SyncButton 1101
 #define DoneButton 1102
 #define aboutCmd   2
+#define SetupButton   1103
+#define SetupForm     1100
+#define ServerField   1201
+#define ConnectButton 1202
+#define CancelButton  1203
