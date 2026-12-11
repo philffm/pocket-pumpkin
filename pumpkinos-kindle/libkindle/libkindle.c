@@ -28,8 +28,66 @@ typedef struct {
   int xmin, xmax, ymin, ymax;
   int x, y, down, pending_down, moved, touch_changed;
   int dirty, dx0, dy0, dx1, dy1, nrefresh, first;
+  int barh, bar_y, ppx, ppy, press_px, press_in_bar, pend_key, pressed_btn;
   FBInkConfig cfg;
 } kfb_t;
+
+// --- on-screen button bar (replaces the Palm silkscreen / DIA) ---
+#define NBTN 6
+static const char *btn_label[NBTN] = { "HOME", "MENU", "FIND", "KEYS", "UP", "DOWN" };
+static const int btn_key[NBTN] = { WINDOW_KEY_HOME, 0x105 /*vchrMenu*/, 0x10A /*vchrFind*/, 0x109 /*vchrKeyboard*/, WINDOW_KEY_UP, WINDOW_KEY_DOWN };
+
+static const struct { char c; uint8_t r[7]; } font5x7[] = {
+  {'H',{0x11,0x11,0x11,0x1f,0x11,0x11,0x11}}, {'O',{0x0e,0x11,0x11,0x11,0x11,0x11,0x0e}},
+  {'M',{0x11,0x1b,0x15,0x15,0x11,0x11,0x11}}, {'E',{0x1f,0x10,0x10,0x1e,0x10,0x10,0x1f}},
+  {'N',{0x11,0x19,0x15,0x13,0x11,0x11,0x11}}, {'U',{0x11,0x11,0x11,0x11,0x11,0x11,0x0e}},
+  {'F',{0x1f,0x10,0x10,0x1e,0x10,0x10,0x10}}, {'I',{0x0e,0x04,0x04,0x04,0x04,0x04,0x0e}},
+  {'D',{0x1e,0x11,0x11,0x11,0x11,0x11,0x1e}}, {'K',{0x11,0x12,0x14,0x18,0x14,0x12,0x11}},
+  {'Y',{0x11,0x11,0x0a,0x04,0x04,0x04,0x04}}, {'S',{0x0f,0x10,0x10,0x0e,0x01,0x01,0x1e}},
+  {'P',{0x1e,0x11,0x11,0x1e,0x10,0x10,0x10}}, {'W',{0x11,0x11,0x11,0x15,0x15,0x15,0x0a}},
+};
+
+static void put8(kfb_t *f, int x, int y, uint8_t g) {
+  if (x < 0 || y < 0 || x >= f->sw || y >= f->sh) return;
+  uint8_t *row = f->fbp + (size_t)y * f->stride;
+  if (f->inverted) g = 255 - g;
+  switch (f->bpp) {
+    case 8: row[x] = g; break;
+    case 16: ((uint16_t *)row)[x] = (uint16_t)(((g >> 3) << 11) | ((g >> 2) << 5) | (g >> 3)); break;
+    case 32: ((uint32_t *)row)[x] = 0xff000000u | (g << 16) | (g << 8) | g; break;
+  }
+}
+
+static void fill(kfb_t *f, int x0, int y0, int x1, int y1, uint8_t g) {
+  int x, y;
+  for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) put8(f, x, y, g);
+}
+
+static void draw_text(kfb_t *f, const char *s, int cx, int cy, int sc, uint8_t g) {
+  int n = strlen(s), w = n * 6 * sc - sc, x0 = cx - w / 2, y0 = cy - 7 * sc / 2, i, k, r, c;
+  for (i = 0; i < n; i++) {
+    for (k = 0; k < (int)(sizeof(font5x7) / sizeof(font5x7[0])); k++) {
+      if (font5x7[k].c != s[i]) continue;
+      for (r = 0; r < 7; r++) for (c = 0; c < 5; c++)
+        if (font5x7[k].r[r] & (0x10 >> c)) fill(f, x0 + (i * 6 + c) * sc, y0 + r * sc, x0 + (i * 6 + c + 1) * sc, y0 + (r + 1) * sc, g);
+    }
+  }
+}
+
+static void draw_button(kfb_t *f, int i, int pressed) {
+  int bw = f->sw / NBTN, x0 = i * bw, x1 = (i == NBTN - 1) ? f->sw : x0 + bw;
+  uint8_t bg = pressed ? 0x00 : 0xff, fg = pressed ? 0xff : 0x00;
+  fill(f, x0, f->bar_y, x1, f->sh, bg);
+  fill(f, x0, f->bar_y, x1, f->bar_y + 3, 0x00);              // top rule
+  if (i > 0) fill(f, x0, f->bar_y + 16, x0 + 2, f->sh - 16, 0x00);   // separators
+  draw_text(f, btn_label[i], (x0 + x1) / 2, f->bar_y + f->barh / 2 + 2, 5, fg);
+}
+
+static void draw_bar(kfb_t *f) {
+  int i;
+  if (f->barh <= 0) return;
+  for (i = 0; i < NBTN; i++) draw_button(f, i, 0);
+}
 
 struct texture_t {
   int width, height, size;
@@ -60,6 +118,8 @@ static int open_touch(kfb_t *f) {
   return -1;
 }
 
+static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1);
+
 static window_t *window_create(int encoding, int *width, int *height, int xfactor, int yfactor, int rotate, int fullscreen, int software, char *driver, void *data) {
   kfb_t *f = (kfb_t *)data;
   int s;
@@ -67,13 +127,14 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   if (!f->fbp) return NULL;
   f->lw = *width;
   f->lh = *height;
-  // largest uniform scale that fits, in 1/1024 units (fractional, nearest neighbour)
+  // largest uniform scale that fits above the button bar, in 1/1024 units
+  f->bar_y = f->sh - f->barh;
   s = (f->sw * 1024) / f->lw;
-  if ((f->sh * 1024) / f->lh < s) s = (f->sh * 1024) / f->lh;
+  if ((f->bar_y * 1024) / f->lh < s) s = (f->bar_y * 1024) / f->lh;
   if (f->scale > 0 && f->scale * 1024 < s) s = f->scale * 1024;
   f->scale = s;
   f->ox = (f->sw - (f->lw * s) / 1024) / 2;
-  f->oy = (f->sh - (f->lh * s) / 1024) / 2;
+  f->oy = (f->bar_y - (f->lh * s) / 1024) / 2;
   f->tfd = open_touch(f);
   f->first = 1;
   debug(DEBUG_INFO, "KINDLE", "screen %dx%d bpp %d stride %d, logical %dx%d scale %d/1024 at %d,%d",
@@ -81,6 +142,8 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
 
   // clear the whole framebuffer to white (refreshed with the first frame)
   { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, f->inverted ? 0x00 : 0xff, f->stride); }
+  draw_bar(f);
+  mark_dirty(f, 0, 0, f->sw, f->sh);
   return (window_t *)f;
 }
 
@@ -214,6 +277,8 @@ static void map_touch(kfb_t *f, int rx, int ry) {
   int px = (int)((int64_t)(rx - f->xmin) * f->sw / (f->xmax - f->xmin + 1));
   int py = (int)((int64_t)(ry - f->ymin) * f->sh / (f->ymax - f->ymin + 1));
   int lx = ((px - f->ox) * 1024) / f->scale, ly = ((py - f->oy) * 1024) / f->scale;
+  f->ppx = px;
+  f->ppy = py;
   if (lx < 0) lx = 0; else if (lx >= f->lw) lx = f->lw - 1;
   if (ly < 0) ly = 0; else if (ly >= f->lh) ly = f->lh - 1;
   f->x = lx;
@@ -278,9 +343,16 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
 
 static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   kfb_t *f = (kfb_t *)window;
-  int ev;
+  int ev, i;
 
   flush(f);
+
+  if (f->pend_key) {   // key up after a bar button press
+    *arg1 = f->pend_key;
+    *arg2 = 0;
+    f->pend_key = 0;
+    return WINDOW_KEYUP;
+  }
 
   // PumpkinOS expects a motion to the press position before the button down
   if (f->pending_down == 2) {
@@ -291,6 +363,31 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   }
 
   ev = input_event(f, wait, arg1, arg2);
+
+  if (ev == WINDOW_BUTTONDOWN && f->barh > 0 && f->ppy >= f->bar_y) {
+    f->press_in_bar = 1;
+    f->pressed_btn = f->ppx / (f->sw / NBTN);
+    if (f->pressed_btn >= NBTN) f->pressed_btn = NBTN - 1;
+    draw_button(f, f->pressed_btn, 1);
+    mark_dirty(f, 0, f->bar_y, f->sw, f->sh);
+    flush(f);
+    return 0;
+  }
+  if (f->press_in_bar) {
+    if (ev == WINDOW_BUTTONUP) {
+      f->press_in_bar = 0;
+      i = f->pressed_btn;
+      draw_button(f, i, 0);
+      mark_dirty(f, 0, f->bar_y, f->sw, f->sh);
+      flush(f);
+      *arg1 = btn_key[i];
+      *arg2 = 0;
+      f->pend_key = btn_key[i];
+      return WINDOW_KEYDOWN;
+    }
+    return 0;
+  }
+
   switch (ev) {
     case WINDOW_BUTTONDOWN:
       f->pending_down = 2;
@@ -310,9 +407,13 @@ static void window_status(window_t *window, int *x, int *y, int *buttons) {
   *buttons = f->down ? 1 : 0;
 }
 
-static int libkindle_scale(int pe) {
-  script_int_t s;
-  if (script_get_integer(pe, 0, &s) == 0) { k.scale = s; return 0; }
+static int libkindle_setup(int pe) {
+  script_int_t s, b;
+  if (script_get_integer(pe, 0, &s) == 0 && script_get_integer(pe, 1, &b) == 0) {
+    k.scale = s;
+    k.barh = b;
+    return 0;
+  }
   return -1;
 }
 
@@ -355,6 +456,6 @@ int libkindle_init(int pe, script_ref_t obj) {
   script_add_iconst(pe, obj, "hdepth", 16);
   script_add_iconst(pe, obj, "screen_width", k.sw);
   script_add_iconst(pe, obj, "screen_height", k.sh);
-  script_add_function(pe, obj, "scale", libkindle_scale);
+  script_add_function(pe, obj, "setup", libkindle_setup);
   return 0;
 }

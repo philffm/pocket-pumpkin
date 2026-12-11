@@ -1,5 +1,6 @@
--- PumpkinOS on Kindle (e-ink via FBInk). Logical Palm screen 320x480 (hi-res+ with DIA),
--- scaled up by an integer factor to fill the panel.
+-- PumpkinOS on Kindle (e-ink via FBInk).
+-- No Palm silkscreen/DIA: the app screen fills the panel at 3x, and libkindle draws its own
+-- button bar at the bottom (HOME, MENU, FIND, KEYS, UP, DOWN).
 function cleanup_callback()
   if pumpkin then
     pumpkin.finish()
@@ -15,19 +16,21 @@ if not lib then
   return
 end
 
+scale = 3
+barh  = 120   -- physical pixels for the button bar
+lib.setup(scale, barh)
+
 pit.mount("./vfs/", "/")
 
 pumpkin = pit.loadlib("libos")
 pumpkin.init()
 
--- With dia=true PumpkinOS always uses the Palm 320x480 screen + 64px button strip (320x544);
--- libkindle scales it (fractional, uniform) to the full panel height.
 pumpkin.start {
   density  = 144,
-  width    = 320,
-  height   = 480,
+  width    = lib.screen_width // scale,
+  height   = (lib.screen_height - barh) // scale,
   depth    = 16,
   mode     = 1,
-  dia      = true,
+  dia      = false,
   hdepth   = lib.hdepth
 }

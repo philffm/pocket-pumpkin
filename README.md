@@ -45,3 +45,7 @@ On the Kindle: unpack and run `pumpkin/run.sh`.
 
 ## Kindle display module
 `pumpkinos-kindle/libkindle` is a PumpkinOS window provider for the Kindle: draws a 320x480 logical Palm screen scaled 3x through FBInk (8bpp gray, partial e-ink refreshes, full flash every 30), reads multitouch from the auto-detected touch device. Copy it to PumpkinOS `src/libkindle`, build FBInk with `make CROSS_TC=arm-kindlehf-linux-gnueabihf KINDLE=1 MINIMAL=1 sharedlib`, then `make -C libkindle ... FBINK=<path>` and ship `libfbink.so.1` in `bin/`. `run.sh` pauses the Kindle UI (cvm/awesome) while PumpkinOS runs.
+
+## Layout and apps (v0.2)
+- No Palm silkscreen: the app screen is panel/3 (357x442 logical at 3x) and libkindle draws a button bar: HOME, MENU, FIND, KEYS (on-screen keyboard), UP, DOWN. `event-vchr.patch` lets those virtual keys through PumpkinOS.
+- Bundled: PumpkinOS MemoPad, AddressBook, ToDoList, DateBook, MineHunt, Edit; Vexed 2.2 (GPL-2.0) with level packs; Simon Tatham's Puzzles Palm port (MIT). Licenses in `pumpkin/licenses/`.
