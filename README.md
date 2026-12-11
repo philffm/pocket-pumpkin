@@ -4,7 +4,7 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ![Intro, as it plays on the Kindle](docs/intro.gif)
 
-*The Intro app, recorded in the simulator: 25 KB of 1-bit pictures and subtitles.*
+*The Intro app, recorded in the simulator: 25 KB of 1-bit pictures and subtitles. The full promo video, with sound: [docs/kindle-palmos-intro.mp4](docs/kindle-palmos-intro.mp4) (46 s, 2.4 MB).*
 
 ![Home launcher](docs/home-launcher.png)
 
@@ -28,9 +28,17 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 |---|---|---|
 | ![dock](docs/dock.png) | ![lock](docs/lock.png) | ![setup](docs/nextcloud-setup.png) |
 
-| Deck | Notes in Memo Pad |
+| Deck | Notes in Memo Pad | PIN lock | Home pages |
+|---|---|---|---|
+| ![Deck](docs/deck.png) | ![Notes](docs/notes.png) | ![PIN](docs/pin.png) | ![pages](docs/home-pages.png) |
+
+| Mainhattan | An event | Synergy | A meeting |
+|---|---|---|---|
+| ![Mainhattan](docs/mainhattan.png) | ![event](docs/mainhattan-event.png) | ![Synergy](docs/synergy.png) | ![meeting](docs/synergy-meeting.png) |
+
+| Synergy inbox | Claude: usage |
 |---|---|
-| ![Deck](docs/deck.png) | ![Notes](docs/notes.png) |
+| ![inbox](docs/synergy-inbox.png) | ![Claude](docs/claude-usage.png) |
 
 ## Install
 
