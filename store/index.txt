@@ -14,4 +14,4 @@ notepad|Note Pad|Tools|18|NotePad.prc|47cef47a1235a180d7e11bea7ec97999e0115b8775
 deck|Deck|Cloud|22|Deck.prc|8df4b416e62e4abe20690da80968e96b4bc02dcf9d5d6dfa1d3a0fc21683d90e|NCdk|Nextcloud Deck boards
 claude|Claude|Cloud|18|Claude.prc|a5616350e57d9ba1cb63ae0d30db099787b47b9e50871958e5f7a1c715587ab6|KClu|Your Claude sessions at a glance
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors
-news|News|Cloud|21|News.prc|e1b7c5e8464b37486da34771d31597097ce0be50b6b65be276d4dca789ce9053|Knws|Your FreshRSS or Miniflux: headlines and articles
+news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux

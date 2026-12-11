@@ -1,13 +1,17 @@
 #!/bin/sh
-# rss.sh: network side of News (FreshRSS, Miniflux and other servers with the Fever API). Started by run.sh;
-# does nothing until /mnt/us/rss.conf exists (outside the pumpkin folder, mode 600):
-#   RSS_URL=https://freshrss.example.org/api/fever.php     (Miniflux: https://miniflux.example.org/fever/)
-#   RSS_USER=you
-#   RSS_PASS=the API password (FreshRSS: profile > API password; Miniflux: settings > integrations > Fever)
+# rss.sh: network side of News. Two modes:
+#  - Your own reader server (FreshRSS, Miniflux, anything with the Fever API), when /mnt/us/rss.conf exists
+#    (outside the pumpkin folder, mode 600):
+#      RSS_URL=https://freshrss.example.org/api/fever.php     (Miniflux: https://miniflux.example.org/fever/)
+#      RSS_USER=you
+#      RSS_PASS=the API password (FreshRSS: profile > API password; Miniflux: settings > integrations > Fever)
+#  - Otherwise plain feeds: the RSS and Atom addresses in PALM/News/feeds.txt (one a line; News adds and removes
+#    them; a few to start with). Read and starred items are remembered here, in read.txt and saved.txt.
 # The News app drops PALM/News/request, one command a line:
-#   refresh               fetch the feeds, up to 50 unread and 25 starred items
+#   refresh               fetch: the feeds, up to 50 unread and 25 starred items
 #   read|unread|saved|unsaved <item id>
-# Then writes feeds.json, unread.json, saved.json and status ("ok HH:MM" or "error ..."), and touches done.
+# Both modes write the same files: feeds.json, unread.json, saved.json (Fever's JSON), status ("ok HH:MM" or
+# "error ..."), then touch done.
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/News
 CONF=/mnt/us/rss.conf
@@ -33,6 +37,125 @@ refresh() {
   echo "ok $(date +%H:%M)" > "$D/status"
 }
 
+
+# ---- plain feeds (no server) ----
+DEFAULT_FEEDS='https://feeds.bbci.co.uk/news/world/rss.xml
+https://www.tagesschau.de/xml/rss2/
+https://philwornath.com/api/rss/de.xml'
+
+get() { curl -fsSL -m 60 "$1" 2>/dev/null || curl -fsSL -k -m 60 "$1" 2>>./rss.log; }
+
+# one feed (RSS 2.0 or Atom) on stdin -> "id<TAB>time<TAB>title<TAB>html" lines, then a "#title<TAB>feed title" line
+parse_feed() {
+  LC_ALL=C awk -v RS='\001' '
+  function ord_init(  i) { for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i }
+  function hash(s,  h, i) { h = 7; for (i = 1; i <= length(s); i++) h = (h * 31 + ORD[substr(s, i, 1)]) % 2147483000; return h + 1 }
+  function tag(s, name,  a, b, c, t) {   # the text of <name ...>text</name>, CDATA unwrapped
+    a = index(s, "<" name); if (!a) return ""
+    t = substr(s, a); b = index(t, ">"); if (!b) return ""
+    if (substr(t, b - 1, 1) == "/") return ""
+    t = substr(t, b + 1); c = index(t, "</" name); if (!c) return ""
+    t = substr(t, 1, c - 1)
+    gsub(/<!\[CDATA\[/, "", t); gsub(/\]\]>/, "", t)
+    return t
+  }
+  function attr(s, name, at,  a, t, b) {   # an attribute of the first <name ...>
+    a = index(s, "<" name); if (!a) return ""
+    t = substr(s, a); t = substr(t, 1, index(t, ">"))
+    b = index(t, at "=\""); if (!b) return ""
+    t = substr(t, b + length(at) + 2); return substr(t, 1, index(t, "\"") - 1)
+  }
+  function unxml(t) { gsub(/&lt;/, "<", t); gsub(/&gt;/, ">", t); gsub(/&quot;/, "\"", t); gsub(/&apos;/, "\047", t); gsub(/&#39;/, "\047", t); gsub(/&amp;/, "\\&", t); return t }
+  function days(y, m, d,  era, yoe, doy) {   # days since 1970-01-01 (days_from_civil)
+    if (m <= 2) y--
+    era = int(y / 400); yoe = y - era * 400
+    doy = int((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5) + d - 1
+    return era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy - 719468
+  }
+  function when(t,  p, q, mon, y, m, d, hh, mm, ss, off, sg) {
+    mon = "JanFebMarAprMayJunJulAugSepOctNovDec"
+    if (t ~ /^[0-9][0-9][0-9][0-9]-/) {   # Atom: 2026-12-12T10:00:00+01:00 or Z
+      y = substr(t, 1, 4); m = substr(t, 6, 2); d = substr(t, 9, 2); hh = substr(t, 12, 2); mm = substr(t, 15, 2); ss = substr(t, 18, 2)
+      off = 0; p = substr(t, 20); sub(/^\.[0-9]+/, "", p)
+      if (p ~ /^[+-][0-9][0-9]:?[0-9][0-9]/) { sg = substr(p, 1, 1) == "-" ? -1 : 1; gsub(/:/, "", p); off = sg * (substr(p, 2, 2) * 3600 + substr(p, 4, 2) * 60) }
+    } else {   # RSS: Sat, 12 Dec 2026 10:00:00 +0100 (or GMT)
+      sub(/^[A-Za-z]+, */, "", t); split(t, q, /[ :]+/)
+      d = q[1]; m = (index(mon, substr(q[2], 1, 3)) + 2) / 3; y = q[3]; hh = q[4]; mm = q[5]; ss = q[6]
+      off = 0; if (q[7] ~ /^[+-][0-9][0-9][0-9][0-9]$/) { sg = substr(q[7], 1, 1) == "-" ? -1 : 1; off = sg * (substr(q[7], 2, 2) * 3600 + substr(q[7], 4, 2) * 60) }
+    }
+    if (y < 1971) return 0
+    return days(y + 0, m + 0, d + 0) * 86400 + hh * 3600 + mm * 60 + ss - off
+  }
+  BEGIN { ord_init() }
+  {
+    s = $0; n = 0
+    ft = unxml(tag(s, "title")); gsub(/[\t\n\r]+/, " ", ft)
+    while (n < 20) {
+      a = index(s, "<item"); b = index(s, "<entry")
+      if (!a && !b) break
+      if (!a || (b && b < a)) { st = b; en = "</entry>" } else { st = a; en = "</item>" }
+      s = substr(s, st); e = index(s, en); if (!e) break
+      it = substr(s, 1, e - 1); s = substr(s, e + length(en))
+      ti = unxml(tag(it, "title")); li = tag(it, "link"); if (li == "") li = attr(it, "link", "href")
+      if (li == "") li = tag(it, "guid")
+      h = tag(it, "content:encoded"); if (h == "") h = tag(it, "content"); if (h == "") h = tag(it, "description"); if (h == "") h = tag(it, "summary")
+      h = unxml(h)
+      d = tag(it, "pubDate"); if (d == "") d = tag(it, "updated"); if (d == "") d = tag(it, "published"); if (d == "") d = tag(it, "dc:date")
+      gsub(/[\t\n\r]+/, " ", ti); gsub(/[\t\n\r]+/, " ", h)
+      if (li != "" || ti != "") { print hash(li ti) "\t" when(d) "\t" ti "\t" h; n++ }
+    }
+    print "#title\t" ft
+  }'
+}
+
+json_str() {  # stdin text -> JSON string body (no quotes)
+  LC_ALL=C awk -v RS='\001' '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, " "); gsub(/\r/, ""); gsub(/\n/, "\\n"); printf "%s", $0 }'
+}
+
+refresh_manual() {
+  [ -s "$D/feeds.txt" ] || echo "$DEFAULT_FEEDS" > "$D/feeds.txt"
+  touch "$D/read.txt" "$D/saved.txt"
+  : > "$D/all.tsv"; fj='{"api_version":3,"auth":1,"feeds":['; fid=0; sep=''; fails=0
+  while read -r url; do
+    case $url in http*) ;; *) continue;; esac
+    fid=$((fid + 1))
+    if get "$url" > "$D/feed.tmp" && [ -s "$D/feed.tmp" ]; then
+      parse_feed < "$D/feed.tmp" > "$D/feed.tsv"
+      name=$(grep '^#title' "$D/feed.tsv" | cut -f2 | head -1)
+      [ -n "$name" ] || name=$(echo "$url" | sed 's#https*://##; s#/.*##')
+      grep -v '^#title' "$D/feed.tsv" | awk -v f="$fid" '{ print f "\t" $0 }' >> "$D/all.tsv"
+    else
+      fails=$((fails + 1)); name=$(echo "$url" | sed 's#https*://##; s#/.*##'); log "feed failed: $url"
+    fi
+    fj="$fj$sep{\"id\":$fid,\"title\":\"$(printf '%s' "$name" | json_str)\",\"url\":\"$(printf '%s' "$url" | json_str)\"}"; sep=','
+  done < "$D/feeds.txt"
+  echo "$fj]}" > "$D/feeds.json"
+  # newest first, at most 60; unread.json holds them all with their read and saved marks
+  sort -t "$(printf '\t')" -k3,3nr "$D/all.tsv" | head -60 > "$D/top.tsv"
+  { printf '{"api_version":3,"auth":1,"items":['; sep=''
+    while IFS="$(printf '\t')" read -r feed id t title html; do
+      r=0; grep -qx "$id" "$D/read.txt" && r=1; sv=0; grep -qx "$id" "$D/saved.txt" && sv=1
+      printf '%s{"id":%s,"feed_id":%s,"title":"%s","html":"%s","created_on_time":%s,"is_read":%s,"is_saved":%s}' \
+        "$sep" "$id" "$feed" "$(printf '%s' "$title" | json_str)" "$(printf '%s' "$html" | json_str)" "${t:-0}" "$r" "$sv"
+      sep=','
+    done < "$D/top.tsv"
+    printf ']}'; } > "$D/unread.json"
+  echo '{"items":[]}' > "$D/saved.json"
+  rm -f "$D/feed.tmp" "$D/feed.tsv" "$D/all.tsv" "$D/top.tsv"
+  tail -500 "$D/read.txt" > "$D/read.tmp" && mv "$D/read.tmp" "$D/read.txt"   # keep it small
+  if [ "$fails" -gt 0 ] && [ "$fid" -eq "$fails" ]; then echo "error: no feed answered (Wi-Fi on?)" > "$D/status"
+  else echo "ok $(date +%H:%M)" > "$D/status"; fi
+}
+
+mark_manual() {  # read|unread|saved|unsaved <id>
+  case $1 in
+    read) grep -qx "$2" "$D/read.txt" 2>/dev/null || echo "$2" >> "$D/read.txt";;
+    unread) grep -vx "$2" "$D/read.txt" > "$D/r.tmp"; mv "$D/r.tmp" "$D/read.txt";;
+    saved) grep -qx "$2" "$D/saved.txt" 2>/dev/null || echo "$2" >> "$D/saved.txt";;
+    unsaved) grep -vx "$2" "$D/saved.txt" > "$D/r.tmp"; mv "$D/r.tmp" "$D/saved.txt";;
+  esac
+}
+
 mkdir -p "$D"
 log "rss started"
 while :; do
@@ -49,7 +172,12 @@ while :; do
         esac
       done < "$D/request.run"
     else
-      echo "setup" > "$D/status"
+      while read -r verb id; do
+        case $verb in
+          refresh) refresh_manual;;
+          read|unread|saved|unsaved) case $id in *[!0-9]*|'') continue;; esac; mark_manual "$verb" "$id";;
+        esac
+      done < "$D/request.run"
     fi
     rm -f "$D/request.run"
     touch "$D/done"

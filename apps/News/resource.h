@@ -6,3 +6,7 @@
 #define refreshCmd 2
 #define setupCmd   3
 #define readAllCmd 4
+#define feedsCmd   5
+#define FeedList   1100
+#define AddFeedAlert 1002
+#define RemoveFeedAlert 1003

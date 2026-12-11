@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.25: News without a server
+- News reads RSS and Atom feeds on its own; no server needed. It starts with BBC News World, tagesschau.de and philwornath.com, and **Menu ▸ Feeds...** adds or removes feeds. FreshRSS and Miniflux still work through `/mnt/us/rss.conf` (Menu ▸ Own server...).
+
 ## 0.24: full width, keyboard layouts, a design system
 - Palm's own apps use the whole width: Date Book, Memo Pad, To Do, Address Book and the others stretch their lists, tables and fields to 201 points instead of 160; scroll bars and right-hand controls (Date Book's day buttons, the category picker) move along, the button row at the bottom stays left. No more leftover picture on the right.
 - Keyboard layouts: Home ▸ Menu ▸ **Keyboard layout...**: QWERTZ Deutsch, QWERTY English, AZERTY Français, QWERTY Español, QWERTY Nordic, each with its accent row on top. The key font now has every Latin-1 letter.

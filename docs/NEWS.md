@@ -1,8 +1,11 @@
-# News (FreshRSS, Miniflux)
+# News (feeds, FreshRSS, Miniflux)
 
-News shows the headlines of your own reader server and opens articles as pages to turn. It speaks the Fever API, which FreshRSS and Miniflux both offer. Get it from Shelf (category Cloud).
+News shows headlines and opens articles as pages to turn. Get it from Shelf (category Cloud). It works in two ways:
 
-## Set up
+- **Feeds** (no server, the default): News reads RSS and Atom feeds itself. It starts with BBC News World, tagesschau.de and philwornath.com; **Menu ▸ Feeds...** lists them, adds one (type its address) or removes one. Read and starred items are remembered on the Kindle.
+- **Your own server**: FreshRSS or Miniflux through the Fever API, set up as below. Then your server's subscriptions and read marks are used instead.
+
+## Your own server
 
 1. Turn on the Fever API on your server:
    - **FreshRSS**: Settings ▸ Authentication ▸ allow API access; then your profile ▸ API password.
@@ -20,4 +23,7 @@ News shows the headlines of your own reader server and opens articles as pages t
 
 ## How it works
 
+Without `/mnt/us/rss.conf`, `rss.sh` fetches each address in `PALM/News/feeds.txt` (20 newest items each, 60 in all), reads RSS 2.0 and Atom with awk, and writes the same JSON files a Fever server would give; `read.txt` and `saved.txt` keep the marks.
+
+With a server: 
 `rss.sh` (started by `run.sh`) waits for `PALM/News/request`. **Refresh** fetches the feeds, the newest 50 unread and 25 starred items into `feeds.json`, `unread.json` and `saved.json`; News reads them with a small JSON scanner and turns the articles' HTML into text (Windows-1252). Opening an article queues `read <id>`, the star `saved` / `unsaved`; they reach the server with the next request. Errors go to `pumpkin/rss.log`.

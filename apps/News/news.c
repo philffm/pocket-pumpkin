@@ -256,8 +256,7 @@ static void drawList(void) {
   pages = nshown ? (nshown + pp - 1) / pp : 1;
   if (page >= pages) page = pages - 1;
   y = listTop;
-  if (!StrCompare(status, "setup")) { kText("Not set up yet: Menu > Set up...", 12, y + 10, boldFont, false); }
-  else if (nshown == 0) kText(nitems ? "Nothing here." : "Tap Refresh to fetch the news.", 12, y + 10, stdFont, false);
+  if (nshown == 0) kText(nitems ? "Nothing here." : "Tap Refresh to fetch the news.", 12, y + 10, stdFont, false);
   for (i = page * pp; i < nshown && i < (page + 1) * pp; i++) {
     Item *it = &items[shown[i]];
     x = 12;
@@ -360,6 +359,71 @@ static void openArticle(Item *it) {
   drawReader();
 }
 
+// ------------------------------------------------------------------ feeds (no server): PALM/News/feeds.txt
+// One address a line; rss.sh writes three to start with. The menu shows them in a list with "Add a feed..."
+// at the end; picking one offers to remove it.
+#define MAXFEEDS 24
+static void feedsMenu(void) {
+  char *data = readAll(BASE "/feeds.txt"), *lines[MAXFEEDS + 1], *labels[MAXFEEDS + 1], *p, url[200];
+  UInt16 n = 0, i, prev;
+  Int16 sel;
+  FormType *frm = FrmGetActiveForm();
+  ListType *l = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, FeedList));
+  for (p = data; p && *p && n < MAXFEEDS; ) {   // the lines, and short labels: host and path, without https://
+    char *e = p;
+    while (*e && *e != '\n') e++;
+    if (*e) *e++ = 0;
+    if (!StrNCompare(p, "http", 4)) {
+      char *lab = StrStr(p, "://") ? StrStr(p, "://") + 3 : p;
+      lines[n] = p; labels[n] = lab; n++;
+    }
+    p = e;
+  }
+  labels[n] = "Add a feed...";
+  LstSetListChoices(l, labels, n + 1);
+  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  { RectangleType r; Coord sw, sh;   // nearly the screen's width, below the title
+    WinGetDisplayExtent(&sw, &sh);
+    FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, FeedList), &r);
+    r.topLeft.x = 8; r.topLeft.y = 22; r.extent.x = sw - 16;
+    FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, FeedList), &r); }
+  LstSetHeight(l, n + 1 < 9 ? n + 1 : 9);   // after the bounds: it sets the list's height
+  sel = LstPopupList(l);
+  WinSetCoordinateSystem(prev);
+  if (sel == (Int16)n) {   // add: type its address
+    url[0] = 0;
+    prev = WinSetCoordinateSystem(kCoordinatesStandard);
+    if (FrmCustomResponseAlert(AddFeedAlert, "", "", "", url, sizeof(url) - 1, NULL) == 0 && url[0]) {
+      char *all;
+      UInt16 k;
+      if (StrNCompare(url, "http", 4)) { MemMove(url + 8, url, StrLen(url) + 1 > sizeof(url) - 9 ? sizeof(url) - 9 : StrLen(url) + 1); MemMove(url, "https://", 8); }
+      if ((all = MemPtrNew((n + 1) * 204 + 8)) != NULL) {
+        all[0] = 0;
+        for (k = 0; k < n; k++) { StrCat(all, lines[k]); StrCat(all, "\n"); }
+        StrCat(all, url); StrCat(all, "\n");
+        writeText(BASE "/feeds.txt", all);
+        MemPtrFree(all);
+      }
+    }
+    WinSetCoordinateSystem(prev);
+  } else if (sel >= 0 && sel < (Int16)n) {   // remove one
+    prev = WinSetCoordinateSystem(kCoordinatesStandard);
+    if (FrmCustomAlert(RemoveFeedAlert, labels[sel], "", "") == 0) {
+      char *all;
+      UInt16 k;
+      if ((all = MemPtrNew((n + 1) * 204 + 8)) != NULL) {
+        all[0] = 0;
+        for (k = 0; k < n; k++) if (k != (UInt16)sel) { StrCat(all, lines[k]); StrCat(all, "\n"); }
+        writeText(BASE "/feeds.txt", all);
+        MemPtrFree(all);
+      }
+    }
+    WinSetCoordinateSystem(prev);
+  }
+  if (data) MemPtrFree(data);
+  if (sel >= 0) { request("refresh\n", true); load(); }
+}
+
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   UInt16 prev, size = sizeof(tab), i;
@@ -383,7 +447,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == frmOpenEvent) {
       drawList();
-      if (nitems == 0 && StrCompare(status, "setup")) { request("refresh\n", true); load(); drawList(); }
+      if (nitems == 0) { request("refresh\n", true); load(); drawList(); }   // the first visit: fetch at once
       continue;
     }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { if (openItem) { paginate(KTITLE + 132); drawReader(); } else drawList(); continue; }
@@ -417,6 +481,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == menuEvent) {
       if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
       if (e.data.menu.itemID == setupCmd) kAlert(SetupAlert);
+      if (e.data.menu.itemID == feedsCmd && !openItem) feedsMenu();
       if (e.data.menu.itemID == refreshCmd) { request("refresh\n", true); load(); }
       if (e.data.menu.itemID == readAllCmd && !openItem) {
         UInt16 pp = perPage();
