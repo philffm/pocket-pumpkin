@@ -1,7 +1,7 @@
 #!/bin/sh
-# Launch PumpkinOS on a Kindle (over SSH, or from KUAL via kual.sh). Pauses the Kindle UI and KOReader while
-# running, resumes them on exit (Home menu > Exit to Kindle).
-# If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; pkill -CONT -f reader.lua
+# Launch PumpkinOS on a Kindle (over SSH, or from KUAL via kual.sh). Pauses the Kindle UI and closes KOReader while
+# running, and brings them back on exit (Home menu > Exit to Kindle).
+# If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; then start KOReader from KUAL
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
 # Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
@@ -37,9 +37,23 @@ fi
 # the touchscreen may still be off from an earlier power-key sleep (see libkindle: unlock turns it on again)
 lipc-set-prop com.lab126.powerd wakeUp 1 2>/dev/null
 lipc-set-prop com.lab126.deviced enable_touch 1 2>/dev/null
-KO=$(pgrep -f reader.lua)
+# KOReader grabs the touchscreen for itself (EVIOCGRAB). Paused, it would keep the grab and Palm OS would get no
+# touches, so close it and start it again on exit. Its SSH server should survive that; if it doesn't, start it
+# again the way it ran.
+KO=$(pgrep -f reader.lua | head -1)
+if [ -n "$KO" ]; then
+  KODIR=$(readlink /proc/$KO/cwd)
+  SSHD=$(pgrep dropbear | head -1)
+  [ -n "$SSHD" ] && SSHCMD=$(tr '\0' ' ' < /proc/$SSHD/cmdline) && SSHCWD=$(readlink /proc/$SSHD/cwd)
+  pkill -TERM -f koreader.sh 2>/dev/null    # its launcher first, so it doesn't start KOReader again
+  pkill -TERM -f reader.lua 2>/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f reader.lua >/dev/null || break; sleep 1; done
+  pkill -KILL -f reader.lua 2>/dev/null
+  sleep 1
+  if [ -n "$SSHCMD" ] && ! pgrep dropbear >/dev/null; then (cd "$SSHCWD" && $SSHCMD); fi
+  echo "$(date '+%F %T') closed KOReader in $KODIR; ssh: ${SSHCMD:-none}" >> kual.log
+fi
 killall -STOP cvm awesome 2>/dev/null
-[ -n "$KO" ] && kill -STOP $KO
 
 # Power button -> lock screen: powerd's sleep/wake events go to PumpkinOS through a FIFO (libkindle reads it)
 FIFO=/tmp/pumpkin_power
@@ -80,10 +94,12 @@ cleanup() {
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
-  [ -n "$KO" ] && kill -CONT $KO
   killall -CONT cvm awesome 2>/dev/null
-  # without KOReader underneath, show the Kindle home screen again
-  [ -z "$KO" ] && lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
+  if [ -n "$KO" ] && [ -x "$KODIR/koreader.sh" ]; then
+    (cd "$KODIR" && nohup ./koreader.sh >/dev/null 2>&1 &)   # back to KOReader
+  else
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null   # Kindle home screen
+  fi
 }
 trap cleanup EXIT INT TERM
 ./pumpkin -d 1 -f pumpkin.log -s libscriptlua ./script/pumpkin_kindle.lua "$@"
