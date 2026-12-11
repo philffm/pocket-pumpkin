@@ -13,6 +13,7 @@
 #   NC_ADDRESSBOOKS="contacts"           (optional: only these address books; default all)
 #   NC_NOTES=0 / NC_DECK=0                (optional: leave out Nextcloud Notes / Deck)
 #   NC_FILES=0                            (optional: don't copy sketches and expenses to Nextcloud Files)
+#   The Nextcloud app's "What to sync" (PALM/Nextcloud/settings) can turn off NC_CAL, NC_CONTACTS, NC_NOTES, NC_DECK, NC_FILES.
 # Notes and Deck changes made on the Kindle arrive as out/*.api: first line "METHOD /path", then a JSON body.
 # They are sent in name order; the answer to a POST is kept as in/r_<name>.json (the new item's id).
 
@@ -56,9 +57,52 @@ board_ids() {  # ids of the boards in GET /boards that are neither archived nor 
   }'
 }
 
+# What to sync (the Nextcloud app writes $DIR/settings: NC_CAL=1, NC_CONTACTS=1, NC_NOTES=1, NC_DECK=1,
+# NC_FILES=1, each 0 or 1). Read after nextcloud.conf, so the app's choice wins. Only 0/1 values are taken.
+read_settings() {
+  [ -f "$DIR/settings" ] || return 0
+  for k in NC_CAL NC_CONTACTS NC_NOTES NC_DECK NC_FILES; do
+    v=$(sed -n "s/^$k=\([01]\)\$/\1/p" "$DIR/settings" | tail -1)
+    [ -n "$v" ] && eval "$k=$v"
+  done
+  return 0
+}
+
+# Note Pad sketches (SVG) and the Expense list (CSV) to Nextcloud Files: the new or changed ones.
+# Called by every sync, and on its own every 30 seconds when there is something new (see the loop below).
+push_files() {
+  [ "${NC_FILES:-1}" != 0 ] || return 0
+  for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv"; do
+    src=./vfs/app_card/PALM/${spec%%:*}; rest=${spec#*:}; folder=${rest%:*}; ext=${rest#*:}
+    [ -d "$src" ] || continue
+    mark="$src/.uploaded"; made=0; bad=0
+    for f in "$src"/*.$ext; do
+      [ -e "$f" ] || continue
+      [ -e "$mark" ] && [ ! "$f" -nt "$mark" ] && continue
+      enc=$(echo "$folder" | sed 's/ /%20/g')
+      if [ $made = 0 ]; then dav MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$enc" -o /dev/null; made=1; fi
+      code=$(dav PUT "$NC_URL/remote.php/dav/files/$NC_USER/$enc/$(basename "$f")" --data-binary "@$f" -o /dev/null -w '%{http_code}')
+      case $code in 2*) up=$((up+1)); log "uploaded $(basename "$f")";; *) bad=1; fail=$((fail+1)); log "upload of $f failed: HTTP $code";; esac
+    done
+    [ $made = 1 ] && [ $bad = 0 ] && touch "$mark"
+  done
+  return 0
+}
+
+# files changed since the last upload? (cheap: no network)
+files_pending() {
+  for d in ./vfs/app_card/PALM/Sketches ./vfs/app_card/PALM/Expense; do
+    [ -d "$d" ] || continue
+    if [ ! -e "$d/.uploaded" ]; then [ -n "$(ls "$d" 2>/dev/null | grep -E '\.(svg|csv)$' | head -1)" ] && return 0
+    elif [ -n "$(find "$d" -newer "$d/.uploaded" -type f \( -name '*.svg' -o -name '*.csv' \) 2>/dev/null | head -1)" ]; then return 0; fi
+  done
+  return 1
+}
+
 do_sync() {
   if [ ! -f "$CONF" ]; then status "error: create /mnt/us/nextcloud.conf"; return; fi
   . "$CONF"
+  read_settings
   if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; return; fi
   NC_URL=${NC_URL%/}
   BASEURL="$NC_URL/remote.php/dav/calendars/$NC_USER"
@@ -72,6 +116,7 @@ do_sync() {
   up=0; fail=0
   for f in "$DIR"/out/*.ics; do
     [ -e "$f" ] || continue
+    [ "${NC_CAL:-1}" = 0 ] && continue   # calendar sync off: changes wait
     done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .ics); cal=${n%%__*}; uid=${n#*__}
     code=$(dav PUT "$BASEURL/$cal/$uid.ics" -H 'Content-Type: text/calendar; charset=utf-8' --data-binary "@$f" -o /dev/null -w '%{http_code}')
@@ -79,6 +124,7 @@ do_sync() {
   done
   for f in "$DIR"/out/*.del; do
     [ -e "$f" ] || continue
+    [ "${NC_CAL:-1}" = 0 ] && continue
     done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .del); cal=${n%%__*}; uid=${n#*__}
     code=$(dav DELETE "$BASEURL/$cal/$uid.ics" -o /dev/null -w '%{http_code}')
@@ -87,6 +133,7 @@ do_sync() {
 
   for f in "$DIR"/out/*.vcf; do
     [ -e "$f" ] || continue
+    [ "${NC_CONTACTS:-1}" = 0 ] && continue
     done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .vcf); book=${n%%__*}; uid=${n#*__}
     code=$(dav PUT "$ABURL/$book/$uid.vcf" -H 'Content-Type: text/vcard; charset=utf-8' --data-binary "@$f" -o /dev/null -w '%{http_code}')
@@ -94,6 +141,7 @@ do_sync() {
   done
   for f in "$DIR"/out/*.vdel; do
     [ -e "$f" ] || continue
+    [ "${NC_CONTACTS:-1}" = 0 ] && continue
     done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .vdel); book=${n%%__*}; uid=${n#*__}
     code=$(dav DELETE "$ABURL/$book/$uid.vcf" -o /dev/null -w '%{http_code}')
@@ -102,6 +150,7 @@ do_sync() {
 
   for f in "$DIR"/out/*.api; do
     [ -e "$f" ] || continue
+    case $(basename "$f") in note_*) [ "${NC_NOTES:-1}" = 0 ] && continue;; deck_*) [ "${NC_DECK:-1}" = 0 ] && continue;; esac
     done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .api)
     read -r method path < "$f"
@@ -122,7 +171,9 @@ do_sync() {
 
   # 2. which calendars
   progress "finding calendars"
-  if [ -n "$NC_CALENDARS" ]; then
+  if [ "${NC_CAL:-1}" = 0 ]; then
+    cals=""
+  elif [ -n "$NC_CALENDARS" ]; then
     cals=$NC_CALENDARS
   else
     list=$(dav PROPFIND "$BASEURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
@@ -156,7 +207,9 @@ do_sync() {
 
   # 4. contacts: whole address books (Nextcloud's ?export gives one .vcf)
   progress "finding address books"
-  if [ -n "$NC_ADDRESSBOOKS" ]; then
+  if [ "${NC_CONTACTS:-1}" = 0 ]; then
+    books=""
+  elif [ -n "$NC_ADDRESSBOOKS" ]; then
     books=$NC_ADDRESSBOOKS
   else
     books=$(dav PROPFIND "$ABURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
@@ -204,23 +257,7 @@ do_sync() {
     fi
   fi
 
-  # 5. files: sketches (Note Pad, as SVG) and the expense list (Expense, as CSV) go to Nextcloud Files.
-  # They are made on the Kindle in any case; this only copies the new or changed ones.
-  if [ "${NC_FILES:-1}" != 0 ]; then
-    for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv"; do
-      src=./vfs/app_card/PALM/${spec%%:*}; rest=${spec#*:}; folder=${rest%:*}; ext=${rest#*:}
-      [ -d "$src" ] || continue
-      mark="$src/.uploaded"; made=0
-      for f in "$src"/*.$ext; do
-        [ -e "$f" ] || continue
-        [ -e "$mark" ] && [ ! "$f" -nt "$mark" ] && continue
-        if [ $made = 0 ]; then dav MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$(echo "$folder" | sed 's/ /%20/g')" -o /dev/null; made=1; fi
-        code=$(dav PUT "$NC_URL/remote.php/dav/files/$NC_USER/$(echo "$folder" | sed 's/ /%20/g')/$(basename "$f")" --data-binary "@$f" -o /dev/null -w '%{http_code}')
-        case $code in 2*) up=$((up+1));; *) fail=$((fail+1)); log "upload of $f failed: HTTP $code";; esac
-      done
-      [ $made = 1 ] && [ "$fail" = 0 ] && touch "$mark"
-    done
-  fi
+  push_files
 
   t=$(date '+%H:%M')
   rm -f "$DIR/progress"
@@ -276,7 +313,13 @@ do_login() {
 
 [ -f "$CONF" ] && { . "$CONF"; [ -n "$NC_USER" ] && echo "$NC_USER @ ${NC_URL#*://}" > "$DIR/account"; }
 log "ncsync started"
+n=0
 while :; do
+  n=$((n+1))
+  # every 30 seconds: new sketches or expenses go up on their own, when Nextcloud is set up
+  if [ $((n % 15)) = 0 ] && [ -f "$CONF" ] && files_pending; then
+    ( . "$CONF"; read_settings; NC_URL=${NC_URL%/}; up=0; fail=0; push_files )
+  fi
   if [ -f "$DIR/request" ]; then
     req=$(cat "$DIR/request"); rm -f "$DIR/request"
     case $req in

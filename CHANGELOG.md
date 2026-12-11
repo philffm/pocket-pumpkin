@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1
+- Nextcloud: **What to sync** (button and menu) turns Calendar, Contacts, Notes, Deck and Files on or off; ncsync.sh follows `PALM/Nextcloud/settings`. The Done button made way for it (the dock's Home does the same).
+- Note Pad sketches (and the expense CSV) reach Nextcloud Files on their own within about 30 seconds, without waiting for a sync.
+- Faster drawing: solid lines and rectangles (erasing, filled areas, frames) are written straight into the screen bitmap with one dirty region per line, instead of a full pixel routine and a dirty region for every pixel. In the simulator a Home page turn took about 60 % fewer instructions.
+
 ## 0.16: Graffiti when needed, a sharp dock
 - Graffiti is closed by default and opens by itself while an editable field has the focus, then closes again (the chevron still works; closing it while typing keeps it closed for that field). Apps with their own layout (frmDIAPolicyCustom) are left alone.
 - The dock is sharp: libkindle draws it from a version rendered at the Kindle's pixel size (dockgen/gen_hi.py, dock_hi.h) wherever the screen shows the plain dock; light bar and pressed buttons stay as before.

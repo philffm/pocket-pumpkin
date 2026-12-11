@@ -148,6 +148,43 @@ index 192c469..3e272a3 100644
  uint64_t sys_timegm(sys_tm_t *tm);
  
  int sys_gmtime(const uint64_t *t, sys_tm_t *tm);
+diff --git a/src/libpumpkin/Bitmap.c b/src/libpumpkin/Bitmap.c
+index c5cc637..6df14b2 100644
+--- a/src/libpumpkin/Bitmap.c
++++ b/src/libpumpkin/Bitmap.c
+@@ -2575,6 +2575,32 @@ static void BmpCopyBit8(UInt8 b, Boolean transp, BitmapType *dst, ColorTableType
+   }
+ }
+ 
++// kindle-palmos: fill a horizontal span of a 16-bit bitmap with one color (winPaint), for Window.c's
++// solid lines and rectangles: one call instead of a full BmpPutBit per pixel. false: not 16 bits.
++Boolean BmpFillSpan16(BitmapType *dst, Coord x1, Coord x2, Coord y, UInt16 c) {
++  Coord width, height;
++  UInt16 rowBytes = 0;
++  UInt32 dataSize = 0, off, n;
++  UInt8 *bits, b0, b1, *p;
++  Boolean le, leBits;
++  if (!dst || BmpGetBitDepth(dst) != 16 || BmpGetCompressionType(dst) != BitmapCompressionTypeNone) return false;
++  BmpGetDimensions(dst, &width, &height, &rowBytes);
++  if (y < 0 || y >= height) return true;
++  if (x1 < 0) x1 = 0;
++  if (x2 >= width) x2 = width - 1;
++  if (x1 > x2) return true;
++  BmpGetSizes(dst, &dataSize, NULL);
++  bits = BmpGetBits(dst);
++  le = BmpLittleEndian(dst);
++  leBits = BmpGetCommonFlag(dst, BitmapFlagLittleEndian);
++  if (le || leBits) { b0 = c & 0xff; b1 = c >> 8; } else { b0 = c >> 8; b1 = c & 0xff; }
++  off = (UInt32)y * rowBytes + (UInt32)x1 * 2;
++  n = (UInt32)(x2 - x1 + 1);
++  if (off + n * 2 > dataSize) return true;
++  for (p = bits + off; n; n--) { *p++ = b0; *p++ = b1; }
++  return true;
++}
++
+ #define BmpSetBit16p(offset, dataSize, b) if (offset+1 < dataSize) put2_16(b, bits, offset)
+ 
+ #define BmpSetBit16(offset, dataSize, b, dbl) \
 diff --git a/src/libpumpkin/DateTime.c b/src/libpumpkin/DateTime.c
 index 9436cf1..14b6cc1 100644
 --- a/src/libpumpkin/DateTime.c
@@ -1098,7 +1135,7 @@ index fb34258..38f516b 100644
  
  UDAReaderType* UDAMemoryReaderNew(const UInt8* bufferP, UDABufferSize bufferSizeInBytes) {
 diff --git a/src/libpumpkin/Window.c b/src/libpumpkin/Window.c
-index 54f1245..953d322 100644
+index 54f1245..f0657c8 100644
 --- a/src/libpumpkin/Window.c
 +++ b/src/libpumpkin/Window.c
 @@ -243,7 +243,12 @@ void *WinReinitModule(void *module) {
@@ -1115,6 +1152,67 @@ index 54f1245..953d322 100644
    }
  
    return old;
+@@ -1094,6 +1099,51 @@ static UInt32 getPattern(win_module_t *module, WinHandle wh, Coord x, Coord y, P
+   return c;
+ }
+ 
++Boolean BmpFillSpan16(BitmapType *dst, Coord x1, Coord x2, Coord y, UInt16 c);
++
++// kindle-palmos: solid spans (erasing, filled rectangles, plain lines) go straight into a 16-bit bitmap,
++// with one dirty region per span, instead of a clipped BmpPutBit and a dirty region per pixel.
++static Boolean fast_hline(win_module_t *module, Coord x1, Coord x2, Coord y, PatternType pattern) {
++  WinHandle wh = module->drawWindow;
++  BitmapType *bmp;
++  UInt16 density;
++  Coord cx1 = x1, cy = y, cx2 = x2, cy2 = y, x0, y0, X1, X2, r, rows, cl, cr, ct, cb;
++  Boolean dbl, display;
++  UInt32 c;
++  if (!wh || (pattern != blackPattern && pattern != whitePattern) || module->drawState.transferMode != winPaint) return false;
++  bmp = WinGetBitmap(wh);
++  if (!bmp || BmpGetBitDepth(bmp) != 16) return false;
++  c = getPattern(module, wh, x1, y, pattern);
++  density = BmpGetDensity(bmp);
++  pointTo(module, density, &cx1, &cy);
++  pointTo(module, density, &cx2, &cy2);
++  dbl = density == kDensityDouble && module->drawState.coordinateSystem == kCoordinatesStandard;
++  rows = dbl ? 2 : 1;
++  if (dbl) cx2++;
++  cl = WinGetField(wh, WindowFieldClippingBoundsX1); cr = WinGetField(wh, WindowFieldClippingBoundsX2);
++  ct = WinGetField(wh, WindowFieldClippingBoundsY1); cb = WinGetField(wh, WindowFieldClippingBoundsY2);
++  X1 = cx1 > cl ? cx1 : cl;
++  X2 = cx2 < cr ? cx2 : cr;
++  if (X1 > X2) return true;
++  if (WinGetFlag(wh, WindowFlagOffscreen)) {
++    x0 = y0 = 0;
++  } else {
++    x0 = (Coord)WinGetField(wh, WindowFieldWindowBoundsX);
++    y0 = (Coord)WinGetField(wh, WindowFieldWindowBoundsY);
++    if (density == kDensityDouble || (module->drawState.coordinateSystem == kCoordinatesNative && module->density == kDensityDouble)) {
++      x0 <<= 1;
++      y0 <<= 1;
++    }
++  }
++  display = wh == module->displayWindow || bmp == WinGetBitmap(module->displayWindow);
++  for (r = 0; r < rows; r++) {
++    if (cy + r < ct || cy + r > cb) continue;
++    BmpFillSpan16(bmp, x0 + X1, x0 + X2, y0 + cy + r, (UInt16)c);
++  }
++  if (wh == module->activeWindow || display) WinDirtyRegion(wh, x0 + X1, y0 + cy, x0 + X2, y0 + cy + rows - 1);
++  return true;
++}
++
+ static void draw_hline(win_module_t *module, Coord x1, Coord x2, Coord y, PatternType pattern) {
+   Coord x, aux;
+   UInt32 c, d;
+@@ -1104,6 +1154,8 @@ static void draw_hline(win_module_t *module, Coord x1, Coord x2, Coord y, Patter
+     x2 = aux;
+   }
+ 
++  if (fast_hline(module, x1, x2, y, pattern)) return;
++
+   for (x = x1; x <= x2; x++) {
+     c = getPattern(module, module->drawWindow, x, y, pattern);
+     d = getPattern(module, module->displayWindow, x, y, pattern);
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
 index aec0fe6..fd64801 100644
 --- a/src/libpumpkin/dia.c

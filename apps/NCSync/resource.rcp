@@ -4,6 +4,7 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Options"
   BEGIN
+    MENUITEM "What to sync..." whatCmd "W"
     MENUITEM "About" aboutCmd
   END
 END
@@ -14,9 +15,9 @@ USABLE
 MENUID MainMenu
 BEGIN
   TITLE "Nextcloud"
-  BUTTON "Sync now" ID SyncButton AT (1 147 50 12) USABLE
-  BUTTON "Done" ID DoneButton AT (PREVRIGHT+6 PREVTOP 36 12) USABLE
-  BUTTON "Set up" ID SetupButton AT (PREVRIGHT+6 PREVTOP 40 12) USABLE
+  BUTTON "Sync now" ID SyncButton AT (1 147 46 12) USABLE
+  BUTTON "Set up" ID SetupButton AT (PREVRIGHT+5 PREVTOP 36 12) USABLE
+  BUTTON "What to sync" ID WhatButton AT (PREVRIGHT+5 PREVTOP 62 12) USABLE
 END
 
 FORM ID SetupForm AT (0 0 160 160)
@@ -42,4 +43,20 @@ ICONFAMILYEX
 BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
   BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
+
+FORM ID WhatForm AT (2 22 156 136)
+MODAL
+USABLE
+BEGIN
+  TITLE "What to sync"
+  LABEL "With Nextcloud:" AUTOID AT (6 15)
+  CHECKBOX "Calendar (Date Book)" ID WhatCal AT (6 30 140 12)
+  CHECKBOX "Contacts (Address)" ID WhatContacts AT (6 44 140 12)
+  CHECKBOX "Notes (Memo Pad)" ID WhatNotes AT (6 58 140 12)
+  CHECKBOX "Deck" ID WhatDeck AT (6 72 140 12)
+  CHECKBOX "Sketches and expenses (Files)" ID WhatFiles AT (6 86 146 12)
+  LABEL "Off: nothing goes up or down." AUTOID AT (6 102)
+  BUTTON "OK" ID WhatOK AT (6 120 40 12)
+  BUTTON "Cancel" ID WhatCancel AT (52 120 44 12)
 END

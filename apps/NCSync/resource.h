@@ -9,3 +9,13 @@
 #define ServerField   1201
 #define ConnectButton 1202
 #define CancelButton  1203
+#define WhatButton    1104
+#define WhatForm      1300
+#define WhatCal       1301
+#define WhatContacts  1302
+#define WhatNotes     1303
+#define WhatDeck      1304
+#define WhatFiles     1305
+#define WhatOK        1306
+#define WhatCancel    1307
+#define whatCmd       3

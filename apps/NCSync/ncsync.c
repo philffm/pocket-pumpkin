@@ -1900,6 +1900,39 @@ static Boolean SetupHandler(EventType *e) {
   return false;
 }
 
+// ---------------------------------------------------------------- what to sync
+// BASE/settings: one line per kind, NC_CAL=1 ... NC_FILES=0; ncsync.sh reads it after nextcloud.conf.
+static const char *whatKey[5] = { "NC_CAL", "NC_CONTACTS", "NC_NOTES", "NC_DECK", "NC_FILES" };
+static const UInt16 whatId[5] = { WhatCal, WhatContacts, WhatNotes, WhatDeck, WhatFiles };
+
+static Boolean whatOn(const char *all, const char *key) {   // default on
+  const char *p;
+  UInt16 n = StrLen(key);
+  for (p = all; p && *p; ) {
+    if (!StrNCompare(p, key, n) && p[n] == '=') return p[n + 1] != '0';
+    p = StrChr(p, '\n'); if (p) p++;
+  }
+  return true;
+}
+
+static void whatToSync(void) {
+  FormType *frm = FrmInitForm(WhatForm);
+  char *cur = (vol != 0xffff || findVolume()) ? readFile(BASE "/settings", NULL) : NULL;
+  UInt16 i;
+  for (i = 0; i < 5; i++) CtlSetValue(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, whatId[i])), whatOn(cur, whatKey[i]));
+  if (FrmDoDialog(frm) == WhatOK && (vol != 0xffff || findVolume())) {
+    char out[128], line[24];
+    out[0] = 0;
+    for (i = 0; i < 5; i++) {
+      StrPrintF(line, "%s=%d\n", whatKey[i], CtlGetValue(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, whatId[i]))) ? 1 : 0);
+      StrCat(out, line);
+    }
+    writeFile(BASE "/settings", out, StrLen(out));
+  }
+  if (cur) MemPtrFree(cur);
+  FrmDeleteForm(frm);
+}
+
 // ---------------------------------------------------------------- app
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
@@ -1911,6 +1944,7 @@ static Boolean MainHandler(EventType *e) {
     case ctlSelectEvent:
       if (e->data.ctlSelect.controlID == SyncButton) { syncNow(); return true; }
       if (e->data.ctlSelect.controlID == SetupButton) { FrmGotoForm(SetupForm); return true; }
+      if (e->data.ctlSelect.controlID == WhatButton) { whatToSync(); FrmDrawForm(FrmGetActiveForm()); show(statusLine, NULL); return true; }
       if (e->data.ctlSelect.controlID == DoneButton) {
         EventType q;
         MemSet(&q, sizeof(q), 0);
@@ -1923,6 +1957,7 @@ static Boolean MainHandler(EventType *e) {
       break;
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
+      if (e->data.menu.itemID == whatCmd) { whatToSync(); FrmDrawForm(FrmGetActiveForm()); show(statusLine, NULL); }
       return true;
     default: break;
   }
