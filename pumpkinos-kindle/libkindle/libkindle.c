@@ -272,13 +272,19 @@ static void flush(kfb_t *f) {
   // dark mode ghosts more on e-ink: flash more often. Fast mode (animation): black and white A2, never flash.
   // A2 for animation. DU (fast, black and white) only for small updates while the pen is down, such as
   // Graffiti ink and pressed keys: a whole new screen drawn in DU leaves gray ghosts of the old one.
+  // Against ghosting: a big change (a new screen, a page of a list, another app: over 40 % of the panel) is
+  // drawn with a flash, the way the Kindle turns pages; everything else in GC16 (any gray to any gray, the
+  // mode that leaves least behind) rather than AUTO, which picks fast black-and-white modes when it can.
+  long area = (long)(f->dx1 - f->dx0) * (f->dy1 - f->dy0);
+  int big = !f->fast && !f->down && area > (long)f->sw * f->sh * 4 / 10;
   f->cfg.wfm_mode = f->fast ? WFM_A2 :
-    (f->down && (long)(f->dx1 - f->dx0) * (f->dy1 - f->dy0) < (long)f->sw * f->sh / 12) ? WFM_DU : WFM_AUTO;
+    (f->down && area < (long)f->sw * f->sh / 12) ? WFM_DU : WFM_GC16;
   if (f->cfg.wfm_mode == WFM_DU) {
     if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
     else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
   }   // A2 for animation, DU while the pen is down (Graffiti ink, taps)
-  f->cfg.is_flashing = !f->fast && (f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0);
+  f->cfg.is_flashing = !f->fast && (f->first || big || (++f->nrefresh % (f->dark ? 8 : 20)) == 0);
+  if (big) f->nrefresh = 0;
   if (f->fast) f->nframes++;
   if (f->first) {
     // first frame: full-screen flash so nothing from the previous app is left

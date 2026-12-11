@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.16.1
+- Less ghosting: a big change (new screen, list page, other app: over 40 % of the panel) is drawn with a flash, as the Kindle does on page turns; other updates use GC16 instead of AUTO; the regular cleaning flash comes every 20 updates (8 in dark mode) instead of 30 (10). DU stays for ink and pressed keys.
 - Nextcloud: **What to sync** (button and menu) turns Calendar, Contacts, Notes, Deck and Files on or off; ncsync.sh follows `PALM/Nextcloud/settings`. The Done button made way for it (the dock's Home does the same).
 - Note Pad sketches (and the expense CSV) reach Nextcloud Files on their own within about 30 seconds, without waiting for a sync.
 - Faster drawing: solid lines and rectangles (erasing, filled areas, frames) are written straight into the screen bitmap with one dirty region per line, instead of a full pixel routine and a dirty region for every pixel. In the simulator a Home page turn took about 60 % fewer instructions.
