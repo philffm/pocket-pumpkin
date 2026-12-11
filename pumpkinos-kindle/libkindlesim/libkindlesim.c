@@ -32,7 +32,9 @@ typedef struct {
   int x, y, down, pending_down, moved, touch_changed;
   int dirty, dx0, dy0, dx1, dy1, nrefresh, first;
   int barh, bar_y, ppx, ppy, press_px, press_in_bar, pend_key, pressed_btn;
-  int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up
+  int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up, 'P' power key
+  int kfd;              // input device with the power key
+  int locked;           // lock screen shown
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   FBInkConfig cfg;
 } kfb_t;
@@ -126,6 +128,31 @@ static int open_touch(kfb_t *f) {
 
 #endif
 static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1);
+
+// The power button is a key on one of the input devices. Read it directly: powerd sends no sleep events while
+// the Kindle UI is paused.
+static int open_power_key(void) {
+#ifdef KINDLE_SIM
+  return -1;
+#else
+  unsigned long bits[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))];
+  char dev[32];
+  int i, fd;
+  for (i = 0; i < 10; i++) {
+    snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
+    if ((fd = open(dev, O_RDONLY | O_NONBLOCK)) == -1) continue;
+    xmemset(bits, 0, sizeof(bits));
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) >= 0 &&
+        (bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) {
+      debug(DEBUG_INFO, "KINDLE", "power key on %s", dev);
+      return fd;
+    }
+    close(fd);
+  }
+  debug(DEBUG_ERROR, "KINDLE", "no input device with a power key");
+  return -1;
+#endif
+}
 static int open_touch(kfb_t *f);
 
 static window_t *window_create(int encoding, int *width, int *height, int xfactor, int yfactor, int rotate, int fullscreen, int software, char *driver, void *data) {
@@ -144,6 +171,7 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   f->ox = (f->sw - (f->lw * s) / 1024) / 2;
   f->oy = (f->bar_y - (f->lh * s) / 1024) / 2;
   f->tfd = open_touch(f);
+  f->kfd = open_power_key();
   f->first = 1;
   debug(DEBUG_INFO, "KINDLE", "screen %dx%d bpp %d stride %d, logical %dx%d scale %d/1024 at %d,%d",
     f->sw, f->sh, f->bpp, f->stride, f->lw, f->lh, f->scale, f->ox, f->oy);
@@ -417,14 +445,27 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     f->flash_at = 0;
   }
 
-  if (f->pfd >= 0 && !f->pend_key && read(f->pfd, &c, 1) == 1 && (c == 'L' || c == 'U')) {
-    // power button: the Palm side shows or leaves the lock screen on hard key 7 (see SysHandleEvent)
-    debug(DEBUG_INFO, "KINDLE", "power event %c", c);
-    f->flash_at = now_ms() + 900;
-    *arg1 = WINDOW_KEY_F7;
-    *arg2 = 0;
-    f->pend_key = WINDOW_KEY_F7;
-    return WINDOW_KEYDOWN;
+  // power: 'P' (power key) toggles; 'L' / 'U' (powerd going to sleep / waking) set the state. The Palm side
+  // shows the lock screen on hard key 7 and leaves it on hard key 8 (SysHandleEvent, apps/Lock).
+  c = 0;
+  if (!f->pend_key && f->kfd >= 0) {
+    struct input_event ie;
+    while (read(f->kfd, &ie, sizeof(ie)) == sizeof(ie)) {
+      if (ie.type == EV_KEY && ie.code == KEY_POWER && ie.value == 1) c = 'P';
+    }
+  }
+  if (!c && !f->pend_key && f->pfd >= 0 && read(f->pfd, &c, 1) != 1) c = 0;
+  if (c == 'P' || c == 'L' || c == 'U') {
+    int lock = c == 'P' ? !f->locked : c == 'L';
+    debug(DEBUG_INFO, "KINDLE", "power event %c: %s", c, lock ? "lock" : "unlock");
+    if (lock != f->locked) {
+      f->locked = lock;
+      f->flash_at = now_ms() + 900;
+      *arg1 = lock ? WINDOW_KEY_F7 : WINDOW_KEY_F8;
+      *arg2 = 0;
+      f->pend_key = *arg1;
+      return WINDOW_KEYDOWN;
+    }
   }
 
   if (f->pend_key) {   // key up after a bar button press

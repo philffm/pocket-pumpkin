@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.2
+- Lock screen: the power key is read directly from its input device (powerd sends no sleep events while the Kindle UI is paused). Lock and unlock are separate keys, so a key press and a powerd event can't undo each other.
+
 ## 0.8.1
 - Address Book Look Up keeps the letters you type: sorting and searching now use the same Palm OS collation.
 - Umlauts and accents from Nextcloud are shown correctly (UTF-8 ↔ Windows-1252); contacts with emoji are read-only on the Kindle.

@@ -1,5 +1,5 @@
 // Lock: the sleep screen of PumpkinOS on Kindle. Shown when the power button puts the Kindle to sleep
-// (run.sh -> libkindle -> hard key 7 -> SysHandleEvent), left on the next press. E-ink keeps the picture
+// (libkindle -> hard key 7 -> SysHandleEvent), left on the next press (hard key 8). E-ink keeps the picture
 // without power: time, date, the next Date Book events and the Nextcloud sync status.
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -205,7 +205,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     EvtGetEvent(&e, 60 * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
-      if (e.data.keyDown.chr == vchrHard7) break;   // woken up
+      if (e.data.keyDown.chr == vchrHard8) break;   // woken up (power key again)
       continue;                                     // every other key is ignored while locked
     }
     if (e.eType == nilEvent) { draw(); continue; }   // keep the clock right until the Kindle sleeps

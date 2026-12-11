@@ -239,7 +239,7 @@ index 25521e1..c4ebfdd 100644
  
  Char *StrToLower(Char *dst, const Char *src) {
 diff --git a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
-index 7b42c73..94c8dbc 100644
+index 7b42c73..b83130e 100644
 --- a/src/libpumpkin/SystemMgr.c
 +++ b/src/libpumpkin/SystemMgr.c
 @@ -106,6 +106,59 @@ Err SysLaunchConsole(void) {
@@ -277,7 +277,7 @@ index 7b42c73..94c8dbc 100644
 +}
 +
 +// kindle-palmos: hard key 7 comes from the Kindle's power button (libkindle). It runs the Lock app nested in
-+// the current app; Lock returns on the next press, and the app underneath redraws.
++// the current app; Lock returns on hard key 8 (the next press), and the app underneath redraws.
 +static void lockScreen(void) {
 +  DmSearchStateType state;
 +  UInt16 cardNo;
@@ -302,7 +302,7 @@ index 7b42c73..94c8dbc 100644
  Boolean SysHandleEvent(EventPtr eventP) {
    EventType appStop;
    Boolean handled = false;
-@@ -114,7 +167,13 @@ Boolean SysHandleEvent(EventPtr eventP) {
+@@ -114,7 +167,15 @@ Boolean SysHandleEvent(EventPtr eventP) {
  
    switch (eventP->eType) {
      case keyDownEvent:
@@ -310,6 +310,8 @@ index 7b42c73..94c8dbc 100644
 +      if (eventP->data.keyDown.chr == vchrHard7 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
 +        lockScreen();
 +        handled = true;
++      } else if (eventP->data.keyDown.chr == vchrHard8 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        handled = true;   // unlock key outside the lock screen: nothing to do
 +      } else if (eventP->data.keyDown.chr >= vchrHard1 && eventP->data.keyDown.chr <= vchrHard4 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
 +        hardButton(eventP->data.keyDown.chr - vchrHard1);
 +        handled = true;
@@ -317,7 +319,7 @@ index 7b42c73..94c8dbc 100644
          debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
          MemSet(&appStop, sizeof(EventType), 0);
          appStop.eType = appStopEvent;
-@@ -144,7 +203,14 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
+@@ -144,7 +205,14 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
      if (pumpkin_get_mode() != 0) {
        debug(DEBUG_INFO, PALMOS_MODULE, "SysUIAppSwitch calling \"%s\" cmd %d", name, cmd);
        flags = sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp;
@@ -1607,7 +1609,7 @@ index 0000000..bba4829
 +238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..1094ce0 100644
+index 628a76a..23fbc6c 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
 @@ -1189,6 +1189,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
@@ -1623,7 +1625,7 @@ index 628a76a..1094ce0 100644
          case WINDOW_KEYDOWN:
            pumpkin_set_key(arg1);
 -          if (pumpkin_module.dia) {
-+          if (pumpkin_module.dia && arg1 != WINDOW_KEY_F7) {   // F7 = Kindle power button (lock screen)
++          if (pumpkin_module.dia && arg1 != WINDOW_KEY_F7 && arg1 != WINDOW_KEY_F8) {   // F7/F8 = lock / unlock (Kindle power button)
              ev = 0;
            } else {
              *key = arg1;
