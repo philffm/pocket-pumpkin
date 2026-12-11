@@ -438,6 +438,10 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     debug(DEBUG_INFO, "KINDLE", "power event %c: %s", c, lock ? "lock" : "unlock");
     if (lock != f->locked) {
       f->locked = lock;
+      // The power key also starts powerd's own sleep, which switches the touchscreen off; with the Kindle UI
+      // paused nothing switches it back on. On unlock, wake powerd and turn touch on again.
+      if (!lock && system("(lipc-set-prop com.lab126.powerd wakeUp 1; lipc-set-prop com.lab126.deviced enable_touch 1) >/dev/null 2>&1 &") != 0)
+        debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
       f->flash_at = now_ms() + 1200;
       *arg1 = lock ? WINDOW_KEY_F7 : WINDOW_KEY_F8;
       *arg2 = 0;

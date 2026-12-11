@@ -2,6 +2,7 @@
 
 ## 0.9: Dark mode
 - Optimized build (`-O2`, no trap logging): everything was compiled unoptimized with debug tracing before.
+- Touch stayed off after the lock screen: the power key also starts the Kindle's own sleep, which switches the touchscreen off. Unlocking (and every start) now wakes powerd and switches touch on again.
 - libkindle waited microseconds instead of milliseconds for input: a busy loop that, once optimized, starved the app thread (touch stopped working). Idle CPU use drops a lot.
 - Nextcloud: progress really shows on the e-ink screen during long imports (the sync looked frozen); Address Book is re-sorted once after the update, not on every sync.
 - Time zone and country in Preferences follow the Kindle (it showed the USA default although the clock was right).

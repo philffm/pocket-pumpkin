@@ -34,6 +34,9 @@ if [ -e ./deepsleep ]; then
 else
   lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
 fi
+# the touchscreen may still be off from an earlier power-key sleep (see libkindle: unlock turns it on again)
+lipc-set-prop com.lab126.powerd wakeUp 1 2>/dev/null
+lipc-set-prop com.lab126.deviced enable_touch 1 2>/dev/null
 KO=$(pgrep -f reader.lua)
 killall -STOP cvm awesome 2>/dev/null
 [ -n "$KO" ] && kill -STOP $KO

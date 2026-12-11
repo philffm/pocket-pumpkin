@@ -41,7 +41,8 @@ Changes to stock PumpkinOS:
 2. `run.sh` also forwards powerd's `goingToScreenSaver` / `outOfScreenSaver` through the FIFO `/tmp/pumpkin_power` as `L` / `U`, in case they come. Each event is logged to `power.log`.
 3. libkindle keeps the locked state. A key press toggles it, and `L`/`U` set it, so duplicates do nothing. Locking sends hard key 7 and unlocking hard key 8, and each schedules one full-screen flash once nothing has been drawn for 0.6 s, so the flash shows the finished screen without ghosting.
 4. `SysHandleEvent` runs `apps/Lock` (creator `Klck`, hidden from Home) nested in the current app on hard key 7. Hard key 8 outside the lock screen does nothing.
-5. Lock closes Graffiti and draws the screen, then redraws the clock every minute while the Kindle stays awake. On hard key 8 it returns, Graffiti comes back, and the app underneath gets a redraw.
+5. The power key also starts powerd's own sleep, which switches the touchscreen off, and with the Kindle UI paused nothing would switch it on again. So on unlock libkindle runs `lipc-set-prop com.lab126.powerd wakeUp 1` and `lipc-set-prop com.lab126.deviced enable_touch 1`; `run.sh` does the same at start.
+6. Lock closes Graffiti and draws the screen, then redraws the clock every minute while the Kindle stays awake. On hard key 8 it returns, Graffiti comes back, and the app underneath gets a redraw.
 
 PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 and F8 are exempted from that.
 
