@@ -50,10 +50,13 @@ First build the host tools natively (pilrc, prcbuild). Then:
 
 ```sh
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
+  OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
     MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock" \
   EXTRA_MODULES="libkindle linux"
 ```
+
+`OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG=` makes an optimized build. Without them, PumpkinOS builds with `-g` (no optimization) and logs every Palm OS trap, which is much slower. `TYPE=release` would also do that, but it defines `MUTE_DEBUG`, which removes all logging, including errors and the power events in `pumpkin.log`. After changing these flags, delete the modules' `.o` files first.
 
 Run it twice: the parallel link steps race the first time. To rebuild one module, use `make -C src/<module>` with the same variables. The Makefiles don't track header changes, so `touch` the `.c` files after changing a header.
 
