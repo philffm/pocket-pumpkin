@@ -6,6 +6,7 @@
 #include "resource.h"
 #include "sections.h"
 #include "DateDB.h"
+#include "pin.h"
 
 #define MAXNEXT 5
 
@@ -114,6 +115,55 @@ static void syncStatus(char *out, UInt16 max) {
   }
 }
 
+// ------------------------------------------------------------------ PIN entry (when a PIN is set in Home)
+static Boolean entering;      // the keypad is shown
+static Pad pad;
+static UInt16 wrong;
+static UInt32 waitUntil, lastTouch;
+static char padMsg[48];
+
+static void drawPad(void) {
+  RectangleType r;
+  Coord w, h;
+  DateTimeType now;
+  char t[24];
+  WinGetDisplayExtent(&w, &h);
+  RctSetRectangle(&r, 0, 0, w, h);
+  WinSetBounds(FrmGetWindowHandle(FrmGetActiveForm()), &r);
+  WinEraseRectangle(&r, 0);
+  TimSecondsToDateTime(TimGetSeconds(), &now);
+  TimeToAscii(now.hour, now.minute, PrefGetPreference(prefTimeFormat), t);
+  FntSetFont(boldFont);
+  WinDrawChars(t, StrLen(t), (w - FntCharsWidth(t, StrLen(t))) / 2, 1);
+  pad.x = (w - padWidth()) / 2;
+  pad.y = 14;
+  if (waitUntil > TimGetSeconds()) StrPrintF(padMsg, "Too many tries. Wait %lu s.", waitUntil - TimGetSeconds());
+  padDraw(&pad, "Enter PIN", padMsg);
+}
+
+static Boolean padInput(Coord x, Coord y) {   // true when the right PIN was entered
+  UInt16 t;
+  lastTouch = TimGetSeconds();
+  if (waitUntil > TimGetSeconds()) { drawPad(); return false; }
+  t = padTap(&pad, x, y);
+  padMsg[0] = 0;
+  if (t == 2) {
+    if (pinCheck(pad.entered)) return true;
+    wrong++;
+    StrCopy(padMsg, "Wrong PIN");
+    if (wrong % 5 == 0) waitUntil = TimGetSeconds() + 30;
+    pad.entered[0] = 0;
+  }
+  if (t) padDraw(&pad, "Enter PIN", padMsg);   // only the keypad: no full-screen redraw per tap
+  return false;
+}
+
+static void swallowPenUp(void) {   // the tap that unlocked must not reach the app underneath
+  EventType e;
+  UInt32 until = TimGetTicks() + SysTicksPerSecond();
+  do { EvtGetEvent(&e, 10); } while (e.eType != penUpEvent && TimGetTicks() < until);
+}
+
 // ------------------------------------------------------------------ drawing (double-density coordinates)
 static void center(const char *s, FontID font, Coord w, Coord y) {
   FntSetFont(font);
@@ -204,15 +254,15 @@ static void draw(void) {
   }
   FntSetFont(stdFont);
   if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - 14);
-  center("Locked. Press the power button to unlock.", stdFont, w, h - FntLineHeight() - 8);
+  center(pinIsSet() ? "Locked. Press the power button, then enter your PIN." : "Locked. Press the power button to unlock.", stdFont, w, h - FntLineHeight() - 8);
   WinSetCoordinateSystem(prev);
 }
 
 // ------------------------------------------------------------------ app
 static Boolean handler(EventType *e) {
   switch (e->eType) {
-    case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); draw(); return true;
-    case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
+    case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); if (entering) drawPad(); else draw(); return true;
+    case frmUpdateEvent: case winDisplayChangedEvent: if (entering) drawPad(); else draw(); return true;
     default: return false;
   }
 }
@@ -221,18 +271,39 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   UInt16 err;
   UInt16 area;
-  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (cmd != sysAppLaunchCmdNormalLaunch && cmd != sysAppLaunchCmdCustomBase) return 0;
+  // custom launch: Home at the start of Palm OS, when a PIN is set: ask for it at once
+  entering = cmd == sysAppLaunchCmdCustomBase && pinIsSet();
+  MemSet(&pad, sizeof(pad), 0);
+  padMsg[0] = 0;
+  lastTouch = TimGetSeconds();
   area = PINGetInputAreaState();
   FrmGotoForm(LockForm);
   for (;;) {
-    EvtGetEvent(&e, 60 * SysTicksPerSecond());
+    EvtGetEvent(&e, (entering ? 5 : 60) * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
-      if (e.data.keyDown.chr == vchrHard8) break;   // woken up (power key again)
+      if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again)
+        if (!pinIsSet()) break;
+        entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
+        drawPad();
+      } else if (e.data.keyDown.chr == vchrHard7 && entering) {   // back to sleep before the PIN
+        entering = false; pad.entered[0] = 0;
+        draw();
+      }
       continue;                                     // every other key is ignored while locked
     }
-    if (e.eType == nilEvent) { draw(); continue; }   // keep the clock right until the Kindle sleeps
-    if (e.eType == penDownEvent || e.eType == penUpEvent || e.eType == penMoveEvent) continue;
+    if (e.eType == nilEvent) {                      // keep the clock right until the Kindle sleeps
+      if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN: back to the clock
+      if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); } else draw();
+      continue;
+    }
+    if (e.eType == penDownEvent) {
+      if (!entering && pinIsSet()) { entering = true; lastTouch = TimGetSeconds(); drawPad(); continue; }
+      if (entering && padInput(e.screenX, e.screenY)) { swallowPenUp(); break; }   // right PIN: unlocked
+      continue;
+    }
+    if (e.eType == penUpEvent || e.eType == penMoveEvent) continue;
     if (SysHandleEvent(&e)) continue;
     if (MenuHandleEvent(NULL, &e, &err)) continue;
     if (e.eType == frmLoadEvent) {

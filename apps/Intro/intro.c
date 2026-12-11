@@ -3,15 +3,15 @@
 // 5 to 30 frames a second with wipes, slow pans, a VHS-style "PLAY" line and subtitles drawn in Palm fonts.
 // While it plays, /PALM/fast asks the Kindle driver (libkindle) for the fast black-and-white A2 waveform; the
 // driver writes the screen updates it managed per second to /PALM/fps_now, shown top right.
-// Tap the top line to change the frame rate (5, 10, 15, 30), elsewhere to skip a shot; at the end, tap to
+// Tap the top line to change the frame rate (3, the default, then 5, 10, 15), elsewhere to skip a shot; at the end, tap to
 // play again. Home leaves.
 #include <PalmOS.h>
 #include "resource.h"
 #include <VFSMgr.h>
 #include "intro_data.h"
 
-static UInt16 FPS = 15;
-static const UInt16 rates[] = { 5, 10, 15, 30 };
+static UInt16 FPS = 3;   // what the 2022 Kindle manages in A2 mode
+static const UInt16 rates[] = { 3, 5, 10, 15 };
 #define UNIT 5   // shot lengths are in fifths of a second
 enum { I_RESI, I_PHIL, I_SMILE, I_BENCH, I_HOME, I_AB, I_DATE, I_DECK, I_MEMO, I_FOUR, I_LOCK, NONE = 255 };
 #define WIPE 1

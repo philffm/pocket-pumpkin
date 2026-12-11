@@ -21,7 +21,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
 - **Claude**: your Claude sessions at a glance: what runs and what needs you, how much of your plan is used, and a session's recent steps with permission requests to allow or deny. It reads a text file you feed it ([docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)); without one it shows demo data.
-- **Intro**: a 30-second silent film about this project, made for e-ink: dithered stills and real screens with subtitles, at 5 to 30 frames a second.
+- **Intro**: a 30-second silent film about this project, made for e-ink: dithered stills and real screens with subtitles, at 3 frames a second by default.
 - **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events, the battery level and the sync status. E-ink keeps the picture without power.
 
 | Dock | Lock screen | Nextcloud setup |
@@ -57,6 +57,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 
 - **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard.
 - **Hide Graffiti**: tap the chevron at the right of the dock.
+- **PIN lock**: Home menu ▸ **PIN lock...** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same menu changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
 - **Lock**: press the power button. Press it again to wake; you're back in the app you were using. The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
 - **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
@@ -64,7 +65,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Dark mode**: Home menu ▸ **Dark mode on/off**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](docs/dark-mode.png)
-- **Intro**: tap the top line to change the frame rate (5, 10, 15, 30). Next to it, in brackets, is how many screen updates the Kindle really managed per second. While the film plays, the screen uses the fast black-and-white A2 mode; tap elsewhere to skip a shot.
+- **Intro**: plays at 3 frames a second, about what the 2022 Kindle's display manages. Tap the top line for 5, 10 or 15. Next to it, in brackets, is how many screen updates the Kindle really managed per second. While the film plays, the screen uses the fast black-and-white A2 mode; tap elsewhere to skip a shot.
 - **Clock and time zone**: they follow the Kindle. Palm's time zone and country (Preferences ▸ Date & Time, Formats) are taken from the Kindle's zone at every start; when the country changes, its date and time formats come with it. If something is off, put a zone name such as `Europe/Madrid` in `/mnt/us/pumpkin/tz`; `pumpkin/tz.log` shows what was detected.
 
 ### Nextcloud

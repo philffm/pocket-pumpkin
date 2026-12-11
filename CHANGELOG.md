@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11: PIN lock
+- PIN lock: set a PIN in Home (menu ▸ PIN lock...). Palm OS asks for it at start and after every wake-up, with a keypad on the lock screen; 5 wrong tries wait 30 seconds. Stored as salt and SHA-256 (20,000 rounds) in `PALM/Security/pin`.
+- Intro plays at 3 frames a second by default (the 2022 Kindle's display doesn't do more); 5, 10 and 15 are a tap away.
+
 ## 0.10.2: Synergy, Claude
 - Synergy: an office career simulator. Day planner with Energy, Coffee and Karma; meetings as turn-based fights; an inbox of absurd mails with three replies each; promotions on Fridays.
 - Claude app: Sessions, Usage and Activity views fed by a text file (docs/CLAUDE-APP.md), with Allow / Deny for permission requests. Demo data until a feed exists.

@@ -6,6 +6,7 @@ BEGIN
   BEGIN
     MENUITEM "Brightness..." brightCmd "B"
     MENUITEM "Dark mode on/off" darkCmd "D"
+    MENUITEM "PIN lock..." pinCmd "P"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -40,6 +41,30 @@ BEGIN
   BUTTON "+" ID LightPlus AT (PREVRIGHT+5 PREVTOP 22 12)
   BUTTON "Off" ID LightOff AT (PREVRIGHT+5 PREVTOP 28 12)
   BUTTON "Done" ID LightDone AT (PREVRIGHT+20 PREVTOP 38 12)
+END
+
+FORM ID PinForm AT (0 0 160 160)
+NOFRAME
+USABLE
+BEGIN
+  TITLE "PIN lock"
+  BUTTON "Cancel" ID PinCancel AT (1 147 38 12)
+END
+
+ALERT ID PinAlert
+CONFIRMATION
+BEGIN
+  TITLE "PIN lock"
+  MESSAGE "The PIN lock is on: Palm OS asks for the PIN when it starts and when the Kindle wakes up."
+  BUTTONS "Change PIN" "Turn off" "Cancel"
+END
+
+ALERT ID PinInfo
+INFORMATION
+BEGIN
+  TITLE "PIN lock"
+  MESSAGE "^1^2^3"
+  BUTTONS "OK"
 END
 
 ALERT ID ExitAlert

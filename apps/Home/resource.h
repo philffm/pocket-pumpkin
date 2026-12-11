@@ -14,3 +14,8 @@
 #define LightPlus  1102
 #define LightOff   1103
 #define LightDone  1104
+#define pinCmd     6
+#define PinForm    1300
+#define PinCancel  1301
+#define PinAlert   1002
+#define PinInfo    1003

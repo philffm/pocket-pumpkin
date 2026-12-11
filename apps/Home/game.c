@@ -4,6 +4,7 @@
 #include "resource.h"
 #include "common.h"
 #include <VFSMgr.h>
+#include "pin.h"
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -353,6 +354,76 @@ static Boolean LightHandler(EventType *e) {
   return false;
 }
 
+// ---- PIN lock: a keypad screen; the Lock app asks for the PIN at start and after sleep
+static Boolean askPin(const char *title, char *out) {
+  FormType *prev = FrmGetActiveForm(), *frm = FrmInitForm(PinForm);
+  RectangleType r;
+  EventType e;
+  Pad p;
+  Boolean ok = false, done = false;
+  MemSet(&p, sizeof(p), 0);
+  FrmSetActiveForm(frm);
+  G_FitForm();
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, PinCancel), 1, gH - 13);
+  RctSetRectangle(&r, 0, 0, gW, gH);
+  WinEraseRectangle(&r, 0);
+  FrmDrawForm(frm);
+  p.x = (gW - padWidth()) / 2;
+  p.y = 16;
+  padDraw(&p, title, "");
+  while (!done) {
+    EvtGetEvent(&e, evtWaitForever);
+    if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); break; }
+    if (e.eType == penDownEvent) {
+      UInt16 t = padTap(&p, e.screenX, e.screenY);
+      if (t == 2) { StrCopy(out, p.entered); ok = done = true; continue; }
+      if (t == 1) { padDraw(&p, title, ""); continue; }
+    }
+    if (e.eType == ctlSelectEvent && e.data.ctlSelect.controlID == PinCancel) { done = true; continue; }
+    if (e.eType == keyDownEvent) continue;   // dock keys don't leave the PIN screen
+    if (SysHandleEvent(&e)) continue;
+    FrmHandleEvent(frm, &e);
+  }
+  FrmEraseForm(frm);
+  FrmDeleteForm(frm);
+  FrmSetActiveForm(prev);
+  return ok;
+}
+
+static void newPin(void) {
+  char a[PIN_MAX + 1], b[PIN_MAX + 1];
+  if (!askPin("New PIN", a)) return;
+  if (!askPin("Repeat the new PIN", b)) return;
+  if (StrCompare(a, b)) { FrmCustomAlert(PinInfo, "The two PINs were different. Nothing changed.", "", ""); return; }
+  if (pinSave(a)) FrmCustomAlert(PinInfo, "PIN lock is on. Palm OS asks for it when it starts and when the Kindle wakes up.", "", "");
+  else FrmCustomAlert(PinInfo, "Could not save the PIN.", "", "");
+}
+
+static void pinMenu(void) {
+  char cur[PIN_MAX + 1];
+  UInt16 c;
+  if (!pinIsSet()) { newPin(); return; }
+  c = FrmAlert(PinAlert);
+  if (c == 2) return;
+  if (!askPin("Current PIN", cur)) return;
+  if (!pinCheck(cur)) { FrmCustomAlert(PinInfo, "Wrong PIN.", "", ""); return; }
+  if (c == 0) newPin();
+  else { pinRemove(); FrmCustomAlert(PinInfo, "PIN lock is off.", "", ""); }
+}
+
+// at the first start of Home after Palm OS starts: the Lock app asks for the PIN
+static void pinAtStart(void) {
+  UInt32 v;
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id = 0;
+  if (FtrGet(CREATOR, 7, &v) == errNone) return;
+  FtrSet(CREATOR, 7, 1);
+  if (!pinIsSet()) return;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Klck', true, &card, &id) == errNone && id)
+    SysUIAppSwitch(0, id, sysAppLaunchCmdCustomBase, NULL);   // Lock: ask for the PIN at once
+}
+
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent:
@@ -382,6 +453,7 @@ static Boolean MainHandler(EventType *e) {
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
       if (e->data.menu.itemID == brightCmd) FrmPopupForm(LightForm);
+      if (e->data.menu.itemID == pinCmd) { pinMenu(); draw(); }
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;
@@ -425,6 +497,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   Err err;
   if (cmd == sysAppLaunchCmdNormalLaunch) {
     loadPrefs();
+    pinAtStart();
     FrmGotoForm(MainForm);
     do {
       EvtGetEvent(&e, SysTicksPerSecond() * 20);   // wake up to keep the clock in the title current
