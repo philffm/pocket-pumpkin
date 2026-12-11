@@ -65,7 +65,7 @@ Home ignores the Home key while it's already in front, so a tap there can't quit
 - **Keys:**
   - virtual keys 0x101–0x1FF pass through with `commandKeyMask`
   - in mode 1 with the DIA, characters typed with Graffiti or the on-screen keyboard (`MSG_KEY`) become key presses (text input)
-- **Clock:** time zone from the system (`sys_gmtoff`), so the Palm clock follows the Kindle.
+- **Clock and time zone:** time from the system (`sys_gmtoff`), so the Palm clock follows the Kindle. At every start the time zone preferences follow too: offset and daylight saving from the system time, the country from `$PALM_COUNTRY`, which `run.sh` derives from the Kindle's zone name (`/etc/localtime`, `pumpkin/tz` or `$TZ`). When that country differs from the saved one, its formats are applied as Preferences ▸ Formats would.
 - **Dock:** strip artwork, tap areas, chevron, hard buttons, lock key.
 - **Text collation:** `StrCompare`, `TxtCompare` and their caseless forms compare like Palm OS 4 for Windows-1252: case and accents are ignored first, and the exact bytes break ties. Before, sorting was byte order while Look Up searched caselessly, so Look Up dropped valid letters. The old code also read past the end of equal strings.
 - **Tables:** custom-drawn cells are cleared before drawing, so scrolled lists leave no remains of longer names.

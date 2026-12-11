@@ -6,6 +6,26 @@ cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
 # Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
 [ -s ./tz ] && export TZ="$(cat ./tz)"
+# Country for Palm's time zone and formats, from the Kindle's zone name (Europe/Madrid -> ES); logged to tz.log
+zone=$(cat ./tz 2>/dev/null)
+[ -z "$zone" ] && zone=$(readlink /etc/localtime 2>/dev/null | sed 's#.*zoneinfo/##')
+[ -z "$zone" ] && zone=$(cat /var/local/system/tz /etc/timezone 2>/dev/null | head -1)
+[ -z "$zone" ] && zone="$TZ"
+case "$zone" in
+  Europe/Madrid|Atlantic/Canary|Africa/Ceuta) cc=ES ;;   Europe/Berlin|Europe/Busingen) cc=DE ;;
+  Europe/Paris) cc=FR ;;   Europe/London) cc=GB ;;   Europe/Dublin) cc=IE ;;   Europe/Rome) cc=IT ;;
+  Europe/Amsterdam) cc=NL ;;   Europe/Brussels) cc=BE ;;   Europe/Luxembourg) cc=LU ;;   Europe/Zurich) cc=CH ;;
+  Europe/Vienna) cc=AT ;;   Europe/Lisbon|Atlantic/Madeira|Atlantic/Azores) cc=PT ;;   Europe/Stockholm) cc=SE ;;
+  Europe/Oslo) cc=NO ;;   Europe/Copenhagen) cc=DK ;;   Europe/Helsinki) cc=FI ;;   Europe/Warsaw) cc=PL ;;
+  Europe/Prague) cc=CZ ;;   Europe/Athens) cc=GR ;;   Europe/Budapest) cc=HU ;;   Europe/Istanbul) cc=TR ;;
+  America/Toronto|America/Vancouver|America/Montreal|America/Edmonton|America/Winnipeg|America/Halifax) cc=CA ;;
+  America/Mexico_City|America/Cancun|America/Tijuana) cc=MX ;;   America/Sao_Paulo) cc=BR ;;   America/Argentina/*) cc=AR ;;
+  America/*|US/*) cc=US ;;   Asia/Tokyo) cc=JP ;;   Asia/Shanghai) cc=CN ;;   Asia/Hong_Kong) cc=HK ;;   Asia/Seoul) cc=KR ;;
+  Asia/Singapore) cc=SG ;;   Asia/Kolkata|Asia/Calcutta) cc=IN ;;   Australia/*) cc=AU ;;   Pacific/Auckland) cc=NZ ;;
+  *) cc= ;;
+esac
+[ -n "$cc" ] && export PALM_COUNTRY=$cc
+echo "$(date '+%F %T') zone '$zone' country '${cc:-unknown}' offset $(date +%z)" > tz.log
 # Palm OS reads the power button itself (lock screen, apps/Lock) and keeps the Kindle awake, so unlocking is
 # instant. With a file pumpkin/deepsleep the Kindle sleeps as usual instead: less battery, but a few seconds
 # before it answers again after waking.

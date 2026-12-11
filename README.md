@@ -48,7 +48,7 @@ While Palm OS runs, the Kindle's own UI and KOReader are paused, not closed.
 - **Dark mode**: Home menu ▸ **Dark mode on/off**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](docs/dark-mode.png)
-- **Clock**: it follows the Kindle's time. If the time zone is wrong, put a zone name such as `Europe/Berlin` in `/mnt/us/pumpkin/tz`.
+- **Clock and time zone**: they follow the Kindle. Palm's time zone and country (Preferences ▸ Date & Time, Formats) are taken from the Kindle's zone at every start; when the country changes, its date and time formats come with it. If something is off, put a zone name such as `Europe/Madrid` in `/mnt/us/pumpkin/tz`; `pumpkin/tz.log` shows what was detected.
 
 ### Nextcloud
 

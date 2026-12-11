@@ -89,10 +89,10 @@ index a17c720..e524d41 100644
  endif
  
 diff --git a/src/libpit/sys.c b/src/libpit/sys.c
-index 83bf468..8be0995 100644
+index 83bf468..bd6bc83 100644
 --- a/src/libpit/sys.c
 +++ b/src/libpit/sys.c
-@@ -2087,6 +2087,15 @@ static int my_clock_gettime(clockid_t clockid, struct timespec *tp) {
+@@ -2087,6 +2087,24 @@ static int my_clock_gettime(clockid_t clockid, struct timespec *tp) {
  #endif
  }
  
@@ -105,19 +105,29 @@ index 83bf468..8be0995 100644
 +  return 0;
 +}
 +
++int sys_isdst(void) {
++#if defined(LINUX)
++  time_t t = time(NULL);
++  struct tm tm;
++  if (localtime_r(&t, &tm)) return tm.tm_isdst > 0;
++#endif
++  return 0;
++}
++
  uint64_t sys_time(void) {
  #if defined(KERNEL) && defined(RPI)
    struct timespec t;
 diff --git a/src/libpit/sys.h b/src/libpit/sys.h
-index 192c469..2a830a3 100644
+index 192c469..3e272a3 100644
 --- a/src/libpit/sys.h
 +++ b/src/libpit/sys.h
-@@ -131,6 +131,9 @@ void sys_usleep(uint32_t us);
+@@ -131,6 +131,10 @@ void sys_usleep(uint32_t us);
  
  uint64_t sys_time(void);
  
 +// Kindle: the host's current UTC offset in seconds (system time zone, DST included)
 +int32_t sys_gmtoff(void);
++int sys_isdst(void);
 +
  uint64_t sys_timegm(sys_tm_t *tm);
  
@@ -205,6 +215,58 @@ index 9635ca3..7d7b167 100644
  	@$(STRIP) $(PROGRAM)
  
  emulation/systrap.o: emulation/systrap.c emulation/sc_case.c
+diff --git a/src/libpumpkin/Preferences.c b/src/libpumpkin/Preferences.c
+index 957bb4a..7db5be4 100644
+--- a/src/libpumpkin/Preferences.c
++++ b/src/libpumpkin/Preferences.c
+@@ -221,6 +221,38 @@ static void initPrefs(SystemPreferencesType *prefs) {
+   }
+ }
+ 
++// kindle-palmos: the time zone settings follow the host on every start (the clock already does, see
++// DateTime.c), so Preferences shows the right zone: offset and daylight saving from the system time,
++// country from $PALM_COUNTRY (two letters, set by run.sh from the Kindle's zone name).
++static void syncTimeZone(void) {
++  Int32 off = sys_gmtoff() / 60;
++  Int16 dst = sys_isdst() ? 60 : 0, n;
++  char *cc = sys_getenv("PALM_COUNTRY");
++  prefs.timeZone = (Int16)(off - dst);
++  prefs.daylightSavingAdjustment = dst;
++  if (cc && cc[0] && (n = mapCountry(cc)) != -1) {
++    prefs.timeZoneCountry = n;
++    if (prefs.country != n) {
++      // the Kindle moved to another country (or this is the first start with it): take that country's
++      // formats too, as picking it in Preferences > Formats does; later changes made there are kept
++      LmLocaleType loc;
++      UInt16 index;
++      loc.country = n;
++      loc.language = lmAnyLanguage;
++      prefs.country = n;
++      if (LmLocaleToIndex(&loc, &index) == errNone) {
++        LmGetLocaleSetting(index, lmChoiceDateFormat, &prefs.dateFormat, sizeof(prefs.dateFormat));
++        LmGetLocaleSetting(index, lmChoiceLongDateFormat, &prefs.longDateFormat, sizeof(prefs.longDateFormat));
++        LmGetLocaleSetting(index, lmChoiceTimeFormat, &prefs.timeFormat, sizeof(prefs.timeFormat));
++        LmGetLocaleSetting(index, lmChoiceNumberFormat, &prefs.numberFormat, sizeof(prefs.numberFormat));
++        LmGetLocaleSetting(index, lmChoiceWeekStartDay, &prefs.weekStartDay, sizeof(prefs.weekStartDay));
++        LmGetLocaleSetting(index, lmChoiceMeasurementSystem, &prefs.measurementSystem, sizeof(prefs.measurementSystem));
++      }
++    }
++  }
++  debug(DEBUG_INFO, PALMOS_MODULE, "time zone from host: %d min, daylight saving %d, country %s", prefs.timeZone, dst, cc ? cc : "-");
++}
++
+ int PrefInitModule(void) {
+   LmLocaleType systemLocale;
+   UInt16 size;
+@@ -244,6 +276,8 @@ int PrefInitModule(void) {
+     systemLocale.country = prefs.country;
+     OmSetSystemLocale(&systemLocale);
+   }
++  syncTimeZone();
++  pumpkin_set_preference(BOOT_CREATOR, PALMOS_PREFS_ID, &prefs, size, true);
+ 
+   if (DmFindDatabase(0, SAVED_PREFS) == 0) {
+     DmCreateDatabase(0, SAVED_PREFS, sysFileCSystem, sysFileTSavedPreferences, true);
 diff --git a/src/libpumpkin/StringMgr.c b/src/libpumpkin/StringMgr.c
 index 25521e1..c4ebfdd 100644
 --- a/src/libpumpkin/StringMgr.c
