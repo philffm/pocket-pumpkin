@@ -282,6 +282,17 @@ static void flush(kfb_t *f) {
   f->first = 0;
 }
 
+// The dock (bottom of the DIA strip) at the Kindle's own pixel size: where the scaled-up strip shows the
+// plain dock (the same 16-level picture dia.c draws), take the sharp pixel from dock_hi.h instead. Light bar,
+// pressed buttons and anything else drawn on top differ from the plain dock and stay as they are.
+#include "dock_img.h"
+#include "dock_hi.h"
+static inline int nib(const unsigned char *img, int i) { return (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4); }
+static inline uint8_t dockRef(int level) {   // the gray dia.c leaves in the texture for a dock level (drawn inverted)
+  int c = 255 - (level * 255) / 15;
+  return gray565((uint16_t)(((c >> 3) << 11) | ((c >> 2) << 5) | (c >> 3)));
+}
+
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
   int S, px0, px1, py0, py1, px, py, lx, ly, n;
@@ -314,8 +325,32 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
     uint16_t *src = &t->b16[(ty + ly - y) * t->width + tx];
     row = f->fbp + (size_t)py * f->stride;
+    int dockRow = -1, hy = -1;
+    if (t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8) {
+      int tr = ty + ly - y, top = t->height - DOCK_H;
+      if (tr >= top) {
+        dockRow = tr - top;
+        hy = py - f->oy - (((y - ty) + top) * S) / 1024;
+        if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
+      }
+    }
     for (px = 0; px < n; px++) {
       uint8_t g = gray565(src[lxmap[px]]);
+      if (dockRow >= 0) {
+        int tc = tx + lxmap[px], hx = px0 + px - f->ox - ((x - tx) * S) / 1024;
+        if (tc >= 0 && tc < DOCK_W && hx >= 0 && hx < DOCK_HI_W) {
+          int i = dockRow * DOCK_W + tc, hi = -1;
+          if (g == dockRef(nib(dock_shown, i))) hi = nib(dock_hi_shown, hy * DOCK_HI_W + hx);
+          else if (g == dockRef(nib(dock_hidden, i))) hi = nib(dock_hi_hidden, hy * DOCK_HI_W + hx);
+          if (hi >= 0) {
+            g = (uint8_t)(hi * 17);
+            if (f->dark) g = 255 - g;
+            if (f->inverted) g = 255 - g;
+            row[px0 + px] = g;
+            continue;
+          }
+        }
+      }
       if (t->invert) g = 255 - g;
       if (f->dark) g = 255 - g;
       if (f->inverted) g = 255 - g;

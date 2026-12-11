@@ -73,7 +73,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 ## Using it
 
 - **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard.
-- **Hide Graffiti**: tap the chevron at the right of the dock. Apps then use the whole height: lists and text get longer, and the buttons move down to the dock. It stays hidden when you switch apps.
+- **Graffiti**: the writing box stays closed and opens by itself when a text field takes the focus (a memo, an event, a contact), then closes again. Apps use the whole height meanwhile. Open or close it any time with the chevron at the right of the dock; if you close it while typing, it stays closed for that field.
 - **Encryption** (optional): Home menu ▸ **Encryption...** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **PIN lock**: Home menu ▸ **PIN lock...** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same menu changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
 - **Lock**: press the power button. Press it again to wake, then swipe the bar at the bottom of the lock screen up (with a PIN set, the keypad comes next); you're back in the app you were using. Swipe up from one of the round app buttons in the dock instead to unlock straight into that app.

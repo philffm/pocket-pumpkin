@@ -120,10 +120,15 @@ static void titleBar(const char *t) {
   char right[24];
   StrPrintF(right, "%s %d", kMon[month], year);
   kTitle(t, NULL);
-  kText(right, W - 46 - kTextW(right, boldFont), 9, boldFont, false);
-  kAdd(B_PREVM, "<", W - 70 - kTextW(right, boldFont), 2, 22, 26);
-  kAdd(B_NEXTM, ">", W - 40, 2, 32, 26);
-  kDrawButton(kFind(B_PREVM), boldFont); kDrawButton(kFind(B_NEXTM), boldFont);
+  kText(right, W - 46 - kTextW(right, boldFont), 8, boldFont, false);
+  kAdd(B_PREVM, "<", W - 46 - kTextW(right, boldFont) - 40, 0, 36, 30);
+  kAdd(B_NEXTM, ">", W - 40, 0, 36, 30);
+  {   // Palm-style arrows (as in Date Book), the tap areas are the buttons around them
+    Coord i, cx = kFind(B_PREVM)->r.topLeft.x + 18, cy = 15;
+    for (i = 0; i < 9; i++) WinDrawLine(cx - 5 + i, cy - i, cx - 5 + i, cy + i);
+    cx = kFind(B_NEXTM)->r.topLeft.x + 18;
+    for (i = 0; i < 9; i++) WinDrawLine(cx + 4 - i, cy - i, cx + 4 - i, cy + i);
+  }
 }
 
 static void drawMain(void) {
@@ -147,7 +152,7 @@ static void drawMain(void) {
   kText(s, 10, 58, largeBoldFont, false);
   s[0] = 0;
   for (k = 1; k < ppl.n; k++) if (bal[k]) { money(bal[k] > 0 ? bal[k] : -bal[k], m); StrPrintF(s, bal[k] > 0 ? "%s owes you \200%s" : "You owe %s \200%s", ppl.names[k], m); break; }
-  kText(s[0] ? s : (ppl.n > 1 ? "All settled" : "Just you: Menu > People"), 10, 92, stdFont, false);
+  kText(s[0] ? s : (ppl.n > 1 ? "All settled" : "People: see Menu"), 10, 92, stdFont, false);
   for (i = 0; i < NCAT; i++) order[i] = i;
   for (i = 1; i < NCAT; i++) for (k = i; k > 0 && tot[order[k]] > tot[order[k - 1]]; k--) { UInt16 t = order[k]; order[k] = order[k - 1]; order[k - 1] = t; }
   best = tot[order[0]] > 0 ? tot[order[0]] : 1;

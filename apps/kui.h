@@ -51,19 +51,24 @@ static KButton *kAdd(UInt16 id, const char *label, Coord x, Coord y, Coord w, Co
   RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false;
   return b;
 }
+// buttons drawn the way Palm draws its own (Done, Details...): a round frame in standard coordinates,
+// filled black when selected. Coordinates come in double units and are halved for the frame.
 static void kDrawButton(KButton *b, FontID f) {
-  Coord x = b->r.topLeft.x, y = b->r.topLeft.y, w = b->r.extent.x, h = b->r.extent.y;
+  RectangleType r, rs;
   Boolean dark = b->on || b->inv;
-  RectangleType r;
-  RctSetRectangle(&r, x, y, w, h);
+  UInt16 prev;
+  RctSetRectangle(&r, b->r.topLeft.x, b->r.topLeft.y, b->r.extent.x, b->r.extent.y);
   WinEraseRectangle(&r, 0);
-  if (dark) WinDrawRectangle(&r, 10);
-  else { RectangleType in; WinDrawRectangle(&r, 10); RctSetRectangle(&in, x + 3, y + 3, w - 6, h - 6); WinEraseRectangle(&in, 7); }
+  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  RctSetRectangle(&rs, r.topLeft.x / 2 + 1, r.topLeft.y / 2 + 1, r.extent.x / 2 - 2, r.extent.y / 2 - 2);
+  if (dark) WinDrawRectangle(&rs, 4);
+  WinDrawRectangleFrame(roundFrame, &rs);
+  WinSetCoordinateSystem(prev);
   {
     FontID old = FntSetFont(f);
     Coord tw = FntCharsWidth(b->label, StrLen(b->label)), th = FntCharHeight();
-    if (dark) WinDrawInvertedChars(b->label, StrLen(b->label), x + (w - tw) / 2, y + (h - th) / 2);
-    else WinDrawChars(b->label, StrLen(b->label), x + (w - tw) / 2, y + (h - th) / 2);
+    if (dark) WinDrawInvertedChars(b->label, StrLen(b->label), r.topLeft.x + (r.extent.x - tw) / 2, r.topLeft.y + (r.extent.y - th) / 2);
+    else WinDrawChars(b->label, StrLen(b->label), r.topLeft.x + (r.extent.x - tw) / 2, r.topLeft.y + (r.extent.y - th) / 2);
     FntSetFont(old);
   }
 }

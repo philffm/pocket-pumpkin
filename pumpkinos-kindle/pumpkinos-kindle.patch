@@ -177,10 +177,16 @@ index 9436cf1..14b6cc1 100644
    if (zone <= 0 || seconds >= zone) {
      seconds -= zone;
 diff --git a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
-index 190229e..282636f 100644
+index 190229e..9b9a724 100644
 --- a/src/libpumpkin/Event.c
 +++ b/src/libpumpkin/Event.c
-@@ -365,6 +365,8 @@ static int fillKeyEvent(Boolean down, int key, int mods, EventType *event) {
+@@ -1,4 +1,5 @@
+ #include <PalmOS.h>
++void FrmKindleAutoInput(void);
+ 
+ #include "sys.h"
+ #include "thread.h"
+@@ -365,6 +366,8 @@ static int fillKeyEvent(Boolean down, int key, int mods, EventType *event) {
        break;
      default:
        event->data.keyDown.chr = key;
@@ -189,7 +195,7 @@ index 190229e..282636f 100644
        break;
    }
  
-@@ -436,7 +438,13 @@ int EvtPumpEvents(Int32 timeoutUs) {
+@@ -436,7 +439,13 @@ int EvtPumpEvents(Int32 timeoutUs) {
      }
  
      if (ev == MSG_KEY) {
@@ -204,7 +210,7 @@ index 190229e..282636f 100644
      }
  
      if (ev == MSG_MOTION) {
-@@ -456,6 +464,7 @@ int EvtPumpEvents(Int32 timeoutUs) {
+@@ -456,6 +465,7 @@ int EvtPumpEvents(Int32 timeoutUs) {
      }
  
      if (ev) break;
@@ -212,6 +218,15 @@ index 190229e..282636f 100644
      if (forever) continue;
      t = sys_get_clock();
      dt = t - t0;
+@@ -723,6 +733,8 @@ void EvtGetEventUs(EventType *event, Int32 timeoutUs) {
+   MemSet(event, sizeof(EventType), 0);
+   EvtPumpEvents(0);
+ 
++  if (module->numEvents == 0) FrmKindleAutoInput();   // kindle-palmos: Graffiti only while a field has the focus
++
+   if (module->numEvents == 0) {
+     if (EvtPumpEvents(timeoutUs) == -1) {
+       debug(DEBUG_INFO, PALMOS_MODULE, "EvtGetEvent appStopEvent (event failed)");
 diff --git a/src/libpumpkin/ExgMgr.c b/src/libpumpkin/ExgMgr.c
 index 12c7fd8..f67fd36 100644
 --- a/src/libpumpkin/ExgMgr.c
@@ -428,10 +443,44 @@ index 12c7fd8..f67fd36 100644
       if (err) *err = errNone;
    }
 diff --git a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
-index 97df8fc..cc0d6b8 100644
+index 97df8fc..b2e01ed 100644
 --- a/src/libpumpkin/Form.c
 +++ b/src/libpumpkin/Form.c
-@@ -353,10 +353,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -115,6 +115,33 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
+   }
+ }
+ 
++// kindle-palmos: the Graffiti area is closed by default and opens by itself while an editable field has
++// the focus (typing a memo, an event, a contact), then closes again. Called by EvtGetEvent when the app
++// waits for input, so a focus that moves from one field to another doesn't make it blink. If the user
++// closes it with the chevron while a field has the focus, it stays closed for that field. Forms with
++// their own DIA policy (frmDIAPolicyCustom) are left alone.
++void FrmKindleAutoInput(void) {
++  static Boolean opened = true;   // we opened it (at start it counts as ours: closed once the first app is idle)
++  static FieldType *declined;     // the user closed it while this field had the focus
++  FieldType *f;
++  FormType *frm;
++  Boolean want;
++  int state;
++  if (pumpkin_get_mode() != 1 || !pumpkin_dia_enabled()) return;
++  f = FldGetActiveField();
++  frm = FrmGetActiveForm();
++  want = f && f->attr.editable && f->attr.usable && !(frm && frm->diaPolicy == frmDIAPolicyCustom);
++  state = pumpkin_dia_get_state();
++  if (opened && state == 0) { opened = false; declined = f; }   // closed by the user
++  if (f != declined) declined = NULL;
++  if (want && state == 0 && !opened && f != declined) {
++    if (PINSetInputAreaState(pinInputAreaOpen) == errNone) opened = true;
++  } else if (!want && opened) {
++    if (state == 1) PINSetInputAreaState(pinInputAreaClosed);
++    opened = false;
++  }
++}
++
+ static const char *FrmObjectTypeName(UInt16 type) {
+   return (type >= frmFieldObj && type <= frmScrollBarObj) ? frmObjType[type] : "unknown";
+ }
+@@ -353,10 +380,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
      }
  
      if (formP->diaPolicy == frmDIAPolicyStayOpen && eventP && eventP->eType == frmOpenEvent) {
@@ -446,7 +495,7 @@ index 97df8fc..cc0d6b8 100644
          PINSetInputTriggerState(pinInputTriggerDisabled);
        }
      }
-@@ -365,16 +367,94 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -365,16 +394,94 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
    return r;
  }
  
@@ -541,7 +590,7 @@ index 97df8fc..cc0d6b8 100644
    }
  
    return r;
-@@ -1316,6 +1396,7 @@ void FrmDrawForm(FormType *formP) {
+@@ -1316,6 +1423,7 @@ void FrmDrawForm(FormType *formP) {
  
    if (formP && formP->magic == FORM_MAGIC) {
      debug(DEBUG_TRACE, "Form", "FrmDrawForm %d", formP->formId);

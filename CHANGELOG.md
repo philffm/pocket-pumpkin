@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16: Graffiti when needed, a sharp dock
+- Graffiti is closed by default and opens by itself while an editable field has the focus, then closes again (the chevron still works; closing it while typing keeps it closed for that field). Apps with their own layout (frmDIAPolicyCustom) are left alone.
+- The dock is sharp: libkindle draws it from a version rendered at the Kindle's pixel size (dockgen/gen_hi.py, dock_hi.h) wherever the screen shows the plain dock; light bar and pressed buttons stay as before.
+- Calculator, Note Pad, Expense and Clock draw their buttons the way Palm draws its own (round frame, black when selected). Expense switches months with Palm-style arrows.
+
 ## 0.15: Beam as a QR code
 - Fix: the start screen's loading bar could stay and keep drawing over Home. bootui now writes its pid file before Palm OS starts (libkindle looks for it as soon as Palm OS opens the screen), and stops by itself once that file is gone.
 - Beam without infrared: Beam Address / Event / Item / Memo shows the record as a QR code in a dialog, for a phone camera. Contacts go as vCard, events as a calendar entry (SUMMARY, DTSTART, DTEND, DESCRIPTION), to dos and memos as text; text is converted to UTF-8.
