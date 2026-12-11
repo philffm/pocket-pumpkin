@@ -143,6 +143,7 @@ static void progress(const char *a, const char *b) {
   if (lastProgress && now - lastProgress < 2 * SysTicksPerSecond()) return;
   lastProgress = now;
   show(a, b);
+  SysTaskDelay(1);   // let PumpkinOS put the new status on the e-ink screen before the work goes on
 }
 
 static void loadStatus(void) {
@@ -1130,12 +1131,16 @@ static void pull(void) {
 
   if (apptDB) dropVanished(KIND_EVENT, apptDB);
   if (addrDB) dropVanished(KIND_CONTACT, addrDB);
-  if (addrDB) {   // keep Address Book in its sort order, which Look Up relies on
+  if (addrDB && !exists(BASE "/sorted-v2")) {
+    // once: records imported before the collation fix are out of order, which breaks Look Up. New records
+    // go in at their sorted place, so later syncs don't need this.
     AddrAppInfoPtr ai = AddrDBAppInfoGetPtr(addrDB);
     Boolean byCompany = ai ? ai->misc.sortByCompany : false;
     if (ai) MemPtrUnlock(ai);
-    progress("Sorting Address Book...", NULL);
+    lastProgress = 0;
+    progress("Sorting Address Book (once)...", NULL);
     AddrDBChangeSortOrder(addrDB, byCompany);
+    writeFile(BASE "/sorted-v2", "", 0);
   }
   if (seen) MemPtrFree(seen);
   seen = NULL;

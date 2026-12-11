@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9: Dark mode
+- Nextcloud: progress really shows on the e-ink screen during long imports (the sync looked frozen); Address Book is re-sorted once after the update, not on every sync.
 - Time zone and country in Preferences follow the Kindle (it showed the USA default although the clock was right).
 - Battery level in Home's title bar and on the lock screen, with a charging sign.
 - Waking from the lock screen is instant again: the Kindle stays awake while Palm OS runs (`pumpkin/deepsleep` lets it sleep).

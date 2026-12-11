@@ -77,7 +77,7 @@ Empty fields are skipped, because Address Book refuses empty strings.
 
 **Text encoding.** Palm text is Windows-1252, and Nextcloud uses UTF-8. The app converts in both directions, so umlauts and accents work. Characters Palm fonts don't have, such as emoji, are left out on the Kindle, and the item becomes read-only there so that an edit can't drop them in Nextcloud.
 
-**Sort order.** After each sync, Address Book is re-sorted with Palm OS collation (case and accents ignored first), which its Look Up field relies on.
+**Sort order.** Once after the update that fixed collation (marker `sorted-v2`), Address Book is re-sorted with Palm OS collation (case and accents ignored first), which its Look Up field relies on.
 
 ## Edits keep what Palm can't show
 
