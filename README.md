@@ -45,9 +45,9 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 |---|---|
 | ![inbox](docs/synergy-inbox.png) | ![Claude](docs/claude-usage.png) |
 
-| Calculator | Note Pad | Expense | Clock |
-|---|---|---|---|
-| ![Calculator](docs/calculator.png) | ![Note Pad](docs/notepad.png) | ![Expense](docs/expense.png) | ![Clock](docs/clock.png) |
+| Calculator | Note Pad | Expense | Clock | Beam |
+|---|---|---|---|---|
+| ![Calculator](docs/calculator.png) | ![Note Pad](docs/notepad.png) | ![Expense](docs/expense.png) | ![Clock](docs/clock.png) | ![Beam](docs/beam.png) |
 
 ## Install
 
@@ -78,6 +78,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **PIN lock**: Home menu ▸ **PIN lock...** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same menu changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
 - **Lock**: press the power button. Press it again to wake, then swipe the bar at the bottom of the lock screen up (with a PIN set, the keypad comes next); you're back in the app you were using. Swipe up from one of the round app buttons in the dock instead to unlock straight into that app.
 - **Kindle programs**: Home's **Kindle** category (also under All) shows KOReader and KUAL when they're installed, and the Kindle's own home screen. Tapping one closes Palm OS and opens it; come back with KUAL ▸ Palm OS ▸ Start Palm OS.
+- **Beam as a QR code**: the Beam items in Address, Date Book, To Do and Memo Pad (Record menu) show a QR code instead of using infrared. Your phone's camera reads it: a contact as a vCard, an event as a calendar entry, a to do or memo as text. Long memos are cut at about 2,900 characters.
 - **Wake by swipe**: Home menu ▸ **Wake by swipe...**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
 - **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
