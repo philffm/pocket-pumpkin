@@ -123,6 +123,7 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 - [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md): how the sync works, what maps to what, limits.
 - [docs/BUILDING.md](docs/BUILDING.md): toolchain, cross-build, simulator, packaging.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
+- [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/INTERNALS.md](docs/INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
 - [CHANGELOG.md](CHANGELOG.md)
 

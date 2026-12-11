@@ -1,0 +1,41 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Home"
+  BEGIN
+    MENUITEM "Refresh" refreshCmd "R"
+    MENUITEM "Set up..." setupCmd "S"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Home Control"
+  MESSAGE "Lights, switches, scenes and sensors of your Home Assistant, room by room. Not made by the Home Assistant project; it uses its REST API.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID SetupAlert
+INFORMATION
+BEGIN
+  TITLE "Set up"
+  MESSAGE "Over SSH, write /mnt/us/homeassistant.conf with two lines:\n\nHA_URL=http://homeassistant.local:8123\nHA_TOKEN=...\n\nThe token: Home Assistant > your profile > Security > Long-lived access tokens. Then chmod 600 the file."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

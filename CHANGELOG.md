@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.22: Home Control
+- **Home Control** (in Shelf, Cloud): your Home Assistant room by room. Lights, switches, fans and covers switch with a tap, temperature, humidity and power sensors show their value, scenes are buttons. Set up with a long-lived token in `/mnt/us/homeassistant.conf` (docs/HOMEASSISTANT.md); `ha.sh` only talks to Home Assistant while the app is open.
+
 ## 0.21: Today
 - **Today**: the day on one page. The weather now and for three days, the quote of the day, the next events and the open To Dos; tap the events or the To Dos to open Date Book or To Do List. It redraws only when something changed.
 - Weather: a new town is fetched within seconds again (the check no longer relies on file times), and while there is no weather yet (Wi-Fi still off) it tries every 2 minutes instead of every 30. Every fetch is noted in `weather.log`.

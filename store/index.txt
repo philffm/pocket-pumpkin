@@ -13,3 +13,4 @@ expense|Expense|Tools|26|Expense.prc|4bb7b79ad2600152c2af9cb02aa1cd8fe9a0c1543e2
 notepad|Note Pad|Tools|18|NotePad.prc|47cef47a1235a180d7e11bea7ec97999e0115b8775f9ee27dfb93463579f269f|Knpd|Sketches, saved as SVG
 deck|Deck|Cloud|22|Deck.prc|8df4b416e62e4abe20690da80968e96b4bc02dcf9d5d6dfa1d3a0fc21683d90e|NCdk|Nextcloud Deck boards
 claude|Claude|Cloud|18|Claude.prc|a5616350e57d9ba1cb63ae0d30db099787b47b9e50871958e5f7a1c715587ab6|KClu|Your Claude sessions at a glance
+homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors
