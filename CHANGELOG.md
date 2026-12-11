@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14: Calculator, Note Pad, Expense, Clock
+- Four new apps, all working without Nextcloud (designs from the canvas: Calculator B, Note Pad A, Expense B+C with split, Clock A+C):
+  - Calculator: big keys, segment-digit result, a tape of the last steps.
+  - Note Pad: finger drawing on full pages, saved as SVG in PALM/Sketches.
+  - Expense: month summary, quick entry, split costs with people, balances and settle up; PALM/Expense/expenses.csv.
+  - Clock: big clock and a meeting timer that turns the screen black for the last 5 minutes and blinks the front light at 0.
+- Nextcloud: sketches and the expense CSV are copied to Nextcloud Files (folders Palm Sketches, Palm Expense) with each sync; NC_FILES=0 turns it off.
+- Shared `apps/kui.h` for these apps: menus and alerts switch to standard coordinates by themselves.
+
 ## 0.13: Full height without Graffiti
 - Hiding Graffiti (chevron in the dock) now gives apps the freed space: full-screen forms grow to the new height, buttons and popups at the bottom move down, and tall fields, tables, gadgets and scroll bars stretch. Showing Graffiti again puts everything back. Apps that set their own DIA policy (frmDIAPolicyCustom) are left alone.
 - Alerts and dialogs are centered on the screen, horizontally and vertically, with Graffiti shown or hidden (they used to sit at the left edge and the bottom, as on a 160×160 Palm).

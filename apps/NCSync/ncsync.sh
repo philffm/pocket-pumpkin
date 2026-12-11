@@ -12,6 +12,7 @@
 #   NC_DEFAULT_AB=contacts               (optional: address book for contacts created on the Kindle)
 #   NC_ADDRESSBOOKS="contacts"           (optional: only these address books; default all)
 #   NC_NOTES=0 / NC_DECK=0                (optional: leave out Nextcloud Notes / Deck)
+#   NC_FILES=0                            (optional: don't copy sketches and expenses to Nextcloud Files)
 # Notes and Deck changes made on the Kindle arrive as out/*.api: first line "METHOD /path", then a JSON body.
 # They are sent in name order; the answer to a POST is kept as in/r_<name>.json (the new item's id).
 
@@ -201,6 +202,24 @@ do_sync() {
       rm -f "$DIR/in/deck_boards.tmp"
       case $code in 404|405) ;; *) log "download of Deck boards failed: HTTP $code"; fail=$((fail+1));; esac
     fi
+  fi
+
+  # 5. files: sketches (Note Pad, as SVG) and the expense list (Expense, as CSV) go to Nextcloud Files.
+  # They are made on the Kindle in any case; this only copies the new or changed ones.
+  if [ "${NC_FILES:-1}" != 0 ]; then
+    for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv"; do
+      src=./vfs/app_card/PALM/${spec%%:*}; rest=${spec#*:}; folder=${rest%:*}; ext=${rest#*:}
+      [ -d "$src" ] || continue
+      mark="$src/.uploaded"; made=0
+      for f in "$src"/*.$ext; do
+        [ -e "$f" ] || continue
+        [ -e "$mark" ] && [ ! "$f" -nt "$mark" ] && continue
+        if [ $made = 0 ]; then dav MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$(echo "$folder" | sed 's/ /%20/g')" -o /dev/null; made=1; fi
+        code=$(dav PUT "$NC_URL/remote.php/dav/files/$NC_USER/$(echo "$folder" | sed 's/ /%20/g')/$(basename "$f")" --data-binary "@$f" -o /dev/null -w '%{http_code}')
+        case $code in 2*) up=$((up+1));; *) fail=$((fail+1)); log "upload of $f failed: HTTP $code";; esac
+      done
+      [ $made = 1 ] && [ "$fail" = 0 ] && touch "$mark"
+    done
   fi
 
   t=$(date '+%H:%M')

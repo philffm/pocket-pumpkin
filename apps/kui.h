@@ -1,0 +1,154 @@
+// kui.h: small drawing helpers for the Kindle tool apps (Note Pad, Expense, Clock), in double-density
+// coordinates (the app sets kCoordinatesDouble and keeps it, so pen events come in the same units).
+// Buttons are drawn by the app and hit-tested here: the layout follows the screen, Graffiti open or not.
+#include <PalmOS.h>
+#include <VFSMgr.h>
+
+static Coord W, H;   // the screen in double coordinates (402 x 450 with Graffiti hidden)
+
+typedef struct { RectangleType r; const char *label; UInt16 id; Boolean on, inv; } KButton;
+#define KMAXB 32
+static KButton kb[KMAXB];
+static UInt16 nkb;
+
+static void kScreen(void) {
+  RectangleType r;
+  WinGetDisplayExtent(&W, &H);
+  RctSetRectangle(&r, 0, 0, W, H);
+  WinSetBounds(FrmGetWindowHandle(FrmGetActiveForm()), &r);
+}
+static void kFill(Coord x, Coord y, Coord w, Coord h, Boolean black) {
+  RectangleType r;
+  RctSetRectangle(&r, x, y, w, h);
+  if (black) WinDrawRectangle(&r, 0); else WinEraseRectangle(&r, 0);
+}
+static void kFrame(Coord x, Coord y, Coord w, Coord h, Coord t) {   // a box with a border t thick
+  kFill(x, y, w, t, true); kFill(x, y + h - t, w, t, true); kFill(x, y, t, h, true); kFill(x + w - t, y, t, h, true);
+}
+static void kText(const char *s, Coord x, Coord y, FontID f, Boolean inv) {
+  FontID old = FntSetFont(f);
+  if (inv) WinDrawInvertedChars(s, StrLen(s), x, y); else WinDrawChars(s, StrLen(s), x, y);
+  FntSetFont(old);
+}
+static Coord kTextW(const char *s, FontID f) { FontID old = FntSetFont(f); Coord w = FntCharsWidth(s, StrLen(s)); FntSetFont(old); return w; }
+static void kTextC(const char *s, Coord cx, Coord y, FontID f) { kText(s, cx - kTextW(s, f) / 2, y, f, false); }
+
+// the title tab: black label on the left, text on the right, a thick rule under both (as in Home)
+#define KTITLE 34
+static void kTitle(const char *t, const char *right) {
+  Coord w = kTextW(t, largeBoldFont) + 20;
+  kFill(0, 0, W, KTITLE, false);
+  kFill(0, 0, w, KTITLE - 4, true);
+  kText(t, 10, 4, largeBoldFont, true);
+  kFill(0, KTITLE - 4, W, 4, true);
+  if (right) kText(right, W - 8 - kTextW(right, boldFont), 9, boldFont, false);
+}
+
+// rounded buttons: added in layout order, drawn, then found by kHit
+static void kClear(void) { nkb = 0; }
+static KButton *kAdd(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h) {
+  KButton *b = &kb[nkb < KMAXB ? nkb++ : KMAXB - 1];
+  RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false;
+  return b;
+}
+static void kDrawButton(KButton *b, FontID f) {
+  Coord x = b->r.topLeft.x, y = b->r.topLeft.y, w = b->r.extent.x, h = b->r.extent.y;
+  Boolean dark = b->on || b->inv;
+  RectangleType r;
+  RctSetRectangle(&r, x, y, w, h);
+  WinEraseRectangle(&r, 0);
+  if (dark) WinDrawRectangle(&r, 10);
+  else { RectangleType in; WinDrawRectangle(&r, 10); RctSetRectangle(&in, x + 3, y + 3, w - 6, h - 6); WinEraseRectangle(&in, 7); }
+  {
+    FontID old = FntSetFont(f);
+    Coord tw = FntCharsWidth(b->label, StrLen(b->label)), th = FntCharHeight();
+    if (dark) WinDrawInvertedChars(b->label, StrLen(b->label), x + (w - tw) / 2, y + (h - th) / 2);
+    else WinDrawChars(b->label, StrLen(b->label), x + (w - tw) / 2, y + (h - th) / 2);
+    FntSetFont(old);
+  }
+}
+static KButton *kHit(Coord x, Coord y) {
+  UInt16 i;
+  for (i = 0; i < nkb; i++) if (RctPtInRectangle(x, y, &kb[i].r)) return &kb[i];
+  return NULL;
+}
+static KButton *kFind(UInt16 id) { UInt16 i; for (i = 0; i < nkb; i++) if (kb[i].id == id) return &kb[i]; return NULL; }
+// a row of buttons sized to their labels, left to right from x; returns the x after the last
+static Coord kRow(Coord x, Coord y, Coord h, FontID f, const UInt16 *ids, const char **labels, UInt16 n) {
+  UInt16 i;
+  for (i = 0; i < n; i++) { Coord w = kTextW(labels[i], f) + 26; kAdd(ids[i], labels[i], x, y, w, h); x += w + 8; }
+  return x;
+}
+
+// seven-segment digits as on the lock screen
+static const UInt8 kSegs[10] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
+static void kBar(Coord x, Coord y, Coord w, Coord h) { RectangleType r; RctSetRectangle(&r, x, y, w, h); WinDrawRectangle(&r, h < w ? h / 2 : w / 2); }
+static void kDigit(Coord x, Coord y, Coord w, Coord h, Coord t, UInt8 d) {
+  UInt8 s = kSegs[d];
+  Coord g = t / 3, half = h / 2;
+  if (s & 0x01) kBar(x + g, y, w - 2 * g, t);
+  if (s & 0x02) kBar(x + w - t, y + g, t, half - g);
+  if (s & 0x04) kBar(x + w - t, y + half + g / 2, t, half - g);
+  if (s & 0x08) kBar(x + g, y + h - t, w - 2 * g, t);
+  if (s & 0x10) kBar(x, y + half + g / 2, t, half - g);
+  if (s & 0x20) kBar(x, y + g, t, half - g);
+  if (s & 0x40) kBar(x + g, y + half - t / 2, w - 2 * g, t);
+}
+// width of kDigits text
+static Coord kDigitsW(const char *s, Coord w, Coord t) {
+  Coord gap = w / 4, colon = t + 2 * gap, total = 0;
+  for (; *s; s++) total += (*s == ':' || *s == '.' ? colon : w + gap);
+  return total - gap;
+}
+// "12:34", "22" or "-1.5" centered at cx; digits w x h with stroke t
+static void kDigits(const char *s, Coord cx, Coord y, Coord w, Coord h, Coord t) {
+  Coord gap = w / 4, colon = t + 2 * gap, total = 0, x;
+  const char *p;
+  for (p = s; *p; p++) total += (*p == ':' || *p == '.' ? colon : w + gap);
+  total -= gap;
+  x = cx - total / 2;
+  for (p = s; *p; p++) {
+    if (*p == ':') { kBar(x + gap, y + h / 3 - t / 2, t, t); kBar(x + gap, y + 2 * h / 3 - t / 2, t, t); x += colon; }
+    else if (*p == '.') { kBar(x + gap, y + h - t, t, t); x += colon; }
+    else { if (*p >= '0' && *p <= '9') kDigit(x, y, w, h, t, *p - '0'); else if (*p == '-') kBar(x + t / 3, y + h / 2 - t / 2, w - 2 * t / 3, t); x += w + gap; }
+  }
+}
+
+static const char *kDay[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+static const char *kMon[] = { "", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+// write a whole file through VFS (creates /PALM/<dir> first); used for the SVG and CSV exports
+static Boolean kWriteFile(const char *dir, const char *path, const char *data, UInt32 len) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, n;
+  FileRef f;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return false;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, dir);
+  VFSFileDelete(vol, path);
+  if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeWrite, &f) != errNone) return false;
+  VFSFileWrite(f, len, data, &n);
+  VFSFileClose(f);
+  return n == len;
+}
+
+// alerts and dialogs are drawn in standard coordinates: switch for them and back
+static UInt16 kAlert(UInt16 id) { UInt16 p = WinSetCoordinateSystem(kCoordinatesStandard), r = FrmAlert(id); WinSetCoordinateSystem(p); return r; }
+static UInt16 kCustomAlert(UInt16 id, const char *a, const char *b, const char *c) {
+  UInt16 p = WinSetCoordinateSystem(kCoordinatesStandard), r = FrmCustomAlert(id, a, b ? b : "", c ? c : ""); WinSetCoordinateSystem(p); return r;
+}
+
+// Menus draw and track the pen in standard coordinates. While one is open the app takes its events in
+// standard coordinates and hands them to the menu; otherwise in double coordinates.
+static Boolean kMenuOpen(void) { MenuBarType *m = MenuGetActiveMenu(); return m && m->attr.visible; }
+static void kGetEvent(EventType *e, Int32 timeout) {
+  WinSetCoordinateSystem(kMenuOpen() ? kCoordinatesStandard : kCoordinatesDouble);
+  EvtGetEvent(e, timeout);
+}
+static Boolean kMenu(EventType *e) {
+  UInt16 err, p = WinSetCoordinateSystem(kCoordinatesStandard);
+  Boolean h = MenuHandleEvent(NULL, e, &err);
+  WinSetCoordinateSystem(kMenuOpen() ? kCoordinatesStandard : kCoordinatesDouble);
+  (void)p;
+  return h;
+}

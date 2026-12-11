@@ -1,0 +1,82 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Expense"
+  BEGIN
+    MENUITEM "People..." peopleCmd "P"
+    MENUITEM "Export CSV" csvCmd "E"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID NoteForm AT (2 60 156 98)
+MODAL
+USABLE
+BEGIN
+  TITLE "Note"
+  LABEL "What was it for?" AUTOID AT (6 16)
+  FIELD ID NoteField AT (6 32 144 36) USABLE LEFTALIGN FONT 0 EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 39 AUTOSHIFT
+  GRAFFITISTATEINDICATOR AT (140 82)
+  BUTTON "OK" ID NoteOK AT (6 80 40 12)
+  BUTTON "Cancel" ID NoteCancel AT (52 80 44 12)
+END
+
+FORM ID PeopleForm AT (2 30 156 128)
+MODAL
+USABLE
+BEGIN
+  TITLE "People"
+  LABEL "Who you share costs with," AUTOID AT (6 16)
+  LABEL "one name a line (up to 5):" AUTOID AT (6 27)
+  FIELD ID PeopleField AT (6 42 144 64) USABLE LEFTALIGN FONT 0 EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 79 AUTOSHIFT
+  GRAFFITISTATEINDICATOR AT (140 112)
+  BUTTON "OK" ID PeopleOK AT (6 112 40 12)
+  BUTTON "Cancel" ID PeopleCancel AT (52 112 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Expense"
+  MESSAGE "Type the amount, tap a category, Save. Split shares a cost with the people under Menu > People; the balances show who owes whom.\n\nEverything stays on the Kindle. PALM/Expense/expenses.csv is kept up to date; with Nextcloud set up it also goes to Files, folder Palm Expense.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID DeleteAlert
+CONFIRMATION
+BEGIN
+  TITLE "Delete"
+  MESSAGE "Delete ^1?"
+  BUTTONS "Delete" "Cancel"
+END
+
+ALERT ID SavedAlert
+INFORMATION
+BEGIN
+  TITLE "Export"
+  MESSAGE "Saved PALM/Expense/expenses.csv (^1 entries)."
+  BUTTONS "OK"
+END
+
+ALERT ID SettleAlert
+CONFIRMATION
+BEGIN
+  TITLE "Settle up"
+  MESSAGE "Mark all balances as paid back?\n\n^1"
+  BUTTONS "Settle" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

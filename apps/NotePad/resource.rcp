@@ -1,0 +1,57 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Page"
+  BEGIN
+    MENUITEM "Clear page" clearCmd "C"
+    MENUITEM "Delete page" deleteCmd "D"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Note Pad"
+  MESSAGE "Draw and write with your finger. Pages are kept on the Kindle and saved as pictures (SVG) in PALM/Sketches; with Nextcloud set up they also go to Files, folder Palm Sketches.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID ClearAlert
+CONFIRMATION
+BEGIN
+  TITLE "Clear page"
+  MESSAGE "Erase everything on this page?"
+  BUTTONS "Clear" "Cancel"
+END
+
+ALERT ID DeleteAlert
+CONFIRMATION
+BEGIN
+  TITLE "Delete page"
+  MESSAGE "Delete this page? Its picture in PALM/Sketches stays."
+  BUTTONS "Delete" "Cancel"
+END
+
+ALERT ID FullAlert
+INFORMATION
+BEGIN
+  TITLE "Page full"
+  MESSAGE "This page can't hold more ink. Tap New for another page."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

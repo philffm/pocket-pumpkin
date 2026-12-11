@@ -1,0 +1,31 @@
+# mkicon.py OUTDIR KIND: Palm launcher icons in the style of the other Kindle apps (black on transparent green)
+import sys
+from PIL import Image, ImageDraw
+out, kind = sys.argv[1], sys.argv[2]
+def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced)
+    k = 4 * s; L = lambda *p: [v * k for v in p]; w = max(1, int(1.6 * k))
+    if kind == 'notepad':
+        d.rounded_rectangle(L(5, 2, 20, 20), radius=2 * k, outline=0, width=w)
+        d.line(L(8, 8, 10, 6, 12, 9, 14, 6, 16, 8), fill=0, width=w, joint='curve')
+        d.line(L(8, 13, 17, 13), fill=0, width=w); d.line(L(8, 16, 14, 16), fill=0, width=w)
+    elif kind == 'calc':
+        d.rounded_rectangle(L(6, 1, 19, 21), radius=2 * k, outline=0, width=w)
+        d.rectangle(L(8.5, 3.5, 16.5, 7.5), outline=0, width=w)
+        for y in (11, 14.5, 18):
+            for x in (9.5, 12.5, 15.5): d.rectangle(L(x - 0.8, y - 0.8, x + 0.8, y + 0.8), fill=0)
+    elif kind == 'expense':
+        d.rounded_rectangle(L(3, 5, 22, 18), radius=2 * k, outline=0, width=w)
+        d.line(L(3, 9, 22, 9), fill=0, width=w)
+        d.text((12 * k - 2 * k, 10 * k), '€', fill=0)
+        d.ellipse(L(10, 10.5, 15, 15.5), outline=0, width=w)
+    elif kind == 'clock':
+        d.ellipse(L(4, 2, 21, 19), outline=0, width=w)
+        d.line(L(12.5, 10.5, 12.5, 5.5), fill=0, width=w); d.line(L(12.5, 10.5, 16, 12.5), fill=0, width=w)
+for s, name in ((1, 'icon_large.bmp'), (2, 'icon_large_x2.bmp')):
+    big = Image.new('L', (25 * 4 * s, 22 * 4 * s), 255)
+    draw(ImageDraw.Draw(big), s)
+    small = big.resize((25 * s, 22 * s), Image.LANCZOS)
+    im = Image.new('P', small.size)
+    im.putpalette([0, 0, 0, 0, 255, 0] + [0] * 762)
+    im.putdata([0 if v < 140 else 1 for v in small.getdata()])
+    im.save(f'{out}/{name}')

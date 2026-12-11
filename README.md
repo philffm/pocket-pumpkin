@@ -20,6 +20,10 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Nextcloud**: two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
+- **Calculator**: big keys and a tape of the last steps above the result. Menu ▸ Copy result puts the number on the clipboard.
+- **Note Pad**: draw and write with your finger on a full page (Pen, Thick, Eraser, Clear, pages back and forth, New). Pages stay on the Kindle and are saved as pictures in `PALM/Sketches` (SVG); with Nextcloud set up they also go to Files, folder *Palm Sketches*.
+- **Expense**: the month at a glance (your total, the biggest categories, who owes whom) and quick entry with a keypad. **Split** shares a cost with the people under Menu ▸ People; **Settle up** clears the balances. `PALM/Expense/expenses.csv` is kept up to date (and goes to Files, folder *Palm Expense*, with Nextcloud).
+- **Clock**: a big clock and a meeting timer (5 to 45 minutes, +5 min, Pause). No speaker on the Kindle, so the timer shows itself: the screen turns black for the last 5 minutes and the front light blinks at 0.
 - **Claude**: your Claude sessions at a glance: what runs and what needs you, how much of your plan is used, and a session's recent steps with permission requests to allow or deny. It reads a text file you feed it ([docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)); without one it shows demo data.
 - **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
 - **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
@@ -40,6 +44,10 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 | Synergy inbox | Claude: usage |
 |---|---|
 | ![inbox](docs/synergy-inbox.png) | ![Claude](docs/claude-usage.png) |
+
+| Calculator | Note Pad | Expense | Clock |
+|---|---|---|---|
+| ![Calculator](docs/calculator.png) | ![Note Pad](docs/notepad.png) | ![Expense](docs/expense.png) | ![Clock](docs/clock.png) |
 
 ## Install
 
@@ -121,4 +129,4 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 - FBInk: GPL-3.0
 - DejaVu Sans (the font of the encryption screens): Bitstream Vera license
 
-The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Intro and Lock are GPL-3.0. The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.
+The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Intro and Lock are GPL-3.0. The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.

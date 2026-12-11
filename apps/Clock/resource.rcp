@@ -1,0 +1,30 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Clock"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Clock"
+  MESSAGE "A big clock and a timer. Tap a time to start it. The Kindle has no speaker, so the timer shows itself: the screen turns black for the last 5 minutes, and at 0 the front light blinks.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

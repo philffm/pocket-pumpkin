@@ -1,0 +1,17 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define AboutAlert   1000
+#define DeleteAlert  1001
+#define SavedAlert   1002
+#define SettleAlert  1003
+#define NoteForm     1100
+#define NoteField    1101
+#define NoteOK       1102
+#define NoteCancel   1103
+#define PeopleForm   1200
+#define PeopleField  1201
+#define PeopleOK     1202
+#define PeopleCancel 1203
+#define aboutCmd     1
+#define peopleCmd    2
+#define csvCmd       3

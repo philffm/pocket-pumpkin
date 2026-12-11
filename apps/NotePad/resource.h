@@ -1,0 +1,9 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define AboutAlert   1000
+#define ClearAlert   1001
+#define DeleteAlert  1002
+#define FullAlert    1003
+#define deleteCmd    1
+#define aboutCmd     2
+#define clearCmd     3

@@ -58,6 +58,10 @@ For a manual setup, copy `nextcloud.conf.example`. Optional settings:
 | `NC_CALENDARS` | sync only these calendars (default: all) |
 | `NC_ADDRESSBOOKS` | sync only these address books (default: all) |
 
+## Files: sketches and expenses
+
+Note Pad and Expense work without Nextcloud: they keep their data on the Kindle and write `PALM/Sketches/*.svg` and `PALM/Expense/expenses.csv` there. When Nextcloud is set up, each sync also copies new or changed ones to Nextcloud Files, into the folders *Palm Sketches* and *Palm Expense*. `NC_FILES=0` in `nextcloud.conf` turns that off.
+
 ## What maps to what
 
 **Events**
