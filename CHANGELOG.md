@@ -2,6 +2,7 @@
 
 ## 0.9: Dark mode
 - Optimized build (`-O2`, no trap logging): everything was compiled unoptimized with debug tracing before.
+- libkindle waited microseconds instead of milliseconds for input: a busy loop that, once optimized, starved the app thread (touch stopped working). Idle CPU use drops a lot.
 - Nextcloud: progress really shows on the e-ink screen during long imports (the sync looked frozen); Address Book is re-sorted once after the update, not on every sync.
 - Time zone and country in Preferences follow the Kindle (it showed the USA default although the clock was right).
 - Battery level in Home's title bar and on the lock screen, with a charging sign.

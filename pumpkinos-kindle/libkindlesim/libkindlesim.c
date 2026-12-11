@@ -505,7 +505,9 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     return WINDOW_BUTTONDOWN;
   }
 
-  ev = input_event(f, wait, arg1, arg2);
+  // PumpkinOS gives the wait in milliseconds; input_event takes microseconds. Waiting only microseconds
+  // made this a busy loop that, in an optimized build, left the app thread no time to handle touches.
+  ev = input_event(f, wait * 1000, arg1, arg2);
   if (ev == WINDOW_BUTTONDOWN || ev == WINDOW_BUTTONUP)
     debug(DEBUG_INFO, "KINDLE", "touch %s phys %d,%d logical %d,%d", ev == WINDOW_BUTTONDOWN ? "down" : "up", f->ppx, f->ppy, *arg1, *arg2);
 
