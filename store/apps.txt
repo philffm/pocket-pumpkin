@@ -17,3 +17,4 @@ deck|Deck|Cloud|Deck.prc|NCdk|Nextcloud Deck boards
 claude|Claude|Cloud|Claude.prc|KClu|Your Claude sessions at a glance
 homectl|Home Control|Cloud|HomeCtl.prc|Khct|Home Assistant room by room: lights, scenes, sensors
 news|News|Cloud|News.prc|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux
+music|Music|Cloud|Music.prc|Kmpd|Remote for MPD: play, skip, volume, queue

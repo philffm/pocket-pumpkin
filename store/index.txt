@@ -15,3 +15,4 @@ deck|Deck|Cloud|22|Deck.prc|8df4b416e62e4abe20690da80968e96b4bc02dcf9d5d6dfa1d3a
 claude|Claude|Cloud|18|Claude.prc|a5616350e57d9ba1cb63ae0d30db099787b47b9e50871958e5f7a1c715587ab6|KClu|Your Claude sessions at a glance
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors
 news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux
+music|Music|Cloud|21|Music.prc|e112a9c0ce162d70a2e291dce1bf28554a10356618fe04758941e26bd25325a8|Kmpd|Remote for MPD: play, skip, volume, queue
