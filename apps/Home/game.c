@@ -106,6 +106,7 @@ static Int16 findCreator(UInt32 c) {
 }
 
 static void drawBattery(void);
+static Coord batX0 = -1, batX1 = -1;   // battery in the title bar: tap it for brightness
 
 static void setTitle(void) {
   DateTimeType dt;
@@ -144,6 +145,7 @@ static void drawBattery(void) {
   Coord x, w;
   FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, CatTrigger), &r);
   x = r.topLeft.x - 4;
+  batX0 = x - 50; batX1 = x;
   RctSetRectangle(&b, x - 50, 0, 50, 12);
   WinEraseRectangle(&b, 0);
   if (!readBattery(&pct, &charging)) return;
@@ -250,13 +252,116 @@ static void loadPrefs(void) {
   scanApps();
 }
 
+// ---- brightness: the level goes to /PALM/light; the Kindle display driver (libkindle) sets the front light.
+// run.sh writes the current level to /PALM/light_now at start.
+#define LMAX 24
+static Int16 light = -1;
+
+static Int16 readLevel(const char *path) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, got = 0;
+  FileRef f;
+  char buf[8];
+  Int16 v = 0, i = 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return -1;
+  VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  while (buf[i] >= '0' && buf[i] <= '9') v = v * 10 + (buf[i++] - '0');
+  return i ? (v > LMAX ? LMAX : v) : -1;
+}
+
+static void writeLevel(Int16 v) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, put;
+  FileRef f;
+  char buf[8];
+  StrPrintF(buf, "%d\n", v);
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  VFSFileDelete(vol, "/PALM/light");
+  if (VFSFileCreate(vol, "/PALM/light") != errNone) return;
+  if (VFSFileOpen(vol, "/PALM/light", vfsModeWrite, &f) == errNone) { VFSFileWrite(f, StrLen(buf), buf, &put); VFSFileClose(f); }
+}
+
+#define BARX 8
+#define BARY 22
+#define BARW 140
+#define BARH 18
+
+static void drawLight(void) {
+  RectangleType r;
+  char txt[16];
+  Coord w = (BARW - 4) * light / LMAX;
+  RctSetRectangle(&r, BARX - 1, BARY - 1, BARW + 2, BARH + 16);
+  WinEraseRectangle(&r, 0);
+  RctSetRectangle(&r, BARX, BARY, BARW, BARH);
+  WinDrawRectangleFrame(roundFrame, &r);
+  if (w > 0) { RctSetRectangle(&r, BARX + 2, BARY + 2, w, BARH - 4); WinDrawRectangle(&r, 0); }
+  if (light == 0) StrCopy(txt, "Off");
+  else StrPrintF(txt, "%d of %d", light, LMAX);
+  FntSetFont(stdFont);
+  WinDrawChars(txt, StrLen(txt), BARX + (BARW - FntCharsWidth(txt, StrLen(txt))) / 2, BARY + BARH + 3);
+}
+
+static void setLight(Int16 v, Boolean save) {
+  if (v < 0) v = 0;
+  if (v > LMAX) v = LMAX;
+  light = v;
+  drawLight();
+  if (save) writeLevel(v);
+}
+
+static Boolean LightHandler(EventType *e) {
+  Coord x, y;
+  Boolean down;
+  switch (e->eType) {
+    case frmOpenEvent:
+      if (light < 0) light = readLevel("/PALM/light_now");
+      if (light < 0) light = readLevel("/PALM/light");
+      if (light < 0) light = LMAX / 2;
+      FrmDrawForm(FrmGetActiveForm());
+      drawLight();
+      return true;
+    case ctlSelectEvent:
+      switch (e->data.ctlSelect.controlID) {
+        case LightMinus: setLight(light - 2, true); return true;
+        case LightPlus:  setLight(light + 2, true); return true;
+        case LightOff:   setLight(0, true); return true;
+        case LightDone:
+          FrmReturnToForm(MainForm);
+          FrmUpdateForm(MainForm, frmRedrawUpdateCode);
+          return true;
+      }
+      break;
+    case penDownEvent: {
+      // tap or drag along the bar; the light changes when the pen lifts
+      WinHandle wh = FrmGetWindowHandle(FrmGetActiveForm());
+      RectangleType b;
+      WinGetBounds(wh, &b);
+      x = e->screenX - b.topLeft.x; y = e->screenY - b.topLeft.y;
+      if (y < BARY - 4 || y > BARY + BARH + 4 || x < BARX - 6 || x > BARX + BARW + 6) return false;
+      do {
+        setLight((Int16)(((Int32)(x - BARX) * LMAX + BARW / 2) / BARW), false);
+        EvtGetPen(&x, &y, &down);
+        x -= b.topLeft.x;
+      } while (down);
+      writeLevel(light);
+      return true;
+    }
+    default: break;
+  }
+  return false;
+}
+
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent:
       draw();
       return true;
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
-    case penDownEvent: return e->screenY > 15;
+    case penDownEvent:
+      if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
+      return e->screenY > 15;
     case popSelectEvent:
       if (e->data.popSelect.listID == CatList) { s.cat = e->data.popSelect.selection; s.page = 0; draw(); }
       return true;
@@ -276,6 +381,7 @@ static Boolean MainHandler(EventType *e) {
       break;
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
+      if (e->data.menu.itemID == brightCmd) FrmPopupForm(LightForm);
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;
@@ -308,7 +414,7 @@ static Boolean AppHandleEvent(EventType *e) {
   if (e->eType == frmLoadEvent) {
     FormType *frm = FrmInitForm(e->data.frmLoad.formID);
     FrmSetActiveForm(frm);
-    FrmSetEventHandler(frm, MainHandler);
+    FrmSetEventHandler(frm, e->data.frmLoad.formID == LightForm ? LightHandler : MainHandler);
     return true;
   }
   return false;

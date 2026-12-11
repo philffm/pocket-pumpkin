@@ -54,6 +54,10 @@ PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 and F8 are e
 
 KOReader grabs the touchscreen (`EVIOCGRAB`), so while it holds it no other program gets touches, not even `cat /dev/input/event1`. A paused (`SIGSTOP`) KOReader keeps the grab. `run.sh` therefore closes KOReader before starting PumpkinOS: first its `koreader.sh` launcher, then `reader.lua`. Before that it notes the running `dropbear` (KOReader's SSH server) with its command line and working folder, and starts it again the same way if it went down with KOReader. On exit, `koreader.sh` is started again from KOReader's folder.
 
+## Brightness
+
+Home's Brightness dialog writes the level (0 to 24) to `vfs/app_card/PALM/light`. libkindle reads that file every 0.3 s and, when the level changes, runs `lipc-set-prop com.lab126.powerd flIntensity <level>`. The level found at start is only a baseline, so a light level set in KOReader meanwhile isn't overridden. `run.sh` writes the current level to `PALM/light_now` at start, where the slider begins.
+
 ## Exit
 
 Home returning ends PumpkinOS, and `run.sh` then resumes the Kindle:

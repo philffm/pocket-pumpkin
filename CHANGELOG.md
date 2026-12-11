@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9: Dark mode
+- Brightness control for the front light: tap the battery in Home, or Home menu ▸ Brightness.
 - Optimized build (`-O2`, no trap logging): everything was compiled unoptimized with debug tracing before.
 - No touch when started from KOReader: KOReader grabs the touchscreen exclusively, and a paused KOReader keeps the grab. run.sh now closes KOReader (keeping its SSH server running) and starts it again on exit.
 - Touch stayed off after the lock screen: the power key also starts the Kindle's own sleep, which switches the touchscreen off. Unlocking (and every start) now wakes powerd and switches touch on again.

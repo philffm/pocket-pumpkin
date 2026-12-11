@@ -8,3 +8,9 @@
 #define ExitAlert  1001
 #define exitCmd    3
 #define darkCmd    4
+#define brightCmd  5
+#define LightForm  1100
+#define LightMinus 1101
+#define LightPlus  1102
+#define LightOff   1103
+#define LightDone  1104

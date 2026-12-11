@@ -35,6 +35,7 @@ typedef struct {
   int locked;           // lock screen shown
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
   int64_t dark_check;   // next time to look for that file (ms)
+  int light;            // front light level last seen in vfs/app_card/PALM/light (set from Home), -1 none
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   FBInkConfig cfg;
 } kfb_t;
@@ -174,7 +175,10 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
     f->sw, f->sh, f->bpp, f->stride, f->lw, f->lh, f->scale, f->ox, f->oy);
 
   // clear the whole framebuffer to white (refreshed with the first frame)
-  { struct stat st; f->dark = stat("vfs/app_card/PALM/dark", &st) == 0; }
+  { struct stat st; f->dark = stat("vfs/app_card/PALM/dark", &st) == 0;
+    // the level saved from an earlier session is only the starting point: don't override what KOReader set since
+    f->light = -1;
+    { FILE *lf = fopen("vfs/app_card/PALM/light", "r"); if (lf) { if (fscanf(lf, "%d", &f->light) != 1) f->light = -1; fclose(lf); } } }
   { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, (f->inverted != f->dark) ? 0x00 : 0xff, f->stride); }
   draw_bar(f);
   mark_dirty(f, 0, 0, f->sw, f->sh);
@@ -400,7 +404,21 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   if (now_ms() >= f->dark_check) {   // dark mode switched in Home: invert what is on screen now, then flash
     struct stat st;
     int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
-    f->dark_check = now_ms() + 1000;
+    f->dark_check = now_ms() + 300;
+    {
+      // Home's Brightness writes the level (0..24) here; set the front light through powerd when it changes.
+      // The file is a few bytes: read it rather than trust mtime, which has one-second steps.
+      FILE *lf = fopen("vfs/app_card/PALM/light", "r");
+      int level = -1;
+      char cmd[96];
+      if (lf) { if (fscanf(lf, "%d", &level) != 1) level = -1; fclose(lf); }
+      if (level >= 0 && level <= 24 && level != f->light) {
+        f->light = level;
+        snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.powerd flIntensity %d >/dev/null 2>&1 &", level);
+        if (system(cmd) != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+        debug(DEBUG_INFO, "KINDLE", "front light %d", level);
+      }
+    }
     if (dark != f->dark && f->fbp && f->bpp == 8) {
       int x, y;
       for (y = 0; y < f->sh; y++) {

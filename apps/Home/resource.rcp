@@ -4,6 +4,7 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Home"
   BEGIN
+    MENUITEM "Brightness..." brightCmd "B"
     MENUITEM "Dark mode on/off" darkCmd "D"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
@@ -28,6 +29,17 @@ BEGIN
   TITLE "About Home"
   MESSAGE "Classic launcher for PumpkinOS on Kindle: categories, icon grid and a dock.\n\nGPL-3.0."
   BUTTONS "OK"
+END
+
+FORM ID LightForm AT (2 60 156 74)
+MODAL
+USABLE
+BEGIN
+  TITLE "Brightness"
+  BUTTON "-" ID LightMinus AT (6 57 22 12)
+  BUTTON "+" ID LightPlus AT (PREVRIGHT+5 PREVTOP 22 12)
+  BUTTON "Off" ID LightOff AT (PREVRIGHT+5 PREVTOP 28 12)
+  BUTTON "Done" ID LightDone AT (PREVRIGHT+20 PREVTOP 38 12)
 END
 
 ALERT ID ExitAlert
