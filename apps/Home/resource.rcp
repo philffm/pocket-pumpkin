@@ -22,7 +22,7 @@ MENUID MainMenu
 BEGIN
   TITLE "Home"
   POPUPTRIGGER "All" ID CatTrigger AT (110 1 AUTO AUTO) LEFTANCHOR
-  LIST "All" "Apps" "Games" "Nextcloud" ID CatList AT (110 1 50 AUTO) NONUSABLE VISIBLEITEMS 4
+  LIST "All" "Apps" "Games" "Nextcloud" "Kindle" ID CatList AT (110 1 50 AUTO) NONUSABLE VISIBLEITEMS 5
   POPUPLIST ID CatTrigger CatList
 END
 
@@ -105,4 +105,12 @@ BEGIN
   TITLE "Wake by swipe"
   MESSAGE "Wake by swipe is ^1.\n\nWhen on, the touchscreen stays on while the Kindle is locked: swipe up on the lock screen to wake it, no power button needed. Swipe up from an app button in the dock to open that app. Uses a little more battery, and a swipe in a bag can wake it."
   BUTTONS "Turn on" "Turn off" "Cancel"
+END
+
+ALERT ID KindleAlert
+CONFIRMATION
+BEGIN
+  TITLE "Kindle"
+  MESSAGE "Close Palm OS and open ^1?\n\nTo come back, start Palm OS from KUAL."
+  BUTTONS "Open" "Cancel"
 END

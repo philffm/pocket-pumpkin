@@ -85,6 +85,7 @@ battery() {
 # Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
 . ./vault.sh
 
+LAUNCH=
 cleanup() {
   kill $NCPID $PWPID $BTPID $SVPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -92,12 +93,22 @@ cleanup() {
   vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   killall -CONT cvm awesome 2>/dev/null
-  if [ -n "$KO" ] && [ -x "$KODIR/koreader.sh" ]; then
-    (cd "$KODIR" && nohup ./koreader.sh >/dev/null 2>&1 &)   # back to KOReader
-  else
-    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null   # Kindle home screen
-  fi
+  case "$LAUNCH" in
+    koreader) (cd "$(ko_dir)" && nohup ./koreader.sh >/dev/null 2>&1 &) ;;                     # chosen in Home
+    kual) lipc-set-prop com.lab126.appmgrd start app://com.mobileread.ixtab.kindlelauncher 2>/dev/null ;;
+    home) lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null ;;
+    *)
+      if [ -n "$KO" ] && [ -x "$KODIR/koreader.sh" ]; then
+        (cd "$KODIR" && nohup ./koreader.sh >/dev/null 2>&1 &)   # back to KOReader
+      else
+        lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null   # Kindle home screen
+      fi ;;
+  esac
 }
+# KOReader: where it ran before Palm OS, else the usual place
+ko_dir() { if [ -n "$KODIR" ] && [ -x "$KODIR/koreader.sh" ]; then echo "$KODIR"; else echo /mnt/us/koreader; fi; }
+# KUAL: the launcher of /mnt/us/extensions, a Kindlet in documents/
+kual_installed() { ls /mnt/us/documents/KUAL*.azw2 /mnt/us/documents/kual*.azw2 >/dev/null 2>&1; }
 trap cleanup EXIT INT TERM
 
 if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
@@ -109,6 +120,14 @@ while :; do
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
   lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
+  # Kindle programs for Home's "Kindle" category (Home writes PALM/Kindle/launch to open one after Palm OS closes)
+  mkdir -p vfs/app_card/PALM/Kindle
+  rm -f vfs/app_card/PALM/Kindle/launch
+  {
+    [ -x "$(ko_dir)/koreader.sh" ] && echo "KOReader|koreader"
+    kual_installed && echo "KUAL|kual"
+    echo "Kindle|home"
+  } > vfs/app_card/PALM/Kindle/programs
   ( while :; do battery; sleep 60; done ) &
   BTPID=$!
   # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
@@ -121,6 +140,7 @@ while :; do
 
   kill $NCPID $BTPID $SVPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
+  LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again
   vault_request "$(pwd)/vfs" || break

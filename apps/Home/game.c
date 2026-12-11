@@ -8,18 +8,18 @@
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
-#define NCAT      4
+#define NCAT      5
 #define NDOCK     4
 
 typedef struct { UInt8 cat; UInt8 page; } State;
 static State s;
 
-typedef struct { LocalID dbID; UInt32 creator; char name[32]; UInt8 cat; } App;
+typedef struct { LocalID dbID; UInt32 creator; char name[32]; UInt8 cat; char kind[12]; } App;   // dbID 0: a Kindle program
 static App apps[MAX_APPS];
 static UInt16 napps;
 static UInt16 shown[MAX_APPS], nshown;
 
-static char *catName[NCAT] = { "All", "Apps", "Games", "Nextcloud" };
+static char *catName[NCAT] = { "All", "Apps", "Games", "Nextcloud", "Kindle" };
 static const UInt32 games[] = { 'F4Rw', 'LtOt', 'T48k', 'mine', 'SGTp', 'Vexd', 'FfmW', 'SnrG', 0 };
 static const UInt32 cloud[] = { 'date', 'addr', 'todo', 'memo', 'NCdk', 'NCsy', 0 };
 
@@ -58,6 +58,29 @@ static void scanApps(void) {
     apps[napps].cat = inList(games, creator) ? 2 : inList(cloud, creator) ? 3 : 1;
     napps++;
   }
+  // Kindle programs found by run.sh (PALM/Kindle/programs: "Name|kind" lines): KOReader, KUAL, the Kindle home
+  { UInt16 vol;
+    UInt32 it = vfsIteratorStart, got = 0;
+    FileRef f;
+    char buf[512], *l, *e, *bar;
+    if (VFSVolumeEnumerate(&vol, &it) == errNone && VFSFileOpen(vol, "/PALM/Kindle/programs", vfsModeRead, &f) == errNone) {
+      VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+      VFSFileClose(f);
+      buf[got] = 0;
+      for (l = buf; *l && napps < MAX_APPS; l = e) {
+        for (e = l; *e && *e != '\n'; e++) ;
+        if (*e) *e++ = 0;
+        for (bar = l; *bar && *bar != '|'; bar++) ;
+        if (!*bar || bar == l) continue;
+        *bar = 0;
+        MemSet(&apps[napps], sizeof(App), 0);
+        StrNCopy(apps[napps].name, l, 31);
+        StrNCopy(apps[napps].kind, bar + 1, 11);
+        apps[napps].cat = 4;
+        napps++;
+      }
+    }
+  }
   // sort by name
   { UInt16 i, j; App t;
     for (i = 1; i < napps; i++) for (j = i; j > 0 && StrCaselessCompare(apps[j - 1].name, apps[j].name) > 0; j--) { t = apps[j]; apps[j] = apps[j - 1]; apps[j - 1] = t; } }
@@ -69,6 +92,43 @@ static void filter(void) {
   for (i = 0; i < napps; i++) if (s.cat == 0 || apps[i].cat == s.cat) shown[nshown++] = i;
 }
 
+// Kindle programs have no Palm icon: a small drawing, 22 high like the others
+static void kindleIcon(const char *kind, Coord cx, Coord y) {
+  RectangleType r;
+  Coord x = cx - 11, k;
+  if (StrCompare(kind, "koreader") == 0) {          // an open book
+    WinDrawLine(x, y + 4, x + 10, y + 6);   WinDrawLine(x + 10, y + 6, x + 21, y + 4);
+    WinDrawLine(x, y + 4, x, y + 18);       WinDrawLine(x + 21, y + 4, x + 21, y + 18);
+    WinDrawLine(x, y + 18, x + 10, y + 20); WinDrawLine(x + 10, y + 20, x + 21, y + 18);
+    WinDrawLine(x + 10, y + 6, x + 10, y + 20);
+    for (k = 0; k < 3; k++) { WinDrawLine(x + 3, y + 9 + 3 * k, x + 7, y + 10 + 3 * k); WinDrawLine(x + 13, y + 10 + 3 * k, x + 18, y + 9 + 3 * k); }
+  } else if (StrCompare(kind, "kual") == 0) {       // a menu list
+    RctSetRectangle(&r, x, y + 2, 22, 19); WinDrawRectangleFrame(roundFrame, &r);
+    for (k = 0; k < 4; k++) { RctSetRectangle(&r, x + 4, y + 5 + 4 * k, 2, 2); WinDrawRectangle(&r, 0); WinDrawLine(x + 8, y + 5 + 4 * k, x + 17, y + 5 + 4 * k); }
+  } else {                                          // the Kindle: a reader with a screen
+    RctSetRectangle(&r, x + 3, y + 1, 16, 21); WinDrawRectangleFrame(roundFrame, &r);
+    RctSetRectangle(&r, x + 6, y + 4, 10, 12); WinDrawRectangleFrame(simpleFrame, &r);
+    WinDrawLine(x + 9, y + 19, x + 13, y + 19);
+  }
+}
+
+static void kindleLaunch(UInt16 i) {   // run.sh starts the program once Palm OS has closed
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, n;
+  FileRef f;
+  EventType stop;
+  if (FrmCustomAlert(KindleAlert, apps[i].name, "", "") != 0) return;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  VFSFileDelete(vol, "/PALM/Kindle/launch");
+  VFSFileCreate(vol, "/PALM/Kindle/launch");
+  if (VFSFileOpen(vol, "/PALM/Kindle/launch", vfsModeWrite, &f) != errNone) return;
+  VFSFileWrite(f, StrLen(apps[i].kind), apps[i].kind, &n);
+  VFSFileClose(f);
+  MemSet(&stop, sizeof(stop), 0);
+  stop.eType = appStopEvent;   // Home returning ends PumpkinOS
+  EvtAddEventToQueue(&stop);
+}
+
 static void drawIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
   DmOpenRef ref;
   MemHandle h;
@@ -76,7 +136,8 @@ static void drawIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
   Coord bw, bh, w;
   char name[32];
   FontID old;
-  if ((ref = DmOpenDatabase(0, apps[i].dbID, dmModeReadOnly)) != NULL) {
+  if (apps[i].dbID == 0) kindleIcon(apps[i].kind, cx, y);
+  else if ((ref = DmOpenDatabase(0, apps[i].dbID, dmModeReadOnly)) != NULL) {
     if ((h = DmGet1Resource(iconType, 1000)) != NULL) {
       if ((bmp = MemHandleLock(h)) != NULL) {
         BmpGetDimensions(bmp, &bw, &bh, NULL);
@@ -244,6 +305,7 @@ static void draw(void) {
 }
 
 static void launch(UInt16 i) {
+  if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
 }
 

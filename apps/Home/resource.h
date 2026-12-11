@@ -24,3 +24,4 @@
 #define EncOnAlert  1005
 #define wakeCmd    8
 #define WakeAlert  1006
+#define KindleAlert 1007
