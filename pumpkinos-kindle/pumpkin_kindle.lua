@@ -23,7 +23,7 @@ pumpkin.init()
 pumpkin.start {
   density  = 144,
   width    = 320,
-  height   = 480,
+  height   = 416,  -- PumpkinOS adds the 64px DIA strip: 320x480 total, scaled 3x = 960x1440
   depth    = 16,
   mode     = 1,
   dia      = true,
