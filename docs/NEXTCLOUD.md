@@ -1,0 +1,102 @@
+# Nextcloud sync
+
+Two-way sync between Nextcloud and the Palm apps:
+
+- Calendar (CalDAV) with Date Book
+- Contacts (CardDAV) with Address Book
+
+## How it fits together
+
+There are two halves. They talk through files in `/PALM/Nextcloud` on the Palm card volume, which on the Kindle is `pumpkin/vfs/app_card/PALM/Nextcloud`.
+
+- **`apps/NCSync`, the Nextcloud Palm app.** It reads and writes Date Book and Address Book records using those apps' own database code (`DateDB.c`, `AddressDB.c`), so the records always match their formats. It also keeps a mapping database, `NextcloudMapDB`, that links each Palm record to its Nextcloud item.
+- **`ncsync.sh`, the network side.** `run.sh` starts it, and it uses `curl`. It waits for a request from the app, does the HTTP work, and answers.
+
+| File | Written by | Meaning |
+|---|---|---|
+| `request` | app | `sync`, or `login <server>` |
+| `done` | ncsync.sh | the request is finished |
+| `progress` | ncsync.sh | current step, shown in the app |
+| `status` | ncsync.sh | `ok HH:MM: …` or `error …`, shown in the app, Home and the lock screen |
+| `out/<calendar>__<uid>.ics`, `.del` | app | events to upload or delete |
+| `out/<book>__<uid>.vcf`, `.vdel` | app | contacts to upload or delete |
+| `in/<calendar>.xml` | ncsync.sh | CalDAV REPORT answer: events from 30 days back to 180 days ahead, repeating events expanded, times in UTC |
+| `in/ab_<book>.vcf` | ncsync.sh | address book export (`?export`) |
+| `in/o_*` | app | the previous download of each collection, used for merging |
+| `account`, `server`, `defaultcal`, `defaultab` | ncsync.sh | shown in the app |
+
+A sync runs in this order:
+
+1. The app writes out what changed on the Kindle.
+2. `ncsync.sh` uploads it, then downloads every calendar and address book.
+3. The app imports what changed in Nextcloud.
+
+Items are matched by UID. A hash of each item makes re-imports cheap: an item that didn't change is skipped.
+
+## Setup and credentials
+
+Setup uses Nextcloud Login Flow v2:
+
+1. The app shows a QR code with the login link.
+2. You approve on your phone.
+3. `ncsync.sh` receives an app password.
+
+The password is written to `/mnt/us/nextcloud.conf` with mode 600, outside the Palm folders, and never into the repo. You can revoke it under Nextcloud ▸ Settings ▸ Security.
+
+For a manual setup, copy `nextcloud.conf.example`. Optional settings:
+
+| Setting | Effect |
+|---|---|
+| `NC_DEFAULT_CAL` | calendar for events created on the Kindle (default `personal`) |
+| `NC_DEFAULT_AB` | address book for contacts created on the Kindle (default `contacts`) |
+| `NC_CALENDARS` | sync only these calendars (default: all) |
+| `NC_ADDRESSBOOKS` | sync only these address books (default: all) |
+
+## What maps to what
+
+**Events**
+
+| Nextcloud | Date Book |
+|---|---|
+| SUMMARY (empty → "(no title)") | description |
+| DTSTART, DTEND | date, start and end time (converted to the Kindle's time zone; all-day events become untimed) |
+| LOCATION + DESCRIPTION | note (location on the first line) |
+
+**Contacts**
+
+| Nextcloud | Address Book |
+|---|---|
+| N, or FN if N is empty | last name, first name |
+| ORG | company |
+| TITLE | title |
+| TEL and EMAIL, in order | the five phone slots, labelled mobile, work, home, fax, pager, other or e-mail |
+| first ADR | address, city, state, zip, country |
+| NOTE | note |
+
+Empty fields are skipped, because Address Book refuses empty strings.
+
+## Edits keep what Palm can't show
+
+Palm records hold fewer fields than Nextcloud items. When you edit an item on the Kindle, the app takes the item from the last download (`in/o_*`) and replaces only the fields above. Everything else stays: photos, birthdays, extra addresses, alarms, attendees and categories.
+
+Some items are read-only on the Kindle, so nothing gets lost:
+
+- single instances of a repeating event
+- contacts with more than 5 numbers and e-mails, or more than one address
+
+## Conflicts and deletions
+
+- **Deleted in Nextcloud:** the item is removed on the Kindle.
+- **Deleted on the Kindle:** the item is deleted in Nextcloud (this includes Address Book's "archive" delete).
+- **Edited on the Kindle, deleted in Nextcloud:** the Kindle's version wins and comes back to Nextcloud.
+
+## Limits
+
+- A repeating event created on the Kindle is sent as a series (daily, weekly, monthly or yearly, with its end date if it has one). Exceptions aren't sent, and "monthly by weekday" is sent as plain monthly.
+- Events that span midnight end at 23:55 in Date Book.
+- No alarms on the Kindle side; alarms set in Nextcloud are kept.
+- If Date Book or Address Book were never opened, the sync creates their databases.
+
+## Performance
+
+With large address books (1,000+ contacts), everything is looked up through in-memory indexes rather than per-item scans. The originals are kept as one file per collection, not one per item. The app shows each step: sending N of M, downloading, importing contact N of M.

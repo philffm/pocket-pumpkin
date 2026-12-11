@@ -1,0 +1,39 @@
+# Changelog
+
+## 0.8: Lock screen, KUAL, exit
+- Lock screen on the power button: date, large clock, next events and sync status. Waking returns to the previous app.
+- KUAL menu: Palm OS ▸ Start / Stop.
+- Home menu ▸ Exit to Kindle; the Home icon no longer quits Palm OS by accident.
+- Dock drawn as in the design canvas; hard buttons launch apps; the Graffiti show/hide chevron works.
+- Nextcloud:
+  - progress on screen
+  - fast with 1,000+ contacts
+  - large photos survive edits
+  - empty fields no longer crash Address Book
+  - creates Date Book and Address Book data if missing
+
+## 0.7: Contacts sync
+- Two-way CardDAV sync with Address Book.
+- Edits made on the Kindle keep fields Palm can't show, for both events and contacts.
+- Address Book fixes: phone labels, delete from the record view.
+
+## 0.6: Calendar sync and setup
+- Two-way CalDAV sync with Date Book.
+- Setup by QR code (Nextcloud Login Flow v2): only the server address is typed.
+- Text input works (Graffiti and on-screen keyboard).
+
+## 0.5: Home launcher
+- Classic launcher with time, categories, 4-column grid and sync status.
+- Palm clock follows the Kindle's time zone.
+
+## 0.4: Games
+- 2048, Four in a Row (against the Kindle, or two players), Lights Out; Vexed and Simon Tatham's Puzzles bundled.
+
+## 0.3: Palm layout on the full panel
+- DIA (Graffiti + strip) centered on a 402-wide screen; e-ink-friendly inverted DIA; desktop simulator.
+
+## 0.2: Kindle display driver
+- libkindle: FBInk output, partial refreshes, touch input.
+
+## 0.1: Toolchain
+- PumpkinOS cross-built with KOReader's koxtoolchain (zig-built libraries crashed the Kindle's loader).

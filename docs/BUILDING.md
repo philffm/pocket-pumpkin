@@ -1,0 +1,99 @@
+# Building
+
+Everything here is cross-compiled on an x86_64 Linux machine. Use a case-sensitive filesystem: PumpkinOS has files whose names differ only by case.
+
+## Sources
+
+`./fetch-sources.sh` downloads PumpkinOS and FBInk into `src/` (untracked). It also downloads Mu, which is left over from the first attempt and not needed.
+
+The PumpkinOS patch in this repo is made against upstream commit `8e21469` (migueletto/PumpkinOS). Later commits may need small fixes.
+
+```sh
+cd src/PumpkinOS
+git apply ../../pumpkinos-kindle/pumpkinos-kindle.patch
+cp -r ../../pumpkinos-kindle/libkindle ../../pumpkinos-kindle/libkindlesim src/
+cp ../../pumpkinos-kindle/pumpkin_kindle.lua ../../pumpkinos-kindle/pumpkin_sim.lua script/
+```
+
+## Toolchain
+
+Use KOReader's prebuilt GCC for Kindle hard-float. zig/lld-built shared libraries crash the Kindle's glibc 2.20 loader.
+
+```sh
+# https://github.com/koreader/koxtoolchain/releases/download/2026.08/kindlehf.tar.zst
+# extract to /opt/x-tools/arm-kindlehf-linux-gnueabihf
+T=/opt/x-tools/arm-kindlehf-linux-gnueabihf/bin/arm-kindlehf-linux-gnueabihf
+```
+
+Target facts: armv7l hard-float, kernel 4.9, glibc 2.20, `/dev/fb0` 1072×1448 at 8 bpp.
+
+## FBInk
+
+```sh
+cd src/FBInk && make CROSS_TC=arm-kindlehf-linux-gnueabihf KINDLE=1 MINIMAL=1 sharedlib
+```
+
+This produces `Release/libfbink.so.1`, which ships in `pumpkin/bin/`. The libkindle Makefile looks for FBInk in `FBINK=` (default `/home/claude/FBInk`), so set it to your path.
+
+## Apps
+
+Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`).
+
+**Nextcloud** and **Lock** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
+
+- From `src/DateBook`: `DateDB.c`, `Date*.h`, `Datebook.h`, `DatebookRsc.h`, `sections.h`, `ToDo.h`
+- From `src/AddressBook` (Nextcloud only): `AddressDB.c`, `Addr*.h`, `Address*.h`, `sec.h`, `SysDebug.h`
+
+## Cross-build
+
+First build the host tools natively (pilrc, prcbuild). Then:
+
+```sh
+make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
+  BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock" \
+  EXTRA_MODULES="libkindle linux"
+```
+
+Run it twice: the parallel link steps race the first time. To rebuild one module, use `make -C src/<module>` with the same variables. The Makefiles don't track header changes, so `touch` the `.c` files after changing a header.
+
+## Simulator
+
+`libkindlesim` is libkindle with a fake FBInk. It writes every e-ink refresh as a PGM frame to `/tmp/sim` and replays scripted input, so you can test without a Kindle. Build natively, with the same module list but `EXTRA_MODULES="libkindlesim linux"`, then:
+
+```sh
+printf '3000 110 580\n2000 125 812\n' > /tmp/taps.txt   # "delay_ms x y" taps in panel pixels; "delay_ms T text" types
+mkfifo /tmp/pp                                          # optional: power button, write L (sleep) / U (wake)
+KINDLE_POWER_FIFO=/tmp/pp SIM_TAPS=/tmp/taps.txt LD_LIBRARY_PATH=$PWD/bin TZ=Europe/Berlin \
+  ./pumpkin -d 1 -f /tmp/sim.log -s libscriptlua ./script/pumpkin_sim.lua
+```
+
+For sync tests, run `ncsync.sh` from the PumpkinOS folder against a fake DAV server. Its paths are relative: `./vfs/app_card/PALM/Nextcloud`.
+
+## Dock artwork
+
+`pumpkinos-kindle/dockgen/gen.py` renders the dock strip from the design canvas icons into `dock_img.h` (16 gray levels, 320×94). Run it after changing the design, then rebuild libpumpkin.
+
+## Package
+
+The tarball holds two folders that unpack into `/mnt/us`:
+
+```
+pumpkin/
+  run.sh  kual.sh  ncsync.sh  nextcloud.conf.example  pumpkin
+  bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1
+  script/   pumpkin_kindle.lua
+  vfs/app_install/   *.prc (apps), *.pdb (Vexed levels)
+  licenses/
+extensions/palmos/   config.xml menu.json   (KUAL)
+```
+
+```sh
+tar czf dist/pumpkin-kindle-armhf.tar.gz -C <staging> pumpkin extensions
+```
+
+PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` there updates the app.
+
+## Old files
+
+`Makefile`, `setup.sh` and `pumpkin-soname.patch` come from the first attempt (the Mu emulator built with zig) and aren't used by the current build. `dist/hello_kindle` is a toolchain smoke test.

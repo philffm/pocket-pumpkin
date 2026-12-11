@@ -1,0 +1,66 @@
+# Internals
+
+How PumpkinOS is fitted to the Kindle, and what the patch changes.
+
+## Screen layout
+
+PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA): the Graffiti box plus the strip below it. The logical screen is 402×544:
+
+- 402 is 544 × 1072 / 1448, so the screen fills the panel's width.
+- The app area is above the DIA.
+- The DIA is 320 wide (double density) and centered.
+
+`script/pumpkin_kindle.lua` sets this up. `KINDLE_LAYOUT=bar` selects an experimental layout without the DIA; touch is broken in it on the device.
+
+## libkindle (window provider)
+
+`pumpkinos-kindle/libkindle/libkindle.c` draws PumpkinOS's screen on e-ink through FBInk:
+
+- **Scaling:** RGB565 is converted to 8-bit gray and scaled uniformly by 1072/402 (fixed point, 1/1024 steps).
+- **DIA colors:** the DIA artwork is dark, so libkindle draws it inverted. Its edge colors are extended to the screen edges.
+- **Refresh:** only the changed rectangle is refreshed, with a full flash on the first frame and every 30 refreshes.
+- **Touch:** read from the auto-detected multitouch device. PumpkinOS expects a motion to the press position before button-down, so libkindle sends one.
+- **Power button:** reads `KINDLE_POWER_FIFO` (see Lock screen below).
+
+`libkindlesim` is the same code with a fake FBInk, for the desktop simulator (see BUILDING.md).
+
+## Dock and hard buttons
+
+The DIA's bottom strip is drawn from `dock_img.h`, which `dockgen/gen.py` renders from the design canvas icons. It replaces PumpkinOS's skeuomorphic bitmap. Tap areas follow the new layout: four circles and the up/down pill.
+
+Changes to stock PumpkinOS:
+
+- **Hard buttons:** stock PumpkinOS never acted on hard-button keys (`vchrHard1`–`4`). `SysHandleEvent` now launches the app set in Preferences ▸ Buttons (defaults date/addr/todo/memo). From inside another app it stops that app and the launcher starts the new one; from Home it starts directly.
+- **Show/hide chevron:** every form with the default DIA policy switched the trigger off, and the trigger's handler deadlocked on the pumpkin mutex. Both are fixed. Hiding Graffiti doesn't make apps taller: in mode 1 an app's screen can't grow after launch.
+
+## Lock screen
+
+1. The power button makes powerd send `goingToScreenSaver`.
+2. `run.sh` listens with `lipc-wait-event` and writes `L` to the FIFO `/tmp/pumpkin_power` (`U` on `outOfScreenSaver`).
+3. libkindle turns either letter into hard key 7 and schedules one full-screen flash 0.9 s later, after the screen is drawn.
+4. `SysHandleEvent` runs `apps/Lock` (creator `Klck`, hidden from Home) nested in the current app.
+5. Lock closes Graffiti and draws the screen. On the next hard key 7 it returns, Graffiti comes back, and the app underneath gets a redraw.
+
+PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 is exempted from that.
+
+## Exit
+
+Home returning ends PumpkinOS, and `run.sh` then resumes the Kindle:
+
+- **KOReader was running:** it's resumed (`SIGCONT`).
+- **Otherwise:** `cvm` is resumed and the Kindle home screen is opened.
+
+Home ignores the Home key while it's already in front, so a tap there can't quit.
+
+## Patch contents (`pumpkinos-kindle/pumpkinos-kindle.patch`)
+
+- **Libraries:** sonames, so DT_NEEDED is `libpit.so` and not a relative path; stb_image without thread-locals. Both were needed for the Kindle's glibc 2.20 loader.
+- **DIA on a wider screen:** centered with an x offset; apps get the full width.
+- **Keys:**
+  - virtual keys 0x101–0x1FF pass through with `commandKeyMask`
+  - in mode 1 with the DIA, characters typed with Graffiti or the on-screen keyboard (`MSG_KEY`) become key presses (text input)
+- **Clock:** time zone from the system (`sys_gmtoff`), so the Palm clock follows the Kindle.
+- **Dock:** strip artwork, tap areas, chevron, hard buttons, lock key.
+- **Address Book bugs:**
+  - phone labels were stored in the wrong bits (new entries showed Work, Work, E-mail, Work, Fax)
+  - delete from the record view failed with `memErrChunkLocked`
