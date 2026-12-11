@@ -67,15 +67,16 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   if (!f->fbp) return NULL;
   f->lw = *width;
   f->lh = *height;
-  s = f->sw / f->lw;
-  if (f->sh / f->lh < s) s = f->sh / f->lh;
-  if (s < 1) s = 1;
-  if (f->scale == 0 || f->scale > s) f->scale = s;
-  f->ox = (f->sw - f->lw * f->scale) / 2;
-  f->oy = (f->sh - f->lh * f->scale) / 2;
+  // largest uniform scale that fits, in 1/1024 units (fractional, nearest neighbour)
+  s = (f->sw * 1024) / f->lw;
+  if ((f->sh * 1024) / f->lh < s) s = (f->sh * 1024) / f->lh;
+  if (f->scale > 0 && f->scale * 1024 < s) s = f->scale * 1024;
+  f->scale = s;
+  f->ox = (f->sw - (f->lw * s) / 1024) / 2;
+  f->oy = (f->sh - (f->lh * s) / 1024) / 2;
   f->tfd = open_touch(f);
   f->first = 1;
-  debug(DEBUG_INFO, "KINDLE", "screen %dx%d bpp %d stride %d, logical %dx%d scale %d at %d,%d",
+  debug(DEBUG_INFO, "KINDLE", "screen %dx%d bpp %d stride %d, logical %dx%d scale %d/1024 at %d,%d",
     f->sw, f->sh, f->bpp, f->stride, f->lw, f->lh, f->scale, f->ox, f->oy);
 
   // clear the whole framebuffer to white (refreshed with the first frame)
@@ -160,8 +161,10 @@ static void flush(kfb_t *f) {
 
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
-  int i, j, a, b, S, px, py;
-  uint8_t g, *row;
+  int S, px0, px1, py0, py1, px, py, lx, ly, n;
+  static uint8_t grow[4096];
+  static int lxmap[4096];
+  uint8_t *row;
 
   if (!t || !f->fbp) return -1;
   if (x < 0) { tx -= x; w += x; x = 0; }
@@ -171,30 +174,35 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   if (w <= 0 || h <= 0) return -1;
   S = f->scale;
 
-  for (i = 0; i < h; i++) {
-    uint16_t *src = &t->b16[(ty + i) * t->width + tx];
-    py = f->oy + (y + i) * S;
-    for (j = 0; j < w; j++) {
-      g = gray565(src[j]);
+  px0 = f->ox + (x * S) / 1024;
+  px1 = f->ox + ((x + w) * S) / 1024;
+  py0 = f->oy + (y * S) / 1024;
+  py1 = f->oy + ((y + h) * S) / 1024;
+  n = px1 - px0;
+  if (n > 4096) n = 4096;
+  for (px = 0; px < n; px++) {
+    lx = ((px0 + px - f->ox) * 1024) / S;
+    if (lx < x) lx = x; else if (lx >= x + w) lx = x + w - 1;
+    lxmap[px] = lx - x;
+  }
+
+  for (py = py0; py < py1; py++) {
+    ly = ((py - f->oy) * 1024) / S;
+    if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
+    uint16_t *src = &t->b16[(ty + ly - y) * t->width + tx];
+    row = f->fbp + (size_t)py * f->stride;
+    for (px = 0; px < n; px++) {
+      uint8_t g = gray565(src[lxmap[px]]);
       if (f->inverted) g = 255 - g;
-      px = f->ox + (x + j) * S;
-      for (a = 0; a < S; a++) {
-        row = f->fbp + (size_t)(py + a) * f->stride;
-        switch (f->bpp) {
-          case 8:
-            for (b = 0; b < S; b++) row[px + b] = g;
-            break;
-          case 16:
-            for (b = 0; b < S; b++) ((uint16_t *)row)[px + b] = src[j];
-            break;
-          case 32:
-            for (b = 0; b < S; b++) ((uint32_t *)row)[px + b] = 0xff000000u | (g << 16) | (g << 8) | g;
-            break;
-        }
+      switch (f->bpp) {
+        case 8:  row[px0 + px] = g; break;
+        case 16: ((uint16_t *)row)[px0 + px] = src[lxmap[px]]; break;
+        case 32: ((uint32_t *)row)[px0 + px] = 0xff000000u | (g << 16) | (g << 8) | g; break;
       }
     }
   }
-  mark_dirty(f, f->ox + x * S, f->oy + y * S, f->ox + (x + w) * S, f->oy + (y + h) * S);
+  (void)grow;
+  mark_dirty(f, px0, py0, px1, py1);
   return 0;
 }
 
@@ -205,7 +213,7 @@ static int window_draw_texture(window_t *window, texture_t *t, int x, int y) {
 static void map_touch(kfb_t *f, int rx, int ry) {
   int px = (int)((int64_t)(rx - f->xmin) * f->sw / (f->xmax - f->xmin + 1));
   int py = (int)((int64_t)(ry - f->ymin) * f->sh / (f->ymax - f->ymin + 1));
-  int lx = (px - f->ox) / f->scale, ly = (py - f->oy) / f->scale;
+  int lx = ((px - f->ox) * 1024) / f->scale, ly = ((py - f->oy) * 1024) / f->scale;
   if (lx < 0) lx = 0; else if (lx >= f->lw) lx = f->lw - 1;
   if (ly < 0) ly = 0; else if (ly >= f->lh) ly = f->lh - 1;
   f->x = lx;

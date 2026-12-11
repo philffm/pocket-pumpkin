@@ -20,16 +20,12 @@ pit.mount("./vfs/", "/")
 pumpkin = pit.loadlib("libos")
 pumpkin.init()
 
--- fill the panel: logical size = panel / 3 (3x pixel scaling), minus the 64px DIA strip PumpkinOS adds
-scale = 3
-lib.scale(scale)
-lw = lib.screen_width // scale
-lh = lib.screen_height // scale - 64
-
+-- With dia=true PumpkinOS always uses the Palm 320x480 screen + 64px button strip (320x544);
+-- libkindle scales it (fractional, uniform) to the full panel height.
 pumpkin.start {
   density  = 144,
-  width    = lw,
-  height   = lh,
+  width    = 320,
+  height   = 480,
   depth    = 16,
   mode     = 1,
   dia      = true,
