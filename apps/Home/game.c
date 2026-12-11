@@ -105,12 +105,65 @@ static Int16 findCreator(UInt32 c) {
   return -1;
 }
 
+static void drawBattery(void);
+
 static void setTitle(void) {
   DateTimeType dt;
   TimSecondsToDateTime(TimGetSeconds(), &dt);
   lastMinute = dt.minute;
   TimeToAscii(dt.hour, dt.minute, (TimeFormatType)PrefGetPreference(prefTimeFormat), title);
   FrmSetTitle(FrmGetActiveForm(), title);
+  if (FrmVisible(FrmGetActiveForm())) drawBattery();
+}
+
+// Battery level, written by run.sh to /PALM/battery as "<percent> <charging 0|1>" every minute
+static Boolean readBattery(Int16 *pct, Boolean *charging) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, got = 0;
+  FileRef f;
+  char buf[16];
+  Int16 v = 0, i = 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, "/PALM/battery", vfsModeRead, &f) != errNone) return false;
+  VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  while (buf[i] >= '0' && buf[i] <= '9') v = v * 10 + (buf[i++] - '0');
+  if (i == 0 || v > 100) return false;
+  *pct = v;
+  *charging = buf[i] == ' ' && buf[i + 1] == '1';
+  return true;
+}
+
+// battery in the title bar, left of the category picker: an outlined cell filled to the level, and the percent
+static void drawBattery(void) {
+  FormType *frm = FrmGetActiveForm();
+  RectangleType r, b;
+  Int16 pct;
+  Boolean charging;
+  char txt[8];
+  Coord x, w;
+  FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, CatTrigger), &r);
+  x = r.topLeft.x - 4;
+  RctSetRectangle(&b, x - 50, 0, 50, 12);
+  WinEraseRectangle(&b, 0);
+  if (!readBattery(&pct, &charging)) return;
+  StrPrintF(txt, "%d%%", pct);
+  FntSetFont(stdFont);
+  w = FntCharsWidth(txt, StrLen(txt));
+  x -= w;
+  WinDrawChars(txt, StrLen(txt), x, 1);
+  x -= 3 + 16;
+  RctSetRectangle(&b, x, 3, 14, 7);
+  WinDrawRectangleFrame(simpleFrame, &b);
+  RctSetRectangle(&b, x + 14, 5, 2, 3);             // nub
+  WinDrawRectangle(&b, 0);
+  RctSetRectangle(&b, x + 1, 4, (12 * pct + 50) / 100, 5);
+  if (b.extent.x > 0) WinDrawRectangle(&b, 0);
+  if (charging) {                                    // a small bolt in front of the cell
+    WinDrawLine(x - 5, 2, x - 7, 6);
+    WinDrawLine(x - 7, 6, x - 4, 6);
+    WinDrawLine(x - 4, 6, x - 6, 10);
+  }
 }
 
 static void placeTrigger(void) {
@@ -132,6 +185,7 @@ static void draw(void) {
   setTitle();
   placeTrigger();
   G_Clear();
+  drawBattery();
   filter();
   gridY = 20;
   footY = gH - 24;

@@ -32,12 +32,28 @@ command -v lipc-wait-event >/dev/null || echo "$(date '+%F %T') lipc-wait-event 
   done ) &
 PWPID=$!
 
+# Battery level for Home and the lock screen: /PALM/battery = "<percent> <charging 0|1>", every minute
+battery() {
+  lvl=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
+  chg=$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)
+  if [ -z "$lvl" ]; then
+    for b in /sys/class/power_supply/*; do
+      [ -r "$b/capacity" ] || continue
+      lvl=$(cat "$b/capacity"); [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && chg=1; break
+    done
+  fi
+  [ -n "$lvl" ] && echo "$lvl ${chg:-0}" > vfs/app_card/PALM/battery.tmp && mv vfs/app_card/PALM/battery.tmp vfs/app_card/PALM/battery
+}
+mkdir -p vfs/app_card/PALM
+( while :; do battery; sleep 60; done ) &
+BTPID=$!
+
 # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
 ./ncsync.sh &
 NCPID=$!
 
 cleanup() {
-  kill $NCPID $PWPID 2>/dev/null
+  kill $NCPID $PWPID $BTPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null

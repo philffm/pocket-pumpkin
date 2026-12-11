@@ -8,12 +8,12 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 
 ## What's in it
 
-- **Home**: a classic Palm launcher with the time in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status.
+- **Home**: a classic Palm launcher with the time and battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Games**: 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
 - **Nextcloud**: two-way sync of all calendars with Date Book and all address books with Address Book. You set it up by scanning a QR code with your phone.
-- **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events and the sync status. E-ink keeps the picture without power.
+- **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events, the battery level and the sync status. E-ink keeps the picture without power.
 
 | Dock | Lock screen | Nextcloud setup |
 |---|---|---|

@@ -83,6 +83,17 @@ static UInt16 nextEvents(NextEvent *out) {
   return n;
 }
 
+static Boolean readFile(const char *path, char *buf, UInt16 max) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, got = 0;
+  FileRef f;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileRead(f, max - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  return got > 0;
+}
+
 static void syncStatus(char *out, UInt16 max) {
   UInt16 vol;
   UInt32 it = vfsIteratorStart, got = 0;
@@ -95,12 +106,11 @@ static void syncStatus(char *out, UInt16 max) {
   VFSFileClose(f);
   buf[got] = 0;
   if ((nl = StrChr(buf, '\n')) != NULL) *nl = 0;
-  if (!StrNCompare(buf, "ok ", 3)) {   // "ok 13:47: 7 collections, 0 sent" -> "Nextcloud synced 13:47"
+  if (!StrNCompare(buf, "ok ", 3)) {   // "ok 13:47: 7 collections, 0 sent" -> "Synced 13:47"
     if ((colon = StrStr(buf, ": ")) != NULL) *colon = 0;
-    StrPrintF(out, "Nextcloud synced %s", buf + 3);
+    StrPrintF(out, "Synced %s", buf + 3);
   } else if (buf[0]) {
-    StrPrintF(out, "Nextcloud: ");
-    StrNCat(out, buf, max);
+    StrCopy(out, "Sync error");
   }
 }
 
@@ -177,8 +187,21 @@ static void draw(void) {
     y += FntLineHeight() + 6;
   }
 
-  // footer
+  // footer: sync status and battery (run.sh writes /PALM/battery as "<percent> <charging 0|1>")
   syncStatus(s, sizeof(s) - 1);
+  {
+    char bat[32];
+    if (readFile("/PALM/battery", bat, sizeof(bat))) {
+      UInt16 v = 0, j = 0;
+      while (bat[j] >= '0' && bat[j] <= '9') v = v * 10 + (bat[j++] - '0');
+      if (j > 0 && v <= 100) {
+        char line[96];
+        StrPrintF(line, "%s %u%%", (bat[j] == ' ' && bat[j + 1] == '1') ? "Charging" : "Battery", v);
+        if (s[0]) { StrCat(line, "  \xB7  "); StrNCat(line, s, sizeof(line) - 1); }
+        StrCopy(s, line);
+      }
+    }
+  }
   FntSetFont(stdFont);
   if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - 14);
   center("Locked. Press the power button to unlock.", stdFont, w, h - FntLineHeight() - 8);

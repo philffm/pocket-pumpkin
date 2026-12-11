@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9: Dark mode
+- Battery level in Home's title bar and on the lock screen, with a charging sign.
 - Waking from the lock screen is instant again: the Kindle stays awake while Palm OS runs (`pumpkin/deepsleep` lets it sleep).
 - Home menu ▸ Dark mode on/off: the whole screen inverted, including the dock and lock screen, with more frequent full refreshes against e-ink ghosting.
 

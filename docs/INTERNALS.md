@@ -45,6 +45,10 @@ Changes to stock PumpkinOS:
 
 PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 and F8 are exempted from that.
 
+## Battery
+
+`run.sh` writes `vfs/app_card/PALM/battery` as `<percent> <charging 0|1>` at start and then every minute. It reads `lipc-get-prop com.lab126.powerd battLevel` / `isCharging`, or `/sys/class/power_supply/*/capacity` and `status` if lipc gives nothing. Home draws it in the title bar (a cell filled to the level, the percentage, a bolt while charging). The lock screen shows "Battery 87%" or "Charging 54%" next to the sync time.
+
 ## Exit
 
 Home returning ends PumpkinOS, and `run.sh` then resumes the Kindle:
