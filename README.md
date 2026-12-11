@@ -82,3 +82,10 @@ Two-way sync between Nextcloud Calendar (CalDAV) and Date Book, and between Next
 ![setup](docs/nextcloud-setup.png)
 - Limits: instances of repeating Nextcloud events are read-only on the Kindle; a repeating event created on the Kindle is sent as a series. Events spanning midnight end at 23:55 in Date Book.
 - PumpkinOS Address Book fixes in the patch: phone labels were stored in the wrong bits (new entries showed Work, Work, E-mail, Work, Fax), and deleting from the record view failed (`memErrChunkLocked`).
+
+## Lock screen, KUAL, exit (v0.8)
+- **Lock screen:** the power button puts the Kindle to sleep with a Palm screen: date, large clock, the next Date Book events (7 days) and the Nextcloud sync status. E-ink keeps it without power. The next press goes back to the app you were in. How: `run.sh` listens to powerd (`lipc-wait-event … goingToScreenSaver,outOfScreenSaver`) and writes to a FIFO; libkindle turns that into hard key 7 and does a full flash once the screen is drawn; `SysHandleEvent` runs `apps/Lock` (creator `Klck`, hidden from Home) nested in the current app. Lock compiles Date Book's `DateDB.c` like the Nextcloud app.
+
+![lock](docs/lock.png)
+- **KUAL:** the package installs `extensions/palmos` (menu *Palm OS ▸ Start Palm OS / Stop Palm OS*), which starts `pumpkin/kual.sh`.
+- **Exit:** Home menu ▸ *Exit to Kindle* closes PumpkinOS; `run.sh` resumes KOReader, or shows the Kindle home screen if Palm OS was started from KUAL. Tapping the Home icon while already in Home no longer quits.

@@ -5,3 +5,5 @@
 #define aboutCmd   2
 #define CatTrigger 1200
 #define CatList    1201
+#define ExitAlert  1001
+#define exitCmd    3

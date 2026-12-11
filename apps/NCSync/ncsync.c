@@ -855,8 +855,9 @@ static void importEvent(const char *cal, char *ev, UInt32 evLen) {
   if (StrStr(params, "VALUE=DATE") && !StrStr(params, "VALUE=DATE-")) allDay = true;
   if (!prop(ev, "DTEND", end, sizeof(end), NULL, 0)) StrCopy(end, start);
   parseWhen(end, &dOnly, &e);
-  if (!prop(ev, "SUMMARY", summary, sizeof(summary), NULL, 0)) StrCopy(summary, "(no title)");
+  if (!prop(ev, "SUMMARY", summary, sizeof(summary), NULL, 0)) summary[0] = 0;
   icsUnescape(summary);
+  if (!summary[0]) StrCopy(summary, "(no title)");
   descr[0] = 0;
   if (prop(ev, "LOCATION", descr, 200, NULL, 0)) { icsUnescape(descr); StrCat(descr, "\n"); }
   { char d2[800];
@@ -938,7 +939,7 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
   MemSet(&r, sizeof(r), 0);
   MemSet(store, sizeof(store), 0);
   buf[0] = 0;
-#define KEEP(field, text) do { UInt16 L = StrLen(text); if (used + L + 1 < sizeof(buf)) { StrCopy(buf + used, text); store[field] = buf + used; used += L + 1; } } while (0)
+#define KEEP(field, text) do { UInt16 L = StrLen(text); if (L && used + L + 1 < sizeof(buf)) { StrCopy(buf + used, text); store[field] = buf + used; used += L + 1; } } while (0)
 
   if (prop(vc, "N", v, sizeof(v), NULL, 0)) {
     UInt16 n = splitSemi(v, parts, 5);
@@ -972,6 +973,8 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
         MemMove(v, colon + 1, vl); v[vl] = 0;
         icsUnescape(v);
         if (StrNCompare(v, "tel:", 4) == 0) MemMove(v, v + 4, StrLen(v + 4) + 1);
+        { char *t = v; while (*t == ' ') t++; if (t != v) MemMove(v, t, StrLen(t) + 1); }
+        if (!v[0]) { line = StrChr(line, '\n'); if (line) line++; continue; }   // empty number: Address Book can't store it
         if (isMail) lbl = emailLabel;
         else if (hasType(params, "cell")) lbl = mobileLabel;
         else if (hasType(params, "fax")) lbl = faxLabel;
@@ -999,6 +1002,9 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
   if (nphone < 4) r.options.phones.phone4 = otherLabel;
   if (nphone < 5) r.options.phones.phone5 = emailLabel;
   if (nphone < 1) r.options.phones.phone1 = workLabel;
+  { Boolean any = false;
+    for (i = 0; i < ad_addressFieldsCount; i++) if (store[i]) any = true;
+    if (!any) KEEP(ad_name, "(no name)"); }
   for (i = 0; i < ad_addressFieldsCount; i++) r.fields[i] = store[i];
 
   if (mi >= 0 && DmFindRecordByID(addrDB, m.palmUID, &idx) == errNone) DmRemoveRecord(addrDB, idx);

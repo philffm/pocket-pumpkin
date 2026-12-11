@@ -206,10 +206,10 @@ index 9635ca3..7d7b167 100644
  
  emulation/systrap.o: emulation/systrap.c emulation/sc_case.c
 diff --git a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
-index 7b42c73..ad95f42 100644
+index 7b42c73..94c8dbc 100644
 --- a/src/libpumpkin/SystemMgr.c
 +++ b/src/libpumpkin/SystemMgr.c
-@@ -106,6 +106,36 @@ Err SysLaunchConsole(void) {
+@@ -106,6 +106,59 @@ Err SysLaunchConsole(void) {
    return 0;
  }
  
@@ -243,22 +243,48 @@ index 7b42c73..ad95f42 100644
 +  }
 +}
 +
++// kindle-palmos: hard key 7 comes from the Kindle's power button (libkindle). It runs the Lock app nested in
++// the current app; Lock returns on the next press, and the app underneath redraws.
++static void lockScreen(void) {
++  DmSearchStateType state;
++  UInt16 cardNo;
++  LocalID dbID = 0, cur = 0;
++  UInt32 curCreator = 0;
++  EventType ev;
++
++  if (DmGetNextDatabaseByTypeCreator(true, &state, sysFileTApplication, 'Klck', true, &cardNo, &dbID) != errNone || !dbID) return;
++  SysCurAppDatabase(NULL, &cur);
++  if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
++  if (curCreator == 'Klck') return;
++  SysUIAppSwitch(0, dbID, sysAppLaunchCmdNormalLaunch, NULL);
++  if (FrmGetActiveForm()) {
++    MemSet(&ev, sizeof(EventType), 0);
++    ev.eType = frmUpdateEvent;
++    ev.data.frmUpdate.formID = FrmGetActiveFormID();
++    ev.data.frmUpdate.updateCode = frmRedrawUpdateCode;
++    EvtAddEventToQueue(&ev);
++  }
++}
++
  Boolean SysHandleEvent(EventPtr eventP) {
    EventType appStop;
    Boolean handled = false;
-@@ -114,7 +144,10 @@ Boolean SysHandleEvent(EventPtr eventP) {
+@@ -114,7 +167,13 @@ Boolean SysHandleEvent(EventPtr eventP) {
  
    switch (eventP->eType) {
      case keyDownEvent:
 -      if (eventP->data.keyDown.chr == vchrLaunch && (eventP->data.keyDown.modifiers & commandKeyMask)) {
-+      if (eventP->data.keyDown.chr >= vchrHard1 && eventP->data.keyDown.chr <= vchrHard4 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++      if (eventP->data.keyDown.chr == vchrHard7 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        lockScreen();
++        handled = true;
++      } else if (eventP->data.keyDown.chr >= vchrHard1 && eventP->data.keyDown.chr <= vchrHard4 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
 +        hardButton(eventP->data.keyDown.chr - vchrHard1);
 +        handled = true;
 +      } else if (eventP->data.keyDown.chr == vchrLaunch && (eventP->data.keyDown.modifiers & commandKeyMask)) {
          debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
          MemSet(&appStop, sizeof(EventType), 0);
          appStop.eType = appStopEvent;
-@@ -144,7 +177,14 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
+@@ -144,7 +203,14 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
      if (pumpkin_get_mode() != 0) {
        debug(DEBUG_INFO, PALMOS_MODULE, "SysUIAppSwitch calling \"%s\" cmd %d", name, cmd);
        flags = sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp;
@@ -1464,7 +1490,7 @@ index 0000000..bba4829
 +238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..60cc2d5 100644
+index 628a76a..1094ce0 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
 @@ -1189,6 +1189,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
@@ -1475,3 +1501,12 @@ index 628a76a..60cc2d5 100644
    }
  
    if (pumpkin_module.mode == 2) {
+@@ -3974,7 +3975,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+       switch (ev) {
+         case WINDOW_KEYDOWN:
+           pumpkin_set_key(arg1);
+-          if (pumpkin_module.dia) {
++          if (pumpkin_module.dia && arg1 != WINDOW_KEY_F7) {   // F7 = Kindle power button (lock screen)
+             ev = 0;
+           } else {
+             *key = arg1;

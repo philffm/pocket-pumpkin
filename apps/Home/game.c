@@ -44,7 +44,7 @@ static void scanApps(void) {
   while (napps < MAX_APPS && DmGetNextDatabaseByTypeCreator(first, &st, sysFileTApplication, 0, false, &card, &id) == errNone) {
     first = false;
     if (DmDatabaseInfo(card, id, apps[napps].name, &attr, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &type, &creator) != errNone) continue;
-    if ((attr & dmHdrAttrHidden) || creator == CREATOR || creator == sysFileCLauncher) continue;
+    if ((attr & dmHdrAttrHidden) || creator == CREATOR || creator == sysFileCLauncher || creator == 'Klck') continue;
     apps[napps].dbID = id;
     apps[napps].creator = creator;
     if ((ref = DmOpenDatabase(card, id, dmModeReadOnly)) != NULL) {
@@ -222,6 +222,13 @@ static Boolean MainHandler(EventType *e) {
       break;
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
+      if (e->data.menu.itemID == exitCmd && FrmAlert(ExitAlert) == 0) {
+        // Home returning ends PumpkinOS; run.sh then gives the screen back to the Kindle
+        EventType stop;
+        MemSet(&stop, sizeof(stop), 0);
+        stop.eType = appStopEvent;
+        EvtAddEventToQueue(&stop);
+      }
       return true;
     default: break;
   }
@@ -245,7 +252,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     loadPrefs();
     FrmGotoForm(MainForm);
     do {
-      EvtGetEvent(&e, SysTicksPerSecond() * 20);   // wake up to keep the clock in the title current   // wake up to keep the clock in the title current
+      EvtGetEvent(&e, SysTicksPerSecond() * 20);   // wake up to keep the clock in the title current
+      // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
+      if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) continue;
       if (SysHandleEvent(&e)) continue;
       if (MenuHandleEvent(NULL, &e, &err)) continue;
       if (AppHandleEvent(&e)) continue;

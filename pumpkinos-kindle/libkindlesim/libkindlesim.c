@@ -32,6 +32,8 @@ typedef struct {
   int x, y, down, pending_down, moved, touch_changed;
   int dirty, dx0, dy0, dx1, dy1, nrefresh, first;
   int barh, bar_y, ppx, ppy, press_px, press_in_bar, pend_key, pressed_btn;
+  int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up
+  int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   FBInkConfig cfg;
 } kfb_t;
 
@@ -398,11 +400,32 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
 }
 #endif
 
+static int64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
+
 static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   kfb_t *f = (kfb_t *)window;
   int ev, i;
+  char c;
 
   flush(f);
+
+  if (f->flash_at && now_ms() >= f->flash_at) {
+    // the lock screen (or the app after waking) is drawn: one full flash, so e-ink shows it without ghosting
+    FBInkConfig cfg = f->cfg;
+    cfg.is_flashing = true;
+    fbink_refresh(f->fbfd, 0, 0, 0, 0, &cfg);
+    f->flash_at = 0;
+  }
+
+  if (f->pfd >= 0 && !f->pend_key && read(f->pfd, &c, 1) == 1 && (c == 'L' || c == 'U')) {
+    // power button: the Palm side shows or leaves the lock screen on hard key 7 (see SysHandleEvent)
+    debug(DEBUG_INFO, "KINDLE", "power event %c", c);
+    f->flash_at = now_ms() + 900;
+    *arg1 = WINDOW_KEY_F7;
+    *arg2 = 0;
+    f->pend_key = WINDOW_KEY_F7;
+    return WINDOW_KEYDOWN;
+  }
 
   if (f->pend_key) {   // key up after a bar button press
     *arg1 = f->pend_key;
@@ -482,6 +505,7 @@ int libkindlesim_init(int pe, script_ref_t obj) {
   xmemset(&wp, 0, sizeof(wp));
   xmemset(&k, 0, sizeof(k));
   k.tfd = -1;
+  { char *fn = getenv("KINDLE_POWER_FIFO"); k.pfd = fn ? open(fn, O_RDONLY | O_NONBLOCK) : -1; }
   k.cfg.is_quiet = true;
 
   if ((k.fbfd = fbink_open()) < 0 || fbink_init(k.fbfd, &k.cfg) < 0) {

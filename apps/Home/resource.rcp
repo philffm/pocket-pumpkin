@@ -4,6 +4,8 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Home"
   BEGIN
+    MENUITEM "Exit to Kindle" exitCmd "X"
+    MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
   END
 END
@@ -25,6 +27,14 @@ BEGIN
   TITLE "About Home"
   MESSAGE "Classic launcher for PumpkinOS on Kindle: categories, icon grid and a dock.\n\nGPL-3.0."
   BUTTONS "OK"
+END
+
+ALERT ID ExitAlert
+CONFIRMATION
+BEGIN
+  TITLE "Exit to Kindle"
+  MESSAGE "Close Palm OS and go back to the Kindle?"
+  BUTTONS "Exit" "Cancel"
 END
 
 ICONFAMILYEX

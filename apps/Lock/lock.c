@@ -1,0 +1,235 @@
+// Lock: the sleep screen of PumpkinOS on Kindle. Shown when the power button puts the Kindle to sleep
+// (run.sh -> libkindle -> hard key 7 -> SysHandleEvent), left on the next press. E-ink keeps the picture
+// without power: time, date, the next Date Book events and the Nextcloud sync status.
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "sections.h"
+#include "DateDB.h"
+
+#define MAXNEXT 5
+
+typedef struct { DateType date; TimeType start; char title[48]; } NextEvent;
+
+static const char *dayName[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+static const char *monthName[] = { "", "January", "February", "March", "April", "May", "June", "July",
+  "August", "September", "October", "November", "December" };
+
+// ------------------------------------------------------------------ big seven-segment digits
+//  segments: 0 top, 1 top right, 2 bottom right, 3 bottom, 4 bottom left, 5 top left, 6 middle
+static const UInt8 segs[10] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
+
+static void bar(Coord x, Coord y, Coord w, Coord h) {
+  RectangleType r;
+  RctSetRectangle(&r, x, y, w, h);
+  WinDrawRectangle(&r, h < w ? h / 2 : w / 2);   // rounded ends
+}
+
+static void digit(Coord x, Coord y, Coord w, Coord h, Coord t, UInt8 d) {
+  UInt8 s = segs[d];
+  Coord g = t / 3, half = h / 2;
+  if (s & 0x01) bar(x + g, y, w - 2 * g, t);
+  if (s & 0x02) bar(x + w - t, y + g, t, half - g);
+  if (s & 0x04) bar(x + w - t, y + half + g / 2, t, half - g);
+  if (s & 0x08) bar(x + g, y + h - t, w - 2 * g, t);
+  if (s & 0x10) bar(x, y + half + g / 2, t, half - g);
+  if (s & 0x20) bar(x, y + g, t, half - g);
+  if (s & 0x40) bar(x + g, y + half - t / 2, w - 2 * g, t);
+}
+
+// ------------------------------------------------------------------ data
+static UInt16 nextEvents(NextEvent *out) {
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadOnly);
+  DateTimeType now;
+  DateType today;
+  UInt32 todayDays;
+  UInt16 i, n = 0;
+  if (!db) return 0;
+  TimSecondsToDateTime(TimGetSeconds(), &now);
+  today.year = now.year - firstYear; today.month = now.month; today.day = now.day;
+  todayDays = DateToDays(today);
+  for (i = 0; i < DmNumRecords(db); i++) {
+    ApptDBRecordType r;
+    MemHandle h;
+    UInt32 days;
+    Boolean timed;
+    UInt16 j;
+    if (ApptGetRecord(db, i, &r, &h) != errNone) continue;
+    days = DateToDays(r.when->date);
+    timed = r.when->startTime.hours != 0xff;
+    // today's events still to come (or running), and the next 7 days
+    if (days >= todayDays && days <= todayDays + 7 &&
+        !(days == todayDays && timed && (r.when->endTime.hours < now.hour ||
+          (r.when->endTime.hours == now.hour && r.when->endTime.minutes < now.minute)))) {
+      NextEvent e;
+      e.date = r.when->date;
+      e.start = r.when->startTime;
+      StrNCopy(e.title, r.description ? r.description : "", sizeof(e.title) - 1);
+      e.title[sizeof(e.title) - 1] = 0;
+      // insert sorted by date and time (untimed first on their day)
+      for (j = n; j > 0; j--) {
+        NextEvent *p = &out[j - 1];
+        UInt32 pd = DateToDays(p->date);
+        UInt16 pt = p->start.hours == 0xff ? 0 : p->start.hours * 60 + p->start.minutes + 1;
+        UInt16 et = timed ? e.start.hours * 60 + e.start.minutes + 1 : 0;
+        if (pd < days || (pd == days && pt <= et)) break;
+        if (j < MAXNEXT) out[j] = *p;
+      }
+      if (j < MAXNEXT) { out[j] = e; if (n < MAXNEXT) n++; }
+    }
+    MemHandleUnlock(h);
+  }
+  DmCloseDatabase(db);
+  return n;
+}
+
+static void syncStatus(char *out, UInt16 max) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, got = 0;
+  FileRef f;
+  char buf[80], *nl, *colon;
+  out[0] = 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  if (VFSFileOpen(vol, "/PALM/Nextcloud/status", vfsModeRead, &f) != errNone) return;
+  VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  if ((nl = StrChr(buf, '\n')) != NULL) *nl = 0;
+  if (!StrNCompare(buf, "ok ", 3)) {   // "ok 13:47: 7 collections, 0 sent" -> "Nextcloud synced 13:47"
+    if ((colon = StrStr(buf, ": ")) != NULL) *colon = 0;
+    StrPrintF(out, "Nextcloud synced %s", buf + 3);
+  } else if (buf[0]) {
+    StrPrintF(out, "Nextcloud: ");
+    StrNCat(out, buf, max);
+  }
+}
+
+// ------------------------------------------------------------------ drawing (double-density coordinates)
+static void center(const char *s, FontID font, Coord w, Coord y) {
+  FntSetFont(font);
+  WinDrawChars(s, StrLen(s), (w - FntCharsWidth(s, StrLen(s))) / 2, y);
+}
+
+static void draw(void) {
+  RectangleType r;
+  Coord w, h, x, y, dw, dh, t, total;
+  DateTimeType now;
+  NextEvent next[MAXNEXT];
+  UInt16 n, i, hour, fmt = PrefGetPreference(prefTimeFormat);
+  Boolean h24 = Use24HourFormat(fmt);
+  char s[96], tm[16];
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+
+  WinGetDisplayExtent(&w, &h);
+  RctSetRectangle(&r, 0, 0, w, h);
+  WinSetBounds(FrmGetWindowHandle(FrmGetActiveForm()), &r);
+  WinEraseRectangle(&r, 0);
+  TimSecondsToDateTime(TimGetSeconds(), &now);
+
+  // date
+  StrPrintF(s, "%s, %u %s", dayName[DayOfWeek(now.month, now.day, now.year)], now.day, monthName[now.month]);
+  center(s, largeBoldFont, w, 14);
+
+  // time: big digits
+  hour = now.hour;
+  if (!h24) { hour = hour % 12; if (hour == 0) hour = 12; }
+  dw = 52; dh = 96; t = 12;
+  total = (hour >= 10 ? 4 : 3) * (dw + 16) + 22 - 16;
+  x = (w - total) / 2;
+  y = 48;
+  if (hour >= 10) { digit(x, y, dw, dh, t, hour / 10); x += dw + 16; }
+  digit(x, y, dw, dh, t, hour % 10); x += dw + 16;
+  bar(x + 3, y + dh / 3 - 6, 12, 12);   // colon
+  bar(x + 3, y + 2 * dh / 3 - 6, 12, 12);
+  x += 22 + 4;
+  digit(x, y, dw, dh, t, now.minute / 10); x += dw + 16;
+  digit(x, y, dw, dh, t, now.minute % 10); x += dw + 6;
+  if (!h24) {
+    FntSetFont(boldFont);
+    WinDrawChars(now.hour < 12 ? "am" : "pm", 2, x, y + dh - FntCharHeight() + 2);
+  }
+
+  // next events, down to the footer
+  y = 160;
+  for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, y);   // dotted rule, as in the launcher footer
+  y += 12;
+  FntSetFont(boldFont);
+  WinDrawChars("Next", 4, 16, y);
+  y += FntLineHeight() + 6;
+  n = nextEvents(next);
+  FntSetFont(stdFont);
+  if (n == 0) { WinDrawChars("Nothing in the next 7 days", 26, 16, y); y += FntLineHeight() + 4; }
+  for (i = 0; i < n && y + FntLineHeight() < h - 2 * FntLineHeight() - 18; i++) {
+    DateType today;
+    UInt32 dd;
+    today.year = now.year - firstYear; today.month = now.month; today.day = now.day;
+    dd = DateToDays(next[i].date) - DateToDays(today);
+    if (dd == 0) StrCopy(s, "Today");
+    else if (dd == 1) StrCopy(s, "Tomorrow");
+    else StrCopy(s, dayName[DayOfWeek(next[i].date.month, next[i].date.day, next[i].date.year + firstYear)]);   // within a week
+    FntSetFont(boldFont);
+    WinDrawChars(s, StrLen(s), 16, y);
+    if (next[i].start.hours != 0xff) TimeToAscii(next[i].start.hours, next[i].start.minutes, fmt, tm);
+    else StrCopy(tm, "all day");
+    FntSetFont(stdFont);
+    WinDrawChars(tm, StrLen(tm), 112, y);
+    WinDrawTruncChars(next[i].title, StrLen(next[i].title), 196, y, w - 196 - 12);
+    y += FntLineHeight() + 6;
+  }
+
+  // footer
+  syncStatus(s, sizeof(s) - 1);
+  FntSetFont(stdFont);
+  if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - 14);
+  center("Sleeping. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
+  WinSetCoordinateSystem(prev);
+}
+
+// ------------------------------------------------------------------ app
+static Boolean handler(EventType *e) {
+  switch (e->eType) {
+    case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); draw(); return true;
+    case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
+    default: return false;
+  }
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 err;
+  UInt16 area;
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  area = PINGetInputAreaState();
+  FrmGotoForm(LockForm);
+  for (;;) {
+    EvtGetEvent(&e, 60 * SysTicksPerSecond());
+    if (e.eType == appStopEvent) break;
+    if (e.eType == keyDownEvent) {
+      if (e.data.keyDown.chr == vchrHard7) break;   // woken up
+      continue;                                     // every other key is ignored while locked
+    }
+    if (e.eType == nilEvent) { draw(); continue; }   // keep the clock right until the Kindle sleeps
+    if (e.eType == penDownEvent || e.eType == penUpEvent || e.eType == penMoveEvent) continue;
+    if (SysHandleEvent(&e)) continue;
+    if (MenuHandleEvent(NULL, &e, &err)) continue;
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
+      PINSetInputAreaState(pinInputAreaClosed);   // a calm sleep screen: no Graffiti box
+      FrmSetActiveForm(frm);
+      FrmSetEventHandler(frm, handler);
+      continue;
+    }
+    FrmDispatchEvent(&e);
+  }
+  FrmCloseAllForms();
+  PINSetInputAreaState(area);
+  return 0;
+}
+
+#include "Datebook.h"
+// DateDB.c references the Date Book preferences; the lock screen only reads records
+Int16 DatebookLoadPrefs(DatebookPreferenceType *prefsP) {
+  MemSet(prefsP, sizeof(DatebookPreferenceType), 0);
+  return 0;
+}
