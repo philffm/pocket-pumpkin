@@ -6,9 +6,14 @@ cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
 # Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
 [ -s ./tz ] && export TZ="$(cat ./tz)"
-# The Kindle may sleep as usual (power button or timeout): Palm OS shows its lock screen then (apps/Lock).
-# Its own screensaver doesn't draw, because the Kindle UI is paused.
-lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
+# Palm OS reads the power button itself (lock screen, apps/Lock) and keeps the Kindle awake, so unlocking is
+# instant. With a file pumpkin/deepsleep the Kindle sleeps as usual instead: less battery, but a few seconds
+# before it answers again after waking.
+if [ -e ./deepsleep ]; then
+  lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
+else
+  lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
+fi
 KO=$(pgrep -f reader.lua)
 killall -STOP cvm awesome 2>/dev/null
 [ -n "$KO" ] && kill -STOP $KO
@@ -35,6 +40,7 @@ cleanup() {
   kill $NCPID $PWPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
+  lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   [ -n "$KO" ] && kill -CONT $KO
   killall -CONT cvm awesome 2>/dev/null
   # without KOReader underneath, show the Kindle home screen again
