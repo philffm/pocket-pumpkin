@@ -83,7 +83,7 @@ battery() {
 }
 mkdir -p vfs/app_card/PALM
 # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
-lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null
+lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
 ( while :; do battery; sleep 60; done ) &
 BTPID=$!
 

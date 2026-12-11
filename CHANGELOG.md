@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10: Deck, Notes, Intro
+- Nextcloud Deck: a new Deck app shows your boards, stacks and cards like Palm's To Do list. Tick cards done, move them to another stack, edit title and description, add and delete cards; the changes go to Nextcloud with the next sync.
+- Nextcloud Notes ↔ Memo Pad, both ways. Note categories become Memo Pad categories (as long as there is room); notes over 4,000 characters come shortened and read-only. An empty memo never overwrites a note.
+- Front light in the dock: a 10-step bar with a darker and a brighter sun, next to the Graffiti chevron.
+- Intro: a 30-second film for e-ink (25 KB of 1-bit pictures, subtitles in Palm fonts), at 5 to 30 frames a second, with the measured screen updates per second shown.
+- libkindle: fast mode for animation. While `PALM/fast` exists, the screen uses the A2 waveform (black and white, about 120 ms) without periodic flashes, and reports updates per second in `PALM/fps_now`; afterwards it flashes once to clear the ghosting.
+- ncsync.sh sends Notes and Deck changes as plain API calls (`out/*.api`) and downloads Notes and Deck (`NC_NOTES=0` / `NC_DECK=0` leave them out).
+
 ## 0.9: Dark mode
 - Brightness control for the front light: tap the battery in Home, or Home menu ▸ Brightness.
 - Optimized build (`-O2`, no trap logging): everything was compiled unoptimized with debug tracing before.

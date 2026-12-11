@@ -43,6 +43,9 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/com
 
 - From `src/DateBook`: `DateDB.c`, `Date*.h`, `Datebook.h`, `DatebookRsc.h`, `sections.h`, `ToDo.h`
 - From `src/AddressBook` (Nextcloud only): `AddressDB.c`, `Addr*.h`, `Address*.h`, `sec.h`, `SysDebug.h`
+- From `src/MemoPad` (Nextcloud only): `MemoDB.c`, `MemoDB.h`, `MemoMain.h`
+
+**Deck** shares `deckdb.h` with Nextcloud and uses `apps/common.h` like the games. **Intro** needs nothing else: its pictures are in `intro_data.h`, made by `apps/Intro/tools/pack.py` from the promo video and simulator screenshots.
 
 ## Cross-build
 
@@ -52,7 +55,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock" \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro" \
   EXTRA_MODULES="libkindle linux"
 ```
 

@@ -34,7 +34,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Nextcloud"
-  MESSAGE "Two-way sync of Nextcloud Calendar with Date Book.\n\nGPL-3.0."
+  MESSAGE "Two-way sync of Nextcloud Calendar, Contacts, Notes and Deck with Date Book, Address Book, Memo Pad and the Deck app.\n\nGPL-3.0."
   BUTTONS "OK"
 END
 

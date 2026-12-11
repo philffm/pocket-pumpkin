@@ -1,6 +1,10 @@
 # kindle-palmos
 
-Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [PumpkinOS](https://github.com/migueletto/PumpkinOS), an open-source reimplementation of Palm OS, so no Palm ROM is needed. It uses the full panel, takes touch and Graffiti input, and syncs Date Book and Address Book with Nextcloud.
+Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [PumpkinOS](https://github.com/migueletto/PumpkinOS), an open-source reimplementation of Palm OS, so no Palm ROM is needed. It uses the full panel, takes touch and Graffiti input, and syncs your calendar, contacts, notes and Deck boards with Nextcloud.
+
+![Intro, as it plays on the Kindle](docs/intro.gif)
+
+*The Intro app, recorded in the simulator: 25 KB of 1-bit pictures and subtitles.*
 
 ![Home launcher](docs/home-launcher.png)
 
@@ -9,15 +13,21 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 ## What's in it
 
 - **Home**: a classic Palm launcher with the time and battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status.
-- **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
+- **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Games**: 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
-- **Nextcloud**: two-way sync of all calendars with Date Book and all address books with Address Book. You set it up by scanning a QR code with your phone.
+- **Nextcloud**: two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
+- **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
+- **Intro**: a 30-second silent film about this project, made for e-ink: dithered stills and real screens with subtitles, at 5 to 30 frames a second.
 - **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events, the battery level and the sync status. E-ink keeps the picture without power.
 
 | Dock | Lock screen | Nextcloud setup |
 |---|---|---|
 | ![dock](docs/dock.png) | ![lock](docs/lock.png) | ![setup](docs/nextcloud-setup.png) |
+
+| Deck | Notes in Memo Pad |
+|---|---|
+| ![Deck](docs/deck.png) | ![Notes](docs/notes.png) |
 
 ## Install
 
@@ -45,10 +55,13 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). You can also tap the keyboard icon in the dock for an on-screen keyboard.
 - **Hide Graffiti**: tap the chevron at the right of the dock.
 - **Lock**: press the power button. Press it again to wake; you're back in the app you were using. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
-- **Brightness**: tap the battery in Home's title bar, or Home menu ▸ **Brightness...**. Tap or drag along the bar, or use − / + / Off.
+- **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
+
+  ![front light in the dock](docs/light-bar.png)
 - **Dark mode**: Home menu ▸ **Dark mode on/off**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](docs/dark-mode.png)
+- **Intro**: tap the top line to change the frame rate (5, 10, 15, 30). Next to it, in brackets, is how many screen updates the Kindle really managed per second. While the film plays, the screen uses the fast black-and-white A2 mode; tap elsewhere to skip a shot.
 - **Clock and time zone**: they follow the Kindle. Palm's time zone and country (Preferences ▸ Date & Time, Formats) are taken from the Kindle's zone at every start; when the country changes, its date and time formats come with it. If something is off, put a zone name such as `Europe/Madrid` in `/mnt/us/pumpkin/tz`; `pumpkin/tz.log` shows what was detected.
 
 ### Nextcloud
@@ -56,7 +69,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 1. Open **Nextcloud** in Home and tap **Set up**.
 2. Enter your server address, for example `cloud.example.com`, and tap **Connect**.
 3. Scan the QR code with your phone, sign in, and tap **Grant access**.
-4. Back on the Kindle, tap **Back** and then **Sync now**.
+4. Back on the Kindle, tap **Back** and then **Sync now**. The Deck app's menu also has **Sync with Nextcloud**.
 
 The Kindle receives an app password of its own, stored only on the Kindle in `/mnt/us/nextcloud.conf`. To revoke it, go to Nextcloud ▸ Settings ▸ Security. The first sync of a large address book takes a while, and the screen shows each step. More details, including limits, are in [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md).
 
@@ -89,4 +102,4 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 - qrcodegen by Nayuki: MIT
 - FBInk: GPL-3.0
 
-The games written for this port (2048, Four in a Row, Lights Out), Home, Nextcloud and Lock are GPL-3.0.
+The games written for this port (2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Intro and Lock are GPL-3.0. The Intro's pictures come from a promo video made for this project with Google Flow.

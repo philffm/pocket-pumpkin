@@ -4,6 +4,8 @@ Two-way sync between Nextcloud and the Palm apps:
 
 - Calendar (CalDAV) with Date Book
 - Contacts (CardDAV) with Address Book
+- Notes (Notes app API) with Memo Pad
+- Deck (Deck app API) with the Deck app
 
 ## How it fits together
 
@@ -23,6 +25,10 @@ There are two halves. They talk through files in `/PALM/Nextcloud` on the Palm c
 | `in/<calendar>.xml` | ncsync.sh | CalDAV REPORT answer: events from 30 days back to 180 days ahead, repeating events expanded, times in UTC |
 | `in/ab_<book>.vcf` | ncsync.sh | address book export (`?export`) |
 | `in/o_*` | app | the previous download of each collection, used for merging |
+| `out/note_<id>.api`, `out/deck_*.api` | app, Deck app | Notes and Deck changes: first line `METHOD /path`, then the JSON body; sent in name order |
+| `in/r_<name>.json` | ncsync.sh | Nextcloud's answer to a POST (the id of a note made on the Kindle) |
+| `in/notes.json` | ncsync.sh | all notes (`GET /apps/notes/api/v1/notes`) |
+| `in/deck_boards.json`, `in/deck_<id>.json` | ncsync.sh | Deck boards, and each board's stacks with their cards |
 | `account`, `server`, `defaultcal`, `defaultab` | ncsync.sh | shown in the app |
 
 A sync runs in this order:
@@ -74,6 +80,29 @@ For a manual setup, copy `nextcloud.conf.example`. Optional settings:
 | NOTE | note |
 
 Empty fields are skipped, because Address Book refuses empty strings.
+
+**Notes**
+
+| Nextcloud | Memo Pad |
+|---|---|
+| content (its first line is the title on both sides) | the memo's text |
+| category | Memo Pad category of the same name, made if one of the 15 is free (longer names are cut to 15 characters; the full name is kept and sent back) |
+
+A note over 4,000 characters comes shortened, with a line saying so, and is read-only on the Kindle. A memo made on the Kindle becomes a new note; deleting a memo deletes the note.
+
+**Deck**
+
+The Deck app's database, `NCDeckDB`, is rebuilt from Nextcloud on every sync: boards that aren't archived, their stacks in order, and the cards that aren't archived. Changes made in the Deck app are saved at once and queued as Deck API calls:
+
+| On the Kindle | Sent to Deck |
+|---|---|
+| tick or untick a card | `PUT` the card with `done` set or cleared (needs a Deck version with "done"; older ones ignore it) |
+| edit title or description | `PUT` the card (title, description, due date, owner, order) |
+| move to another stack | `PUT …/reorder` with the new stack |
+| new card | `POST` to the stack; edits before the next sync change that request |
+| delete | `DELETE` the card |
+
+Due dates are shown, not edited, on the Kindle. Labels, assignees, comments and attachments stay as they are in Nextcloud.
 
 **Text encoding.** Palm text is Windows-1252, and Nextcloud uses UTF-8. The app converts in both directions, so umlauts and accents work. Characters Palm fonts don't have, such as emoji, are left out on the Kindle, and the item becomes read-only there so that an edit can't drop them in Nextcloud.
 

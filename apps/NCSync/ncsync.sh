@@ -11,6 +11,9 @@
 #   NC_CALENDARS="personal work"         (optional: only these calendars; default all)
 #   NC_DEFAULT_AB=contacts               (optional: address book for contacts created on the Kindle)
 #   NC_ADDRESSBOOKS="contacts"           (optional: only these address books; default all)
+#   NC_NOTES=0 / NC_DECK=0                (optional: leave out Nextcloud Notes / Deck)
+# Notes and Deck changes made on the Kindle arrive as out/*.api: first line "METHOD /path", then a JSON body.
+# They are sent in name order; the answer to a POST is kept as in/r_<name>.json (the new item's id).
 
 cd "$(dirname "$0")"
 CONF=/mnt/us/nextcloud.conf
@@ -27,6 +30,30 @@ dav() {  # dav METHOD URL [curl args...]
 }
 
 progress() { echo "$1" > "$DIR/progress"; }
+
+api() {  # api METHOD /path [curl args...]: Nextcloud app APIs (Notes, Deck), JSON; prints the HTTP code
+  m=$1; u=$2; shift 2
+  curl -sS -m 60 -k -u "$NC_USER:$NC_PASS" -X "$m" "$NC_URL$u" -H 'OCS-APIRequest: true' \
+    -H 'Accept: application/json' -H 'Content-Type: application/json' -w '%{http_code}' "$@"
+}
+
+board_ids() {  # ids of the boards in GET /boards that are neither archived nor deleted (top-level keys only)
+  tr -d '\n\r' | awk '{
+    s = $0; n = length(s); d = 0; q = 0; key = ""; want = 0; id = ""; arch = 0; del = 0
+    for (i = 1; i <= n; i++) {
+      c = substr(s, i, 1)
+      if (q) { if (c == "\\") { i++; continue } if (c == "\"") { q = 0; if (d == 2 && !want) key = tok; tok = "" } else tok = tok c; continue }
+      if (c == "\"") { q = 1; tok = ""; continue }
+      if (c == "{" || c == "[") { d++; if (d == 2) { id = ""; arch = 0; del = 0 } key = ""; continue }
+      if (c == "}" || c == "]") {
+        if (d == 2 && want) { want = 0; if (key == "id") id = v; if (key == "archived" && v == "true") arch = 1; if (key == "deletedAt" && v != "0" && v != "") del = 1 }
+        if (d == 2 && id != "" && !arch && !del) print id; d--; continue }
+      if (d == 2 && c == ":") { want = 1; v = ""; continue }
+      if (d == 2 && want && (c == "," )) { want = 0; if (key == "id") id = v; if (key == "archived" && v == "true") arch = 1; if (key == "deletedAt" && v != "0" && v != "") del = 1; key = ""; continue }
+      if (d == 2 && want && c != " ") v = v c
+    }
+  }'
+}
 
 do_sync() {
   if [ ! -f "$CONF" ]; then status "error: create /mnt/us/nextcloud.conf"; return; fi
@@ -70,6 +97,26 @@ do_sync() {
     n=$(basename "$f" .vdel); book=${n%%__*}; uid=${n#*__}
     code=$(dav DELETE "$ABURL/$book/$uid.vcf" -o /dev/null -w '%{http_code}')
     case $code in 2*|404) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "DELETE contact $book/$uid: HTTP $code";; esac
+  done
+
+  for f in "$DIR"/out/*.api; do
+    [ -e "$f" ] || continue
+    done_n=$((done_n+1)); progress "sending $done_n of $total"
+    n=$(basename "$f" .api)
+    read -r method path < "$f"
+    tail -n +2 "$f" > "$DIR/body.tmp"
+    if [ -s "$DIR/body.tmp" ]; then
+      code=$(api "$method" "$path" --data-binary "@$DIR/body.tmp" -o "$DIR/resp.tmp")
+    else
+      code=$(api "$method" "$path" -o "$DIR/resp.tmp")
+    fi
+    case $code in
+      2*) rm -f "$f"; up=$((up+1))
+          case $method in POST) mv "$DIR/resp.tmp" "$DIR/in/r_$n.json";; esac;;
+      404) case $method in DELETE) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "$method $path: HTTP 404";; esac;;
+      *) fail=$((fail+1)); log "$method $path: HTTP $code";;
+    esac
+    rm -f "$DIR/body.tmp" "$DIR/resp.tmp"
   done
 
   # 2. which calendars
@@ -125,6 +172,36 @@ do_sync() {
       *) log "export of address book $book failed: HTTP $code"; rm -f "$out.tmp"; fail=$((fail+1));;
     esac
   done
+
+  # 5. Nextcloud Notes (all notes, one JSON array). Not installed: 404, left out quietly.
+  if [ "${NC_NOTES:-1}" != 0 ]; then
+    progress "downloading notes"
+    code=$(api GET "/index.php/apps/notes/api/v1/notes" -o "$DIR/in/notes.json.tmp")
+    case $code in
+      200) mv "$DIR/in/notes.json.tmp" "$DIR/in/notes.json"; got=$((got+1));;
+      404|405) rm -f "$DIR/in/notes.json.tmp";;
+      *) log "download of notes failed: HTTP $code"; rm -f "$DIR/in/notes.json.tmp"; fail=$((fail+1));;
+    esac
+  fi
+
+  # 6. Nextcloud Deck: the boards, then each board's stacks with their cards
+  if [ "${NC_DECK:-1}" != 0 ]; then
+    progress "downloading Deck boards"
+    code=$(api GET "/index.php/apps/deck/api/v1.0/boards" -o "$DIR/in/deck_boards.tmp")
+    if [ "$code" = 200 ]; then
+      ok=1
+      for b in $(board_ids < "$DIR/in/deck_boards.tmp"); do
+        progress "downloading Deck board $b"
+        code=$(api GET "/index.php/apps/deck/api/v1.0/boards/$b/stacks" -o "$DIR/in/deck_$b.json")
+        [ "$code" = 200 ] || { ok=0; log "download of Deck board $b failed: HTTP $code"; rm -f "$DIR/in/deck_$b.json"; }
+      done
+      if [ $ok = 1 ]; then mv "$DIR/in/deck_boards.tmp" "$DIR/in/deck_boards.json"; got=$((got+1))
+      else rm -f "$DIR/in/deck_boards.tmp" "$DIR"/in/deck_*.json; fail=$((fail+1)); fi
+    else
+      rm -f "$DIR/in/deck_boards.tmp"
+      case $code in 404|405) ;; *) log "download of Deck boards failed: HTTP $code"; fail=$((fail+1));; esac
+    fi
+  fi
 
   t=$(date '+%H:%M')
   rm -f "$DIR/progress"

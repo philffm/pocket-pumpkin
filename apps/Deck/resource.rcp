@@ -1,0 +1,75 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Deck"
+  BEGIN
+    MENUITEM "Sync with Nextcloud" syncCmd "S"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Deck"
+  POPUPTRIGGER "Board" ID BoardTrigger AT (60 1 AUTO AUTO) LEFTANCHOR
+  LIST "" ID BoardList AT (60 1 98 AUTO) NONUSABLE VISIBLEITEMS 8
+  POPUPLIST ID BoardTrigger BoardList
+  BUTTON "New" ID NewButton AT (1 147 30 12)
+  BUTTON "Details" ID DetailsButton AT (PREVRIGHT+5 PREVTOP 40 12)
+  BUTTON "Move" ID MoveButton AT (PREVRIGHT+5 PREVTOP 34 12)
+  LIST "" ID StackList AT (40 40 90 AUTO) NONUSABLE VISIBLEITEMS 8
+END
+
+FORM ID CardForm AT (0 0 160 160)
+NOFRAME
+USABLE
+BEGIN
+  TITLE "Card"
+  LABEL "Title:" AUTOID AT (4 16) FONT 1
+  FIELD ID CardTitle AT (34 16 124 24) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 255 FONT 0
+  LABEL "Stack:" AUTOID AT (4 42) FONT 1
+  POPUPTRIGGER "Stack" ID CardStackTrig AT (34 42 AUTO AUTO) LEFTANCHOR
+  LIST "" ID CardStackList AT (34 42 100 AUTO) NONUSABLE VISIBLEITEMS 6
+  POPUPLIST ID CardStackTrig CardStackList
+  LABEL "                              " ID CardInfo AT (4 55) FONT 0
+  FIELD ID CardDesc AT (4 68 146 74) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 2000 FONT 0 HASSCROLLBAR
+  SCROLLBAR ID CardDescBar AT (152 68 7 74) VALUE 0 MIN 0 MAX 0 PAGESIZE 5
+  BUTTON "OK" ID CardOK AT (1 147 30 12)
+  BUTTON "Cancel" ID CardCancel AT (PREVRIGHT+5 PREVTOP 38 12)
+  BUTTON "Delete" ID CardDelete AT (PREVRIGHT+5 PREVTOP 38 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Deck"
+  MESSAGE "Nextcloud Deck boards on the Kindle. Changes are sent with the next Nextcloud sync.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID DeleteAlert
+CONFIRMATION
+BEGIN
+  TITLE "Delete card"
+  MESSAGE "Delete this card? It is deleted on Nextcloud with the next sync."
+  BUTTONS "Delete" "Cancel"
+END
+
+ALERT ID NoCardAlert
+INFORMATION
+BEGIN
+  TITLE "Deck"
+  MESSAGE "Tap a card first."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

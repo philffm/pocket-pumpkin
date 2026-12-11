@@ -35,6 +35,9 @@ typedef struct {
   int locked;           // lock screen shown
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
   int64_t dark_check;   // next time to look for that file (ms)
+  int fast;             // vfs/app_card/PALM/fast exists (Intro playing): A2 waveform, no periodic flash
+  int nframes;          // refreshes since fps_t, written to PALM/fps_now each second in fast mode
+  int64_t fps_t;
   int light;            // front light level last seen in vfs/app_card/PALM/light (set from Home), -1 none
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   FBInkConfig cfg;
@@ -251,8 +254,10 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 
 static void flush(kfb_t *f) {
   if (!f->dirty) return;
-  // dark mode ghosts more on e-ink: flash more often
-  f->cfg.is_flashing = f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0;
+  // dark mode ghosts more on e-ink: flash more often. Fast mode (animation): black and white A2, never flash.
+  f->cfg.wfm_mode = f->fast ? WFM_A2 : WFM_AUTO;
+  f->cfg.is_flashing = !f->fast && (f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0);
+  if (f->fast) f->nframes++;
   if (f->first) {
     // first frame: full-screen flash so nothing from the previous app is left
     fbink_refresh(f->fbfd, 0, 0, 0, 0, &f->cfg);
@@ -404,7 +409,22 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   if (now_ms() >= f->dark_check) {   // dark mode switched in Home: invert what is on screen now, then flash
     struct stat st;
     int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
-    f->dark_check = now_ms() + 300;
+    int fast = stat("vfs/app_card/PALM/fast", &st) == 0;
+    f->dark_check = now_ms() + (fast ? 100 : 300);
+    if (fast != f->fast) {
+      f->fast = fast;
+      f->nframes = 0;
+      f->fps_t = now_ms();
+      if (!fast) f->flash_at = now_ms() + 300;   // back to normal: one clean flash against A2 ghosting
+      debug(DEBUG_INFO, "KINDLE", "fast mode %s", fast ? "on" : "off");
+    }
+    if (fast && now_ms() >= f->fps_t + 1000) {   // screen updates per second, for the Intro app to show
+      FILE *ff = fopen("vfs/app_card/PALM/fps_now", "w");
+      if (ff) { fprintf(ff, "%d\n", f->nframes); fclose(ff); }
+      debug(DEBUG_INFO, "KINDLE", "fast mode: %d refreshes/s", f->nframes);
+      f->nframes = 0;
+      f->fps_t = now_ms();
+    }
     {
       // Home's Brightness writes the level (0..24) here; set the front light through powerd when it changes.
       // The file is a few bytes: read it rather than trust mtime, which has one-second steps.

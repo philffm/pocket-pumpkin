@@ -21,6 +21,9 @@
 #include "AddressDB.h"
 #include "qrcodegen.h"
 #include "AddrTools.h"
+#include "MemoDB.h"
+#include "MemoMain.h"
+#include "deckdb.h"
 Err ApptAppInfoInit(DmOpenRef dbP);
 
 #define CREATOR   'NCsy'
@@ -29,21 +32,26 @@ Err ApptAppInfoInit(DmOpenRef dbP);
 #define KEYLEN    120
 #define KIND_EVENT   0
 #define KIND_CONTACT 1
+#define KIND_NOTE    2
 
 typedef struct {
   UInt32 palmUID;      // Palm record unique ID
   UInt32 hash;         // hash of the item last imported (0 = created on the Kindle, not yet seen back)
   UInt8  readonly;     // never pushed back (instance of a repeating event, or a contact Palm cannot hold whole)
-  UInt8  kind;         // KIND_EVENT or KIND_CONTACT
+  UInt8  kind;         // KIND_EVENT, KIND_CONTACT or KIND_NOTE
   UInt8  pad[2];
-  char   cal[40];      // calendar / address book id (last part of its URL)
-  char   key[KEYLEN];  // UID, or UID|RECURRENCE-ID for event instances
+  char   cal[40];      // calendar / address book id (last part of its URL); for notes the note's category
+  char   key[KEYLEN];  // UID, or UID|RECURRENCE-ID for event instances; note id, or n<palm uid> before upload
 } MapRec;
 
 static void xmlUnescape(char *s);
 static void unfold(char *s);
 static Boolean prop(const char *blk, const char *name, char *val, UInt16 max, char *params, UInt16 pmax);
 static void origFree(void);
+static void pullNotes(const char *path);
+static void pullDeck(void);
+static void notesCreated(void);
+static DmOpenRef memoDB;
 
 static UInt16 vol = 0xffff;
 static DmOpenRef apptDB, addrDB, mapDB;
@@ -117,9 +125,9 @@ static void show(const char *a, const char *b) {
   RctSetRectangle(&r, 0, 16, w, h - 34);
   WinEraseRectangle(&r, 0);
   FntSetFont(boldFont);
-  WinDrawChars("Calendar and Contacts", 21, 4, 22);
+  WinDrawChars("Calendar, Contacts, Notes, Deck", 31, 4, 22);
   FntSetFont(stdFont);
-  WinDrawChars("Date Book and Address Book, both ways", 37, 4, 36);
+  WinDrawChars("Date Book, Address, Memo Pad, Deck", 34, 4, 36);
   WinDrawChars("Status:", 7, 4, 56);
   WinDrawChars(a, StrLen(a), 44, 56);
   if (b) WinDrawChars(b, StrLen(b), 44, 68);
@@ -167,7 +175,8 @@ static void closeDBs(void) {
   if (apptDB) DmCloseDatabase(apptDB);
   if (addrDB) DmCloseDatabase(addrDB);
   if (mapDB) DmCloseDatabase(mapDB);
-  apptDB = addrDB = mapDB = NULL;
+  if (memoDB) DmCloseDatabase(memoDB);
+  apptDB = addrDB = mapDB = memoDB = NULL;
 }
 
 // In-memory index of NextcloudMapDB: one pass to build, then lookups without touching the records.
@@ -853,7 +862,7 @@ static void dropVanished(UInt8 kind, DmOpenRef db) {
     if (!h) { i++; continue; }
     m = *(MapRec *)MemHandleLock(h);
     MemHandleUnlock(h);
-    if (m.kind == kind && m.hash != 0 && wasPulled(m.cal) && !wasSeen(kind, m.key)) {
+    if (m.kind == kind && m.hash != 0 && wasPulled(kind == KIND_NOTE ? "notes" : m.cal) && !wasSeen(kind, m.key)) {
       if (DmFindRecordByID(db, m.palmUID, &idx) == errNone) DmRemoveRecord(db, idx);
       DmRemoveRecord(mapDB, i);
       n--;
@@ -1103,6 +1112,7 @@ static void pull(void) {
     info.nameBufLen = sizeof(name);
     while (it != vfsIteratorStop && count < 24 && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
       if (!StrNCompare(name, "o_", 2) || StrLen(name) >= 48) continue;   // o_ = kept from the last sync
+      if (!StrNCompare(name, "r_", 2) || !StrNCompare(name, "deck_", 5)) continue;   // API answers, Deck: below
       StrCopy(names[count++], name);
     }
     VFSFileClose(dir);
@@ -1117,7 +1127,8 @@ static void pull(void) {
     MemMove(coll, base, n);
     coll[n] = 0;
     StrPrintF(path, BASE "/in/%s", names[k]);
-    if (isAB && addrDB) pullContacts(coll, path);
+    if (!StrCompare(names[k], "notes.json")) { if (memoDB) { notesCreated(); pullNotes(path); StrCopy(coll, "notes"); n = 5; } else continue; }
+    else if (isAB && addrDB) pullContacts(coll, path);
     else if (!isAB && apptDB && StrStr(names[k], ".xml")) pullCalendar(coll, path);
     else continue;
     if (StrLen(pulled) + n + 2 < sizeof(pulled)) { StrCat(pulled, coll); StrCat(pulled, "|"); }
@@ -1131,6 +1142,8 @@ static void pull(void) {
 
   if (apptDB) dropVanished(KIND_EVENT, apptDB);
   if (addrDB) dropVanished(KIND_CONTACT, addrDB);
+  if (memoDB) dropVanished(KIND_NOTE, memoDB);
+  pullDeck();
   if (addrDB && !exists(BASE "/sorted-v2")) {
     // once: records imported before the collation fix are out of order, which breaks Look Up. New records
     // go in at their sorted place, so later syncs don't need this.
@@ -1148,6 +1161,505 @@ static void pull(void) {
   ixFree();
 }
 
+
+// ---------------------------------------------------------------- JSON (Notes and Deck answers)
+// A small parser into an array of nodes; strings are unescaped in place (\uXXXX becomes UTF-8).
+#define J_OBJ 1
+#define J_ARR 2
+#define J_STR 3
+#define J_NUM 4
+#define J_TRUE 5
+#define J_FALSE 6
+#define J_NULL 7
+typedef struct { UInt8 type; char *key, *str; Int32 num, child, next; } JNode;
+static JNode *jn;
+static Int32 jnN, jnMax;
+static char *jp;
+
+static Int32 jnew(UInt8 type) {
+  if (jnN == jnMax) {
+    JNode *n = MemPtrNew((jnMax + 1024) * sizeof(JNode));
+    if (!n) return -1;
+    if (jn) { MemMove(n, jn, jnN * sizeof(JNode)); MemPtrFree(jn); }
+    jn = n;
+    jnMax += 1024;
+  }
+  MemSet(&jn[jnN], sizeof(JNode), 0);
+  jn[jnN].type = type;
+  jn[jnN].child = jn[jnN].next = -1;
+  return jnN++;
+}
+
+static void jws(void) { while (*jp == ' ' || *jp == '\n' || *jp == '\r' || *jp == '\t') jp++; }
+
+static UInt16 jhex(const char *s) {
+  UInt16 v = 0, i;
+  for (i = 0; i < 4; i++) {
+    char c = s[i];
+    v <<= 4;
+    if (c >= '0' && c <= '9') v |= c - '0';
+    else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+    else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+  }
+  return v;
+}
+
+static char *jstring(void) {   // jp at the opening quote
+  char *out = ++jp, *w = out, c;
+  while ((c = *jp) != 0) {
+    jp++;
+    if (c == '"') break;
+    if (c != '\\') { *w++ = c; continue; }
+    c = *jp++;
+    switch (c) {
+      case 'n': *w++ = '\n'; break;
+      case 't': *w++ = '\t'; break;
+      case 'r': break;
+      case 'b': case 'f': break;
+      case 'u': {
+        UInt32 u = jhex(jp);
+        jp += 4;
+        if (u >= 0xd800 && u < 0xdc00 && jp[0] == '\\' && jp[1] == 'u') {
+          UInt32 lo = jhex(jp + 2);
+          jp += 6;
+          u = 0x10000 + ((u - 0xd800) << 10) + (lo - 0xdc00);
+        }
+        if (u < 0x80) *w++ = (char)u;
+        else if (u < 0x800) { *w++ = (char)(0xc0 | (u >> 6)); *w++ = (char)(0x80 | (u & 0x3f)); }
+        else if (u < 0x10000) { *w++ = (char)(0xe0 | (u >> 12)); *w++ = (char)(0x80 | ((u >> 6) & 0x3f)); *w++ = (char)(0x80 | (u & 0x3f)); }
+        else { *w++ = (char)(0xf0 | (u >> 18)); *w++ = (char)(0x80 | ((u >> 12) & 0x3f)); *w++ = (char)(0x80 | ((u >> 6) & 0x3f)); *w++ = (char)(0x80 | (u & 0x3f)); }
+        break;
+      }
+      case 0: jp--; break;
+      default: *w++ = c; break;   // \" \\ \/
+    }
+  }
+  *w = 0;
+  return out;
+}
+
+static Int32 jvalue(void) {
+  Int32 n, last = -1, c;
+  jws();
+  switch (*jp) {
+    case '{': case '[': {
+      Boolean obj = *jp == '{';
+      char close = obj ? '}' : ']';
+      if ((n = jnew(obj ? J_OBJ : J_ARR)) < 0) return -1;
+      jp++;
+      for (;;) {
+        char *key = NULL;
+        jws();
+        if (*jp == close) { jp++; break; }
+        if (!*jp) break;
+        if (obj) {
+          if (*jp != '"') return -1;
+          key = jstring();
+          jws();
+          if (*jp == ':') jp++;
+        }
+        if ((c = jvalue()) < 0) return -1;
+        jn[c].key = key;
+        if (last < 0) jn[n].child = c; else jn[last].next = c;
+        last = c;
+        jws();
+        if (*jp == ',') jp++;
+      }
+      return n;
+    }
+    case '"':
+      if ((n = jnew(J_STR)) < 0) return -1;
+      jn[n].str = jstring();
+      return n;
+    case 't': jp += 4; return jnew(J_TRUE);
+    case 'f': jp += 5; return jnew(J_FALSE);
+    case 'n': jp += 4; return jnew(J_NULL);
+    default: {
+      Boolean neg = false;
+      Int32 v = 0;
+      if ((n = jnew(J_NUM)) < 0) return -1;
+      if (*jp == '-') { neg = true; jp++; }
+      while (*jp >= '0' && *jp <= '9') v = v * 10 + (*jp++ - '0');
+      while ((*jp >= '0' && *jp <= '9') || *jp == '.' || *jp == 'e' || *jp == 'E' || *jp == '+' || *jp == '-') jp++;
+      jn[n].num = neg ? -v : v;
+      return n;
+    }
+  }
+}
+
+static Int32 jparse(char *text) { jnN = 0; jp = text; return jvalue(); }
+static void jfree(void) { if (jn) MemPtrFree(jn); jn = NULL; jnN = jnMax = 0; }
+
+static Int32 jget(Int32 obj, const char *key) {
+  Int32 c;
+  if (obj < 0) return -1;
+  for (c = jn[obj].child; c >= 0; c = jn[c].next) if (jn[c].key && !StrCompare(jn[c].key, key)) return c;
+  return -1;
+}
+static Int32 jint(Int32 obj, const char *key) { Int32 c = jget(obj, key); return c >= 0 && jn[c].type == J_NUM ? jn[c].num : 0; }
+static char *jstr(Int32 obj, const char *key) { Int32 c = jget(obj, key); return c >= 0 && jn[c].type == J_STR ? jn[c].str : NULL; }
+static Boolean jtrue(Int32 obj, const char *key) { Int32 c = jget(obj, key); return c >= 0 && jn[c].type == J_TRUE; }
+
+// Palm text -> JSON string body (UTF-8, escaped), appended
+static void jsonText(char *dst, UInt32 max, const char *src) {
+  UInt32 n = slen(dst);
+  const UInt8 *s = (const UInt8 *)(src ? src : "");
+  for (; *s && n + 8 < max; s++) {
+    UInt16 c = *s;
+    if (c >= 0x80 && c < 0xa0) c = cp1252hi[c - 0x80];
+    if (c == '"' || c == '\\') { dst[n++] = '\\'; dst[n++] = (char)c; }
+    else if (c == '\n') { dst[n++] = '\\'; dst[n++] = 'n'; }
+    else if (c == '\t') { dst[n++] = '\\'; dst[n++] = 't'; }
+    else if (c < 0x20) continue;
+    else if (c < 0x80) dst[n++] = (char)c;
+    else if (c < 0x800) { dst[n++] = (char)(0xc0 | (c >> 6)); dst[n++] = (char)(0x80 | (c & 0x3f)); }
+    else { dst[n++] = (char)(0xe0 | (c >> 12)); dst[n++] = (char)(0x80 | ((c >> 6) & 0x3f)); dst[n++] = (char)(0x80 | (c & 0x3f)); }
+  }
+  dst[n] = 0;
+}
+
+// ---------------------------------------------------------------- notes: Memo Pad <-> Nextcloud Notes
+// A memo is the note's whole text (Nextcloud takes the first line as the title, as Memo Pad does). The note's
+// category becomes a Memo Pad category when there is room (15 at most, 15 characters each); the full name is
+// kept in MapRec.cal. Notes Memo Pad can't hold whole (over 4000 characters) come read-only.
+#define NOTES_API "/index.php/apps/notes/api/v1/notes"
+#define NOTE_MAX  4000
+static UInt16 nNIn, nNOut;
+
+static void apiCall(const char *file, const char *method, const char *path, const char *body) {
+  char *buf, fp[96];
+  UInt32 n = (body ? slen(body) : 0) + 200;
+  if ((buf = MemPtrNew(n)) == NULL) return;
+  StrPrintF(buf, "%s %s\n", method, path);
+  if (body) StrCat(buf, body);
+  StrPrintF(fp, BASE "/out/%s.api", file);
+  writeFile(fp, buf, slen(buf));
+  MemPtrFree(buf);
+}
+
+static void exportNote(DmOpenRef db, UInt16 idx, MapRec *m) {
+  MemHandle h = DmQueryRecord(db, idx);
+  UInt16 attr, cat;
+  char *text, *body, catName[dmCategoryLength], path[80], file[60];
+  UInt32 n;
+  if (!h) return;
+  text = MemHandleLock(h);
+  if (!text[0] && m->key[0] != 'n') { MemHandleUnlock(h); return; }   // an empty memo never blanks a note
+  n = slen(text) * 3 + 400;
+  if ((body = MemPtrNew(n)) == NULL) { MemHandleUnlock(h); return; }
+  DmRecordInfo(db, idx, &attr, NULL, NULL);
+  cat = attr & dmRecAttrCategoryMask;
+  catName[0] = 0;
+  if (cat != dmUnfiledCategory) CategoryGetName(db, cat, catName);
+  // keep the full Nextcloud category name when Memo Pad shows its first 15 characters
+  if (catName[0] && StrNCompare(m->cal, catName, StrLen(catName)) == 0) StrCopy(catName, "");
+  StrCopy(body, "{\"content\":\"");
+  jsonText(body, n - 100, text);
+  StrCat(body, "\",\"category\":\"");
+  if (catName[0]) jsonText(body, n - 10, catName);
+  else if (cat != dmUnfiledCategory) jsonText(body, n - 10, m->cal);
+  StrCat(body, "\"}");
+  MemHandleUnlock(h);
+  if (m->key[0] == 'n') {   // not on the server yet: create it; the answer gives its id (see notesCreated)
+    StrPrintF(file, "note_%s", m->key);
+    apiCall(file, "POST", NOTES_API, body);
+  } else {
+    StrPrintF(file, "note_%s", m->key);
+    StrPrintF(path, NOTES_API "/%s", m->key);
+    apiCall(file, "PUT", path, body);
+  }
+  MemPtrFree(body);
+  nNOut++;
+}
+
+static void deleteNote(MapRec *m) {
+  char file[60], path[80];
+  StrPrintF(file, "note_%s", m->key);
+  if (m->key[0] == 'n') {   // never sent: drop the pending creation
+    StrPrintF(path, BASE "/out/%s.api", file);
+    VFSFileDelete(vol, path);
+    return;
+  }
+  StrPrintF(file, "note_%s_del", m->key);
+  StrPrintF(path, NOTES_API "/%s", m->key);
+  apiCall(file, "DELETE", path, NULL);
+  nDel++;
+}
+
+static void pushNotes(void) {
+  UInt16 i, attr, n;
+  UInt32 uid;
+  MemHandle h;
+  MapRec m;
+  Int16 mi;
+  mapIndex();
+  for (i = 0; i < DmNumRecords(memoDB); ) {
+    char line[40];
+    StrPrintF(line, "Memos %u of %u", i + 1, DmNumRecords(memoDB));
+    progress("Looking for changes made here...", line);
+    if (DmRecordInfo(memoDB, i, &attr, &uid, NULL) != errNone) { i++; continue; }
+    mi = mapFind(KIND_NOTE, uid, NULL, &m);
+    if (attr & dmRecAttrDelete) {
+      if (mi >= 0) { if (!m.readonly) deleteNote(&m); DmRemoveRecord(mapDB, mi); mapIndex(); }
+      DmRemoveRecord(memoDB, i);
+      continue;
+    }
+    if (mi < 0 || ((attr & dmRecAttrDirty) && !m.readonly)) {
+      if (mi < 0) {
+        MemSet(&m, sizeof(m), 0);
+        m.kind = KIND_NOTE;
+        m.palmUID = uid;
+        StrPrintF(m.key, "n%lx", uid);
+      }
+      exportNote(memoDB, i, &m);
+      mapPut(mi, &m);
+    }
+    attr &= ~dmRecAttrDirty;
+    DmSetRecordInfo(memoDB, i, &attr, NULL);
+    i++;
+  }
+  loadUids(memoDB);
+  n = DmNumRecords(mapDB);
+  for (i = 0; i < n; ) {
+    h = DmQueryRecord(mapDB, i);
+    if (!h) { i++; continue; }
+    m = *(MapRec *)MemHandleLock(h);
+    MemHandleUnlock(h);
+    if (m.kind == KIND_NOTE && !hasUid(m.palmUID)) {
+      if (!m.readonly) deleteNote(&m);
+      DmRemoveRecord(mapDB, i);
+      n--;
+    } else i++;
+  }
+  mapIndex();
+}
+
+// notes created here: ncsync.sh kept Nextcloud's answer in in/r_note_n<uid>.json; take the new id from it
+static void notesCreated(void) {
+  UInt16 i, n = DmNumRecords(mapDB);
+  MemHandle h;
+  MapRec m;
+  for (i = 0; i < n; i++) {
+    char path[96], *data;
+    Int32 root, id;
+    if ((h = DmQueryRecord(mapDB, i)) == NULL) continue;
+    m = *(MapRec *)MemHandleLock(h);
+    MemHandleUnlock(h);
+    if (m.kind != KIND_NOTE || m.key[0] != 'n') continue;
+    StrPrintF(path, BASE "/in/r_note_%s.json", m.key);
+    if ((data = readFile(path, NULL)) == NULL) continue;
+    root = jparse(data);
+    id = root >= 0 ? jint(root, "id") : 0;
+    jfree();
+    MemPtrFree(data);
+    VFSFileDelete(vol, path);
+    if (id > 0) { StrPrintF(m.key, "%ld", id); mapPut(i, &m); }
+  }
+  mapIndex();
+}
+
+static UInt16 memoCategory(const char *name) {   // Memo Pad category for a Nextcloud category, made if there is room
+  char palm[dmCategoryLength];
+  UInt16 c, free = dmAllCategories;
+  if (!name || !name[0]) return dmUnfiledCategory;
+  StrNCopy(palm, name, dmCategoryLength - 1);
+  palm[dmCategoryLength - 1] = 0;
+  c = CategoryFind(memoDB, palm);
+  if (c != dmAllCategories) return c;
+  for (c = 1; c < dmRecNumCategories; c++) {
+    char cur[dmCategoryLength];
+    CategoryGetName(memoDB, c, cur);
+    if (!cur[0]) { free = c; break; }
+  }
+  if (free == dmAllCategories) return dmUnfiledCategory;
+  CategorySetName(memoDB, free, palm);
+  return free;
+}
+
+static Boolean memoAdd(const char *text, UInt16 *idx) {   // new memo record at its sorted place
+  UInt32 n = slen(text) + 1;
+  MemHandle h = DmNewRecord(memoDB, idx, n);
+  if (!h) return false;
+  DmWrite(MemHandleLock(h), 0, text, n);
+  MemHandleUnlock(h);
+  DmReleaseRecord(memoDB, *idx, false);
+  MemoSortRecord(memoDB, idx);
+  return true;
+}
+
+static void pullNotes(const char *path) {
+  char *data, key[16], line[60];
+  Int32 root, it;
+  UInt16 total = 0, k = 0;
+  if ((data = readFile(path, NULL)) == NULL) return;
+  root = jparse(data);
+  if (root < 0 || jn[root].type != J_ARR) { jfree(); MemPtrFree(data); return; }
+  for (it = jn[root].child; it >= 0; it = jn[it].next) total++;
+  for (it = jn[root].child; it >= 0; it = jn[it].next) {
+    char *content = jstr(it, "content"), *cat = jstr(it, "category"), *text;
+    Int32 id = jint(it, "id");
+    UInt32 h, lost, len;
+    MapRec m;
+    Int16 mi;
+    UInt16 idx, attr, palmCat;
+    StrPrintF(line, "note %u of %u", ++k, total);
+    progress("Updating Memo Pad...", line);
+    if (id <= 0 || !content) continue;
+    StrPrintF(key, "%ld", id);
+    markSeen(KIND_NOTE, key);
+    h = fnv(content, slen(content)) ^ (cat ? fnv(cat, slen(cat)) : 0);
+    mi = mapFind(KIND_NOTE, 0, key, &m);
+    if (mi >= 0 && m.hash == h) continue;
+    lost = utf8ToPalm(content);
+    if (cat) lost += utf8ToPalm(cat);
+    len = slen(content);
+    if ((text = MemPtrNew((len > NOTE_MAX ? NOTE_MAX : len) + 80)) == NULL) continue;
+    if (len > NOTE_MAX) {
+      MemMove(text, content, NOTE_MAX - 60);
+      text[NOTE_MAX - 60] = 0;
+      StrCat(text, "\n\n[Shortened here. Edit this note on Nextcloud.]");
+    } else StrCopy(text, content);
+    if (!text[0]) StrCopy(text, "(empty note)");
+    if (mi >= 0 && DmFindRecordByID(memoDB, m.palmUID, &idx) == errNone) DmRemoveRecord(memoDB, idx);
+    idx = 0;
+    if (memoAdd(text, &idx)) {
+      palmCat = memoCategory(cat);
+      if (mi < 0) { MemSet(&m, sizeof(m), 0); m.kind = KIND_NOTE; }
+      DmRecordInfo(memoDB, idx, &attr, &m.palmUID, NULL);
+      attr = (attr & ~(dmRecAttrCategoryMask | dmRecAttrDirty)) | palmCat;
+      DmSetRecordInfo(memoDB, idx, &attr, NULL);
+      StrCopy(m.key, key);
+      m.hash = h;
+      m.readonly = len > NOTE_MAX || lost > 0 || jtrue(it, "readonly");
+      StrNCopy(m.cal, cat ? cat : "", sizeof(m.cal) - 1);
+      m.cal[sizeof(m.cal) - 1] = 0;
+      mapPut(mi, &m);
+      nNIn++;
+    }
+    MemPtrFree(text);
+  }
+  jfree();
+  MemPtrFree(data);
+}
+
+// Memo Pad's database, made the way Memo Pad makes it (its category names are a resource of the app)
+static DmOpenRef openMemo(void) {
+  DmOpenRef db = NULL, app = DmOpenDatabaseByTypeCreator(sysFileTApplication, sysFileCMemo, dmModeReadOnly);
+  MemoGetDatabase(&db, dmModeReadWrite);
+  if (app) DmCloseDatabase(app);
+  return db;
+}
+void SetDBBackupBit(DmOpenRef dbP) { ToolsSetDBAttrBits(dbP, dmHdrAttrBackup); }
+
+// ---------------------------------------------------------------- Deck: rebuilt from the server each sync
+// in/deck_boards.json is GET /boards, in/deck_<id>.json is GET /boards/<id>/stacks (stacks with their cards).
+static UInt16 nDeck;
+
+static void deckAdd(DmOpenRef db, DeckHdr *hd, const char *title, const char *desc) {
+  UInt16 at = dmMaxRecordIndex;
+  UInt32 tl = slen(title ? title : ""), dl = slen(desc ? desc : "");
+  MemHandle h = DmNewRecord(db, &at, sizeof(DeckHdr) + tl + dl + 2);
+  char *p;
+  if (!h) return;
+  p = MemHandleLock(h);
+  DmWrite(p, 0, hd, sizeof(DeckHdr));
+  DmWrite(p, sizeof(DeckHdr), title ? title : "", tl + 1);
+  DmWrite(p, sizeof(DeckHdr) + tl + 1, desc ? desc : "", dl + 1);
+  MemHandleUnlock(h);
+  DmReleaseRecord(db, at, false);
+}
+
+static void sortByOrder(Int32 *a, UInt16 n) {
+  UInt16 i, j;
+  for (i = 1; i < n; i++) {
+    Int32 v = a[i];
+    for (j = i; j > 0 && jint(a[j - 1], "order") > jint(v, "order"); j--) a[j] = a[j - 1];
+    a[j] = v;
+  }
+}
+
+static void copyIso(char *dst, const char *src) {   // "" for none; Palm text is plain ASCII here
+  dst[0] = 0;
+  if (src) { StrNCopy(dst, src, 27); dst[27] = 0; }
+}
+
+static void pullDeck(void) {
+  char *boards, *data, path[96], line[60];
+  Int32 broot, b;
+  UInt16 nb = 0, kb = 0;
+  LocalID id;
+  DmOpenRef db;
+  if ((boards = readFile(BASE "/in/deck_boards.json", NULL)) == NULL) return;
+  if ((id = DmFindDatabase(0, DECKDB)) != 0) DmDeleteDatabase(0, id);
+  if (DmCreateDatabase(0, DECKDB, DECKCREATOR, 'DATA', false) != errNone || (id = DmFindDatabase(0, DECKDB)) == 0 ||
+      (db = DmOpenDatabase(0, id, dmModeReadWrite)) == NULL) { MemPtrFree(boards); return; }
+  broot = jparse(boards);
+  if (broot >= 0) for (b = jn[broot].child; b >= 0; b = jn[b].next) nb++;
+  // board ids and titles first: the stacks files are parsed into the same node array
+  {
+    Int32 bids[32];
+    char btitles[32][48];
+    UInt16 k, nkeep = 0;
+    if (broot >= 0) for (b = jn[broot].child; b >= 0 && nkeep < 32; b = jn[b].next) {
+      char *t = jstr(b, "title");
+      if (jtrue(b, "archived") || jint(b, "deletedAt") != 0) continue;
+      bids[nkeep] = jint(b, "id");
+      if (t) utf8ToPalm(t);
+      StrNCopy(btitles[nkeep], t ? t : "Board", 47);
+      btitles[nkeep][47] = 0;
+      nkeep++;
+    }
+    jfree();
+    for (k = 0; k < nkeep; k++) {
+      DeckHdr hd;
+      Int32 root, s, c, stacks[64], cards[256];
+      UInt16 ns = 0, nc, i, j;
+      StrPrintF(line, "board %u of %u", ++kb, nkeep);
+      progress("Updating Deck...", line);
+      MemSet(&hd, sizeof(hd), 0);
+      hd.type = DECK_BOARD; hd.id = bids[k]; hd.board = bids[k];
+      deckAdd(db, &hd, btitles[k], NULL);
+      StrPrintF(path, BASE "/in/deck_%ld.json", bids[k]);
+      if ((data = readFile(path, NULL)) == NULL) continue;
+      root = jparse(data);
+      if (root >= 0 && jn[root].type == J_ARR) for (s = jn[root].child; s >= 0 && ns < 64; s = jn[s].next) if (jint(s, "deletedAt") == 0) stacks[ns++] = s;
+      sortByOrder(stacks, ns);
+      for (i = 0; i < ns; i++) {
+        char *t = jstr(stacks[i], "title");
+        Int32 cl = jget(stacks[i], "cards");
+        if (t) utf8ToPalm(t);
+        MemSet(&hd, sizeof(hd), 0);
+        hd.type = DECK_STACK; hd.id = jint(stacks[i], "id"); hd.board = bids[k]; hd.stack = hd.id; hd.order = jint(stacks[i], "order");
+        deckAdd(db, &hd, t ? t : "Stack", NULL);
+        nc = 0;
+        if (cl >= 0 && jn[cl].type == J_ARR) for (c = jn[cl].child; c >= 0 && nc < 256; c = jn[c].next)
+          if (!jtrue(c, "archived") && jint(c, "deletedAt") == 0) cards[nc++] = c;
+        sortByOrder(cards, nc);
+        for (j = 0; j < nc; j++) {
+          char *ct = jstr(cards[j], "title"), *cd = jstr(cards[j], "description");
+          Int32 ow = jget(cards[j], "owner");
+          MemSet(&hd, sizeof(hd), 0);
+          hd.type = DECK_CARD; hd.id = jint(cards[j], "id"); hd.board = bids[k]; hd.stack = hd.srvStack = jint(stacks[i], "id");
+          hd.order = jint(cards[j], "order");
+          copyIso(hd.due, jstr(cards[j], "duedate"));
+          copyIso(hd.done, jstr(cards[j], "done"));
+          if (ow >= 0 && jn[ow].type == J_OBJ) { char *u = jstr(ow, "uid"); if (u) StrNCopy(hd.owner, u, 39); }
+          else if (ow >= 0 && jn[ow].type == J_STR) StrNCopy(hd.owner, jn[ow].str, 39);
+          if (ct) utf8ToPalm(ct);
+          if (cd) { utf8ToPalm(cd); if (slen(cd) > 2000) cd[2000] = 0; }
+          deckAdd(db, &hd, ct ? ct : "", cd);
+          nDeck++;
+        }
+      }
+      jfree();
+      MemPtrFree(data);
+      VFSFileDelete(vol, path);
+    }
+  }
+  DmCloseDatabase(db);
+  MemPtrFree(boards);
+  VFSFileDelete(vol, BASE "/in/deck_boards.json");
+}
 
 // open Date Book's and Address Book's databases, creating them the way the apps do if they don't exist yet
 static DmOpenRef openAppt(void) {
@@ -1178,7 +1690,7 @@ static DmOpenRef openAddr(void) {
 static void syncNow(void) {
   UInt32 t0;
   char line[80];
-  nIn = nOut = nDel = nCIn = nCOut = 0;
+  nIn = nOut = nDel = nCIn = nCOut = nNIn = nNOut = nDeck = 0;
   if (vol == 0xffff && !findVolume()) { show("No card volume", NULL); return; }
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
@@ -1187,15 +1699,16 @@ static void syncNow(void) {
   loadStatus();
   apptDB = openAppt();
   addrDB = openAddr();
+  memoDB = openMemo();
   if ((!apptDB && !addrDB) || !openMap()) { closeDBs(); show("Could not open Date Book", "or Address Book data."); return; }
 
   lastProgress = 0;
   progress("Looking for changes made here...", NULL);
   if (exists(BASE "/test_dirty")) {
     UInt16 i, attr;
-    DmOpenRef dbs[2];
-    dbs[0] = apptDB; dbs[1] = addrDB;
-    for (attr = 0; attr < 2; attr++) if (dbs[attr]) for (i = 0; i < DmNumRecords(dbs[attr]); i++) {
+    DmOpenRef dbs[3];
+    dbs[0] = apptDB; dbs[1] = addrDB; dbs[2] = memoDB;
+    for (attr = 0; attr < 3; attr++) if (dbs[attr]) for (i = 0; i < DmNumRecords(dbs[attr]); i++) {
       UInt16 a;
       DmRecordInfo(dbs[attr], i, &a, NULL, NULL);
       a |= dmRecAttrDirty;
@@ -1205,9 +1718,10 @@ static void syncNow(void) {
   }
   if (apptDB) pushDB(KIND_EVENT, apptDB, defaultCal);
   if (addrDB) pushDB(KIND_CONTACT, addrDB, defaultAB);
+  if (memoDB) pushNotes();
   closeDBs();
 
-  StrPrintF(line, "Talking to Nextcloud... (%u to send)", nOut + nCOut + nDel);
+  StrPrintF(line, "Talking to Nextcloud... (%u to send)", nOut + nCOut + nNOut + nDel);
   show(line, NULL);
   VFSFileDelete(vol, BASE "/done");
   writeFile(BASE "/request", "sync\n", 5);
@@ -1225,12 +1739,13 @@ static void syncNow(void) {
   loadStatus();
 
   lastProgress = 0;
-  progress("Updating Date Book and Address Book...", NULL);
+  progress("Updating Date Book, Address Book and Memo Pad...", NULL);
   apptDB = openAppt();
   addrDB = openAddr();
+  memoDB = openMemo();
   if (openMap()) pull();
   closeDBs();
-  StrPrintF(line, "Events %u in, %u out. Contacts %u in, %u out.", nIn, nOut, nCIn, nCOut);
+  StrPrintF(line, "In: %u events, %u contacts, %u notes, %u cards. Out: %u.", nIn, nCIn, nNIn, nDeck, nOut + nCOut + nNOut);
   show(statusLine, line);
 }
 

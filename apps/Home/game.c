@@ -316,8 +316,8 @@ static Boolean LightHandler(EventType *e) {
   Boolean down;
   switch (e->eType) {
     case frmOpenEvent:
+      light = readLevel("/PALM/light");   // the dock's light bar writes it too
       if (light < 0) light = readLevel("/PALM/light_now");
-      if (light < 0) light = readLevel("/PALM/light");
       if (light < 0) light = LMAX / 2;
       FrmDrawForm(FrmGetActiveForm());
       drawLight();
