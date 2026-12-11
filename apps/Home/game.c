@@ -756,6 +756,17 @@ static Boolean MainHandler(EventType *e) {
       }
       if (e->data.menu.itemID == weatherCmd) { weatherDialog(); draw(); }
       if (e->data.menu.itemID == setupCmd) { setupScreen(); draw(); }
+      if (e->data.menu.itemID == kbdCmd) {   // the on-screen keyboard's layout; libpumpkin reads PALM/keyboard
+        FormType *frm = FrmGetActiveForm();
+        ListType *l = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, LayoutList));
+        char cur[4];
+        Int16 sel;
+        if (!readLine("/PALM/keyboard", cur, sizeof(cur))) cur[0] = '0';
+        LstSetSelection(l, cur[0] >= '0' && cur[0] <= '4' ? cur[0] - '0' : 0);
+        sel = LstPopupList(l);
+        if (sel >= 0) { cur[0] = (char)('0' + sel); cur[1] = 0; writeLine(NULL, "/PALM/keyboard", cur); }
+        draw();
+      }
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;

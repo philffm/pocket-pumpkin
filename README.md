@@ -122,6 +122,7 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md): the optional data encryption.
 - [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md): how the sync works, what maps to what, limits.
 - [docs/BUILDING.md](docs/BUILDING.md): toolchain, cross-build, simulator, packaging.
+- [docs/DESIGN.md](docs/DESIGN.md): the design system: principles, tokens, layout.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.

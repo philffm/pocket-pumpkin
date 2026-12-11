@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24: full width, keyboard layouts, a design system
+- Palm's own apps use the whole width: Date Book, Memo Pad, To Do, Address Book and the others stretch their lists, tables and fields to 201 points instead of 160; scroll bars and right-hand controls (Date Book's day buttons, the category picker) move along, the button row at the bottom stays left. No more leftover picture on the right.
+- Keyboard layouts: Home ▸ Menu ▸ **Keyboard layout...**: QWERTZ Deutsch, QWERTY English, AZERTY Français, QWERTY Español, QWERTY Nordic, each with its accent row on top. The key font now has every Latin-1 letter.
+- A pressed dock button is a filled circle, no longer a square around it.
+- docs/DESIGN.md: the design system (principles, tokens, layout rules).
+
 ## 0.23: News
 - **News** (in Shelf, Cloud): headlines and articles from your FreshRSS or Miniflux (any server with the Fever API). Unread, Starred and All; an article opens on paper-like pages, tap the right or left half to turn; opening marks it read, the star keeps it. Set up in `/mnt/us/rss.conf` (docs/NEWS.md).
 - Charging shows when the Kindle is plugged in even if powerd doesn't say so (Kindle UI paused, or the battery full): any external power supply online counts. The battery file is updated every 20 seconds instead of every minute.

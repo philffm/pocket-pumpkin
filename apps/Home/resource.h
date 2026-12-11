@@ -31,3 +31,5 @@
 #define SetupForm 1400
 #define SetupDone 1401
 #define NameAlert 1009
+#define kbdCmd 11
+#define LayoutList 1202

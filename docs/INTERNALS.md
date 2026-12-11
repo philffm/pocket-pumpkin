@@ -37,7 +37,7 @@ Changes to stock PumpkinOS:
 
 ## Keyboard
 
-The keyboard icon in the dock cycles Graffiti → letters → 123 → Graffiti. `pumpkin_kbd_draw` in pumpkin.c draws the three pages once at start into the DIA's offscreen windows (layout tables `kbd_lower`, `kbd_upper`, `kbd_number`), with letters from `kbd_font.h` (DejaVu Sans Bold, made by `pumpkinos-kindle/kbd/gen_kbdfont.py`). Each key's rectangle is stored at the index of the character it sends; dia.c inverts the key on press and forwards the index as `MSG_KEY`. Codes 158 (shift) and 159 (123/ABC) are handled in dia.c. Characters are Windows-1252, so ä is 0xE4; none of them collide with PumpkinOS's window key codes 0x81–0xA5.
+The keyboard icon in the dock cycles Graffiti → letters → 123 → Graffiti. `pumpkin_kbd_draw` in pumpkin.c draws the three pages into the DIA's offscreen windows: the letter pages are built from `kbd_layouts` (QWERTZ, QWERTY, AZERTY, Spanish, Nordic; Home ▸ Menu ▸ Keyboard layout writes the choice to `PALM/keyboard`, read again whenever the keyboard opens), capitals made from the small letters; the 123 page is `kbd_number`, with letters from `kbd_font.h` (DejaVu Sans Bold, made by `pumpkinos-kindle/kbd/gen_kbdfont.py`). Each key's rectangle is stored at the index of the character it sends; dia.c inverts the key on press and forwards the index as `MSG_KEY`. Codes 158 (shift) and 159 (123/ABC) are handled in dia.c. Characters are Windows-1252, so ä is 0xE4; none of them collide with PumpkinOS's window key codes 0x81–0xA5.
 
 ## Lock screen
 

@@ -11,6 +11,7 @@ BEGIN
     MENUITEM "Wake by swipe..." wakeCmd "W"
     MENUITEM "Weather..." weatherCmd "T"
     MENUITEM "Set up..." setupCmd "U"
+    MENUITEM "Keyboard layout..." kbdCmd "K"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -26,6 +27,7 @@ BEGIN
   POPUPTRIGGER "All" ID CatTrigger AT (110 1 AUTO AUTO) LEFTANCHOR
   LIST "All" "Apps" "Games" "Nextcloud" "Kindle" ID CatList AT (110 1 50 AUTO) NONUSABLE VISIBLEITEMS 5
   POPUPLIST ID CatTrigger CatList
+  LIST "QWERTZ Deutsch" "QWERTY English" "AZERTY Fran\xE7ais" "QWERTY Espa\xF1ol" "QWERTY Nordic" ID LayoutList AT (30 30 100 AUTO) NONUSABLE VISIBLEITEMS 5
 END
 
 ALERT ID AboutAlert
