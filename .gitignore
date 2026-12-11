@@ -1,0 +1,5 @@
+src/
+build/
+_to_delete/
+*.rom
+*.ROM
