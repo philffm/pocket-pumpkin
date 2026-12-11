@@ -7,3 +7,5 @@ NC_PASS=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
 NC_DEFAULT_CAL=personal
 # Only these calendars (space-separated); leave empty for all:
 NC_CALENDARS=
+# NC_DEFAULT_AB=contacts
+# NC_ADDRESSBOOKS="contacts"

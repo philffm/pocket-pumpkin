@@ -1,3 +1,51 @@
+diff --git a/src/AddressBook/AddrView.c b/src/AddressBook/AddrView.c
+index 12027f2..08ef8c3 100644
+--- a/src/AddressBook/AddrView.c
++++ b/src/AddressBook/AddrView.c
+@@ -1843,11 +1843,16 @@ Boolean PrvViewDoCommand (UInt16 command)
+ 	switch (command)
+ 	{
+ 	case RecordRecordDeleteRecordCmd:
+-		if (DetailsDeleteRecord ())
++		// the record must be unlocked or DmDeleteRecord fails with memErrChunkLocked
++		if (recordViewRecordH)
+ 		{
+-			recordViewRecordH = 0;      // freed by the last routine
+-			FrmGotoForm (ListView);
++			MemHandleUnlock(recordViewRecordH);
++			recordViewRecordH = 0;
+ 		}
++		if (DetailsDeleteRecord ())
++			FrmGotoForm (ListView);
++		else
++			AddrDBGetRecord (AddrDB, CurrentRecord, &recordViewRecord, &recordViewRecordH);
+ 		return true;
+ 
+ 	case RecordRecordDuplicateAddressCmd:
+diff --git a/src/AddressBook/AddressDB.h b/src/AddressBook/AddressDB.h
+index 0622702..dea10ee 100644
+--- a/src/AddressBook/AddressDB.h
++++ b/src/AddressBook/AddressDB.h
+@@ -277,13 +277,14 @@ typedef union
+ 		unsigned phone2:4;
+ 		unsigned phone1:4;
+ */
+-		UInt32 reserved:8;
+-		UInt32 phone5:4;
+-		UInt32 displayPhoneForList:4;	// The phone displayed for the list view 0 - 4
+-		UInt32 phone3:4;
+-		UInt32 phone4:4;
++		// same layout as GetPhoneLabel/SetPhoneLabel in AddrDefines.h: phone1 in the lowest 4 bits
+ 		UInt32 phone1:4;
+ 		UInt32 phone2:4;
++		UInt32 phone3:4;
++		UInt32 phone4:4;
++		UInt32 phone5:4;
++		UInt32 displayPhoneForList:4;	// The phone displayed for the list view 0 - 4
++		UInt32 reserved:8;
+ 	} phones;
+ 	UInt32 phoneBits;
+ } AddrOptionsType;
 diff --git a/src/libos/libos.c b/src/libos/libos.c
 index 6d7e387..3607931 100644
 --- a/src/libos/libos.c

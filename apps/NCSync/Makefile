@@ -1,5 +1,5 @@
 PROGRAM=Nextcloud
-SOURCE=ncsync.c DateDB.c qrcodegen.c
+SOURCE=ncsync.c DateDB.c AddressDB.c qrcodegen.c
 RCP=resource.rcp
 APPNAME=Nextcloud
 APPID=NCsy

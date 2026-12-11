@@ -9,6 +9,8 @@
 #   NC_URL=https://cloud.example.com     NC_USER=yourname     NC_PASS=app-password-from-nextcloud
 #   NC_DEFAULT_CAL=personal              (optional: calendar for events created on the Kindle)
 #   NC_CALENDARS="personal work"         (optional: only these calendars; default all)
+#   NC_DEFAULT_AB=contacts               (optional: address book for contacts created on the Kindle)
+#   NC_ADDRESSBOOKS="contacts"           (optional: only these address books; default all)
 
 cd "$(dirname "$0")"
 CONF=/mnt/us/nextcloud.conf
@@ -30,7 +32,9 @@ do_sync() {
   if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; return; fi
   NC_URL=${NC_URL%/}
   BASEURL="$NC_URL/remote.php/dav/calendars/$NC_USER"
+  ABURL="$NC_URL/remote.php/dav/addressbooks/users/$NC_USER"
   echo "${NC_DEFAULT_CAL:-personal}" > "$DIR/defaultcal"
+  echo "${NC_DEFAULT_AB:-contacts}" > "$DIR/defaultab"
 
   # 1. push
   up=0; fail=0
@@ -44,7 +48,20 @@ do_sync() {
     [ -e "$f" ] || continue
     n=$(basename "$f" .del); cal=${n%%__*}; uid=${n#*__}
     code=$(dav DELETE "$BASEURL/$cal/$uid.ics" -o /dev/null -w '%{http_code}')
-    case $code in 2*|404) rm -f "$f";; *) fail=$((fail+1)); log "DELETE $cal/$uid: HTTP $code";; esac
+    case $code in 2*|404) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "DELETE $cal/$uid: HTTP $code";; esac
+  done
+
+  for f in "$DIR"/out/*.vcf; do
+    [ -e "$f" ] || continue
+    n=$(basename "$f" .vcf); book=${n%%__*}; uid=${n#*__}
+    code=$(dav PUT "$ABURL/$book/$uid.vcf" -H 'Content-Type: text/vcard; charset=utf-8' --data-binary "@$f" -o /dev/null -w '%{http_code}')
+    case $code in 2*) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "PUT contact $book/$uid: HTTP $code";; esac
+  done
+  for f in "$DIR"/out/*.vdel; do
+    [ -e "$f" ] || continue
+    n=$(basename "$f" .vdel); book=${n%%__*}; uid=${n#*__}
+    code=$(dav DELETE "$ABURL/$book/$uid.vcf" -o /dev/null -w '%{http_code}')
+    case $code in 2*|404) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "DELETE contact $book/$uid: HTTP $code";; esac
   done
 
   # 2. which calendars
@@ -70,14 +87,36 @@ do_sync() {
   got=0
   for cal in $cals; do
     out="$DIR/in/$cal.xml"
-    dav REPORT "$BASEURL/$cal/" -H 'Depth: 1' -H 'Content-Type: application/xml; charset=utf-8' --data \
+    code=$(dav REPORT "$BASEURL/$cal/" -H 'Depth: 1' -H 'Content-Type: application/xml; charset=utf-8' --data \
 "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/><c:calendar-data><c:expand start=\"$from\" end=\"$to\"/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range start=\"$from\" end=\"$to\"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>" \
-      -o "$out.tmp" && mv "$out.tmp" "$out" && got=$((got+1))
+      -o "$out.tmp" -w '%{http_code}')
+    case $code in
+      207|200) mv "$out.tmp" "$out"; got=$((got+1));;
+      *) log "download of calendar $cal failed: HTTP $code"; rm -f "$out.tmp"; fail=$((fail+1));;
+    esac
+  done
+
+  # 4. contacts: whole address books (Nextcloud's ?export gives one .vcf)
+  if [ -n "$NC_ADDRESSBOOKS" ]; then
+    books=$NC_ADDRESSBOOKS
+  else
+    books=$(dav PROPFIND "$ABURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
+      --data '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' \
+      | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep 'addressbook' \
+      | sed -n 's#.*<d:href>[^<]*/addressbooks/users/[^/]*/\([^/<]*\)/</d:href>.*#\1#p' | grep -v '^z-')
+  fi
+  for book in $books; do
+    out="$DIR/in/ab_$book.vcf"
+    code=$(dav GET "$ABURL/$book/?export" -o "$out.tmp" -w '%{http_code}')
+    case $code in
+      2*) mv "$out.tmp" "$out"; got=$((got+1));;
+      *) log "export of address book $book failed: HTTP $code"; rm -f "$out.tmp"; fail=$((fail+1));;
+    esac
   done
 
   t=$(date '+%H:%M')
-  if [ "$fail" -gt 0 ]; then status "error at $t: $fail changes not sent (see ncsync.log)"
-  else status "ok $t: $got calendars, $up sent"; fi
+  if [ "$fail" -gt 0 ]; then status "error at $t: $fail steps failed (see ncsync.log)"
+  else status "ok $t: $got collections, $up sent"; fi
 }
 
 # ---- setup: Nextcloud Login Flow v2. The Palm app shows the login link as a QR code; the phone approves;
