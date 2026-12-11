@@ -15,4 +15,8 @@ resume() {
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
 }
 trap resume EXIT INT TERM
+# Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
+./ncsync.sh &
+NCPID=$!
+trap 'kill $NCPID 2>/dev/null; resume' EXIT INT TERM
 ./pumpkin -d 1 -f pumpkin.log -s libscriptlua ./script/pumpkin_kindle.lua "$@"

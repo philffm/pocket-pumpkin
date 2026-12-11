@@ -65,3 +65,10 @@ On the Kindle: unpack and run `pumpkin/run.sh`.
 Known limit: in PumpkinOS mode 1 an app's screen cannot grow after launch, so Home does not use the extra rows when Graffiti is collapsed.
 
 ![Home](docs/home-launcher.png)
+
+## Nextcloud Calendar sync (v0.6)
+Two-way sync between Nextcloud Calendar (CalDAV) and Date Book.
+- `apps/NCSync`: the **Nextcloud** Palm app (Sync now). It compiles Date Book's own `DateDB.c` (copy it and the `Date*.h`, `sections.h`, `ToDo.h` headers from PumpkinOS `src/DateBook`), so records always match Date Book's format.
+- `ncsync.sh`: network side on the Kindle, started by `run.sh`; uses `curl`. Pulls every calendar from 30 days back to 180 days ahead with repeating events expanded (times in UTC), pushes new/changed/deleted events.
+- Settings: `/mnt/us/nextcloud.conf` (see `nextcloud.conf.example`), with a Nextcloud app password.
+- Limits: instances of repeating Nextcloud events are read-only on the Kindle; a repeating event created on the Kindle is sent as a series. No alarms yet. Events spanning midnight end at 23:55 in Date Book.

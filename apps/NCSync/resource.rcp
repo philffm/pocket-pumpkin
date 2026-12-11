@@ -1,0 +1,33 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Options"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Nextcloud"
+  BUTTON "Sync now" ID SyncButton AT (1 147 50 12) USABLE
+  BUTTON "Done" ID DoneButton AT (PREVRIGHT+6 PREVTOP 36 12) USABLE
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Nextcloud"
+  MESSAGE "Two-way sync of Nextcloud Calendar with Date Book.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

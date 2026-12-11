@@ -3,6 +3,7 @@
 // The dock is the Palm hard-button row in the Graffiti strip (Calendar, Contacts, To Do, Memos).
 #include "resource.h"
 #include "common.h"
+#include <VFSMgr.h>
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -147,7 +148,27 @@ static void draw(void) {
   // status line under a dotted rule
   { Coord x;
     for (x = 4; x < gW - 4; x += 2) WinDrawPixel(x, footY); }
-  G_Text("Nextcloud: not connected yet", 4, footY + 3, stdFont, false);
+  { // sync state written by ncsync.sh: "ok 12:05: ..." or "error ..."
+    char line[64], *p;
+    UInt16 vol;
+    UInt32 it = vfsIteratorStart, got = 0;
+    FileRef f;
+    StrCopy(line, "Nextcloud: not connected yet");
+    if (VFSVolumeEnumerate(&vol, &it) == errNone && VFSFileOpen(vol, "/PALM/Nextcloud/status", vfsModeRead, &f) == errNone) {
+      char buf[48];
+      VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+      VFSFileClose(f);
+      buf[got] = 0;
+      if ((p = StrChr(buf, '\n')) != NULL) *p = 0;
+      if (!StrNCompare(buf, "ok ", 3)) {
+        if ((p = StrStr(buf + 3, ": ")) != NULL) *p = 0;   // "ok 12:05: 2 calendars" -> "12:05"
+        StrPrintF(line, "Nextcloud synced %s", buf + 3);
+      } else if (buf[0]) {
+        StrPrintF(line, "Nextcloud: %s", buf);
+      }
+    }
+    G_Text(line, 4, footY + 3, stdFont, false);
+  }
   if (pages > 1) {
     StrPrintF(buf, "%u/%u", s.page + 1, pages);
     G_Text(buf, gW - 4 - G_TextW(buf, boldFont), footY + 3, boldFont, false);
