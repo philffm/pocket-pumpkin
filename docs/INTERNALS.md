@@ -50,6 +50,14 @@ The keyboard icon in the dock cycles Graffiti → letters → 123 → Graffiti. 
 
 PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 and F8 are exempted from that.
 
+## Weather and quote
+
+`weather.sh` (started by `run.sh`) reads `PALM/Weather/place`, which Home's Weather dialog writes, looks the place up once with Open-Meteo's geocoding API (`PALM/Weather/location`), and every 30 minutes writes `PALM/Weather/now`: WMO weather code, temperature, today's high and low, the first hour from now with a 50 % rain chance (or -1), and the time it was fetched. The lock screen only reads that file when it redraws for the clock, so the weather costs no extra refresh. Icons are `apps/Lock/wx_icons.h` (`gen_wxicons.py`, 4-bit gray).
+
+The quote changes at midnight: line *day number mod count* of `PALM/quotes.txt` if it exists, else of the built-in list in `lock.c`.
+
+The lock screen hides the dock with `StatHide()` (implemented in the patch: the DIA strip isn't drawn, taps go to the app, the display grows to the full 544 rows) and shows it again with `StatShow()` on unlock.
+
 ## Battery
 
 `run.sh` writes `vfs/app_card/PALM/battery` as `<percent> <charging 0|1>` at start and then every minute. It reads `lipc-get-prop com.lab126.powerd battLevel` / `isCharging`, or `/sys/class/power_supply/*/capacity` and `status` if lipc gives nothing. Home draws it in the title bar (a cell filled to the level, the percentage, a bolt while charging). The lock screen shows "Battery 87%" or "Charging 54%" next to the sync time.
@@ -81,6 +89,8 @@ Home ignores the Home key while it's already in front, so a tap there can't quit
 - **Clock and time zone:** time from the system (`sys_gmtoff`), so the Palm clock follows the Kindle. At every start the time zone preferences follow too: offset and daylight saving from the system time, the country from `$PALM_COUNTRY`, which `run.sh` derives from the Kindle's zone name (`/etc/localtime`, `pumpkin/tz` or `$TZ`). When that country differs from the saved one, its formats are applied as Preferences ▸ Formats would.
 - **Dock:** strip artwork, tap areas, chevron, hard buttons, lock key.
 - **Text collation:** `StrCompare`, `TxtCompare` and their caseless forms compare like Palm OS 4 for Windows-1252: case and accents are ignored first, and the exact bytes break ties. Before, sorting was byte order while Look Up searched caselessly, so Look Up dropped valid letters. The old code also read past the end of equal strings.
+- **StatHide / StatShow:** hide and show the dock strip; the app's display grows by its height.
+- **Alerts with a text field:** the field goes below the message (it was placed below the icon and covered longer messages).
 - **Database changes:** `modNum` goes up with every record change that reaches the disk; stock PumpkinOS never changed it.
 - **Tables:** custom-drawn cells are cleared before drawing, so scrolled lists leave no remains of longer names.
 - **Address Book bugs:**

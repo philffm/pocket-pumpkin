@@ -27,7 +27,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Claude**: your Claude sessions at a glance: what runs and what needs you, how much of your plan is used, and a session's recent steps with permission requests to allow or deny. It reads a text file you feed it ([docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)); without one it shows demo data.
 - **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
 - **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
-- **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events, the battery level and the sync status. E-ink keeps the picture without power.
+- **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
 
 | Dock | Lock screen | Nextcloud setup |
 |---|---|---|
@@ -76,7 +76,9 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Graffiti**: the writing box stays closed and opens by itself when a text field takes the focus (a memo, an event, a contact), then closes again. Apps use the whole height meanwhile. Open or close it any time with the chevron at the right of the dock; if you close it while typing, it stays closed for that field.
 - **Encryption** (optional): Home menu ▸ **Encryption...** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **PIN lock**: Home menu ▸ **PIN lock...** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same menu changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
-- **Lock**: press the power button. Press it again to wake, then swipe the bar at the bottom of the lock screen up (with a PIN set, the keypad comes next); you're back in the app you were using. Swipe up from one of the round app buttons in the dock instead to unlock straight into that app.
+- **Lock**: press the power button. Press it again to wake, then tap **Unlock** (or swipe up from the bottom); with a PIN set, the keypad comes next. You're back in the app you were using.
+- **Weather**: Home menu ▸ **Weather...**, type your town. The lock screen then shows today's weather from [Open-Meteo](https://open-meteo.com) (free, no account), fetched every 30 minutes over Wi-Fi. **Off** removes it.
+- **Quote of the day**: from a built-in list, or your own: put `pumpkin/vfs/app_card/PALM/quotes.txt` on the Kindle with one `text|author` a line (Windows-1252).
 - **Kindle programs**: Home's **Kindle** category (also under All) shows KOReader and KUAL when they're installed, and the Kindle's own home screen. Tapping one closes Palm OS and opens it; come back with KUAL ▸ Palm OS ▸ Start Palm OS.
 - **Beam as a QR code**: the Beam items in Address, Date Book, To Do and Memo Pad (Record menu) show a QR code instead of using infrared. Your phone's camera reads it: a contact as a vCard, an event as a calendar entry, a to do or memo as text. Long memos are cut at about 2,900 characters.
 - **Wake by swipe**: Home menu ▸ **Wake by swipe...**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
@@ -107,7 +109,7 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 ## Troubleshooting
 
 - **Screen stuck after a crash**: over SSH, run `killall pumpkin; killall -CONT cvm awesome; pkill -CONT -f reader.lua`.
-- **Logs**: `pumpkin/pumpkin.log` (Palm OS), `pumpkin/ncsync.log` (Nextcloud), `pumpkin/power.log` (sleep and wake, for the lock screen) and `pumpkin/kual.log` (started from KUAL).
+- **Logs**: `pumpkin/pumpkin.log` (Palm OS), `pumpkin/ncsync.log` (Nextcloud), `pumpkin/power.log` (sleep and wake, for the lock screen), `pumpkin/weather.log` (weather) and `pumpkin/kual.log` (started from KUAL).
 - **Emoji**: Palm fonts have no emoji, so they're left out on the Kindle. Contacts and events that contain emoji are read-only there, so Nextcloud keeps them.
 - **Sync shows "error"**: see `ncsync.log`. "refused the user or app password" means the app password was revoked; run Set up again.
 

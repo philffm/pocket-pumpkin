@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18: weather and a quote on the lock screen
+- Lock screen: today's weather under the clock (icon, temperature, high and low, when rain starts) and a quote of the day above the footer. Set the place in Home ▸ Menu ▸ Weather...; the data comes from Open-Meteo (free, no account) every 30 minutes.
+- The lock screen uses the whole screen: no dock. Unlock with the **Unlock** button (or a swipe up from the bottom).
+- The next events line up in columns as wide as their entries ("Tomorrow" no longer runs into the time).
+- Fixed: a dialog with a text field covered its own message; a tap on a dialog's button could miss while Graffiti closed under it.
+
 ## 0.17.1: changes reach Nextcloud on their own
 - A new, changed or deleted event or contact goes to Nextcloud as soon as you're back on Home: only that item is sent, without a full sync.
 - Fixed: events and contacts edited on the Kindle were never sent to Nextcloud (only new ones were). PumpkinOS clears a record's dirty flag when it writes it to disk, so the Nextcloud app now compares each record with its hash from the last sync. Applies to notes too.

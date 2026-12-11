@@ -480,10 +480,10 @@ index 12c7fd8..f67fd36 100644
       if (err) *err = errNone;
    }
 diff --git a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
-index 97df8fc..b2e01ed 100644
+index 97df8fc..0a213a8 100644
 --- a/src/libpumpkin/Form.c
 +++ b/src/libpumpkin/Form.c
-@@ -115,6 +115,33 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
+@@ -115,6 +115,38 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
    }
  }
  
@@ -509,6 +509,11 @@ index 97df8fc..b2e01ed 100644
 +  if (want && state == 0 && !opened && f != declined) {
 +    if (PINSetInputAreaState(pinInputAreaOpen) == errNone) opened = true;
 +  } else if (!want && opened) {
++    // not while the pen is down: a tap on a dialog's button would see the dialog move away under it
++    Coord px, py;
++    Boolean down;
++    EvtGetPen(&px, &py, &down);
++    if (down) return;
 +    if (state == 1) PINSetInputAreaState(pinInputAreaClosed);
 +    opened = false;
 +  }
@@ -517,7 +522,7 @@ index 97df8fc..b2e01ed 100644
  static const char *FrmObjectTypeName(UInt16 type) {
    return (type >= frmFieldObj && type <= frmScrollBarObj) ? frmObjType[type] : "unknown";
  }
-@@ -353,10 +380,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -353,10 +385,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
      }
  
      if (formP->diaPolicy == frmDIAPolicyStayOpen && eventP && eventP->eType == frmOpenEvent) {
@@ -532,7 +537,7 @@ index 97df8fc..b2e01ed 100644
          PINSetInputTriggerState(pinInputTriggerDisabled);
        }
      }
-@@ -365,16 +394,94 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -365,16 +399,94 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
    return r;
  }
  
@@ -627,7 +632,7 @@ index 97df8fc..b2e01ed 100644
    }
  
    return r;
-@@ -1316,6 +1423,7 @@ void FrmDrawForm(FormType *formP) {
+@@ -1316,6 +1428,7 @@ void FrmDrawForm(FormType *formP) {
  
    if (formP && formP->magic == FORM_MAGIC) {
      debug(DEBUG_TRACE, "Form", "FrmDrawForm %d", formP->formId);
@@ -635,6 +640,21 @@ index 97df8fc..b2e01ed 100644
      pumpkin_dirty_region_mode(dirtyRegionBegin);
  
      // if this is not done, SimCity draws scrollbars in white
+@@ -1848,11 +1961,9 @@ static UInt16 FrmShowAlert(UInt16 id, AlertTemplateType *alert, char *msg, char
+           }
+         }
+ 
+-        if (bmpH > 0) {
+-          fieldY = bmpY + bmpH + 6; 
+-        } else {
+-          fieldY = labelY + labelH + 2; 
+-        }
++        // kindle-palmos: below the message, and below the icon when the message is shorter than it
++        fieldY = labelY + labelH + 2;
++        if (bmpH > 0 && bmpY + bmpH + 6 > fieldY) fieldY = bmpY + bmpH + 6;
+         fieldX = 8;
+ 
+         fld = FldNewField((void **)&formP, 3000, fieldX, fieldY,
 diff --git a/src/libpumpkin/Makefile b/src/libpumpkin/Makefile
 index 9635ca3..1a58277 100644
 --- a/src/libpumpkin/Makefile
@@ -813,6 +833,34 @@ index 2038204..97d9a29 100644
  }
  
  PdiDictionary* PdiDefineReaderDictionary(UInt16 libRefnum, PdiReaderType* ioReader, PdiDictionary* dictionary, Boolean disableMainDictionary) {
+diff --git a/src/libpumpkin/PenInputMgr.c b/src/libpumpkin/PenInputMgr.c
+index fa486d7..c21b9cd 100644
+--- a/src/libpumpkin/PenInputMgr.c
++++ b/src/libpumpkin/PenInputMgr.c
+@@ -111,8 +111,7 @@ Err StatGetAttribute(UInt16 selector, UInt32 *dataP) {
+ 
+   switch (selector) {
+     case statAttrBarVisible:
+-      // control bar is always visible
+-      *dataP = 1;
++      *dataP = pumpkin_dia_get_hidden() ? 0 : 1;
+       err = errNone;
+       break;
+     case statAttrDimension:
+@@ -130,10 +129,11 @@ Err StatGetAttribute(UInt16 selector, UInt32 *dataP) {
+   return err;
+ }
+ 
++// kindle-palmos: the dock strip can be hidden (the lock screen); the app then gets the whole screen
+ Err StatHide(void) {
+-  return sysErrNotAllowed;
++  return pumpkin_dia_set_hidden(1) == 0 ? errNone : sysErrNotAllowed;
+ }
+ 
+ Err StatShow(void) {
+-  return sysErrNotAllowed;
++  return pumpkin_dia_set_hidden(0) == 0 ? errNone : sysErrNotAllowed;
+ }
 diff --git a/src/libpumpkin/Preferences.c b/src/libpumpkin/Preferences.c
 index 957bb4a..7db5be4 100644
 --- a/src/libpumpkin/Preferences.c
@@ -1214,7 +1262,7 @@ index 54f1245..f0657c8 100644
      c = getPattern(module, module->drawWindow, x, y, pattern);
      d = getPattern(module, module->displayWindow, x, y, pattern);
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
-index aec0fe6..8da7175 100644
+index aec0fe6..0ae2051 100644
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -1,3 +1,4 @@
@@ -1245,7 +1293,15 @@ index aec0fe6..8da7175 100644
    int graffiti_height;
    int alpha_width;
    int alpha_height;
-@@ -85,10 +88,129 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
+@@ -56,6 +59,7 @@ struct dia_t {
+   int stroke_dirty;
+   int graffiti_dirty;
+   int graffiti_state;
++  int hidden;          // kindle-palmos: StatHide: no strip at all, the app gets the whole screen
+   int grail_state;
+   int trigger, state;
+   int dbl;
+@@ -85,10 +89,129 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
    dia->wp->draw_texture_rect(dia->w, dia->graffiti,
      r->topLeft.x, r->topLeft.y,
      r->extent.x,  r->extent.y,
@@ -1376,7 +1432,7 @@ index aec0fe6..8da7175 100644
  static void dia_invert_button(dia_t *dia, int i) {
    RectangleType rect;
    UInt16 prev;
-@@ -108,7 +230,8 @@ static void dia_invert_hard_button(dia_t *dia, int i) {
+@@ -108,7 +231,8 @@ static void dia_invert_hard_button(dia_t *dia, int i) {
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
@@ -1386,7 +1442,7 @@ index aec0fe6..8da7175 100644
    WinInvertRectangle(&rect, 0);
    WinSetDrawWindow(old);
    WinSetCoordinateSystem(prev);
-@@ -121,7 +244,8 @@ static void dia_invert_updown_button(dia_t *dia, int i) {
+@@ -121,7 +245,8 @@ static void dia_invert_updown_button(dia_t *dia, int i) {
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
@@ -1396,7 +1452,7 @@ index aec0fe6..8da7175 100644
    WinInvertRectangle(&rect, 0);
    WinSetDrawWindow(old);
    WinSetCoordinateSystem(prev);
-@@ -156,7 +280,7 @@ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int
+@@ -156,7 +281,7 @@ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int
      dia->graffiti_height = DIA_GHEIGHT;
      dia->alpha_width = ALPHA_WIDTH;
      dia->alpha_height = ALPHA_HEIGHT;
@@ -1405,7 +1461,7 @@ index aec0fe6..8da7175 100644
      if (dbl) {
        dia->width *= 2;
        dia->height *= 2;
-@@ -233,6 +357,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
+@@ -233,6 +358,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
      if ((dia->wh = WinCreateOffscreenWindow(dia->width, dia->graffiti_height, nativeFormat, &err)) != NULL) {
        old = WinSetDrawWindow(dia->wh);
        dia_draw_bmp(32501, 0, dia->alpha_height);
@@ -1413,7 +1469,7 @@ index aec0fe6..8da7175 100644
        WinSetDrawWindow(old);
      }
    }
-@@ -264,9 +389,17 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -264,9 +390,17 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
    uint8_t *raw;
    int x, y, len;
  
@@ -1431,7 +1487,7 @@ index aec0fe6..8da7175 100644
    WinSetTextColorRGB(&fg, NULL);
    WinSetBackColorRGB(&bg, NULL);
    if (dia->dbl) WinSetCoordinateSystem(kCoordinatesDouble);
-@@ -287,7 +420,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -287,7 +421,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
  
    raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
    dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, x, y, fw, fh);
@@ -1440,7 +1496,7 @@ index aec0fe6..8da7175 100644
  }
  
  static void draw_graffiti_state(dia_t *dia) {
-@@ -296,6 +429,14 @@ static void draw_graffiti_state(dia_t *dia) {
+@@ -296,6 +430,14 @@ static void draw_graffiti_state(dia_t *dia) {
  
  static void draw_trigger(dia_t *dia) {
    draw_symbol(dia, dia->trigger, dia->state ? TRIGGER_DOWN : TRIGGER_UP, ICON_UP_DOWN);
@@ -1455,7 +1511,16 @@ index aec0fe6..8da7175 100644
  }
  
  static void dia_set_mode(dia_t *dia, int mode) {
-@@ -382,10 +523,10 @@ int dia_update(dia_t *dia) {
+@@ -337,6 +479,8 @@ int dia_update(dia_t *dia) {
+   BitmapType *bmp;
+   int len, r = 0;
+ 
++  if (dia->hidden) return 0;   // drawn again in full when it comes back (dia_set_hidden sets first)
++
+   now = sys_get_clock();
+ 
+   if (dia->graffiti_drawn && (now - dia->graffiti_t0) > 500000) {
+@@ -382,10 +526,10 @@ int dia_update(dia_t *dia) {
      dia->wp->update_texture(dia->w, dia->graffiti, raw);
      if (dia->state) {
        // show whole DIA
@@ -1468,7 +1533,7 @@ index aec0fe6..8da7175 100644
      }
      dia->first = 0;
      r = 1;
-@@ -395,7 +536,7 @@ int dia_update(dia_t *dia) {
+@@ -395,7 +539,7 @@ int dia_update(dia_t *dia) {
      if (dia->xmax > dia->xmin && dia->ymax > dia->ymin) {
        raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
        dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1);
@@ -1477,7 +1542,7 @@ index aec0fe6..8da7175 100644
        dia->xmin = dia->width;
        dia->ymin = dia->height;
        dia->xmax = dia->ymax = 0;
-@@ -435,13 +576,30 @@ int dia_finish(dia_t *dia) {
+@@ -435,13 +579,32 @@ int dia_finish(dia_t *dia) {
    return r;
  }
  
@@ -1487,6 +1552,8 @@ index aec0fe6..8da7175 100644
    uint32_t aux;
    int i, c, glyph, r = -1;
  
++  if (dia->hidden) return -1;   // kindle-palmos: no strip, the tap belongs to the app
++
 +  x -= dia->xoff;
 +
 +  if (hard_down >= 0 && (!down || !(y >= (dia->height - dia->button_height) && y < dia->height))) {
@@ -1509,7 +1576,7 @@ index aec0fe6..8da7175 100644
  
      switch (i) {
        case ICON_HARD1:
-@@ -456,6 +614,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -456,6 +619,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
  
      if (down) {
@@ -1517,7 +1584,7 @@ index aec0fe6..8da7175 100644
        switch (i) {
          case ICON_HARD1:
            pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F1, 0, 0);
-@@ -488,6 +647,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -488,6 +652,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
          dia_invert_key(dia, dia->sel);
          dia->sel = -1;
        }
@@ -1525,7 +1592,7 @@ index aec0fe6..8da7175 100644
  
        switch (i) {
          case ICON_HARD1:
-@@ -519,6 +679,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -519,6 +684,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
      r = 0;
  
@@ -1536,7 +1603,7 @@ index aec0fe6..8da7175 100644
    } else if (y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
      // taskbar area
      i = x / dia->icon_width;
-@@ -585,7 +749,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -585,7 +754,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
            break;
          case ICON_UP_DOWN:
            if (dia->trigger) {
@@ -1545,7 +1612,7 @@ index aec0fe6..8da7175 100644
            }
            break;
        }
-@@ -661,10 +825,15 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -661,10 +830,15 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
                  dia_set_mode(dia, dia->graffiti_state == GRAFFITI_CAPS ? DIA_MODE_UPPER : DIA_MODE_LOWER);
                  break;
                case CODE_SHIFT:
@@ -1563,7 +1630,7 @@ index aec0fe6..8da7175 100644
                  break;
                default:
                  c = i;
-@@ -723,7 +892,7 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -723,7 +897,7 @@ int dia_set_state(dia_t *dia, int state) {
          raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
          surface_rectangle(dia->surface, 0, 0, dia->width - 1, dia->graffiti_height - dia->taskbar_height - 1, 1, dia->bg);
          dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height);
@@ -1572,27 +1639,52 @@ index aec0fe6..8da7175 100644
        }
        debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
        dia->first = 1;
-@@ -742,7 +911,7 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+@@ -734,6 +908,20 @@ int dia_set_state(dia_t *dia, int state) {
+   return r;
+ }
+ 
++int dia_set_hidden(dia_t *dia, int hidden) {
++  if (!dia) return -1;
++  if (dia->hidden != hidden) {
++    dia->hidden = hidden;
++    dia->first = 1;
++    debug(DEBUG_INFO, "DIA", "dia_set_hidden %d", hidden);
++  }
++  return 0;
++}
++
++int dia_get_hidden(dia_t *dia) {
++  return dia ? dia->hidden : 0;
++}
++
+ int dia_get_state(dia_t *dia) {
+   return dia ? dia->state : -1;
+ }
+@@ -742,8 +930,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
    if (dia && width && height) {
 -    *width = dia->width;
+-    *height = dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
 +    *width = dia->screen_width > dia->width ? dia->screen_width : dia->width;
-     *height = dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
++    *height = dia->hidden ? dia->height : dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
      r = 0;
    }
-@@ -777,7 +946,9 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+ 
+@@ -777,7 +965,11 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
  int dia_stroke(dia_t *dia, int x, int y) {
    int r = 0;
  
 -  if (dia->graffiti_alpha != -1 &&
++  if (dia->hidden) return 0;
++
 +  x -= dia->xoff;
 +
 +  if (dia->state && dia->graffiti_alpha != -1 &&   // kindle-palmos: no Graffiti strokes while the area is hidden
        y >= (dia->height - dia->graffiti_height) &&
        y <  (dia->height - dia->taskbar_height) && x < dia->width) {
  
-@@ -811,14 +982,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -811,14 +1003,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    if (rx < 0) rx = -rx;
    if (ry < 0) ry = -ry;
  
@@ -1611,7 +1703,7 @@ index aec0fe6..8da7175 100644
    }
    if (dx+x1 < dia->xmin) dia->xmin = dx+x1;
    else if (dx+x1 > dia->xmax) dia->xmax = dx+x1;
-@@ -833,3 +1005,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -833,3 +1026,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    dia->graffiti_drawn = 1;
    dia->stroke_dirty = 1;
  }
@@ -1623,7 +1715,7 @@ index aec0fe6..8da7175 100644
 +  }
 +}
 diff --git a/src/libpumpkin/dia.h b/src/libpumpkin/dia.h
-index 6dd754b..432c4df 100644
+index 6dd754b..776d68e 100644
 --- a/src/libpumpkin/dia.h
 +++ b/src/libpumpkin/dia.h
 @@ -5,6 +5,7 @@
@@ -1634,6 +1726,15 @@ index 6dd754b..432c4df 100644
  dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl);
  void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds);
  void dia_refresh(dia_t *dia);
+@@ -16,6 +17,8 @@ int dia_set_trigger(dia_t *dia, int trigger);
+ int dia_get_trigger(dia_t *dia);
+ int dia_set_state(dia_t *dia, int state);
+ int dia_get_state(dia_t *dia);
++int dia_set_hidden(dia_t *dia, int hidden);
++int dia_get_hidden(dia_t *dia);
+ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height);
+ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height);
+ int dia_get_main_dimension(dia_t *dia, int *width, int *height);
 diff --git a/src/libpumpkin/dock_img.h b/src/libpumpkin/dock_img.h
 new file mode 100644
 index 0000000..bd5c861
@@ -4076,7 +4177,7 @@ index 0000000..fa2169e
 +  { 0xFFFF, NULL }
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..c7d2b9a 100644
+index 628a76a..51e9e7b 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
 @@ -1048,6 +1048,140 @@ void pumpkin_set_abgr(int abgr) {
@@ -4256,7 +4357,31 @@ index 628a76a..c7d2b9a 100644
    }
  
    if (pumpkin_module.mode == 2) {
-@@ -2210,7 +2339,20 @@ static int pumpkin_local_init(int i, uint32_t taskId, texture_t *texture, uint32
+@@ -1396,6 +1525,23 @@ int pumpkin_dia_set_state(int state) {
+   return r;
+ }
+ 
++int pumpkin_dia_set_hidden(int hidden) {   // kindle-palmos: StatHide / StatShow
++  int r = -1;
++
++  if (pumpkin_module.dia) {
++    if (mutex_lock(mutex) == 0) {
++      r = dia_set_hidden(pumpkin_module.dia, hidden);
++      mutex_unlock(mutex);
++    }
++  }
++
++  return r;
++}
++
++int pumpkin_dia_get_hidden(void) {
++  return pumpkin_module.dia ? dia_get_hidden(pumpkin_module.dia) : 0;
++}
++
+ int pumpkin_dia_set_graffiti_state(int state) {
+   int r = -1;
+ 
+@@ -2210,7 +2356,21 @@ static int pumpkin_local_init(int i, uint32_t taskId, texture_t *texture, uint32
    pumpkin_module.tasks[i].depth = task->depth;
  
    UicInitModule();
@@ -4270,6 +4395,7 @@ index 628a76a..c7d2b9a 100644
 +    dia_get_graffiti_dimension(pumpkin_module.dia, &gw, &gh);
 +    th = height + gh;
 +    if (dia_get_main_dimension(pumpkin_module.dia, &mw, &mh) == 0 && mh + gh > th) th = mh + gh;
++    { int tw2, tb; if (dia_get_taskbar_dimension(pumpkin_module.dia, &tw2, &tb) == 0) th += tb; }   // room for StatHide too
 +    WinInitModule(task->density, width, th, task->depth, littleEndian, NULL);
 +    WinScreenMode(winScreenModeSet, &w, &h, NULL, NULL);
 +  } else {
@@ -4278,7 +4404,7 @@ index 628a76a..c7d2b9a 100644
    FntInitModule(task->density);
    FrmInitModule();
    InsPtInitModule();
-@@ -2680,6 +2822,11 @@ int pumpkin_launch(launch_request_t *request) {
+@@ -2680,6 +2840,11 @@ int pumpkin_launch(launch_request_t *request) {
          data->width /= 2;
          data->height /= 2;
        }
@@ -4290,7 +4416,7 @@ index 628a76a..c7d2b9a 100644
  
        if (pumpkin_module.mode == 0) {
          data->x = (pumpkin_module.width - data->width) / 2;
-@@ -3958,7 +4105,7 @@ static void pumpkin_update_single_app(void) {
+@@ -3958,7 +4123,7 @@ static void pumpkin_update_single_app(void) {
  
  static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *data, uint32_t *n, uint32_t usec) {
    int ev, arg1, arg2, wait;
@@ -4299,7 +4425,7 @@ index 628a76a..c7d2b9a 100644
    int tmp;
  
    if ((ev = get_event(&arg1, &arg2, &tmp)) != 0) {
-@@ -3974,7 +4121,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -3974,7 +4139,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
        switch (ev) {
          case WINDOW_KEYDOWN:
            pumpkin_set_key(arg1);
@@ -4308,7 +4434,7 @@ index 628a76a..c7d2b9a 100644
              ev = 0;
            } else {
              *key = arg1;
-@@ -4034,13 +4181,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4034,13 +4199,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
              break;
            }
            pumpkin_module.buttonMask &= ~arg1;
@@ -4325,7 +4451,7 @@ index 628a76a..c7d2b9a 100644
            ev = 0;
            x = arg1;
            y = arg2;
-@@ -4058,7 +4206,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4058,7 +4224,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
            pumpkin_module.lastX = x;
            pumpkin_module.lastY = y;
            break;
@@ -4334,6 +4460,19 @@ index 628a76a..c7d2b9a 100644
          default:
            ev = 0;
            break;
+diff --git a/src/libpumpkin/pumpkin.h b/src/libpumpkin/pumpkin.h
+index 0f2bcaf..9e93c48 100644
+--- a/src/libpumpkin/pumpkin.h
++++ b/src/libpumpkin/pumpkin.h
+@@ -281,6 +281,8 @@ int pumpkin_dia_enabled(void);
+ int pumpkin_dia_set_trigger(int trigger);
+ int pumpkin_dia_get_trigger(void);
+ int pumpkin_dia_set_state(int state);
++int pumpkin_dia_set_hidden(int hidden);
++int pumpkin_dia_get_hidden(void);
+ int pumpkin_dia_get_state(void);
+ int pumpkin_dia_set_graffiti_state(int state);
+ int pumpkin_dia_get_taskbar_dimension(int *width, int *height);
 diff --git a/src/libpumpkin/storage.c b/src/libpumpkin/storage.c
 index bbbd548..4c71f1e 100644
 --- a/src/libpumpkin/storage.c

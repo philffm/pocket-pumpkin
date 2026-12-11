@@ -578,6 +578,35 @@ static Boolean MainHandler(EventType *e) {
         }
         draw();
       }
+      if (e->data.menu.itemID == weatherCmd) {
+        // weather.sh (started by run.sh) reads the place, looks it up once and fetches the weather every 30 min
+        UInt16 vol, b;
+        UInt32 it = vfsIteratorStart, got = 0;
+        FileRef f;
+        char place[48], typed[48];
+        place[0] = typed[0] = 0;
+        if (VFSVolumeEnumerate(&vol, &it) == errNone) {
+          if (VFSFileOpen(vol, "/PALM/Weather/place", vfsModeRead, &f) == errNone) {
+            VFSFileRead(f, sizeof(place) - 1, place, &got);
+            VFSFileClose(f);
+            place[got] = 0;
+            { Char *nl = StrChr(place, '\n'); if (nl) *nl = 0; }
+          }
+          b = FrmCustomResponseAlert(WeatherAlert, place[0] ? place : "none (off)", "", "", typed, sizeof(typed) - 1, NULL);
+          if (b == 0 && typed[0]) {
+            VFSDirCreate(vol, "/PALM");
+            VFSDirCreate(vol, "/PALM/Weather");
+            VFSFileDelete(vol, "/PALM/Weather/place");
+            if (VFSFileCreate(vol, "/PALM/Weather/place") == errNone && VFSFileOpen(vol, "/PALM/Weather/place", vfsModeWrite, &f) == errNone) {
+              StrCat(typed, "\n");
+              VFSFileWrite(f, StrLen(typed), typed, NULL);
+              VFSFileClose(f);
+            }
+          }
+          if (b == 1) { VFSFileDelete(vol, "/PALM/Weather/place"); VFSFileDelete(vol, "/PALM/Weather/now"); }
+        }
+        draw();
+      }
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;

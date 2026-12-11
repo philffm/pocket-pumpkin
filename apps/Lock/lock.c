@@ -1,12 +1,14 @@
 // Lock: the sleep screen of PumpkinOS on Kindle. Shown when the power button puts the Kindle to sleep
 // (libkindle -> hard key 7 -> SysHandleEvent), left on the next press (hard key 8). E-ink keeps the picture
-// without power: time, date, the next Date Book events and the Nextcloud sync status.
+// without power: time, date, today's weather, the next Date Book events, a quote of the day and the Nextcloud
+// sync status.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
 #include "sections.h"
 #include "DateDB.h"
 #include "pin.h"
+#include "wx_icons.h"
 
 #define MAXNEXT 5
 
@@ -195,6 +197,182 @@ static void swallowPenUp(void) {   // the tap that unlocked must not reach the a
 }
 
 // ------------------------------------------------------------------ drawing (double-density coordinates)
+// ------------------------------------------------------------------ weather and quote
+// weather.sh writes /PALM/Weather/now: "<WMO code> <temp> <max> <min> <rain hour or -1> <HHMM fetched>"
+typedef struct { Int16 code, temp, max, min, rain, at; } Weather;
+
+static Boolean readInts(const char *p, Int16 *v, UInt16 n) {
+  UInt16 i;
+  for (i = 0; i < n; i++) {
+    Boolean neg = false, any = false;
+    Int16 x = 0;
+    while (*p == ' ') p++;
+    if (*p == '-') { neg = true; p++; }
+    while (*p >= '0' && *p <= '9') { x = x * 10 + (*p++ - '0'); any = true; }
+    if (!any) return false;
+    v[i] = neg ? -x : x;
+  }
+  return true;
+}
+
+static Boolean readWeather(Weather *wx) {
+  char buf[64];
+  return readFile("/PALM/Weather/now", buf, sizeof(buf)) && readInts(buf, &wx->code, 6);
+}
+
+static UInt16 wxIcon(Int16 c) {
+  if (c == 0) return WX_SUN;
+  if (c <= 2) return WX_PART;
+  if (c == 3) return WX_CLOUD;
+  if (c == 45 || c == 48) return WX_FOG;
+  if ((c >= 71 && c <= 77) || c == 85 || c == 86) return WX_SNOW;
+  if (c >= 95) return WX_STORM;
+  return WX_RAIN;
+}
+
+static const char *wxText(Int16 c) {
+  if (c == 0) return "clear";
+  if (c == 1) return "mostly clear";
+  if (c == 2) return "partly cloudy";
+  if (c == 3) return "cloudy";
+  if (c == 45 || c == 48) return "fog";
+  if (c >= 51 && c <= 57) return "drizzle";
+  if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return "rain";
+  if ((c >= 71 && c <= 77) || c == 85 || c == 86) return "snow";
+  return "thunderstorm";
+}
+
+static void drawIcon(UInt16 k, Coord x0, Coord y0) {   // anti-aliased, black on white
+  const UInt8 *d = wx_icon_data + wx_icon_off[k];
+  RGBColorType c, old;
+  Coord x, y;
+  WinSetForeColorRGB(NULL, &old);
+  for (y = 0; y < WX_ICON; y++) for (x = 0; x < WX_ICON; x++) {
+    UInt8 a = d[y * ((WX_ICON + 1) / 2) + x / 2];
+    a = (x & 1) ? (a & 15) : (a >> 4);
+    if (!a) continue;
+    c.r = c.g = c.b = (UInt8)(255 - a * 17);
+    WinSetForeColorRGB(&c, NULL);
+    WinDrawPixel(x0 + x, y0 + y);
+  }
+  WinSetForeColorRGB(&old, NULL);
+}
+
+static void triangle(Coord x, Coord y, Boolean up) {   // 11 px wide, centered on y
+  Coord i;
+  for (i = 0; i < 6; i++) WinDrawLine(x + 5 - i, up ? y - 3 + i : y + 3 - i, x + 5 + i, up ? y - 3 + i : y + 3 - i);
+}
+
+// one line under the clock: icon, temperature, "cloudy · ▲9° ▼3° · rain from 4 pm"; returns its height
+static Coord drawWeather(Coord w, Coord y, UInt16 fmt) {
+  Weather wx;
+  char t[12], a[48], hi[8], lo[8], b[40];
+  Coord tw, aw, hw, lw, bw, total, x, mid;
+  if (!readWeather(&wx)) return 0;
+  StrPrintF(t, "%d\xB0", wx.temp);
+  StrCopy(a, wxText(wx.code));
+  StrCat(a, "  \xB7  ");
+  StrPrintF(hi, "%d\xB0", wx.max);
+  StrPrintF(lo, "%d\xB0", wx.min);
+  b[0] = 0;
+  if (wx.rain >= 0) {
+    char tm[timeStringLength];
+    TimeToAscii((UInt8)wx.rain, 0, fmt, tm);
+    if (!Use24HourFormat(fmt)) {   // "4:00 pm" -> "4 pm"
+      Char *colon = StrChr(tm, ':');
+      if (colon && colon[1] == '0' && colon[2] == '0') MemMove(colon, colon + 3, StrLen(colon + 3) + 1);
+    }
+    StrPrintF(b, "  \xB7  rain from %s", tm);
+  }
+  FntSetFont(largeBoldFont); tw = FntCharsWidth(t, StrLen(t));
+  FntSetFont(stdFont);
+  aw = FntCharsWidth(a, StrLen(a)); hw = FntCharsWidth(hi, StrLen(hi)); lw = FntCharsWidth(lo, StrLen(lo));
+  bw = FntCharsWidth(b, StrLen(b));
+  total = WX_ICON + 8 + tw + 12 + aw + 14 + hw + 8 + 14 + lw + bw;
+  x = (w - total) / 2;
+  if (x < 4) x = 4;
+  mid = y + WX_ICON / 2;
+  drawIcon(wxIcon(wx.code), x, y);
+  x += WX_ICON + 8;
+  FntSetFont(largeBoldFont);
+  WinDrawChars(t, StrLen(t), x, mid - FntCharHeight() / 2);
+  x += tw + 12;
+  FntSetFont(stdFont);
+  { Coord ty = mid - FntCharHeight() / 2, ay = ty + FntBaseLine() - 7;
+    WinDrawChars(a, StrLen(a), x, ty); x += aw;
+    triangle(x, ay, true); x += 14;
+    WinDrawChars(hi, StrLen(hi), x, ty); x += hw + 8;
+    triangle(x, ay, false); x += 14;
+    WinDrawChars(lo, StrLen(lo), x, ty); x += lw;
+    WinDrawChars(b, StrLen(b), x, ty); }
+  return WX_ICON + 4;
+}
+
+// quote of the day: /PALM/quotes.txt ("text|author" a line, Windows-1252) if it exists, otherwise these
+static const char *quotes[] = {
+  "Wer andere kennt, ist klug. Wer sich selbst kennt, ist weise.|Laozi",
+  "Es ist nicht genug zu wissen, man muss auch anwenden; es ist nicht genug zu wollen, man muss auch tun.|Goethe",
+  "Habe Mut, dich deines eigenen Verstandes zu bedienen!|Kant",
+  "Es irrt der Mensch, solang er strebt.|Goethe",
+  "Der Worte sind genug gewechselt, lasst mich auch endlich Taten sehn!|Goethe",
+  "Ernst ist das Leben, heiter ist die Kunst.|Schiller",
+  "Die Axt im Haus erspart den Zimmermann.|Schiller",
+  "Wer nichts wei\xDF, muss alles glauben.|Marie von Ebner-Eschenbach",
+  "Wer nichts als Chemie versteht, versteht auch die nicht recht.|Lichtenberg",
+  "Ich wei\xDF nicht, ob es besser wird, wenn es anders wird. Aber es muss anders werden, wenn es gut werden soll.|Lichtenberg",
+  "Die Grenzen meiner Sprache bedeuten die Grenzen meiner Welt.|Wittgenstein",
+  "Humor ist, wenn man trotzdem lacht.|Otto Julius Bierbaum",
+  "Ich wei\xDF, dass ich nichts wei\xDF.|Sokrates",
+  "Nicht weil es schwer ist, wagen wir es nicht, sondern weil wir es nicht wagen, ist es schwer.|Seneca",
+  "Das Gl\xFC" "ck deines Lebens h\xE4ngt von der Beschaffenheit deiner Gedanken ab.|Marc Aurel",
+  "Edel sei der Mensch, hilfreich und gut!|Goethe",
+  "Gut Ding will Weile haben.|Sprichwort",
+};
+#define NQUOTES (sizeof(quotes) / sizeof(quotes[0]))
+
+// the n-th line of quotes.txt into buf, or false
+static Boolean fileQuote(UInt32 day, char *buf, UInt16 max) {
+  static char file[2048];
+  UInt16 lines = 0, i, k;
+  char *p;
+  if (!readFile("/PALM/quotes.txt", file, sizeof(file))) return false;
+  for (p = file; *p; p++) if (*p == '\n' && p[1]) lines++;
+  lines++;
+  k = (UInt16)(day % lines);
+  for (p = file, i = 0; *p && i < k; p++) if (*p == '\n') i++;
+  for (i = 0; *p && *p != '\n' && *p != '\r' && i < max - 1; i++) buf[i] = *p++;
+  buf[i] = 0;
+  return StrChr(buf, '|') != NULL;
+}
+
+// draws the quote above the footer, bottom at yBottom; returns its top
+static Coord drawQuote(Coord w, Coord yBottom, UInt32 day) {
+  char q[256], line[160], who[64];
+  Char *bar;
+  const Char *p;
+  Coord lh, maxW = w - 64, y, nl = 0, i;
+  UInt16 starts[6], lens[6];
+  if (!fileQuote(day, q, sizeof(q))) StrNCopy(q, quotes[day % NQUOTES], sizeof(q) - 1);
+  q[sizeof(q) - 1] = 0;
+  if ((bar = StrChr(q, '|')) == NULL) return yBottom;
+  *bar = 0;
+  StrPrintF(who, "\x96 %s", bar + 1);
+  StrPrintF(line, "\x84%s\x93", q);
+  FntSetFont(stdFont);
+  lh = FntLineHeight();
+  for (p = line; *p && nl < 4; ) {   // word wrap, at most four lines
+    UInt16 n = FntWordWrap(p, maxW);
+    starts[nl] = (UInt16)(p - line); lens[nl] = n;
+    while (n > 0 && p[n - 1] == ' ') { n--; lens[nl] = n; }
+    nl++;
+    p += FntWordWrap(p, maxW);
+  }
+  y = yBottom - (nl + 1) * lh - 4;
+  for (i = 0; i < nl; i++) WinDrawChars(line + starts[i], lens[i], (w - FntCharsWidth(line + starts[i], lens[i])) / 2, y + i * lh);
+  WinDrawChars(who, StrLen(who), (w - FntCharsWidth(who, StrLen(who))) / 2, y + nl * lh + 4);
+  return y;
+}
+
 static void center(const char *s, FontID font, Coord w, Coord y) {
   FntSetFont(font);
   WinDrawChars(s, StrLen(s), (w - FntCharsWidth(s, StrLen(s))) / 2, y);
@@ -202,12 +380,12 @@ static void center(const char *s, FontID font, Coord w, Coord y) {
 
 static void draw(void) {
   RectangleType r;
-  Coord w, h, x, y, dw, dh, t, total;
+  Coord w, h, x, y, dw, dh, t, total, footY, quoteY, dayW, timeW;
   DateTimeType now;
   NextEvent next[MAXNEXT];
   UInt16 n, i, hour, fmt = PrefGetPreference(prefTimeFormat);
   Boolean h24 = Use24HourFormat(fmt);
-  char s[96], tm[16];
+  char s[96], dayStr[MAXNEXT][12], timeStr[MAXNEXT][timeStringLength + 4];
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
 
   WinGetDisplayExtent(&w, &h);
@@ -239,8 +417,16 @@ static void draw(void) {
     WinDrawChars(now.hour < 12 ? "am" : "pm", 2, x, y + dh - FntCharHeight() + 2);
   }
 
-  // next events, down to the footer
+  // today's weather (when a place is set in Home > Menu > Weather...)
   y = 160;
+  y += drawWeather(w, y, fmt);
+
+  // the footer, then the quote above it: the events get what is left between
+  footY = h - 2 * FntLineHeight() - ((awake || touchWake) ? 88 : 14);
+  FntSetFont(stdFont);
+  quoteY = drawQuote(w, footY - 10, TimGetSeconds() / 86400);   // a new one every day
+  for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, footY - 8);
+  // next events
   for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, y);   // dotted rule, as in the launcher footer
   y += 12;
   FntSetFont(boldFont);
@@ -248,22 +434,33 @@ static void draw(void) {
   y += FntLineHeight() + 6;
   n = nextEvents(next);
   FntSetFont(stdFont);
-  if (n == 0) { WinDrawChars("Nothing in the next 7 days", 26, 16, y); y += FntLineHeight() + 4; }
-  for (i = 0; i < n && y + FntLineHeight() < h - 2 * FntLineHeight() - ((awake || touchWake) ? 40 : 18); i++) {
+  { UInt16 room = (UInt16)((quoteY - 8 - y) / (FntLineHeight() + 6));   // only as many as fit above the quote
+    if (n > room) n = room; }
+  // columns as wide as their longest entry ("Tomorrow", "Wednesday", "12:30 pm")
+  dayW = timeW = 0;
+  for (i = 0; i < n; i++) {
     DateType today;
     UInt32 dd;
     today.year = now.year - firstYear; today.month = now.month; today.day = now.day;
     dd = DateToDays(next[i].date) - DateToDays(today);
-    if (dd == 0) StrCopy(s, "Today");
-    else if (dd == 1) StrCopy(s, "Tomorrow");
-    else StrCopy(s, dayName[DayOfWeek(next[i].date.month, next[i].date.day, next[i].date.year + firstYear)]);   // within a week
+    if (dd == 0) StrCopy(dayStr[i], "Today");
+    else if (dd == 1) StrCopy(dayStr[i], "Tomorrow");
+    else StrCopy(dayStr[i], dayName[DayOfWeek(next[i].date.month, next[i].date.day, next[i].date.year + firstYear)]);   // within a week
+    if (next[i].start.hours != 0xff) TimeToAscii(next[i].start.hours, next[i].start.minutes, fmt, timeStr[i]);
+    else StrCopy(timeStr[i], "all day");
     FntSetFont(boldFont);
-    WinDrawChars(s, StrLen(s), 16, y);
-    if (next[i].start.hours != 0xff) TimeToAscii(next[i].start.hours, next[i].start.minutes, fmt, tm);
-    else StrCopy(tm, "all day");
+    if (FntCharsWidth(dayStr[i], StrLen(dayStr[i])) > dayW) dayW = FntCharsWidth(dayStr[i], StrLen(dayStr[i]));
     FntSetFont(stdFont);
-    WinDrawChars(tm, StrLen(tm), 112, y);
-    WinDrawTruncChars(next[i].title, StrLen(next[i].title), 196, y, w - 196 - 12);
+    if (FntCharsWidth(timeStr[i], StrLen(timeStr[i])) > timeW) timeW = FntCharsWidth(timeStr[i], StrLen(timeStr[i]));
+  }
+  FntSetFont(stdFont);
+  if (n == 0) { WinDrawChars("Nothing in the next 7 days", 26, 16, y); y += FntLineHeight() + 4; }
+  for (i = 0; i < n; i++) {
+    FntSetFont(boldFont);
+    WinDrawChars(dayStr[i], StrLen(dayStr[i]), 16, y);
+    FntSetFont(stdFont);
+    WinDrawChars(timeStr[i], StrLen(timeStr[i]), 16 + dayW + 16, y);
+    WinDrawTruncChars(next[i].title, StrLen(next[i].title), 16 + dayW + 16 + timeW + 16, y, w - (16 + dayW + 16 + timeW + 16) - 12);
     y += FntLineHeight() + 6;
   }
 
@@ -283,10 +480,15 @@ static void draw(void) {
     }
   }
   FntSetFont(stdFont);
-  if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - ((awake || touchWake) ? 36 : 14));
-  if (awake || touchWake) {   // a handle at the bottom edge, swipe it up
-    center("Swipe up to unlock", boldFont, w, h - FntLineHeight() - 24);
-    bar((w - 96) / 2, h - 14, 96, 8);
+  if (s[0]) center(s, stdFont, w, footY);
+  if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
+    RectangleType b;
+    RctSetRectangle(&b, (w - 260) / 2, h - 78, 260, 56);
+    WinDrawRectangleFrame(roundFrame, &b);
+    RctInsetRectangle(&b, -1);
+    WinDrawRectangleFrame(roundFrame, &b);
+    FntSetFont(largeBoldFont);
+    WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, h - 78 + (56 - FntCharHeight()) / 2);
   } else {
     center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
   }
@@ -367,10 +569,19 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (padInput(e.screenX, e.screenY)) { swallowPenUp(); if (openApp < 0) break; launchOpenApp(); entering = false; continue; }   // right PIN: unlocked
         continue;
       }
-      if (awake || touchWake) {                     // a swipe starts in the lower third
+      if (awake || touchWake) {                     // a tap on Unlock, or a swipe starting in the lower third
         Coord w, h;
         WinGetDisplayExtent(&w, &h);
         swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
+        if (e.screenY >= h - 42 && e.screenX >= w / 2 - 70 && e.screenX <= w / 2 + 70) {   // the Unlock button (standard coordinates)
+          openApp = -1;
+          swipeY = -1;
+          if (!awake) { requestWake(); awake = true; }
+          swallowPenUp();
+          if (!pinIsSet()) break;
+          entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
+          drawPad();
+        }
       }
       continue;
     }
@@ -397,6 +608,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       FormType *frm = FrmInitForm(e.data.frmLoad.formID);
       FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
       PINSetInputAreaState(pinInputAreaClosed);   // a calm sleep screen: no Graffiti box
+      StatHide();                                  // and no dock: the whole screen is the lock screen
       FrmSetActiveForm(frm);
       FrmSetEventHandler(frm, handler);
       continue;
@@ -404,6 +616,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   FrmCloseAllForms();
+  StatShow();
   PINSetInputAreaState(area);
   return 0;
 }

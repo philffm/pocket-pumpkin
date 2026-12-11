@@ -9,6 +9,7 @@ BEGIN
     MENUITEM "PIN lock..." pinCmd "P"
     MENUITEM "Encryption..." encCmd "E"
     MENUITEM "Wake by swipe..." wakeCmd "W"
+    MENUITEM "Weather..." weatherCmd "T"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -113,4 +114,12 @@ BEGIN
   TITLE "Kindle"
   MESSAGE "Close Palm OS and open ^1?\n\nTo come back, start Palm OS from KUAL."
   BUTTONS "Open" "Cancel"
+END
+
+ALERT ID WeatherAlert
+CONFIRMATION
+BEGIN
+  TITLE "Weather"
+  MESSAGE "Today's weather on the lock screen, from Open-Meteo over Wi-Fi (free, no account).\n\nPlace: ^1\nType a town to change it:"
+  BUTTONS "Save" "Off" "Cancel"
 END
