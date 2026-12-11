@@ -158,6 +158,9 @@ static Boolean padInput(Coord x, Coord y) {   // true when the right PIN was ent
   return false;
 }
 
+static Boolean awake;          // woken by the power button, waiting for the swipe
+static Coord swipeY = -1;      // where a swipe from the bottom started (standard coordinates), -1: none
+
 static void swallowPenUp(void) {   // the tap that unlocked must not reach the app underneath
   EventType e;
   UInt32 until = TimGetTicks() + SysTicksPerSecond();
@@ -219,7 +222,7 @@ static void draw(void) {
   n = nextEvents(next);
   FntSetFont(stdFont);
   if (n == 0) { WinDrawChars("Nothing in the next 7 days", 26, 16, y); y += FntLineHeight() + 4; }
-  for (i = 0; i < n && y + FntLineHeight() < h - 2 * FntLineHeight() - 18; i++) {
+  for (i = 0; i < n && y + FntLineHeight() < h - 2 * FntLineHeight() - (awake ? 40 : 18); i++) {
     DateType today;
     UInt32 dd;
     today.year = now.year - firstYear; today.month = now.month; today.day = now.day;
@@ -253,8 +256,13 @@ static void draw(void) {
     }
   }
   FntSetFont(stdFont);
-  if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - 14);
-  center(pinIsSet() ? "Locked. Press the power button, then enter your PIN." : "Locked. Press the power button to unlock.", stdFont, w, h - FntLineHeight() - 8);
+  if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - (awake ? 36 : 14));
+  if (awake) {   // woken up: a handle at the bottom edge, swipe it up
+    center("Swipe up to unlock", boldFont, w, h - FntLineHeight() - 24);
+    bar((w - 96) / 2, h - 14, 96, 8);
+  } else {
+    center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
+  }
   WinSetCoordinateSystem(prev);
 }
 
@@ -274,6 +282,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch && cmd != sysAppLaunchCmdCustomBase) return 0;
   // custom launch: Home at the start of Palm OS, when a PIN is set: ask for it at once
   entering = cmd == sysAppLaunchCmdCustomBase && pinIsSet();
+  awake = false; swipeY = -1;
   MemSet(&pad, sizeof(pad), 0);
   padMsg[0] = 0;
   lastTouch = TimGetSeconds();
@@ -283,24 +292,45 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     EvtGetEvent(&e, (entering ? 5 : 60) * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
-      if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again)
-        if (!pinIsSet()) break;
-        entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
-        drawPad();
-      } else if (e.data.keyDown.chr == vchrHard7 && entering) {   // back to sleep before the PIN
-        entering = false; pad.entered[0] = 0;
+      if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again): wait for the swipe
+        awake = true; entering = false; swipeY = -1; lastTouch = TimGetSeconds();
+        draw();
+      } else if (e.data.keyDown.chr == vchrHard7) {   // back to sleep
+        awake = false; entering = false; pad.entered[0] = 0; swipeY = -1;
         draw();
       }
       continue;                                     // every other key is ignored while locked
     }
     if (e.eType == nilEvent) {                      // keep the clock right until the Kindle sleeps
-      if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN: back to the clock
+      if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN typed: back to the clock
       if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); } else draw();
       continue;
     }
     if (e.eType == penDownEvent) {
-      if (!entering && pinIsSet()) { entering = true; lastTouch = TimGetSeconds(); drawPad(); continue; }
-      if (entering && padInput(e.screenX, e.screenY)) { swallowPenUp(); break; }   // right PIN: unlocked
+      if (entering) {
+        lastTouch = TimGetSeconds();
+        if (padInput(e.screenX, e.screenY)) { swallowPenUp(); break; }   // right PIN: unlocked
+        continue;
+      }
+      if (awake) {                                  // a swipe starts in the lower third
+        Coord w, h;
+        WinGetDisplayExtent(&w, &h);
+        swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
+      }
+      continue;
+    }
+    if ((e.eType == penMoveEvent || e.eType == penUpEvent) && swipeY >= 0 && awake && !entering) {
+      Coord w, h;
+      WinGetDisplayExtent(&w, &h);
+      if (swipeY - e.screenY >= h / 5) {             // swiped far enough up
+        swipeY = -1;
+        if (!pinIsSet()) { if (e.eType != penUpEvent) swallowPenUp(); break; }
+        if (e.eType != penUpEvent) swallowPenUp();
+        entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
+        drawPad();
+        continue;
+      }
+      if (e.eType == penUpEvent) swipeY = -1;
       continue;
     }
     if (e.eType == penUpEvent || e.eType == penMoveEvent) continue;

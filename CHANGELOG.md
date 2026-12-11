@@ -3,6 +3,7 @@
 ## 0.13: Full height without Graffiti
 - Hiding Graffiti (chevron in the dock) now gives apps the freed space: full-screen forms grow to the new height, buttons and popups at the bottom move down, and tall fields, tables, gadgets and scroll bars stretch. Showing Graffiti again puts everything back. Apps that set their own DIA policy (frmDIAPolicyCustom) are left alone.
 - Alerts and dialogs are centered on the screen, horizontally and vertically, with Graffiti shown or hidden (they used to sit at the left edge and the bottom, as on a 160×160 Palm).
+- Lock screen: after waking with the power button, swipe the bar at the bottom up to unlock (then the PIN, if set). A press in the pocket no longer opens the last app straight away.
 - Graffiti stays hidden when you switch apps or forms (before, every new form opened it again).
 - Fixes underneath: the display bitmap is allocated for the tall screen so it can grow, and a display change is delivered right away instead of waiting for the next tap.
 
