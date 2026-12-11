@@ -78,8 +78,8 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   debug(DEBUG_INFO, "KINDLE", "screen %dx%d bpp %d stride %d, logical %dx%d scale %d at %d,%d",
     f->sw, f->sh, f->bpp, f->stride, f->lw, f->lh, f->scale, f->ox, f->oy);
 
-  // clear screen to white
-  fbink_cls(f->fbfd, &f->cfg, NULL, false);
+  // clear the whole framebuffer to white (refreshed with the first frame)
+  { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, f->inverted ? 0x00 : 0xff, f->stride); }
   return (window_t *)f;
 }
 
@@ -148,7 +148,12 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 static void flush(kfb_t *f) {
   if (!f->dirty) return;
   f->cfg.is_flashing = f->first || (++f->nrefresh % 30) == 0;
-  fbink_refresh(f->fbfd, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
+  if (f->first) {
+    // first frame: full-screen flash so nothing from the previous app is left
+    fbink_refresh(f->fbfd, 0, 0, 0, 0, &f->cfg);
+  } else {
+    fbink_refresh(f->fbfd, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
+  }
   f->dirty = 0;
   f->first = 0;
 }
