@@ -4,7 +4,7 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ![Intro, as it plays on the Kindle](docs/intro.gif)
 
-*The Intro app, recorded in the simulator: 25 KB of 1-bit pictures and subtitles. The full promo video, with sound: [docs/kindle-palmos-intro.mp4](docs/kindle-palmos-intro.mp4) (46 s, 2.4 MB).*
+*The Intro app: a floppy disk travels from 1996 to 2026 and finds the same system on an e-reader, with before and after and how to use it. Nine 1-bit pixel pictures, 37 KB. The earlier promo video, with sound: [docs/kindle-palmos-intro.mp4](docs/kindle-palmos-intro.mp4) (46 s, 2.4 MB).*
 
 ![Home launcher](docs/home-launcher.png)
 
@@ -21,7 +21,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
 - **Claude**: your Claude sessions at a glance: what runs and what needs you, how much of your plan is used, and a session's recent steps with permission requests to allow or deny. It reads a text file you feed it ([docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)); without one it shows demo data.
-- **Intro**: a 30-second silent film about this project, made for e-ink: dithered stills and real screens with subtitles, at 3 frames a second by default.
+- **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
 - **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
 - **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events, the battery level and the sync status. E-ink keeps the picture without power.
 
@@ -77,7 +77,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Dark mode**: Home menu ▸ **Dark mode on/off**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](docs/dark-mode.png)
-- **Intro**: plays at 3 frames a second, about what the 2022 Kindle's display manages. Tap the top line for 5, 10 or 15. Next to it, in brackets, is how many screen updates the Kindle really managed per second. While the film plays, the screen uses the fast black-and-white A2 mode; tap elsewhere to skip a shot.
+- **Intro**: the pictures move on by themselves. Tap the right side for the next one, the left side to go back; at the end, tap to start again.
 - **Clock and time zone**: they follow the Kindle. Palm's time zone and country (Preferences ▸ Date & Time, Formats) are taken from the Kindle's zone at every start; when the country changes, its date and time formats come with it. If something is off, put a zone name such as `Europe/Madrid` in `/mnt/us/pumpkin/tz`; `pumpkin/tz.log` shows what was detected.
 
 ### Nextcloud
@@ -121,4 +121,4 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 - FBInk: GPL-3.0
 - DejaVu Sans (the font of the encryption screens): Bitstream Vera license
 
-The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Intro and Lock are GPL-3.0. The Claude app is a fan project, not made by Anthropic. The Intro's pictures come from a promo video made for this project with Google Flow.
+The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Intro and Lock are GPL-3.0. The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.
