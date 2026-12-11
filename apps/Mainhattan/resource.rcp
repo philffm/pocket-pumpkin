@@ -1,0 +1,91 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Game"
+  BEGIN
+    MENUITEM "New game" newCmd "N"
+    MENUITEM "Goods: Frankfurt / Classic" modeCmd "G"
+    MENUITEM "High scores" scoresCmd "H"
+    MENUITEM SEPARATOR
+    MENUITEM "How to play" helpCmd
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Mainhattan"
+  BUTTON "Buy" ID NewButton AT (1 147 26 12)
+  BUTTON "Sell" ID SellButton AT (PREVRIGHT+4 PREVTOP 26 12)
+  BUTTON "Jet" ID JetButton AT (PREVRIGHT+4 PREVTOP 24 12)
+  BUTTON "Money" ID MoneyButton AT (PREVRIGHT+4 PREVTOP 36 12)
+  LIST "" ID JetList AT (50 40 90 AUTO) NONUSABLE VISIBLEITEMS 7
+END
+
+FORM ID QtyForm AT (2 60 156 80)
+MODAL
+USABLE
+DEFAULTBTNID QtyCancel
+BEGIN
+  TITLE "Buy"
+  LABEL "                                                  " ID QtyLabel AT (4 16) FONT 0
+  LABEL "                                                  " ID QtyLabel2 AT (4 28) FONT 0
+  LABEL "How many?" AUTOID AT (4 44) FONT 1
+  FIELD ID QtyField AT (70 44 50 12) EDITABLE UNDERLINED SINGLELINE NUMERIC MAXCHARS 6 FONT 0
+  BUTTON "OK" ID QtyOK AT (4 64 30 12)
+  BUTTON "Max" ID QtyMax AT (PREVRIGHT+5 PREVTOP 30 12)
+  BUTTON "Cancel" ID QtyCancel AT (PREVRIGHT+5 PREVTOP 38 12)
+END
+
+FORM ID EventForm AT (6 30 148 112)
+MODAL
+USABLE
+BEGIN
+  TITLE "Event"
+  FIELD ID EventText AT (6 16 136 72) NONEDITABLE MULTIPLELINES MAXCHARS 300 FONT 0
+  BUTTON "OK" ID EventB1 AT (6 96 40 12)
+  BUTTON "" ID EventB2 AT (PREVRIGHT+5 PREVTOP 44 12) NONUSABLE
+  BUTTON "" ID EventB3 AT (PREVRIGHT+5 PREVTOP 40 12) NONUSABLE
+END
+
+ALERT ID InfoAlert
+INFORMATION
+BEGIN
+  TITLE "Mainhattan"
+  MESSAGE "^1^2^3"
+  BUTTONS "OK"
+END
+
+ALERT ID AskAlert
+CONFIRMATION
+BEGIN
+  TITLE "Mainhattan"
+  MESSAGE "^1^2^3"
+  BUTTONS "Yes" "No"
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Mainhattan"
+  MESSAGE "Dope Wars, in Frankfurt am Main. 30 days to pay back the Kredithai and get rich.\n\nAfter John E. Dell's Drug Wars (1984). GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID HelpAlert
+INFORMATION
+BEGIN
+  TITLE "How to play"
+  MESSAGE "Buy low, sell high. Tap a line, then Buy or Sell. Jet takes you to another district (one day).\n\nThe Kredithai (Bahnhofsviertel) takes 10% a day. The Sparkasse (Westend) pays 5%. After day 30 your money counts."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

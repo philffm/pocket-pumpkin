@@ -15,7 +15,8 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Home**: a classic Palm launcher with the time and battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
-- **Games**: 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
+- **Games**: Mainhattan (Dope Wars in Frankfurt), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
+- **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
 - **Nextcloud**: two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
 - **Intro**: a 30-second silent film about this project, made for e-ink: dithered stills and real screens with subtitles, at 5 to 30 frames a second.
@@ -52,9 +53,9 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 
 ## Using it
 
-- **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). You can also tap the keyboard icon in the dock for an on-screen keyboard.
+- **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard.
 - **Hide Graffiti**: tap the chevron at the right of the dock.
-- **Lock**: press the power button. Press it again to wake; you're back in the app you were using. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
+- **Lock**: press the power button. Press it again to wake; you're back in the app you were using. The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
 - **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
   ![front light in the dock](docs/light-bar.png)
@@ -102,4 +103,4 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 - qrcodegen by Nayuki: MIT
 - FBInk: GPL-3.0
 
-The games written for this port (2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Intro and Lock are GPL-3.0. The Intro's pictures come from a promo video made for this project with Google Flow.
+The games written for this port (Mainhattan, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Intro and Lock are GPL-3.0. The Intro's pictures come from a promo video made for this project with Google Flow.

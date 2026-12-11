@@ -255,7 +255,7 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 static void flush(kfb_t *f) {
   if (!f->dirty) return;
   // dark mode ghosts more on e-ink: flash more often. Fast mode (animation): black and white A2, never flash.
-  f->cfg.wfm_mode = f->fast ? WFM_A2 : WFM_AUTO;
+  f->cfg.wfm_mode = f->fast ? WFM_A2 : f->down ? WFM_DU : WFM_AUTO;   // A2 for animation, DU while the pen is down (Graffiti ink, taps)
   f->cfg.is_flashing = !f->fast && (f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0);
   if (f->fast) f->nframes++;
   if (f->first) {
@@ -478,7 +478,12 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
       f->locked = lock;
       // The power key also starts powerd's own sleep, which switches the touchscreen off; with the Kindle UI
       // paused nothing switches it back on. On unlock, wake powerd and turn touch on again.
-      if (!lock && system("(lipc-set-prop com.lab126.powerd wakeUp 1; lipc-set-prop com.lab126.deviced enable_touch 1) >/dev/null 2>&1 &") != 0)
+      // The front light goes off while locked (the clock is readable without it) and comes back at its level.
+      if (!lock && system("(lipc-set-prop com.lab126.powerd wakeUp 1; lipc-set-prop com.lab126.deviced enable_touch 1; "
+                          "[ -s /tmp/pumpkin_light ] && lipc-set-prop com.lab126.powerd flIntensity $(cat /tmp/pumpkin_light)) >/dev/null 2>&1 &") != 0)
+        debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+      if (lock && system("(lipc-get-prop com.lab126.powerd flIntensity > /tmp/pumpkin_light; "
+                         "lipc-set-prop com.lab126.powerd flIntensity 0) >/dev/null 2>&1 &") != 0)
         debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
       f->flash_at = now_ms() + 1200;
       *arg1 = lock ? WINDOW_KEY_F7 : WINDOW_KEY_F8;

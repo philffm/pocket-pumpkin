@@ -19,7 +19,7 @@ static UInt16 napps;
 static UInt16 shown[MAX_APPS], nshown;
 
 static char *catName[NCAT] = { "All", "Apps", "Games", "Nextcloud" };
-static const UInt32 games[] = { 'F4Rw', 'LtOt', 'T48k', 'mine', 'SGTp', 'Vexd', 0 };
+static const UInt32 games[] = { 'F4Rw', 'LtOt', 'T48k', 'mine', 'SGTp', 'Vexd', 'FfmW', 0 };
 static const UInt32 cloud[] = { 'date', 'addr', 'todo', 'memo', 'NCdk', 'NCsy', 0 };
 
 static char title[16];

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1: Graffiti, Mainhattan
+- Graffiti works: pen moves never reached Graffiti in the single-app mode PumpkinOS runs in on the Kindle, so every stroke counted as a tap (the punctuation dot). Dragging in apps (scroll bars) works now too.
+- Graffiti ink is black and as thick for steep strokes as for flat ones (it was red, which came out a faint gray on e-ink); while the pen is down the screen uses the fast DU waveform.
+- The front light goes off on the lock screen and comes back at its level on unlock.
+- Mainhattan: Dope Wars in Frankfurt, with Frankfurt or classic goods.
+- Simulator: scripted pen strokes (`delay S x1 y1 x2 y2 ...` in `SIM_TAPS`).
+
 ## 0.10: Deck, Notes, Intro
 - Nextcloud Deck: a new Deck app shows your boards, stacks and cards like Palm's To Do list. Tick cards done, move them to another stack, edit title and description, add and delete cards; the changes go to Nextcloud with the next sync.
 - Nextcloud Notes ↔ Memo Pad, both ways. Note categories become Memo Pad categories (as long as there is room); notes over 4,000 characters come shortened and read-only. An empty memo never overwrites a note.

@@ -1,0 +1,469 @@
+// Mainhattan: Dope Wars in Frankfurt am Main, for PumpkinOS on Kindle.
+// 30 days to pay back the Kredithai and get rich, trading between six districts. Two sets of goods:
+// Frankfurt (Ebbelwoi, Grie Soss, Handkaes, Bembel, Messe tickets, Bitcoin ...) or the classic list.
+// Text is Windows-1252 (Palm): umlauts are written as octal escapes.
+#include "resource.h"
+#include "common.h"
+
+#define CREATOR 'FfmW'
+#define DAYS    30
+#define NLOC    6
+#define MAXG    12
+#define START_CASH 2000L
+#define START_DEBT 5500L
+#define START_BAG  100
+#define ROWH    11
+
+typedef struct { const char *name; Int32 lo, hi; } Good;
+static const Good ffm[] = {
+  { "Bitcoin", 15000, 29000 }, { "Messe-Ticket", 5000, 13000 }, { "Eintracht-Trikot", 1000, 4400 },
+  { "Bembel", 480, 1280 }, { "Bethm\344nnchen", 220, 700 }, { "Grie So\337", 90, 250 },
+  { "Frankfurter W\374rstchen", 40, 120 }, { "Handk\344s", 10, 60 }, { "Ebbelwoi", 1, 6 } };
+static const Good classic[] = {
+  { "Cocaine", 15000, 29000 }, { "Heroin", 5500, 13000 }, { "Acid", 1000, 4400 }, { "MDA", 1500, 4400 },
+  { "PCP", 1000, 2500 }, { "Shrooms", 630, 1300 }, { "Opium", 540, 1250 }, { "Hashish", 480, 1280 },
+  { "Weed", 315, 890 }, { "Peyote", 220, 700 }, { "Speed", 90, 250 }, { "Ludes", 11, 60 } };
+static const char *loc[NLOC] = { "Bahnhofsviertel", "Sachsenhausen", "Bornheim", "Westend", "H\366chst", "Flughafen" };
+#define BANKLOC 3
+#define SHARKLOC 0
+
+typedef struct {
+  UInt8 classic;            // goods set
+  UInt8 day, where, over;
+  Int32 cash, debt, bank;
+  UInt16 bag;               // capacity
+  UInt16 have[MAXG];
+  Int32 price[MAXG];        // 0 = not sold here today
+  Int32 paid[MAXG];         // average price paid, for the profit hint
+  Int32 best[5];            // high scores (net worth)
+  UInt8 bestDay[5];
+} Game;
+static Game g;
+static UInt16 sel = 0xffff, top = 0;
+static Coord listY, rowsShown;
+static UInt16 shownIdx[MAXG], nShown;
+static char *jetNames[NLOC];
+static UInt16 jetMap[NLOC];
+
+static const Good *goods(void) { return g.classic ? classic : ffm; }
+static UInt16 ngoods(void) { return g.classic ? 12 : 9; }
+static UInt16 carried(void) { UInt16 i, n = 0; for (i = 0; i < MAXG; i++) n += g.have[i]; return n; }
+static Int32 rnd(Int32 lo, Int32 hi) { return lo + (Int32)(SysRandom(0) % (UInt32)(hi - lo + 1)); }
+
+static void money(Int32 v, char *out) {   // 12345 -> "12.345" with the euro sign
+  char t[16], *p = t + 15;
+  Boolean neg = v < 0;
+  Int16 k = 0;
+  UInt32 u = neg ? (UInt32)-v : (UInt32)v;
+  *p = 0;
+  do { if (k && k % 3 == 0) *--p = '.'; *--p = (char)('0' + u % 10); u /= 10; k++; } while (u);
+  StrPrintF(out, "%s\200%s", neg ? "-" : "", p);
+}
+
+static void info(const char *a, const char *b, const char *c) { FrmCustomAlert(InfoAlert, a, b ? b : "", c ? c : ""); }
+
+// ------------------------------------------------------------------ events (cards)
+static const char *evButtons[3];
+static char evText[300], evTitle[32];
+static Int16 evChoice;
+
+static Boolean EventHandler(EventType *e) {
+  FormType *frm = FrmGetActiveForm();
+  if (e->eType == frmOpenEvent) {
+    FieldType *f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, EventText));
+    MemHandle h = MemHandleNew(StrLen(evText) + 1), old = FldGetTextHandle(f);
+    UInt16 i;
+    StrCopy(MemHandleLock(h), evText);
+    MemHandleUnlock(h);
+    FldSetTextHandle(f, h);
+    if (old) MemHandleFree(old);
+    FrmSetTitle(frm, evTitle);
+    for (i = 0; i < 3; i++) {
+      UInt16 idx = FrmGetObjectIndex(frm, EventB1 + i);
+      if (evButtons[i]) { CtlSetLabel(FrmGetObjectPtr(frm, idx), evButtons[i]); FrmShowObject(frm, idx); }
+      else FrmHideObject(frm, idx);
+    }
+    FrmDrawForm(frm);
+    return true;
+  }
+  if (e->eType == ctlSelectEvent && e->data.ctlSelect.controlID >= EventB1 && e->data.ctlSelect.controlID <= EventB3) {
+    evChoice = e->data.ctlSelect.controlID - EventB1;
+    return false;   // FrmDoDialog returns
+  }
+  return false;
+}
+
+static Int16 card(const char *title, const char *text, const char *b1, const char *b2, const char *b3) {
+  FormType *frm = FrmInitForm(EventForm), *prev = FrmGetActiveForm();
+  EventType e;
+  StrNCopy(evTitle, title, 31); evTitle[31] = 0;
+  StrNCopy(evText, text, 299); evText[299] = 0;
+  evButtons[0] = b1; evButtons[1] = b2; evButtons[2] = b3;
+  evChoice = 0;
+  FrmSetActiveForm(frm);
+  FrmSetEventHandler(frm, EventHandler);
+  MemSet(&e, sizeof(e), 0);
+  e.eType = frmOpenEvent;
+  EventHandler(&e);
+  FrmDoDialog(frm);
+  FrmDeleteForm(frm);
+  FrmSetActiveForm(prev);
+  return evChoice;
+}
+
+// ------------------------------------------------------------------ game logic
+static void newPrices(Boolean events) {
+  UInt16 i, n = ngoods(), missing = g.classic ? (UInt16)rnd(2, 5) : (UInt16)rnd(0, 2);
+  char t[200], a[20];
+  for (i = 0; i < n; i++) g.price[i] = rnd(goods()[i].lo, goods()[i].hi);
+  for (i = 0; i < missing; i++) g.price[rnd(0, n - 1)] = 0;
+  if (!events) return;
+  if (SysRandom(0) % 100 < 14) {   // a run on something: very high
+    UInt16 k = (UInt16)rnd(0, n - 1);
+    g.price[k] = goods()[k].hi * rnd(3, 5);
+    money(g.price[k], a);
+    if (!g.classic && k == 1) StrPrintF(t, "Messe in town! Everybody wants a Messe-Ticket. They go for %s.", a);
+    else if (!g.classic && k == 2) StrPrintF(t, "Eintracht won the derby. Trikots sell for %s.", a);
+    else if (!g.classic && k == 8) StrPrintF(t, "Sun's out in %s. Ebbelwoi goes for %s a Bembel.", loc[g.where], a);
+    else if (g.classic) StrPrintF(t, "Cops raided a dealer at Konstablerwache. %s is scarce: %s.", goods()[k].name, a);
+    else StrPrintF(t, "Everybody in %s wants %s: %s each.", loc[g.where], goods()[k].name, a);
+    card("Prices up", t, "OK", NULL, NULL);
+  } else if (SysRandom(0) % 100 < 14) {   // a glut: very low
+    UInt16 k = (UInt16)rnd(0, n - 1);
+    g.price[k] = goods()[k].lo / rnd(3, 6);
+    if (g.price[k] < 1) g.price[k] = 1;
+    money(g.price[k], a);
+    if (!g.classic && k == 0) StrPrintF(t, "Bitcoin crashed overnight. It's %s now.", a);
+    else if (!g.classic && k == 7) StrPrintF(t, "A cheese truck tipped over on the Zeil. Handk\344s for %s.", a);
+    else if (g.classic) StrPrintF(t, "A shipment of %s just landed at the Flughafen. Only %s.", goods()[k].name, a);
+    else StrPrintF(t, "Too much %s in %s: %s each.", goods()[k].name, loc[g.where], a);
+    card("Prices down", t, "OK", NULL, NULL);
+  }
+}
+
+static void loseGoods(UInt16 percent) {
+  UInt16 i;
+  for (i = 0; i < MAXG; i++) g.have[i] -= (UInt16)((UInt32)g.have[i] * percent / 100);
+}
+
+static void travelEvents(void) {
+  char t[220], a[20];
+  UInt16 r = (UInt16)(SysRandom(0) % 100);
+  if (r < 9 && carried() > 0) {   // a check
+    Int32 fine = g.cash / 10 + 50;
+    Int16 c;
+    money(fine, a);
+    if (g.classic) StrPrintF(t, "Zivilfahnder in %s! They want to see what's in your bag.\n\nRun (60%% chance) or pay %s?", loc[g.where], a);
+    else StrPrintF(t, "The Ordnungsamt checks your Jutebeutel in %s.\n\nRun (60%% chance) or pay a %s fine?", loc[g.where], a);
+    c = card(g.classic ? "Police!" : "Ordnungsamt!", t, "Run", "Pay", NULL);
+    if (c == 0) {
+      if (SysRandom(0) % 100 < 60) info("You got away through the U-Bahn.", NULL, NULL);
+      else { loseGoods(40); info("Caught. They took a lot of your stuff.", NULL, NULL); }
+    } else {
+      if (g.cash >= fine) g.cash -= fine; else { loseGoods(25); g.cash = 0; info("Not enough cash: they took some goods instead.", NULL, NULL); }
+    }
+  } else if (r < 15 && g.cash > 100) {   // pickpocket
+    Int32 lost = g.cash * rnd(10, 30) / 100;
+    g.cash -= lost;
+    money(lost, a);
+    StrPrintF(t, "Pickpocket at the Hauptwache. %s gone.", a);
+    card("Ouch", t, "OK", NULL, NULL);
+  } else if (r < 20) {   // found something
+    UInt16 k = (UInt16)rnd(ngoods() / 2, ngoods() - 1), n = (UInt16)rnd(3, 10);
+    if (carried() + n <= g.bag) {
+      g.have[k] += n;
+      StrPrintF(t, "Someone left a bag on the S-Bahn. Inside: %u %s.", n, goods()[k].name);
+      card("Lucky", t, "OK", NULL, NULL);
+    }
+  } else if (r < 26) {   // a bigger bag
+    Int32 cost = rnd(150, 400);
+    money(cost, a);
+    StrPrintF(t, "A guy at the Kleinmarkthalle sells a bigger Jutebeutel: 20 more space for %s.", a);
+    if (g.cash >= cost && card("Offer", t, "Buy", "No", NULL) == 0) { g.cash -= cost; g.bag += 20; }
+  }
+}
+
+static void scoreEnd(void) {
+  Int32 net = g.cash + g.bank - g.debt;
+  UInt16 i, j;
+  char a[20], t[120];
+  for (i = 0; i < 5; i++) if (net > g.best[i] || g.bestDay[i] == 0) break;
+  if (i < 5) {
+    for (j = 4; j > i; j--) { g.best[j] = g.best[j - 1]; g.bestDay[j] = g.bestDay[j - 1]; }
+    g.best[i] = net; g.bestDay[i] = DAYS;
+  }
+  money(net, a);
+  StrPrintF(t, "Day %u is over. Your net worth: %s.%s", DAYS, a, i == 0 ? "\n\nA new high score!" : i < 5 ? "\n\nIt made the high scores." : "");
+  card("Game over", t, "OK", NULL, NULL);
+  g.over = 1;
+}
+
+static void newGame(void) {
+  UInt8 c = g.classic;
+  Int32 best[5];
+  UInt8 bestDay[5];
+  MemMove(best, g.best, sizeof(best));
+  MemMove(bestDay, g.bestDay, sizeof(bestDay));
+  MemSet(&g, sizeof(g), 0);
+  g.classic = c;
+  MemMove(g.best, best, sizeof(best));
+  MemMove(g.bestDay, bestDay, sizeof(bestDay));
+  g.day = 1; g.where = SHARKLOC; g.cash = START_CASH; g.debt = START_DEBT; g.bag = START_BAG;
+  newPrices(false);
+  sel = 0xffff;
+}
+
+static void jet(UInt16 to) {
+  g.where = (UInt8)to;
+  g.day++;
+  g.debt += g.debt / 10;
+  g.bank += g.bank / 20;
+  sel = 0xffff;
+  top = 0;
+  if (g.day > DAYS) { scoreEnd(); return; }
+  newPrices(true);
+  travelEvents();
+}
+
+// ------------------------------------------------------------------ drawing
+static void placeButtons(void) {
+  FormType *frm = FrmGetActiveForm();
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, SellButton), 31, gH - 13);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, JetButton), 61, gH - 13);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, MoneyButton), 89, gH - 13);
+}
+
+static void draw(void) {
+  UInt16 i, n = ngoods(), r;
+  char a[20], b[20], t[60];
+  RectangleType box;
+  FormType *frm = FrmGetActiveForm();
+  G_FitForm();
+  FrmSetTitle(frm, (char *)loc[g.where]);
+  placeButtons();
+  G_Clear();
+  StrPrintF(t, "Day %u/%u", g.day > DAYS ? DAYS : g.day, DAYS);
+  G_Text(t, gW - 3 - G_TextW(t, boldFont), 1, boldFont, false);
+  money(g.cash, a); money(g.debt, b);
+  StrPrintF(t, "Cash %s", a); G_Text(t, 2, 14, stdFont, false);
+  StrPrintF(t, "Debt %s", b); G_Text(t, gW / 2 + 4, 14, stdFont, false);
+  money(g.bank, a);
+  StrPrintF(t, "Bank %s", a); G_Text(t, 2, 25, stdFont, false);
+  StrPrintF(t, "%s %u/%u", g.classic ? "Coat" : "Beutel", carried(), g.bag); G_Text(t, gW / 2 + 4, 25, stdFont, false);
+  RctSetRectangle(&box, 2, 37, gW - 4, 1);
+  WinDrawRectangle(&box, 0);
+  listY = 39;
+  rowsShown = (gH - 15 - listY) / ROWH;
+  nShown = 0;
+  { UInt16 avail = 0, skip;
+    for (i = 0; i < n; i++) if (g.price[i] || g.have[i]) avail++;
+    if (top + rowsShown > avail) top = avail > rowsShown ? avail - rowsShown : 0;
+    skip = top;
+    if (avail > rowsShown) {   // more below or above: the dock's up/down scrolls
+      StrPrintF(t, "%u-%u of %u", top + 1, top + rowsShown, avail);
+      G_Text(t, gW - 3 - G_TextW(t, stdFont), gH - 12, stdFont, false);
+    }
+  for (i = 0; i < n && nShown < rowsShown; i++) {
+    Coord y = listY + nShown * ROWH, x;
+    if (!g.price[i] && !g.have[i]) continue;   // not sold here and you have none
+    if (skip) { skip--; continue; }
+    shownIdx[nShown] = i;
+    G_Text(goods()[i].name, 2, y, stdFont, false);
+    if (g.price[i]) { money(g.price[i], a); G_Text(a, gW - 30 - G_TextW(a, stdFont), y, stdFont, false); }
+    else G_Text("-", gW - 36, y, stdFont, false);
+    if (g.have[i]) { StrPrintF(a, "%u", g.have[i]); G_Text(a, gW - 3 - G_TextW(a, boldFont), y, boldFont, false); }
+    for (x = 2; x < gW - 2; x += 2) WinDrawPixel(x, y + ROWH - 1);
+    if (sel == i) { RctSetRectangle(&box, 0, y - 1, gW, ROWH); WinInvertRectangle(&box, 0); }
+    nShown++;
+  } }
+  if (g.over) {
+    r = (UInt16)(listY + nShown * ROWH + 4);
+    G_Text("Game over. Menu: New game.", 2, r, boldFont, false);
+  }
+}
+
+// ------------------------------------------------------------------ buy and sell
+static Boolean buying;
+static Int32 qtyMax;
+
+static Boolean QtyHandler(EventType *e) {
+  FormType *frm = FrmGetActiveForm();
+  if (e->eType == ctlSelectEvent && e->data.ctlSelect.controlID == QtyMax) {
+    FieldType *f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QtyField));
+    char t[12];
+    StrPrintF(t, "%ld", qtyMax);
+    FldDelete(f, 0, FldGetTextLength(f));
+    FldInsert(f, t, StrLen(t));
+    return true;
+  }
+  return false;
+}
+
+static void trade(Boolean buy) {
+  UInt16 k = sel;
+  FormType *frm;
+  FieldType *f;
+  char l1[60], l2[60], a[20], t[12];
+  Int32 n;
+  if (g.over) return;
+  if (k == 0xffff) { info("Tap a line first.", NULL, NULL); return; }
+  if (!g.price[k]) { info("Nobody here trades ", goods()[k].name, " today."); return; }
+  qtyMax = buy ? g.cash / g.price[k] : g.have[k];
+  if (buy && qtyMax > (Int32)(g.bag - carried())) qtyMax = g.bag - carried();
+  if (qtyMax <= 0) { info(buy ? "Not enough cash or space." : "You have none.", NULL, NULL); return; }
+  money(g.price[k], a);
+  StrPrintF(l1, "%s at %s", goods()[k].name, a);
+  if (buy) StrPrintF(l2, "You can take %ld.", qtyMax);
+  else StrPrintF(l2, "You have %ld.", qtyMax);
+  buying = buy;
+  frm = FrmInitForm(QtyForm);
+  FrmSetTitle(frm, buy ? "Buy" : "Sell");
+  FrmCopyLabel(frm, QtyLabel, l1);
+  FrmCopyLabel(frm, QtyLabel2, l2);
+  f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QtyField));
+  StrPrintF(t, "%ld", qtyMax);
+  FldInsert(f, t, StrLen(t));
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, QtyField));
+  FrmSetEventHandler(frm, QtyHandler);
+  if (FrmDoDialog(frm) == QtyOK) {
+    const char *s = FldGetTextPtr(f);
+    n = s ? StrAToI(s) : 0;
+    if (n > qtyMax) n = qtyMax;
+    if (n > 0) {
+      if (buy) {
+        g.paid[k] = (g.paid[k] * g.have[k] + g.price[k] * n) / (g.have[k] + n);
+        g.cash -= g.price[k] * n; g.have[k] += (UInt16)n;
+      } else {
+        g.cash += g.price[k] * n; g.have[k] -= (UInt16)n;
+      }
+    }
+  }
+  FrmDeleteForm(frm);
+}
+
+static void moneyMenu(void) {
+  char a[20], b[20], t[160];
+  Int16 c;
+  if (g.over) return;
+  if (g.where == SHARKLOC) {
+    money(g.debt, a); money(g.cash, b);
+    StrPrintF(t, "The Kredithai behind the Kaiserstra\337e wants %s back (10%% a day). You have %s.", a, b);
+    c = card("Kredithai", t, "Pay back", "Borrow 1.000", "Leave");
+    if (c == 0) { Int32 p = g.cash < g.debt ? g.cash : g.debt; g.cash -= p; g.debt -= p; }
+    else if (c == 1) { g.cash += 1000; g.debt += 1000; }
+  } else if (g.where == BANKLOC) {
+    money(g.bank, a); money(g.cash, b);
+    StrPrintF(t, "Sparkasse, Westend branch. In the account: %s (5%% a day). Cash: %s.", a, b);
+    c = card("Sparkasse", t, "Deposit", "Withdraw", "Leave");
+    if (c == 0) { g.bank += g.cash; g.cash = 0; }
+    else if (c == 1) { g.cash += g.bank; g.bank = 0; }
+  } else {
+    info("The Kredithai is in the Bahnhofsviertel, the Sparkasse in the Westend.", NULL, NULL);
+  }
+}
+
+static void jetMenu(void) {
+  FormType *frm = FrmGetActiveForm();
+  ListType *l = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, JetList));
+  UInt16 i, n = 0;
+  Int16 s;
+  if (g.over) return;
+  for (i = 0; i < NLOC; i++) if (i != g.where) { jetNames[n] = (char *)loc[i]; jetMap[n] = i; n++; }
+  LstSetListChoices(l, jetNames, n);
+  LstSetHeight(l, n);
+  LstSetSelection(l, noListSelection);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, JetList), gW / 2 - 45, 30);
+  s = LstPopupList(l);
+  if (s >= 0) jet(jetMap[s]);
+}
+
+static void scores(void) {
+  char t[200], a[20], line[40];
+  UInt16 i;
+  t[0] = 0;
+  for (i = 0; i < 5; i++) {
+    if (!g.bestDay[i]) break;
+    money(g.best[i], a);
+    StrPrintF(line, "%u. %s\n", i + 1, a);
+    StrCat(t, line);
+  }
+  card("High scores", t[0] ? t : "No games finished yet.", "OK", NULL, NULL);
+}
+
+// ------------------------------------------------------------------ events
+static Boolean MainHandler(EventType *e) {
+  switch (e->eType) {
+    case frmOpenEvent: case frmUpdateEvent: case winDisplayChangedEvent:
+      draw();
+      return true;
+    case penDownEvent:
+      if (e->screenY >= listY && e->screenY < listY + nShown * ROWH) {
+        UInt16 r = (e->screenY - listY) / ROWH;
+        sel = shownIdx[r] == sel ? 0xffff : shownIdx[r];
+        draw();
+        return true;
+      }
+      break;
+    case ctlSelectEvent:
+      switch (e->data.ctlSelect.controlID) {
+        case NewButton: trade(true); draw(); return true;
+        case SellButton: trade(false); draw(); return true;
+        case JetButton: jetMenu(); draw(); return true;
+        case MoneyButton: moneyMenu(); draw(); return true;
+      }
+      break;
+    case keyDownEvent:
+      if (e->data.keyDown.chr == vchrPageDown) { top += rowsShown; draw(); return true; }
+      if (e->data.keyDown.chr == vchrPageUp) { top = top > rowsShown ? top - rowsShown : 0; draw(); return true; }
+      break;
+    case menuEvent:
+      switch (e->data.menu.itemID) {
+        case newCmd: if (g.over || FrmCustomAlert(AskAlert, "Start a new game?", "", "") == 0) { newGame(); draw(); } return true;
+        case modeCmd:
+          if (FrmCustomAlert(AskAlert, g.classic ? "Switch to Frankfurt goods" : "Switch to the classic goods", " and start a new game?", "") == 0) {
+            g.classic = !g.classic; newGame(); draw();
+          }
+          return true;
+        case scoresCmd: scores(); return true;
+        case helpCmd: FrmAlert(HelpAlert); return true;
+        case aboutCmd: FrmAlert(AboutAlert); return true;
+      }
+      break;
+    default:
+      break;
+  }
+  return false;
+}
+
+static Boolean AppHandleEvent(EventType *e) {
+  if (e->eType == frmLoadEvent) {
+    FormType *frm = FrmInitForm(e->data.frmLoad.formID);
+    FrmSetActiveForm(frm);
+    FrmSetEventHandler(frm, MainHandler);
+    return true;
+  }
+  return false;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  Err err;
+  UInt16 size = sizeof(g);
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  SysRandom(TimGetSeconds());
+  if (PrefGetAppPreferences(CREATOR, 0, &g, &size, true) == noPreferenceFound || size != sizeof(g) || g.day == 0) {
+    MemSet(&g, sizeof(g), 0);
+    newGame();
+  }
+  FrmGotoForm(MainForm);
+  do {
+    EvtGetEvent(&e, evtWaitForever);
+    if (SysHandleEvent(&e)) continue;
+    if (MenuHandleEvent(NULL, &e, &err)) continue;
+    if (AppHandleEvent(&e)) continue;
+    FrmDispatchEvent(&e);
+  } while (e.eType != appStopEvent);
+  PrefSetAppPreferences(CREATOR, 0, 1, &g, sizeof(g), true);
+  FrmCloseAllForms();
+  return 0;
+}

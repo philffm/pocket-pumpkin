@@ -261,7 +261,7 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 static void flush(kfb_t *f) {
   if (!f->dirty) return;
   // dark mode ghosts more on e-ink: flash more often
-  f->cfg.wfm_mode = f->fast ? WFM_A2 : WFM_AUTO;   // fast mode (animation): black and white A2, never flash
+  f->cfg.wfm_mode = f->fast ? WFM_A2 : f->down ? WFM_DU : WFM_AUTO;   // A2 for animation, DU while the pen is down (Graffiti ink, taps)
   f->cfg.is_flashing = !f->fast && (f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0);
   if (f->fast) f->nframes++;
   if (f->first) {
@@ -417,6 +417,8 @@ static int open_touch(kfb_t *f) {
 }
 static char sim_text[128];
 static int sim_tpos = -1, sim_kup = 0;
+// strokes: "delay S x1 y1 x2 y2 ...": pen down at the first point, moves along the line, up at the last
+static int sim_sx[64], sim_sy[64], sim_sn = 0, sim_si = -1;
 static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   int d;
   struct timeval tv;
@@ -429,8 +431,33 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
     if (!sim_text[++sim_tpos]) sim_tpos = -1;
     return WINDOW_KEYUP;
   }
+  if (sim_si >= 0) {
+    if (sim_now() < sim_next) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
+    map_touch(f, sim_sx[sim_si], sim_sy[sim_si]);
+    *arg1 = f->x; *arg2 = f->y;
+    sim_next = sim_now() + 12;
+    if (sim_si == 0) { f->down = 1; sim_si++; return WINDOW_BUTTONDOWN; }
+    if (sim_si < sim_sn - 1) { sim_si++; return WINDOW_MOTION; }
+    f->down = 0; sim_si = -1; debug(DEBUG_INFO, "SIM", "stroke done"); return WINDOW_BUTTONUP;
+  }
   if (sim_phase == 0) {
     if (!sim_taps || !fgets(line, sizeof(line), sim_taps)) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
+    { char *p = strstr(line, " S ");
+      if (p) {   // a stroke: expand into points about 6 px apart
+        int px[16], py[16], np = 0, k, j, n;
+        char *q = p + 3;
+        d = atoi(line);
+        while (np < 16 && sscanf(q, "%d %d%n", &px[np], &py[np], &n) == 2) { np++; q += n; }
+        sim_sn = 0;
+        for (k = 0; k + 1 < np; k++) {
+          int dx = px[k + 1] - px[k], dy = py[k + 1] - py[k], steps = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) / 6 + 1;
+          for (j = 0; j < steps && sim_sn < 63; j++) { sim_sx[sim_sn] = px[k] + dx * j / steps; sim_sy[sim_sn] = py[k] + dy * j / steps; sim_sn++; }
+        }
+        if (np) { sim_sx[sim_sn] = px[np - 1]; sim_sy[sim_sn] = py[np - 1]; sim_sn++; }
+        sim_si = 0; sim_next = sim_now() + d;
+        debug(DEBUG_INFO, "SIM", "stroke of %d points", sim_sn);
+        return 0;
+      } }
     if (sscanf(line, "%d T %127s", &d, sim_text) == 2) { sim_next = sim_now() + d; sim_tpos = 0; debug(DEBUG_INFO, "SIM", "typing \"%s\"", sim_text); return 0; }
     if (sscanf(line, "%d %d %d", &d, &sim_x, &sim_y) != 3) return 0;
     sim_next = sim_now() + d; sim_phase = 1;
