@@ -1,0 +1,46 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Claude"
+  BEGIN
+    MENUITEM "Refresh" refreshCmd "R"
+    MENUITEM "Where the data comes from" feedCmd
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Claude"
+  PUSHBUTTON "Sessions" ID NewButton AT (1 147 44 12) GROUP 1
+  PUSHBUTTON "Usage" ID TabUsage AT (PREVRIGHT+1 PREVTOP 34 12) GROUP 1
+  PUSHBUTTON "Activity" ID TabActivity AT (PREVRIGHT+1 PREVTOP 40 12) GROUP 1
+  BUTTON "Allow" ID AllowBtn AT (6 80 40 12) NONUSABLE
+  BUTTON "Deny" ID DenyBtn AT (PREVRIGHT+6 PREVTOP 36 12) NONUSABLE
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About"
+  MESSAGE "Your Claude sessions on the Kindle: what runs, what needs you, how much of your plan is used.\n\nGPL-3.0. Not made by Anthropic."
+  BUTTONS "OK"
+END
+
+ALERT ID FeedAlert
+INFORMATION
+BEGIN
+  TITLE "Data"
+  MESSAGE "The app shows /PALM/Claude/feed.txt (pumpkin/vfs/app_card/PALM/Claude on the Kindle). Something on your computer writes it, for example over SSH. Allow and Deny write /PALM/Claude/answers/<id>.\n\nThe format is in docs/CLAUDE-APP.md. Without a feed, the app shows demo data."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

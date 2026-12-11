@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2: Synergy, Claude
+- Synergy: an office career simulator. Day planner with Energy, Coffee and Karma; meetings as turn-based fights; an inbox of absurd mails with three replies each; promotions on Fridays.
+- Claude app: Sessions, Usage and Activity views fed by a text file (docs/CLAUDE-APP.md), with Allow / Deny for permission requests. Demo data until a feed exists.
+
 ## 0.10.1: Graffiti, Mainhattan
 - Graffiti works: pen moves never reached Graffiti in the single-app mode PumpkinOS runs in on the Kindle, so every stroke counted as a tap (the punctuation dot). Dragging in apps (scroll bars) works now too.
 - Graffiti ink is black and as thick for steep strokes as for flat ones (it was red, which came out a faint gray on e-ink); while the pen is down the screen uses the fast DU waveform.

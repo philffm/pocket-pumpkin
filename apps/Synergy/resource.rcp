@@ -1,0 +1,86 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Synergy"
+  BEGIN
+    MENUITEM "New career" newCmd "N"
+    MENUITEM "How to play" helpCmd
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Synergy"
+  BUTTON "Attend" ID NewButton AT (1 147 34 12)
+  BUTTON "Decline" ID DeclineBtn AT (PREVRIGHT+4 PREVTOP 38 12)
+  BUTTON "Coffee" ID CoffeeBtn AT (PREVRIGHT+4 PREVTOP 34 12)
+  BUTTON "Inbox" ID InboxBtn AT (PREVRIGHT+4 PREVTOP 30 12)
+END
+
+FORM ID InboxForm AT (0 0 160 160)
+NOFRAME
+USABLE
+BEGIN
+  TITLE "Inbox"
+  BUTTON "1" ID MailR1 AT (1 147 18 12) NONUSABLE
+  BUTTON "2" ID MailR2 AT (PREVRIGHT+4 PREVTOP 18 12) NONUSABLE
+  BUTTON "3" ID MailR3 AT (PREVRIGHT+4 PREVTOP 18 12) NONUSABLE
+  BUTTON "Back" ID MailBack AT (PREVRIGHT+8 PREVTOP 30 12)
+END
+
+FORM ID BattleForm AT (0 0 160 160)
+NOFRAME
+USABLE
+BEGIN
+  TITLE "Meeting"
+  BUTTON "Circle back" ID Move1 AT (2 118 76 13)
+  BUTTON "Synergize" ID Move2 AT (82 118 76 13)
+  BUTTON "Go on mute" ID Move3 AT (2 134 76 13)
+  BUTTON "\"Hard stop\"" ID Move4 AT (82 134 76 13)
+END
+
+FORM ID EventForm AT (6 30 148 112)
+MODAL
+USABLE
+BEGIN
+  TITLE "Synergy"
+  FIELD ID EventText AT (6 16 136 72) NONEDITABLE MULTIPLELINES MAXCHARS 400 FONT 0
+  BUTTON "OK" ID EventB1 AT (6 96 40 12)
+  BUTTON "" ID EventB2 AT (PREVRIGHT+5 PREVTOP 44 12) NONUSABLE
+  BUTTON "" ID EventB3 AT (PREVRIGHT+5 PREVTOP 40 12) NONUSABLE
+END
+
+ALERT ID AskAlert
+CONFIRMATION
+BEGIN
+  TITLE "Synergy"
+  MESSAGE "^1^2^3"
+  BUTTONS "Yes" "No"
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Synergy"
+  MESSAGE "An office career in meetings, mails and coffee. From Intern to VP of Synergy.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID HelpAlert
+INFORMATION
+BEGIN
+  TITLE "How to play"
+  MESSAGE "Your day runs 9:00 to 17:00. Attend meetings (they turn into fights), decline them (Karma), refill Energy with coffee, and answer mails.\n\nPromotions happen on Fridays, if you earned enough Impact. Energy at 0: you go home early."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

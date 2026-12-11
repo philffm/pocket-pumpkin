@@ -1,0 +1,12 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define NewButton    1001
+#define TabUsage     1002
+#define TabActivity  1003
+#define AllowBtn     1004
+#define DenyBtn      1005
+#define refreshCmd   1010
+#define aboutCmd     1011
+#define feedCmd      1012
+#define AboutAlert   1000
+#define FeedAlert    1001
