@@ -2,7 +2,7 @@
 // A 90s power-on self test in a pixel font. With -t it stops at STYLUS for a touch test: three targets
 // to tap (the first start after an install). Then it prints LOADING APPLICATIONS with a bar and goes
 // to the background, where the bar keeps moving until Palm OS takes the screen: libkindle sends
-// SIGTERM, bootui fills the bar, says GOOD MORNING., AFTERNOON. or EVENING. (local time) and exits.
+// SIGTERM, bootui fills the bar, greets by the local time (GOOD MORNING. ... HELLO, NIGHT OWL.) and exits.
 //
 //   bootui [-t] [-d] [-v VERSION]      -t touch test, -d dark mode (white on black)
 //
@@ -294,7 +294,7 @@ int main(int argc, char **argv) {
     time_t now = time(NULL);
     struct tm *tm = localtime(&now);
     int h = tm ? tm->tm_hour : 9;
-    say(h >= 4 && h < 12 ? "GOOD MORNING." : h >= 12 && h < 18 ? "GOOD AFTERNOON." : "GOOD EVENING.");
+    say(h >= 4 && h < 12 ? "GOOD MORNING." : h >= 12 && h < 18 ? "GOOD AFTERNOON." : h >= 18 && h < 23 ? "GOOD EVENING." : "HELLO, NIGHT OWL.");
   }
   usleep(500000);
   unlink("/tmp/bootui.pid");
