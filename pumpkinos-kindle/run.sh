@@ -87,7 +87,7 @@ battery() {
 
 LAUNCH=
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $PWPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $PWPID $BTPID $SVPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -148,6 +148,9 @@ while :; do
   # Home Control (Home Assistant): only works while that app is open and homeassistant.conf exists
   ./ha.sh &
   HAPID=$!
+  # News (FreshRSS / Miniflux): waits for the app's requests
+  ./rss.sh &
+  RSPID=$!
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
 
@@ -159,11 +162,12 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $BTPID $SVPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
+  pkill -f rss.sh 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again

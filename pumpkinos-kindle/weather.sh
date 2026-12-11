@@ -13,7 +13,7 @@ D=./vfs/app_card/PALM/Weather
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./weather.log; }
 
 get() {  # get URL: the Kindle's certificates can be old; the data isn't secret, so retry without checking them
-  curl -fsS -m 30 "$1" 2>/dev/null || curl -fsS -k -m 30 "$1" 2>/dev/null
+  curl -fsS -m 30 "$1" 2>/dev/null || curl -fsS -k -m 30 "$1" 2>>./weather.log
 }
 
 # Windows-1252 text (Latin-1 range) to a percent-encoded UTF-8 URL parameter
@@ -29,12 +29,18 @@ urlenc() {
 # first number after "key": in a JSON text (top level enough for these answers)
 num() { sed -n "s/.*\"$1\":\[*\(-*[0-9.]*\).*/\1/p" | head -1; }
 
-lookup() {  # place -> lat lon
-  q=$(head -1 "$D/place" | tr -d '\r\n' | urlenc)
+lookup() {  # place -> lat lon ("49.99, 8.27" typed as the place is taken as it is)
+  p=$(head -1 "$D/place" | tr -d '\r\n')
+  case $p in
+    *[0-9].*,*[0-9]*) lat=$(echo "$p" | cut -d, -f1 | tr -d ' '); lon=$(echo "$p" | cut -d, -f2 | tr -d ' ')
+                      echo "$lat $lon" > "$D/location"; log "place as coordinates: $lat $lon"; return 0;;
+  esac
+  q=$(printf '%s\n' "$p" | urlenc)
   [ -n "$q" ] || return 1
-  j=$(get "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&format=json") || { log "place lookup failed"; return 1; }
+  j=$(get "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&format=json") || { log "place lookup failed (no connection to Open-Meteo?)"; return 1; }
   lat=$(echo "$j" | num latitude); lon=$(echo "$j" | num longitude)
-  if [ -z "$lat" ] || [ -z "$lon" ]; then log "place not found"; echo "?" > "$D/location"; return 1; fi
+  if [ -z "$lat" ] || [ -z "$lon" ]; then   # try again later; the answer helps to see why
+    log "place not found: name=$q answer: $(echo "$j" | head -c 200)"; rm -f "$D/location"; return 1; fi
   echo "$lat $lon" > "$D/location"
   log "place found: $lat $lon"
 }
@@ -44,7 +50,6 @@ fetch() {
   [ -s "$D/place" ] || { rm -f "$D/now" "$D/days" "$D/location"; return; }
   if [ ! -s "$D/location" ] || [ "$(cat "$D/place")" != "$(cat "$D/.place_looked_up" 2>/dev/null)" ]; then lookup || return; cp "$D/place" "$D/.place_looked_up"; fi
   read lat lon < "$D/location"
-  [ "$lat" = "?" ] && return
   j=$(get "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=precipitation_probability&forecast_days=3&timezone=auto") || { log "fetch failed"; return; }
   cur=$(echo "$j" | sed -n 's/.*"current":{\([^}]*\)}.*/\1/p')
   t=$(echo "$cur" | sed -n 's/.*"temperature_2m":\(-*[0-9.]*\).*/\1/p')

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23: News
+- **News** (in Shelf, Cloud): headlines and articles from your FreshRSS or Miniflux (any server with the Fever API). Unread, Starred and All; an article opens on paper-like pages, tap the right or left half to turn; opening marks it read, the star keeps it. Set up in `/mnt/us/rss.conf` (docs/NEWS.md).
+- Weather: a town that Open-Meteo doesn't find is tried again later instead of never, the log shows Open-Meteo's answer, and coordinates work as the place ("49.99, 8.27").
+
 ## 0.22: Home Control
 - **Home Control** (in Shelf, Cloud): your Home Assistant room by room. Lights, switches, fans and covers switch with a tap, temperature, humidity and power sensors show their value, scenes are buttons. Set up with a long-lived token in `/mnt/us/homeassistant.conf` (docs/HOMEASSISTANT.md); `ha.sh` only talks to Home Assistant while the app is open.
 
