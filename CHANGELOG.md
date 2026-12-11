@@ -4,6 +4,7 @@
 - New on-screen keyboard: five rows of large keys over the whole Graffiti area, QWERTZ with a row for ä ö ü ß € @ - ! ? on top, sharp anti-aliased letters. Shift once for one capital, twice for caps lock, a third time to release; 123 switches to digits and symbols, ABC back. Every key's touch area is its whole cell, so there are no dead gaps.
 - The dock is flatter: 76 instead of 94 rows (round buttons 37 instead of 41 px across), so apps get 18 rows more (338 with Graffiti open, 468 closed). Home shows five rows of icons.
 - Apps start at the height the DIA leaves free instead of a fixed 320.
+- The boot screen greets by the time of day: GOOD MORNING. (4 to 12), GOOD AFTERNOON. (12 to 18), GOOD EVENING. (otherwise), in the Kindle's time zone.
 - docs/ARCHITECTURE.md: layers, where a change belongs, rules and the performance budget.
 
 ## 0.16.1
