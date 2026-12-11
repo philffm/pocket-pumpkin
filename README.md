@@ -22,6 +22,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
 - **Claude**: your Claude sessions at a glance: what runs and what needs you, how much of your plan is used, and a session's recent steps with permission requests to allow or deny. It reads a text file you feed it ([docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)); without one it shows demo data.
 - **Intro**: a 30-second silent film about this project, made for e-ink: dithered stills and real screens with subtitles, at 3 frames a second by default.
+- **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
 - **Lock screen**: when the Kindle sleeps, the screen shows the date, a large clock, your next events, the battery level and the sync status. E-ink keeps the picture without power.
 
 | Dock | Lock screen | Nextcloud setup |

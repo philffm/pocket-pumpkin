@@ -11,6 +11,7 @@
 #include <sys/select.h>
 #include <sys/time.h>
 #include <sys/stat.h>
+#include <signal.h>
 
 #include "sys.h"
 #include "script.h"
@@ -157,11 +158,24 @@ static int open_power_key(void) {
 #endif
 }
 
+// The start screen (bootui, run.sh) keeps its loading bar moving until Palm OS draws: tell it to finish
+// (bar full, GOOD MORNING.) and wait for it, so the two never draw at the same time.
+static void stop_bootui(void) {
+  FILE *pf = fopen("/tmp/bootui.pid", "r");
+  int pid = 0, i;
+  if (!pf) return;
+  if (fscanf(pf, "%d", &pid) == 1 && pid > 1 && kill(pid, SIGTERM) == 0)
+    for (i = 0; i < 40 && kill(pid, 0) == 0; i++) usleep(50000);
+  fclose(pf);
+  unlink("/tmp/bootui.pid");
+}
+
 static window_t *window_create(int encoding, int *width, int *height, int xfactor, int yfactor, int rotate, int fullscreen, int software, char *driver, void *data) {
   kfb_t *f = (kfb_t *)data;
   int s;
 
   if (!f->fbp) return NULL;
+  stop_bootui();
   f->lw = *width;
   f->lh = *height;
   // largest uniform scale that fits above the button bar, in 1/1024 units

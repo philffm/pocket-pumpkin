@@ -90,6 +90,7 @@ cleanup() {
   kill $NCPID $PWPID $BTPID $SVPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
+  [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
   vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   killall -CONT cvm awesome 2>/dev/null
@@ -136,6 +137,12 @@ while :; do
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
 
+  # start screen: a 90s self test, then a loading bar until Palm OS draws (libkindle stops it).
+  # The first start after an install also asks to tap three targets (a touch test).
+  BOOTARGS=
+  [ -e "$P/.touchtested" ] || BOOTARGS=-t
+  [ -e vfs/app_card/PALM/dark ] && BOOTARGS="$BOOTARGS -d"
+  "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
   kill $NCPID $BTPID $SVPID 2>/dev/null

@@ -4,6 +4,7 @@
 - Hiding Graffiti (chevron in the dock) now gives apps the freed space: full-screen forms grow to the new height, buttons and popups at the bottom move down, and tall fields, tables, gadgets and scroll bars stretch. Showing Graffiti again puts everything back. Apps that set their own DIA policy (frmDIAPolicyCustom) are left alone.
 - Alerts and dialogs are centered on the screen, horizontally and vertically, with Graffiti shown or hidden (they used to sit at the left edge and the bottom, as on a 160×160 Palm).
 - Lock screen: after waking with the power button, swipe the bar at the bottom up to unlock (then the PIN, if set). A press in the pocket no longer opens the last app straight away.
+- Start screen: a 90s power-on self test in a pixel font (real CPU, memory and screen values), a touch test with three targets on the first start after an install, then a loading bar until Palm OS draws Home. New `bin/bootui`; libkindle tells it to finish.
 - Home: a **Kindle** category with KOReader, KUAL (when installed) and the Kindle home screen. Tap one to close Palm OS and open it (run.sh finds them at start and opens the choice on exit).
 - Lock screen: swipe up from a round app button in the dock to unlock straight into Date Book, Address Book, To Do or Memo Pad.
 - Wake by swipe (Home menu): the touchscreen stays on while locked, so swiping up wakes the Kindle without the power button. Off by default.

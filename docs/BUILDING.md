@@ -80,6 +80,10 @@ For sync tests, run `ncsync.sh` from the PumpkinOS folder against a fake DAV ser
 
 `pumpkinos-kindle/dockgen/gen.py` renders the dock strip from the design canvas icons into `dock_img.h` (16 gray levels, 320×94). Run it after changing the design, then rebuild libpumpkin.
 
+## Start screen and encryption helpers
+
+`pumpkinos-kindle/bootui/` is the start screen (a 90s self test with a touch test on the first start, then a loading bar until Palm OS draws; libkindle tells it to finish). `pumpkinos-kindle/vault/` holds `vault` and `vaultui` for the data encryption. Both draw with FBInk and build with `make` (set `T` to the toolchain prefix and `FBINK` to the FBInk tree); `make sim` builds desktop versions that save PGM frames. The pixel font is GNU Unifont, made into `font8x16.h` by `gen_font.py`.
+
 ## Package
 
 The tarball holds two folders that unpack into `/mnt/us`:
@@ -87,7 +91,7 @@ The tarball holds two folders that unpack into `/mnt/us`:
 ```
 pumpkin/
   run.sh  kual.sh  ncsync.sh  nextcloud.conf.example  pumpkin
-  bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1
+  bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1 bootui vault vaultui
   script/   pumpkin_kindle.lua
   vfs/app_install/   *.prc (apps), *.pdb (Vexed levels)
   licenses/
