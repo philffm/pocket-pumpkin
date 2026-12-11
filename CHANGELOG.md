@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20: Shelf, apps on demand
+- **Shelf**, a small app store: the package now ships only the core (Home, lock screen, Date Book, Address Book, To Do, Memo Pad, Nextcloud, Preferences, Command, Intro, Shelf). Games and tools are on the shelf, in categories (Games, Tools, Cloud, and Mine for what you installed): tap **Get** and Shelf downloads the app from this repository, checks its SHA-256 and installs it without a restart. Updates show as **Update**; tap a line to open or remove an app.
+- Apps you already have stay installed after the update.
+
 ## 0.19: set up on the first start
 - The first start plays the intro, then shows **Set up**: one checklist, in any order, all optional: your name (shown on the lock screen as "Phil's Palm"), the weather town, PIN lock, encryption (marked experimental), Nextcloud, the intro again. Home ▸ Menu ▸ **Set up...** brings it back.
 - Encryption's dialog says it is experimental and suggests a copy of the data first.

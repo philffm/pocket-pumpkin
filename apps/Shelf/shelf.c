@@ -1,0 +1,353 @@
+// Shelf: more apps for Palm OS on Kindle, from the kindle-palmos repository (store/ on GitHub).
+// The network side is shelf.sh (started by run.sh). They talk through files in /PALM/Shelf:
+//   request   written here: "index" (fetch the list) or "get <id>" (download an app's files)
+//   done      written by shelf.sh when a request is finished; status: "ok ..." or "error ..."
+//   index.txt the list: id|Name|Category|KB|files|sha256s|creator|description   (files and sums: comma lists)
+//   dl/       downloaded and checked files; imported here with VFSImportDatabaseFromFile, then deleted
+//   installed "id sha" lines: what Shelf installed, to offer updates when the repository has a newer file
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "../kui.h"
+
+#define CREATOR 'Kshf'
+#define BASE "/PALM/Shelf"
+#define MAXAPPS 48
+#define NCAT 5
+
+typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[80]; } App;
+static App apps[MAXAPPS];
+static UInt16 napps, shown[MAXAPPS], nshown, page;
+static char status[64];
+static struct { UInt16 cat; char checked[8]; } prefs;
+#define cat prefs.cat
+#define checked prefs.checked
+static UInt16 vol = 0xffff;
+static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Mine" };   // Mine: installed
+static Coord listTop, rowH = 64, tabY;
+
+// ------------------------------------------------------------------ files
+static Boolean findVol(void) {
+  UInt32 it = vfsIteratorStart;
+  return VFSVolumeEnumerate(&vol, &it) == errNone;
+}
+static char *readAll(const char *path, UInt32 *n) {
+  FileRef f;
+  UInt32 size = 0, got = 0;
+  char *p;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return NULL;
+  VFSFileSize(f, &size);
+  if ((p = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, p, &got); p[got] = 0; }
+  VFSFileClose(f);
+  if (n) *n = got;
+  return p;
+}
+static void writeText(const char *path, const char *t) {
+  FileRef f;
+  VFSFileDelete(vol, path);
+  if (VFSFileCreate(vol, path) == errNone && VFSFileOpen(vol, path, vfsModeWrite, &f) == errNone) {
+    VFSFileWrite(f, StrLen(t), t, NULL);
+    VFSFileClose(f);
+  }
+}
+static Boolean exists(const char *path) {
+  FileRef f;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+
+// one field of a '|' line into out, returns the rest
+static char *field(char *p, char *out, UInt16 max) {
+  UInt16 i = 0;
+  while (*p && *p != '|' && *p != '\n' && *p != '\r') { if (i < max - 1) out[i++] = *p; p++; }
+  out[i] = 0;
+  if (*p == '|') p++;
+  return p;
+}
+
+static void loadIndex(void) {
+  char *data, *p;
+  UInt32 n;
+  napps = 0;
+  if ((data = readAll(BASE "/index.txt", &n)) == NULL) return;
+  for (p = data; *p && napps < MAXAPPS; ) {
+    App *a = &apps[napps];
+    if (*p == '#' || *p == '\n' || *p == '\r') { while (*p && *p != '\n') p++; if (*p) p++; continue; }
+    p = field(p, a->id, sizeof(a->id)); p = field(p, a->name, sizeof(a->name)); p = field(p, a->category, sizeof(a->category));
+    p = field(p, a->kb, sizeof(a->kb)); p = field(p, a->files, sizeof(a->files)); p = field(p, a->shas, sizeof(a->shas));
+    p = field(p, a->creator, sizeof(a->creator)); p = field(p, a->desc, sizeof(a->desc));
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+    if (a->id[0] && a->files[0]) napps++;
+  }
+  MemPtrFree(data);
+}
+
+static UInt32 creatorOf(const App *a) {
+  return ((UInt32)(UInt8)a->creator[0] << 24) | ((UInt32)(UInt8)a->creator[1] << 16) | ((UInt32)(UInt8)a->creator[2] << 8) | (UInt8)a->creator[3];
+}
+static LocalID installedApp(const App *a) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id = 0;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, creatorOf(a), true, &card, &id) != errNone) return 0;
+  return id;
+}
+
+// "id sha" lines of what Shelf installed; an app also in the base package has no line: no update offered
+static Boolean installedSha(const App *a, char *sha, UInt16 max) {
+  char *data, *p, line[400];
+  UInt16 i;
+  Boolean found = false;
+  sha[0] = 0;
+  if ((data = readAll(BASE "/installed", NULL)) == NULL) return false;
+  for (p = data; *p && !found; ) {
+    for (i = 0; *p && *p != '\n' && i < sizeof(line) - 1; ) line[i++] = *p++;
+    line[i] = 0;
+    if (*p) p++;
+    i = StrLen(a->id);
+    if (!StrNCompare(line, a->id, i) && line[i] == ' ') { StrNCopy(sha, line + i + 1, max - 1); sha[max - 1] = 0; found = true; }
+  }
+  MemPtrFree(data);
+  return found;
+}
+static void rememberSha(const App *a) {
+  char *data, *p, *out, line[400];
+  UInt32 n = 0, o = 0;
+  UInt16 i, k = StrLen(a->id);
+  data = readAll(BASE "/installed", &n);
+  if ((out = MemPtrNew(n + 420)) == NULL) { if (data) MemPtrFree(data); return; }
+  if (data) {
+    for (p = data; *p; ) {   // keep the other apps' lines
+      for (i = 0; *p && *p != '\n' && i < sizeof(line) - 1; ) line[i++] = *p++;
+      line[i] = 0;
+      if (*p) p++;
+      if (line[0] && !(!StrNCompare(line, a->id, k) && line[k] == ' ')) { StrCopy(out + o, line); o += StrLen(line); out[o++] = '\n'; }
+    }
+    MemPtrFree(data);
+  }
+  if (a->shas[0]) { StrPrintF(out + o, "%s %s\n", a->id, a->shas); o += StrLen(out + o); }
+  out[o] = 0;
+  writeText(BASE "/installed", out);
+  MemPtrFree(out);
+}
+
+typedef enum { stGet, stOpen, stUpdate } State;
+static State stateOf(const App *a) {
+  char sha[336];
+  if (!installedApp(a)) return stGet;
+  if (installedSha(a, sha, sizeof(sha)) && StrCompare(sha, a->shas)) return stUpdate;
+  return stOpen;
+}
+
+// ------------------------------------------------------------------ talking to shelf.sh
+static Boolean request(const char *req, const char *what) {
+  UInt32 t0 = TimGetSeconds();
+  char msg[64];
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  VFSFileDelete(vol, BASE "/done");
+  writeText(BASE "/request", req);
+  while (!exists(BASE "/done")) {
+    UInt32 s = TimGetSeconds() - t0;
+    StrPrintF(msg, "%s (%lu s)", what, s);
+    kFill(0, H - 40, W, 40, false);
+    kText(msg, 12, H - 34, stdFont, false);
+    if (s > 180) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
+    SysTaskDelay(SysTicksPerSecond() / 2);
+  }
+  VFSFileDelete(vol, BASE "/done");
+  { char *st = readAll(BASE "/status", NULL);
+    if (st) { Char *nl = StrChr(st, '\n'); if (nl) *nl = 0; StrNCopy(status, st, sizeof(status) - 1); status[sizeof(status) - 1] = 0; MemPtrFree(st); } }
+  if (!StrNCompare(status, "ok", 2)) { status[0] = 0; return true; }   // shown only when something went wrong
+  if (!StrNCompare(status, "error: ", 7)) MemMove(status, status + 7, StrLen(status + 7) + 1);
+  return false;
+}
+
+static void checkNow(void) {
+  DateTimeType dt;
+  if (request("index\n", "Looking at the shelf...")) {
+    TimSecondsToDateTime(TimGetSeconds(), &dt);
+    StrPrintF(checked, "%02u:%02u", dt.hour % 100, dt.minute % 100);
+    loadIndex();
+  }
+}
+
+static void getApp(App *a) {
+  char req[40], what[48], file[40], path[80], *p;
+  UInt16 i, n = 0, fails = 0, card;
+  LocalID db;
+  StrPrintF(req, "get %s\n", a->id);
+  StrPrintF(what, "Getting %s...", a->name);
+  if (!request(req, what)) return;
+  for (p = a->files; *p; ) {   // install each file of the app (an app may bring a database of levels)
+    for (i = 0; *p && *p != ',' && i < sizeof(file) - 1; ) file[i++] = *p++;
+    file[i] = 0;
+    if (*p == ',') p++;
+    StrPrintF(path, BASE "/dl/%s", file);
+    if (VFSImportDatabaseFromFile(vol, path, &card, &db) == errNone) n++; else fails++;
+    VFSFileDelete(vol, path);
+  }
+  if (fails) StrPrintF(status, "%s: %u files could not be installed", a->name, fails);
+  else { StrPrintF(status, "%s is installed.", a->name); rememberSha(a); }
+}
+
+// like Palm's own Delete: the app and every database with its creator (its data, level packs)
+static void removeApp(App *a) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id;
+  Boolean first = true;
+  while (DmGetNextDatabaseByTypeCreator(first, &st, 0, creatorOf(a), false, &card, &id) == errNone && id) {
+    DmDeleteDatabase(0, id);
+    first = true;   // start over: the list changed
+  }
+  { App c = *a; c.shas[0] = 0; rememberSha(&c); }   // forget its line
+  StrPrintF(status, "%s was removed.", a->name);
+}
+
+// ------------------------------------------------------------------ screen
+static void textFit(const char *s, Coord x, Coord y, Coord maxW) {   // cut with an ellipsis to fit
+  char buf[128];
+  UInt16 n = StrLen(s);
+  FntSetFont(stdFont);
+  if (n > sizeof(buf) - 2) n = sizeof(buf) - 2;
+  MemMove(buf, s, n); buf[n] = 0;
+  if (FntCharsWidth(buf, n) > maxW) {
+    while (n > 0 && FntCharsWidth(buf, n) + FntCharWidth('\x85') > maxW) n--;
+    buf[n++] = '\x85'; buf[n] = 0;
+  }
+  WinDrawChars(buf, n, x, y);
+}
+
+static Boolean inCat(const App *a) {
+  if (cat == 0) return true;
+  if (cat == 4) return installedApp(a) != 0;
+  return !StrCaselessCompare(a->category, cats[cat]);
+}
+
+static Coord perPage(void) { return (H - listTop - 46) / rowH; }
+
+static void draw(void) {
+  UInt16 i, pages;
+  Coord x, y, w;
+  char top[48], pg[12];
+  kScreen();
+  kFill(0, 0, W, H, false);
+  nshown = 0;
+  for (i = 0; i < napps; i++) if (inCat(&apps[i])) shown[nshown++] = i;
+  if (checked[0]) StrPrintF(top, "checked %s", checked); else StrCopy(top, "");
+  kTitle("Shelf", top);
+  kClear();
+  // category tabs: a segmented row under the title
+  tabY = KTITLE + 8;
+  w = (W - 16) / NCAT;
+  for (i = 0; i < NCAT; i++) { KButton *b = kAdd(100 + i, cats[i], 8 + i * w, tabY, w - 4, 30); b->on = i == cat; kDrawButton(b, boldFont); }
+  listTop = tabY + 40;
+  pages = nshown ? (nshown + perPage() - 1) / perPage() : 1;
+  if (page >= pages) page = pages - 1;
+  y = listTop;
+  if (napps == 0) {
+    kText("Nothing on the shelf yet.", 12, y + 10, boldFont, false);
+    kText("Tap Check to look at the repository", 12, y + 40, stdFont, false);
+    kText("(needs Wi-Fi).", 12, y + 62, stdFont, false);
+  } else if (nshown == 0) kText(cat == 4 ? "Nothing installed from here yet." : "No apps in this category.", 12, y + 10, stdFont, false);
+  for (i = page * perPage(); i < nshown && i < (page + 1) * perPage(); i++) {
+    App *a = &apps[shown[i]];
+    State s = stateOf(a);
+    char sub[110];
+    KButton *b;
+    StrPrintF(sub, "%s \xB7 %s KB", a->desc, a->kb);
+    kText(a->name, 12, y + 6, boldFont, false);
+    textFit(sub, 12, y + 32, W - 130);
+    b = kAdd(shown[i], s == stGet ? "Get" : s == stUpdate ? "Update" : "Open", W - 104, y + 14, 92, 34);
+    b->inv = s != stOpen;
+    kDrawButton(b, boldFont);
+    for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + rowH - 2);
+    y += rowH;
+  }
+  // footer: status, Check, pages
+  textFit(status, 12, H - 34, W - 250);
+  { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
+  if (pages > 1) {
+    KButton *b;
+    StrPrintF(pg, "%u/%u", page + 1, pages);
+    b = kAdd(201, "<", W - 230, H - 40, 36, 32); kDrawButton(b, boldFont);
+    kText(pg, W - 188, H - 34, boldFont, false);
+    b = kAdd(202, ">", W - 140, H - 40, 36, 32); kDrawButton(b, boldFont);
+  }
+}
+
+static void tapRow(App *a) {
+  char what[120];
+  State s = stateOf(a);
+  StrPrintF(what, "%s, %s KB", a->category, a->kb);
+  if (s == stGet) { if (kCustomAlert(GetAlert, a->name, a->desc, what) == 0) getApp(a); return; }
+  switch (kCustomAlert(HaveAlert, a->name, a->desc, what)) {
+    case 0: { LocalID id = installedApp(a); if (id) SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); break; }
+    case 1: if (kCustomAlert(InfoAlert, "Remove deletes the app and everything it saved.", NULL, NULL) == 0) removeApp(a); break;
+  }
+}
+
+static void pen(Coord x, Coord y) {
+  KButton *b = kHit(x, y);
+  if (b && b->id >= 100 && b->id < 100 + NCAT) { cat = b->id - 100; page = 0; draw(); return; }
+  if (b && b->id == 200) { checkNow(); draw(); return; }
+  if (b && b->id == 201) { if (page) page--; draw(); return; }
+  if (b && b->id == 202) { page++; draw(); return; }
+  if (b && b->id < MAXAPPS) {   // the Get / Open / Update button
+    App *a = &apps[b->id];
+    State s = stateOf(a);
+    if (s == stOpen) { LocalID id = installedApp(a); if (id) SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); return; }
+    getApp(a);
+    draw();
+    return;
+  }
+  if (y >= listTop && y < listTop + perPage() * rowH) {   // the rest of a row: details, Remove
+    UInt16 i = page * perPage() + (y - listTop) / rowH;
+    if (i < nshown) { tapRow(&apps[shown[i]]); draw(); }
+  }
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 prev, size = sizeof(prefs);
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (!findVol()) return 0;
+  if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs) || cat >= NCAT) MemSet(&prefs, sizeof(prefs), 0);
+  loadIndex();
+  StrCopy(status, napps ? "" : "Tap Check to see what's there.");
+  prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  FrmGotoForm(MainForm);
+  for (;;) {
+    kGetEvent(&e, evtWaitForever);
+    if (kMenuOpen() && kMenu(&e)) continue;
+    if (e.eType == appStopEvent) break;
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetActiveForm(frm);
+      continue;
+    }
+    if (e.eType == frmOpenEvent) {
+      draw();
+      if (napps == 0) { checkNow(); draw(); }   // first visit: fetch the list at once
+      continue;
+    }
+    if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
+    if (e.eType == penDownEvent) { pen(e.screenX, e.screenY); continue; }
+    if (SysHandleEvent(&e)) continue;
+    if (kMenu(&e)) continue;
+    if (e.eType == menuEvent) {
+      if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
+      if (e.data.menu.itemID == checkCmd) checkNow();
+      draw();
+      continue;
+    }
+    FrmDispatchEvent(&e);
+  }
+  PrefSetAppPreferences(CREATOR, 0, 1, &prefs, sizeof(prefs), true);
+  FrmCloseAllForms();
+  WinSetCoordinateSystem(prev);
+  return 0;
+}

@@ -87,7 +87,7 @@ battery() {
 
 LAUNCH=
 cleanup() {
-  kill $NCPID $WXPID $PWPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $PWPID $BTPID $SVPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -122,6 +122,11 @@ while :; do
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
   lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
   # Kindle programs for Home's "Kindle" category (Home writes PALM/Kindle/launch to open one after Palm OS closes)
+  # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
+  # them again at every start (apps already installed stay; Shelf can remove them)
+  for f in T2048.prc FourRow.prc LightsOut.prc MineHunt.prc puzzles.prc vexed-hires.prc Mainhattan.prc Synergy.prc \
+           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
+           "Childrens Pack.pdb" "Variety Pack.pdb"; do rm -f "vfs/app_install/$f"; done
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch
   {
@@ -137,6 +142,9 @@ while :; do
   # weather for the lock screen (only once a place is set in Home > Menu > Weather...)
   ./weather.sh &
   WXPID=$!
+  # Shelf: more apps from the repository (waits for the Shelf app's requests)
+  ./shelf.sh &
+  SHPID=$!
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
 
@@ -148,9 +156,10 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $BTPID $SVPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
+  pkill -f shelf.sh 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again

@@ -1,0 +1,56 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Shelf"
+  BEGIN
+    MENUITEM "Check now" checkCmd "C"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Shelf"
+  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; Shelf downloads one when you tap Get, checks it and installs it. Remove takes it off again.\n\nGPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID GetAlert
+CONFIRMATION
+BEGIN
+  TITLE "Shelf"
+  MESSAGE "^1\n\n^2\n^3"
+  BUTTONS "Get" "Cancel"
+END
+
+ALERT ID HaveAlert
+CONFIRMATION
+BEGIN
+  TITLE "Shelf"
+  MESSAGE "^1\n\n^2\n^3"
+  BUTTONS "Open" "Remove" "Cancel"
+END
+
+ALERT ID InfoAlert
+CONFIRMATION
+BEGIN
+  TITLE "Remove"
+  MESSAGE "^1"
+  BUTTONS "Remove" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

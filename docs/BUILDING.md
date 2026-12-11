@@ -57,7 +57,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense" \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf" \
   EXTRA_MODULES="libkindle linux"
 ```
 
@@ -75,6 +75,12 @@ mkfifo /tmp/pp                                          # optional: power button
 KINDLE_POWER_FIFO=/tmp/pp SIM_TAPS=/tmp/taps.txt LD_LIBRARY_PATH=$PWD/bin TZ=Europe/Berlin \
   ./pumpkin -d 1 -f /tmp/sim.log -s libscriptlua ./script/pumpkin_sim.lua
 ```
+
+## Shelf (the app store)
+
+The package ships the core apps only; the rest are in `store/apps/` as armhf PRCs (and Vexed's level packs). `store/apps.txt` lists them (id, name, category, files, creator, text); `python3 store/make_index.py` adds sizes and SHA-256 sums and writes `store/index.txt`. After rebuilding an app, copy its `.prc` to `store/apps/`, run `make_index.py` and commit both: Shelf on the Kindle offers an update when an app's checksum changed.
+
+To add an app: put its files in `store/apps/` (no spaces in the names), add a line to `apps.txt`, run `make_index.py`. For a test against a local server, put `SHELF_URL=http://...` in `pumpkin/shelf.conf`.
 
 For sync tests, run `ncsync.sh` from the PumpkinOS folder against a fake DAV server. Its paths are relative: `./vfs/app_card/PALM/Nextcloud`.
 

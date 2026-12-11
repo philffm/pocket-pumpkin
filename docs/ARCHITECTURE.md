@@ -11,6 +11,8 @@ How the port is put together, where each kind of change belongs, and the rules t
  bootui            boot screen until the first frame
  vault             optional encrypted storage (own tmpfs)
  ncsync.sh         Nextcloud sync daemon (files in, files out)
+ weather.sh        lock screen weather (Open-Meteo)
+ shelf.sh          Shelf downloads (store/ on GitHub, SHA-256 checked)
  ─────────────────────────────────────────────────────────────────────────
  libkindle         window provider: scale, gray, waveform, touch, power,  C, own file
                    hi-res dock composite, dark mode, light, touch wake
@@ -26,7 +28,7 @@ Each layer talks to the next through one narrow channel, and that is deliberate:
 
 | From → to | Channel | Examples |
 |---|---|---|
-| apps → shell / libkindle | small files under `vfs/app_card/PALM/` | `light`, `dark`, `wake`, `touchwake`, `Kindle/launch`, `Nextcloud/settings` |
+| apps → shell / libkindle | small files under `vfs/app_card/PALM/` | `light`, `dark`, `wake`, `touchwake`, `Kindle/launch`, `Nextcloud/settings`, `Weather/place`, `Shelf/request` |
 | shell → apps | small files under `PALM/` | `battery`, `light_now`, `Kindle/programs`, `Nextcloud/status` |
 | libkindle → PumpkinOS | window-provider events | touch, keys (F7 lock, F8 unlock), power FIFO |
 | PumpkinOS → libkindle | textures | the app screen and the DIA texture (320 × 206, drawn inverted) |
@@ -49,7 +51,7 @@ Changing any of these numbers touches: `dockgen/gen.py` (W, H, ROW), `gen_hi.py`
 | change how something looks on e-ink (refresh, waveform, sharpness) | libkindle | apps |
 | fix a Palm OS API bug or add an API | libpumpkin, in the patch | a workaround in each app |
 | add a Kindle integration (light, power, launching) | run.sh or libkindle, plus a `PALM/` file | PumpkinOS |
-| add a user feature | a Palm app in `apps/` using `kui.h` | libpumpkin |
+| add a user feature | a Palm app in `apps/` using `kui.h`, offered in Shelf (`store/`) unless everyone needs it | libpumpkin, the base package |
 | change the dock or keyboard | `dockgen/`, `kbd/`, `dia.c`, `pumpkin_kbd_draw` in pumpkin.c | app code |
 | sync something | `ncsync.sh`, with a switch in `PALM/Nextcloud/settings` | apps talking HTTP |
 
