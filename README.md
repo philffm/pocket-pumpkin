@@ -17,3 +17,17 @@ armv7l hf + NEON, kernel 4.9.77, glibc 2.20 -> zig target `arm-linux-gnueabihf.2
 ## Status
 - Mu core cross-compiles to ARM (`make`); not run yet. PumpkinOS builds natively (libfb ok); Kindle cross-build pending.
 - `dist/hello_kindle`: test binary (glibc 2.20 armhf). Run it on the Kindle to verify the toolchain.
+
+## PumpkinOS build (untested on device)
+`dist/pumpkin-kindle-armhf.tar.gz`: PumpkinOS cross-built with zig (armv7 hf, glibc 2.20, libfb backend, 32-bit).
+Cross-build recipe (run on Linux, after `./fetch-sources.sh` and `./setup.sh`): build natively first for the host tools (pilrc, prcbuild),
+then `make MACHINE=armv7l BITS=32 CC=<zig cc wrapper> AR=<zig ar wrapper> STRIP=true ERROR= WINDOW_MODULE=libfb BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat" EXTRA_MODULES="libfb linux"` (rerun once; parallel link order races).
+Still needed: e-ink refresh in libfb (FBInk / MXCFB), touch input mapping, a Kindle launch script.
+
+## Apps to bundle (FOSS only)
+Candidates found on PalmOpenSource / SourceForge, check each license before bundling:
+- Frotz / CliFrotz (Infocom interpreter, GPL), good fit for e-ink
+- Plucker (reader, GPL) and Weasel Reader (GPL)
+- Vexed (puzzle), Boulder Palm (Boulder Dash clone, GPL)
+- Simon Tatham's Portable Puzzles, Palm port (MIT)
+PumpkinOS already ships Palm SDK sample apps (MemoPad, AddressBook, MineHunt...). Real Palm .prc apps need 68k support in PumpkinOS (unverified).
