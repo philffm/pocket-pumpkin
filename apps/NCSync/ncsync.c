@@ -374,12 +374,50 @@ static void icsUnescape(char *s) {   // \n \, \; \\ in place
 // Item text can be large (contact photos), past what Palm's 16-bit StrLen counts: use 32-bit lengths here.
 static UInt32 slen(const char *s) { const char *p = s; while (*p) p++; return (UInt32)(p - s); }
 
-static void appendEscaped(char *dst, UInt32 max, const char *src) {
+// Palm text is Windows-1252; Nextcloud sends and expects UTF-8.
+static const UInt16 cp1252hi[32] = {
+  0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+  0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178 };
+
+// in place; returns how many characters Palm can't show (emoji and the like), which are left out
+static UInt32 utf8ToPalm(char *s) {
+  UInt8 *in = (UInt8 *)s, *out = (UInt8 *)s;
+  UInt32 lost = 0;
+  while (*in) {
+    UInt8 c = *in;
+    UInt32 cp, n, i;
+    if (c < 0x80) { *out++ = *in++; continue; }
+    if (c >= 0xC2 && c <= 0xDF) { cp = c & 0x1F; n = 1; }
+    else if (c >= 0xE0 && c <= 0xEF) { cp = c & 0x0F; n = 2; }
+    else if (c >= 0xF0 && c <= 0xF4) { cp = c & 0x07; n = 3; }
+    else { *out++ = *in++; continue; }   // not UTF-8: keep the byte as it is
+    for (i = 1; i <= n; i++) if ((in[i] & 0xC0) != 0x80) break;
+    if (i <= n) { *out++ = *in++; continue; }
+    for (i = 1; i <= n; i++) cp = (cp << 6) | (in[i] & 0x3F);
+    in += n + 1;
+    if (cp >= 0xA0 && cp <= 0xFF) { *out++ = (UInt8)cp; continue; }
+    for (i = 0; i < 32; i++) if (cp1252hi[i] == cp) break;
+    if (i < 32) { *out++ = (UInt8)(0x80 + i); continue; }
+    lost++;
+  }
+  *out = 0;
+  return lost;
+}
+
+static void appendEscaped(char *dst, UInt32 max, const char *src) {   // Palm text -> escaped UTF-8
   UInt32 n = slen(dst);
-  for (; src && *src && n + 3 < max; src++) {
-    if (*src == '\n') { dst[n++] = '\\'; dst[n++] = 'n'; }
-    else if (*src == ',' || *src == ';' || *src == '\\') { dst[n++] = '\\'; dst[n++] = *src; }
-    else if (*src != '\r') dst[n++] = *src;
+  for (; src && *src && n + 5 < max; src++) {
+    UInt8 c = (UInt8)*src;
+    if (c == '\n') { dst[n++] = '\\'; dst[n++] = 'n'; }
+    else if (c == ',' || c == ';' || c == '\\') { dst[n++] = '\\'; dst[n++] = c; }
+    else if (c == '\r') continue;
+    else if (c < 0x80) dst[n++] = c;
+    else {
+      UInt16 cp = c >= 0xA0 ? c : cp1252hi[c - 0x80];
+      if (!cp) cp = '?';
+      if (cp < 0x800) { dst[n++] = 0xC0 | (cp >> 6); dst[n++] = 0x80 | (cp & 0x3F); }
+      else { dst[n++] = 0xE0 | (cp >> 12); dst[n++] = 0x80 | ((cp >> 6) & 0x3F); dst[n++] = 0x80 | (cp & 0x3F); }
+    }
   }
   dst[n] = 0;
 }
@@ -840,8 +878,10 @@ static void importEvent(const char *cal, char *ev, UInt32 evLen) {
   MapRec m;
   Int16 mi;
   UInt16 idx;
-  UInt32 h = fnv(ev, evLen), newUID;
+  UInt32 lost = utf8ToPalm(ev), h, newUID;
 
+  evLen = slen(ev);
+  h = fnv(ev, evLen);
   rid[0] = 0;
   if (!prop(ev, "UID", uid, sizeof(uid) - 26, NULL, 0)) return;
   StrCopy(key, uid);
@@ -887,7 +927,7 @@ static void importEvent(const char *cal, char *ev, UInt32 evLen) {
     if (mi < 0) { MemSet(&m, sizeof(m), 0); StrCopy(m.key, key); m.kind = KIND_EVENT; }
     m.palmUID = newUID;
     m.hash = h;
-    m.readonly = rid[0] != 0 || prop(ev, "RRULE", start, sizeof(start), NULL, 0);
+    m.readonly = rid[0] != 0 || prop(ev, "RRULE", start, sizeof(start), NULL, 0) || lost > 0;
     StrNCopy(m.cal, cal, sizeof(m.cal) - 1);
     mapPut(mi, &m);
     nIn++;
@@ -929,7 +969,10 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
   MapRec m;
   Int16 mi;
   UInt16 idx, i, nphone = 0, used = 0;
-  UInt32 h = fnv(vc, vcLen), newUID;
+  UInt32 lost = utf8ToPalm(vc), h, newUID;
+
+  vcLen = slen(vc);
+  h = fnv(vc, vcLen);
 
   if (!prop(vc, "UID", uid, sizeof(uid), NULL, 0)) return;
   markSeen(KIND_CONTACT, uid);
@@ -1014,7 +1057,8 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
     m.palmUID = newUID;
     m.hash = h;
     // edits are only sent back when Palm holds every phone, e-mail and address of the contact
-    m.readonly = (countProp(vc, "TEL") + countProp(vc, "EMAIL") > 5) || countProp(vc, "ADR") > 1;
+    // and when it has characters Palm can't show (emoji), which an edit here would drop
+    m.readonly = (countProp(vc, "TEL") + countProp(vc, "EMAIL") > 5) || countProp(vc, "ADR") > 1 || lost > 0;
     StrNCopy(m.cal, book, sizeof(m.cal) - 1);
     mapPut(mi, &m);
     nCIn++;
@@ -1086,6 +1130,13 @@ static void pull(void) {
 
   if (apptDB) dropVanished(KIND_EVENT, apptDB);
   if (addrDB) dropVanished(KIND_CONTACT, addrDB);
+  if (addrDB) {   // keep Address Book in its sort order, which Look Up relies on
+    AddrAppInfoPtr ai = AddrDBAppInfoGetPtr(addrDB);
+    Boolean byCompany = ai ? ai->misc.sortByCompany : false;
+    if (ai) MemPtrUnlock(ai);
+    progress("Sorting Address Book...", NULL);
+    AddrDBChangeSortOrder(addrDB, byCompany);
+  }
   if (seen) MemPtrFree(seen);
   seen = NULL;
   nSeen = seenMax = 0;
@@ -1103,9 +1154,18 @@ static DmOpenRef openAppt(void) {
   return db;
 }
 
+// Address Book keeps its field labels ("Last name", "Mobile"...) as a resource of the app; it has to be
+// open while its database is set up here, or the labels stay empty.
 static DmOpenRef openAddr(void) {
-  DmOpenRef db = NULL;
+  DmOpenRef db = NULL, app = DmOpenDatabaseByTypeCreator(sysFileTApplication, 'addr', dmModeReadOnly);
+  AddrAppInfoPtr ai;
   AddrDBGetDatabase(&db, dmModeReadWrite);
+  if (db && app && (ai = AddrDBAppInfoGetPtr(db)) != NULL) {
+    Boolean empty = ai->fieldLabels[0][0] == 0;   // set up by an earlier version without the labels
+    MemPtrUnlock(ai);
+    if (empty) AddrDBAppInfoInit(db);
+  }
+  if (app) DmCloseDatabase(app);
   return db;
 }
 

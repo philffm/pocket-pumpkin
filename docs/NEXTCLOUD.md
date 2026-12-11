@@ -75,6 +75,10 @@ For a manual setup, copy `nextcloud.conf.example`. Optional settings:
 
 Empty fields are skipped, because Address Book refuses empty strings.
 
+**Text encoding.** Palm text is Windows-1252, and Nextcloud uses UTF-8. The app converts in both directions, so umlauts and accents work. Characters Palm fonts don't have, such as emoji, are left out on the Kindle, and the item becomes read-only there so that an edit can't drop them in Nextcloud.
+
+**Sort order.** After each sync, Address Book is re-sorted with Palm OS collation (case and accents ignored first), which its Look Up field relies on.
+
 ## Edits keep what Palm can't show
 
 Palm records hold fewer fields than Nextcloud items. When you edit an item on the Kindle, the app takes the item from the last download (`in/o_*`) and replaces only the fields above. Everything else stays: photos, birthdays, extra addresses, alarms, attendees and categories.
@@ -95,7 +99,7 @@ Some items are read-only on the Kindle, so nothing gets lost:
 - A repeating event created on the Kindle is sent as a series (daily, weekly, monthly or yearly, with its end date if it has one). Exceptions aren't sent, and "monthly by weekday" is sent as plain monthly.
 - Events that span midnight end at 23:55 in Date Book.
 - No alarms on the Kindle side; alarms set in Nextcloud are kept.
-- If Date Book or Address Book were never opened, the sync creates their databases.
+- If Date Book or Address Book were never opened, the sync creates their databases, with Address Book's field labels taken from the app.
 
 ## Performance
 

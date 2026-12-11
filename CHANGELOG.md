@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+- Address Book Look Up keeps the letters you type: sorting and searching now use the same Palm OS collation.
+- Umlauts and accents from Nextcloud are shown correctly (UTF-8 ↔ Windows-1252); contacts with emoji are read-only on the Kindle.
+- Field labels in Address Book when the Nextcloud app created its data; scrolled lists no longer show remains of longer names.
+- Lock screen: the Kindle's sleep isn't blocked any more; power events are logged to `pumpkin/power.log`.
+
 ## 0.8: Lock screen, KUAL, exit
 - Lock screen on the power button: date, large clock, next events and sync status. Waking returns to the previous app.
 - KUAL menu: Palm OS ▸ Start / Stop.

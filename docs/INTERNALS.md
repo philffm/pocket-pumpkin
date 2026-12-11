@@ -61,6 +61,8 @@ Home ignores the Home key while it's already in front, so a tap there can't quit
   - in mode 1 with the DIA, characters typed with Graffiti or the on-screen keyboard (`MSG_KEY`) become key presses (text input)
 - **Clock:** time zone from the system (`sys_gmtoff`), so the Palm clock follows the Kindle.
 - **Dock:** strip artwork, tap areas, chevron, hard buttons, lock key.
+- **Text collation:** `StrCompare`, `TxtCompare` and their caseless forms compare like Palm OS 4 for Windows-1252: case and accents are ignored first, and the exact bytes break ties. Before, sorting was byte order while Look Up searched caselessly, so Look Up dropped valid letters. The old code also read past the end of equal strings.
+- **Tables:** custom-drawn cells are cleared before drawing, so scrolled lists leave no remains of longer names.
 - **Address Book bugs:**
   - phone labels were stored in the wrong bits (new entries showed Work, Work, E-mail, Work, Fax)
   - delete from the record view failed with `memErrChunkLocked`

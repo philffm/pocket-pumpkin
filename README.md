@@ -65,7 +65,8 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 ## Troubleshooting
 
 - **Screen stuck after a crash**: over SSH, run `killall pumpkin; killall -CONT cvm awesome; pkill -CONT -f reader.lua`.
-- **Logs**: `pumpkin/pumpkin.log` (Palm OS), `pumpkin/ncsync.log` (Nextcloud) and `pumpkin/kual.log` (started from KUAL).
+- **Logs**: `pumpkin/pumpkin.log` (Palm OS), `pumpkin/ncsync.log` (Nextcloud), `pumpkin/power.log` (sleep and wake, for the lock screen) and `pumpkin/kual.log` (started from KUAL).
+- **Emoji**: Palm fonts have no emoji, so they're left out on the Kindle. Contacts and events that contain emoji are read-only there, so Nextcloud keeps them.
 - **Sync shows "error"**: see `ncsync.log`. "refused the user or app password" means the app password was revoked; run Set up again.
 
 ## More
