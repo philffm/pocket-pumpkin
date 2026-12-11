@@ -490,6 +490,13 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
     int fast = stat("vfs/app_card/PALM/fast", &st) == 0;
     f->dark_check = now_ms() + (fast ? 100 : 300);
+    if (f->locked && stat("vfs/app_card/PALM/wake", &st) == 0) {
+      // touch wake: the lock screen was swiped up while locked. Wake powerd, light back on; no hard key 8,
+      // the Lock app leaves by itself.
+      unlink("vfs/app_card/PALM/wake");
+      f->locked = 0;
+      debug(DEBUG_INFO, "KINDLE", "woken by touch");
+    }
     if (fast != f->fast) {
       f->fast = fast;
       f->nframes = 0;

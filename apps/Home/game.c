@@ -500,6 +500,20 @@ static Boolean MainHandler(EventType *e) {
       if (e->data.menu.itemID == brightCmd) FrmPopupForm(LightForm);
       if (e->data.menu.itemID == pinCmd) { pinMenu(); draw(); }
       if (e->data.menu.itemID == encCmd) { encMenu(); draw(); }
+      if (e->data.menu.itemID == wakeCmd) {
+        // libkindle keeps the touchscreen on while locked when this file exists; the Lock app reads it too
+        UInt16 vol, b;
+        UInt32 it = vfsIteratorStart;
+        FileRef f;
+        if (VFSVolumeEnumerate(&vol, &it) == errNone) {
+          Boolean on = VFSFileOpen(vol, "/PALM/touchwake", vfsModeRead, &f) == errNone;
+          if (on) VFSFileClose(f);
+          b = FrmCustomAlert(WakeAlert, on ? "on" : "off", "", "");
+          if (b == 0 && !on) { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/touchwake"); }
+          if (b == 1 && on) VFSFileDelete(vol, "/PALM/touchwake");
+        }
+        draw();
+      }
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;

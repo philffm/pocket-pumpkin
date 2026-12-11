@@ -159,7 +159,34 @@ static Boolean padInput(Coord x, Coord y) {   // true when the right PIN was ent
 }
 
 static Boolean awake;          // woken by the power button, waiting for the swipe
+static Boolean touchWake;      // Home menu ▸ Wake by swipe: the touchscreen stays on while locked
 static Coord swipeY = -1;      // where a swipe from the bottom started (standard coordinates), -1: none
+static Int16 openApp = -1;     // the app to open once unlocked (dock swipe), -1: back to where we were
+
+static Boolean fileExists(const char *path) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart;
+  FileRef f;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+
+static void requestWake(void) {   // libkindle wakes the Kindle (front light back) when this file appears
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart;
+  if (VFSVolumeEnumerate(&vol, &it) == errNone) { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/wake"); }
+}
+
+static void launchOpenApp(void) {   // hard button event: SysHandleEvent leaves the app to start after Lock
+  EventType k;
+  if (openApp < 0) return;
+  MemSet(&k, sizeof(k), 0);
+  k.eType = keyDownEvent;
+  k.data.keyDown.chr = vchrHard1 + openApp;
+  k.data.keyDown.modifiers = commandKeyMask;
+  SysHandleEvent(&k);
+}
 
 static void swallowPenUp(void) {   // the tap that unlocked must not reach the app underneath
   EventType e;
@@ -222,7 +249,7 @@ static void draw(void) {
   n = nextEvents(next);
   FntSetFont(stdFont);
   if (n == 0) { WinDrawChars("Nothing in the next 7 days", 26, 16, y); y += FntLineHeight() + 4; }
-  for (i = 0; i < n && y + FntLineHeight() < h - 2 * FntLineHeight() - (awake ? 40 : 18); i++) {
+  for (i = 0; i < n && y + FntLineHeight() < h - 2 * FntLineHeight() - ((awake || touchWake) ? 40 : 18); i++) {
     DateType today;
     UInt32 dd;
     today.year = now.year - firstYear; today.month = now.month; today.day = now.day;
@@ -256,8 +283,8 @@ static void draw(void) {
     }
   }
   FntSetFont(stdFont);
-  if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - (awake ? 36 : 14));
-  if (awake) {   // woken up: a handle at the bottom edge, swipe it up
+  if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - ((awake || touchWake) ? 36 : 14));
+  if (awake || touchWake) {   // a handle at the bottom edge, swipe it up
     center("Swipe up to unlock", boldFont, w, h - FntLineHeight() - 24);
     bar((w - 96) / 2, h - 14, 96, 8);
   } else {
@@ -282,7 +309,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch && cmd != sysAppLaunchCmdCustomBase) return 0;
   // custom launch: Home at the start of Palm OS, when a PIN is set: ask for it at once
   entering = cmd == sysAppLaunchCmdCustomBase && pinIsSet();
-  awake = false; swipeY = -1;
+  awake = false; swipeY = -1; openApp = -1;
+  touchWake = fileExists("/PALM/touchwake");
   MemSet(&pad, sizeof(pad), 0);
   padMsg[0] = 0;
   lastTouch = TimGetSeconds();
@@ -296,8 +324,35 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         awake = true; entering = false; swipeY = -1; lastTouch = TimGetSeconds();
         draw();
       } else if (e.data.keyDown.chr == vchrHard7) {   // back to sleep
-        awake = false; entering = false; pad.entered[0] = 0; swipeY = -1;
+        awake = false; entering = false; pad.entered[0] = 0; swipeY = -1; openApp = -1;
+        touchWake = fileExists("/PALM/touchwake");
         draw();
+      } else if (e.data.keyDown.chr >= vchrHard1 && e.data.keyDown.chr <= vchrHard4 && (awake || touchWake) && !entering) {
+        // pen down on a dock button: a swipe up from it opens that app. The pen moves outside the app, so
+        // follow it with EvtGetPen until the button is let go (key up; libpumpkin dia.c releases it on pen up).
+        Int16 n = e.data.keyDown.chr - vchrHard1;
+        Int16 x0, y0, x, y, top = 0x7fff;
+        Coord w, h;
+        Boolean down;
+        UInt32 until = TimGetTicks() + 5 * SysTicksPerSecond();
+        EventType m;
+        EvtGetPen(&x0, &y0, &down);
+        for (;;) {
+          EvtGetEvent(&m, 2);
+          EvtGetPen(&x, &y, &down);
+          if ((x != x0 || y != y0) && y < top) top = y;
+          if ((m.eType == keyUpEvent || m.eType == penUpEvent) && until > TimGetTicks() + 10) until = TimGetTicks() + 10;   // a moment more for the pen up
+          if (TimGetTicks() > until) break;
+        }
+        WinGetDisplayExtent(&w, &h);
+        y = top;
+        if (y <= h - h / 5) {
+          openApp = n;
+          if (!awake) { requestWake(); awake = true; }   // woken by touch: tell libkindle
+          if (!pinIsSet()) { if (openApp < 0) break; launchOpenApp(); continue; }   // Lock stops on the appStopEvent it queues
+          entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
+          drawPad();
+        }
       }
       continue;                                     // every other key is ignored while locked
     }
@@ -309,23 +364,25 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == penDownEvent) {
       if (entering) {
         lastTouch = TimGetSeconds();
-        if (padInput(e.screenX, e.screenY)) { swallowPenUp(); break; }   // right PIN: unlocked
+        if (padInput(e.screenX, e.screenY)) { swallowPenUp(); if (openApp < 0) break; launchOpenApp(); entering = false; continue; }   // right PIN: unlocked
         continue;
       }
-      if (awake) {                                  // a swipe starts in the lower third
+      if (awake || touchWake) {                     // a swipe starts in the lower third
         Coord w, h;
         WinGetDisplayExtent(&w, &h);
         swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
       }
       continue;
     }
-    if ((e.eType == penMoveEvent || e.eType == penUpEvent) && swipeY >= 0 && awake && !entering) {
+    if ((e.eType == penMoveEvent || e.eType == penUpEvent) && swipeY >= 0 && (awake || touchWake) && !entering) {
       Coord w, h;
       WinGetDisplayExtent(&w, &h);
-      if (swipeY - e.screenY >= h / 5) {             // swiped far enough up
+      if (swipeY - e.screenY >= h / 5) {             // swiped far enough up from the handle
+        openApp = -1;
         swipeY = -1;
-        if (!pinIsSet()) { if (e.eType != penUpEvent) swallowPenUp(); break; }
+        if (!awake) { requestWake(); awake = true; }   // woken by touch: tell libkindle
         if (e.eType != penUpEvent) swallowPenUp();
+        if (!pinIsSet()) { if (openApp < 0) break; launchOpenApp(); continue; }   // Lock stops on the appStopEvent it queues
         entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
         drawPad();
         continue;

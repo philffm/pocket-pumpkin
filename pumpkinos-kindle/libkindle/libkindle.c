@@ -419,6 +419,16 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
     int fast = stat("vfs/app_card/PALM/fast", &st) == 0;
     f->dark_check = now_ms() + (fast ? 100 : 300);
+    if (f->locked && stat("vfs/app_card/PALM/wake", &st) == 0) {
+      // touch wake: the lock screen was swiped up while locked. Wake powerd, light back on; no hard key 8,
+      // the Lock app leaves by itself.
+      unlink("vfs/app_card/PALM/wake");
+      f->locked = 0;
+      if (system("(lipc-set-prop com.lab126.powerd wakeUp 1; lipc-set-prop com.lab126.deviced enable_touch 1; "
+                 "[ -s /tmp/pumpkin_light ] && lipc-set-prop com.lab126.powerd flIntensity $(cat /tmp/pumpkin_light)) >/dev/null 2>&1 &") != 0)
+        debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+      debug(DEBUG_INFO, "KINDLE", "woken by touch");
+    }
     if (fast != f->fast) {
       f->fast = fast;
       f->nframes = 0;
@@ -498,7 +508,10 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
                           "[ -s /tmp/pumpkin_light ] && lipc-set-prop com.lab126.powerd flIntensity $(cat /tmp/pumpkin_light)) >/dev/null 2>&1 &") != 0)
         debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
       if (lock && system("(lipc-get-prop com.lab126.powerd flIntensity > /tmp/pumpkin_light; "
-                         "lipc-set-prop com.lab126.powerd flIntensity 0) >/dev/null 2>&1 &") != 0)
+                         "lipc-set-prop com.lab126.powerd flIntensity 0; "
+                         // touch wake (Home menu): powerd switched touch off for its sleep; switch it on again
+                         "if [ -e vfs/app_card/PALM/touchwake ]; then sleep 1; lipc-set-prop com.lab126.deviced enable_touch 1; "
+                         "sleep 2; lipc-set-prop com.lab126.deviced enable_touch 1; fi) >/dev/null 2>&1 &") != 0)
         debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
       f->flash_at = now_ms() + 1200;
       *arg1 = lock ? WINDOW_KEY_F7 : WINDOW_KEY_F8;

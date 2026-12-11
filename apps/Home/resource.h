@@ -22,3 +22,5 @@
 #define encCmd     7
 #define EncOffAlert 1004
 #define EncOnAlert  1005
+#define wakeCmd    8
+#define WakeAlert  1006

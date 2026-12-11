@@ -8,6 +8,7 @@ BEGIN
     MENUITEM "Dark mode on/off" darkCmd "D"
     MENUITEM "PIN lock..." pinCmd "P"
     MENUITEM "Encryption..." encCmd "E"
+    MENUITEM "Wake by swipe..." wakeCmd "W"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -96,4 +97,12 @@ ICONFAMILYEX
 BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
   BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
+
+ALERT ID WakeAlert
+CONFIRMATION
+BEGIN
+  TITLE "Wake by swipe"
+  MESSAGE "Wake by swipe is ^1.\n\nWhen on, the touchscreen stays on while the Kindle is locked: swipe up on the lock screen to wake it, no power button needed. Swipe up from an app button in the dock to open that app. Uses a little more battery, and a swipe in a bag can wake it."
+  BUTTONS "Turn on" "Turn off" "Cancel"
 END

@@ -417,7 +417,7 @@ index 25521e1..c4ebfdd 100644
  
  Char *StrToLower(Char *dst, const Char *src) {
 diff --git a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
-index 7b42c73..b83130e 100644
+index 7b42c73..ffa3f2e 100644
 --- a/src/libpumpkin/SystemMgr.c
 +++ b/src/libpumpkin/SystemMgr.c
 @@ -106,6 +106,59 @@ Err SysLaunchConsole(void) {
@@ -497,15 +497,17 @@ index 7b42c73..b83130e 100644
          debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
          MemSet(&appStop, sizeof(EventType), 0);
          appStop.eType = appStopEvent;
-@@ -144,7 +205,14 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
+@@ -144,7 +205,16 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
      if (pumpkin_get_mode() != 0) {
        debug(DEBUG_INFO, PALMOS_MODULE, "SysUIAppSwitch calling \"%s\" cmd %d", name, cmd);
        flags = sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp;
 +      hardNested++;
        SysAppLaunch(0, dbID, flags, cmd, cmdPBP, &result);
 +      while (hardPending) {   // a hard button was pressed inside that app
-+        LocalID next = hardPending;
++        LocalID next = hardPending, cur = 0;
 +        hardPending = 0;
++        SysCurAppDatabase(NULL, &cur);
++        if (next == cur) break;   // e.g. the lock screen asked for the app that is already underneath
 +        SysAppLaunch(0, next, flags, sysAppLaunchCmdNormalLaunch, NULL, &result);
 +      }
 +      hardNested--;
@@ -615,7 +617,7 @@ index 54f1245..953d322 100644
  
    return old;
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
-index aec0fe6..8af5f3b 100644
+index aec0fe6..fd64801 100644
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -1,3 +1,4 @@
@@ -854,11 +856,30 @@ index aec0fe6..8af5f3b 100644
        dia->xmin = dia->width;
        dia->ymin = dia->height;
        dia->xmax = dia->ymax = 0;
-@@ -439,9 +579,11 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -435,13 +575,30 @@ int dia_finish(dia_t *dia) {
+   return r;
+ }
+ 
++static int hard_down = -1;   // dock button held down (ICON_HARD1..4), -1 none
++
+ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
    uint32_t aux;
    int i, c, glyph, r = -1;
  
 +  x -= dia->xoff;
++
++  if (hard_down >= 0 && (!down || !(y >= (dia->height - dia->button_height) && y < dia->height))) {
++    // the pen left the dock button it went down on (a swipe up from the dock, used by the lock screen):
++    // release the button and let the app have the pen up
++    static const int keys[] = { 0, WINDOW_KEY_F1, WINDOW_KEY_F2, 0, WINDOW_KEY_F3, WINDOW_KEY_F4 };
++    if (!(y >= (dia->height - dia->button_height) && y < dia->height)) {
++      dia_invert_hard_button(dia, hard_down);
++      pumpkin_forward_msg(current_task, MSG_KEYUP, keys[hard_down], 0, 0);
++      pumpkin_reset_key(keys[hard_down]);
++      hard_down = -1;
++      if (!down) return -1;
++    }
++  }
 +
    if (y >= (dia->height - dia->button_height) && y < dia->height && x >= 3 && x < dia->width - 2) {
      // hard button area
@@ -867,7 +888,23 @@ index aec0fe6..8af5f3b 100644
  
      switch (i) {
        case ICON_HARD1:
-@@ -519,6 +661,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -456,6 +613,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+     }
+ 
+     if (down) {
++      if (i == ICON_HARD1 || i == ICON_HARD2 || i == ICON_HARD3 || i == ICON_HARD4) hard_down = i;
+       switch (i) {
+         case ICON_HARD1:
+           pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F1, 0, 0);
+@@ -488,6 +646,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+         dia_invert_key(dia, dia->sel);
+         dia->sel = -1;
+       }
++      hard_down = -1;
+ 
+       switch (i) {
+         case ICON_HARD1:
+@@ -519,6 +678,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
      r = 0;
  
@@ -878,7 +915,7 @@ index aec0fe6..8af5f3b 100644
    } else if (y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
      // taskbar area
      i = x / dia->icon_width;
-@@ -585,7 +731,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -585,7 +748,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
            break;
          case ICON_UP_DOWN:
            if (dia->trigger) {
@@ -887,7 +924,7 @@ index aec0fe6..8af5f3b 100644
            }
            break;
        }
-@@ -723,7 +869,7 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -723,7 +886,7 @@ int dia_set_state(dia_t *dia, int state) {
          raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
          surface_rectangle(dia->surface, 0, 0, dia->width - 1, dia->graffiti_height - dia->taskbar_height - 1, 1, dia->bg);
          dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height);
@@ -896,7 +933,7 @@ index aec0fe6..8af5f3b 100644
        }
        debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
        dia->first = 1;
-@@ -742,7 +888,7 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+@@ -742,7 +905,7 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
    if (dia && width && height) {
@@ -905,16 +942,18 @@ index aec0fe6..8af5f3b 100644
      *height = dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
      r = 0;
    }
-@@ -777,6 +923,8 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+@@ -777,7 +940,9 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
  int dia_stroke(dia_t *dia, int x, int y) {
    int r = 0;
  
+-  if (dia->graffiti_alpha != -1 &&
 +  x -= dia->xoff;
 +
-   if (dia->graffiti_alpha != -1 &&
++  if (dia->state && dia->graffiti_alpha != -1 &&   // kindle-palmos: no Graffiti strokes while the area is hidden
        y >= (dia->height - dia->graffiti_height) &&
        y <  (dia->height - dia->taskbar_height) && x < dia->width) {
-@@ -811,14 +959,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+ 
+@@ -811,14 +976,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    if (rx < 0) rx = -rx;
    if (ry < 0) ry = -ry;
  
@@ -933,7 +972,7 @@ index aec0fe6..8af5f3b 100644
    }
    if (dx+x1 < dia->xmin) dia->xmin = dx+x1;
    else if (dx+x1 > dia->xmax) dia->xmax = dx+x1;
-@@ -833,3 +982,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -833,3 +999,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    dia->graffiti_drawn = 1;
    dia->stroke_dirty = 1;
  }
@@ -1917,7 +1956,7 @@ index 0000000..e0ae514
 +238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..fa5cd71 100644
+index 628a76a..9ca90f1 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
 @@ -1189,6 +1189,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
@@ -1965,7 +2004,14 @@ index 628a76a..fa5cd71 100644
              ev = 0;
            } else {
              *key = arg1;
-@@ -4039,8 +4050,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4034,13 +4045,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+             break;
+           }
+           pumpkin_module.buttonMask &= ~arg1;
++          pumpkin_module.tasks[0].penX = pumpkin_module.lastX;   // kindle-palmos: EvtGetPen sees where the pen left
++          pumpkin_module.tasks[0].penY = pumpkin_module.lastY;
+           *key = pumpkin_module.lastX;
+           *mods = pumpkin_module.lastY;
            *buttons = 0;
            ev = MSG_BUTTON;
            break;
@@ -1975,7 +2021,7 @@ index 628a76a..fa5cd71 100644
            ev = 0;
            x = arg1;
            y = arg2;
-@@ -4058,7 +4068,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4058,7 +4070,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
            pumpkin_module.lastX = x;
            pumpkin_module.lastY = y;
            break;
