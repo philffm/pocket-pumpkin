@@ -1,6 +1,6 @@
 -- PumpkinOS on Kindle (e-ink via FBInk).
--- No Palm silkscreen/DIA: the app screen fills the panel at 3x, and libkindle draws its own
--- button bar at the bottom (HOME, MENU, FIND, KEYS, UP, DOWN).
+-- Default layout "palm": classic Palm screen with Graffiti area (320x544), scaled to the panel height.
+-- KINDLE_LAYOUT=bar: full-panel app screen + Kindle button bar (experimental).
 function cleanup_callback()
   if pumpkin then
     pumpkin.finish()
@@ -16,21 +16,23 @@ if not lib then
   return
 end
 
-scale = 3
-barh  = 120   -- physical pixels for the button bar
-lib.setup(scale, barh)
-
 pit.mount("./vfs/", "/")
 
 pumpkin = pit.loadlib("libos")
 pumpkin.init()
 
-pumpkin.start {
-  density  = 144,
-  width    = lib.screen_width // scale,
-  height   = (lib.screen_height - barh) // scale,
-  depth    = 16,
-  mode     = 1,
-  dia      = false,
-  hdepth   = lib.hdepth
-}
+if pit.getenv("KINDLE_LAYOUT") == "bar" then
+  scale, barh = 3, 120
+  lib.setup(scale, barh)
+  pumpkin.start {
+    density = 144, depth = 16, mode = 1, dia = false, hdepth = lib.hdepth,
+    width   = lib.screen_width // scale,
+    height  = (lib.screen_height - barh) // scale,
+  }
+else
+  lib.setup(0, 0)
+  pumpkin.start {
+    density = 144, depth = 16, mode = 1, dia = true, hdepth = lib.hdepth,
+    width = 320, height = 480,
+  }
+end
