@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21: Today
+- **Today**: the day on one page. The weather now and for three days, the quote of the day, the next events and the open To Dos; tap the events or the To Dos to open Date Book or To Do List. It redraws only when something changed.
+- Weather: a new town is fetched within seconds again (the check no longer relies on file times), and while there is no weather yet (Wi-Fi still off) it tries every 2 minutes instead of every 30. Every fetch is noted in `weather.log`.
+- "rain from …" is left out while it already rains.
+
 ## 0.20: Shelf, apps on demand
 - **Shelf**, a small app store: the package now ships only the core (Home, lock screen, Date Book, Address Book, To Do, Memo Pad, Nextcloud, Preferences, Command, Intro, Shelf). Games and tools are on the shelf, in categories (Games, Tools, Cloud, and Mine for what you installed): tap **Get** and Shelf downloads the app from this repository, checks its SHA-256 and installs it without a restart. Updates show as **Update**; tap a line to open or remove an app.
 - Apps you already have stay installed after the update.

@@ -1,0 +1,30 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Today"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Today"
+  MESSAGE "Your day on one page: the weather for three days, a quote, the next events and the open To Dos. Tap the events or the To Dos to open their app.\n\nThe town is set in Home > Menu > Weather. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

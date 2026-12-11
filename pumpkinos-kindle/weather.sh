@@ -4,6 +4,7 @@
 #   reads  PALM/Weather/place     the town typed in Home > Menu > Weather... (Windows-1252, as Palm writes it)
 #   writes PALM/Weather/location  "<lat> <lon>" found for it (looked up once per place)
 #          PALM/Weather/now       "<code> <temp> <max> <min> <rain hour or -1> <HHMM fetched>"
+#          PALM/Weather/days      three lines "<code> <max> <min>": today, tomorrow, the day after (Today app)
 #                                 code: WMO weather code; temperatures in whole °C; rain hour: the first hour
 #                                 from now on with 50 % rain chance or more, today
 # No place: nothing is fetched and the lock screen shows no weather.
@@ -39,30 +40,40 @@ lookup() {  # place -> lat lon
 }
 
 fetch() {
-  touch "$D/tried"
-  [ -s "$D/place" ] || { rm -f "$D/now" "$D/location"; return; }
-  if [ ! -s "$D/location" ] || [ "$D/place" -nt "$D/location" ]; then lookup || return; fi
+  cp "$D/place" "$D/.place_seen" 2>/dev/null
+  [ -s "$D/place" ] || { rm -f "$D/now" "$D/days" "$D/location"; return; }
+  if [ ! -s "$D/location" ] || [ "$(cat "$D/place")" != "$(cat "$D/.place_looked_up" 2>/dev/null)" ]; then lookup || return; cp "$D/place" "$D/.place_looked_up"; fi
   read lat lon < "$D/location"
   [ "$lat" = "?" ] && return
-  j=$(get "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&hourly=precipitation_probability&forecast_days=1&timezone=auto") || { log "fetch failed"; return; }
+  j=$(get "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=precipitation_probability&forecast_days=3&timezone=auto") || { log "fetch failed"; return; }
   cur=$(echo "$j" | sed -n 's/.*"current":{\([^}]*\)}.*/\1/p')
   t=$(echo "$cur" | sed -n 's/.*"temperature_2m":\(-*[0-9.]*\).*/\1/p')
   code=$(echo "$cur" | sed -n 's/.*"weather_code":\([0-9]*\).*/\1/p')
   hour=$(echo "$cur" | sed -n 's/.*"time":"[^T]*T\([0-9]*\):.*/\1/p')
-  max=$(echo "$j" | num temperature_2m_max); min=$(echo "$j" | num temperature_2m_min)
+  daily=$(echo "$j" | sed -n 's/.*"daily":{\([^}]*\)}.*/\1/p')
+  arr() { echo "$daily" | sed -n "s/.*\"$1\":\[\([^]]*\)\].*/\1/p"; }
+  dcode=$(arr weather_code); dmax=$(arr temperature_2m_max); dmin=$(arr temperature_2m_min)
+  max=$(echo "$dmax" | cut -d, -f1); min=$(echo "$dmin" | cut -d, -f1)
   probs=$(echo "$j" | sed -n 's/.*"precipitation_probability":\[\([^]]*\)\].*/\1/p')
   [ -n "$t" ] && [ -n "$code" ] || { log "unexpected answer"; return; }
-  rain=$(echo "$probs" | awk -F, -v h="${hour:-0}" '{ for (i = h + 1; i <= NF; i++) if ($i + 0 >= 50) { print i - 1; exit } print -1 }')
+  rain=$(echo "$probs" | awk -F, -v h="${hour:-0}" '{ for (i = h + 1; i <= 24 && i <= NF; i++) if ($i + 0 >= 50) { print i - 1; exit } print -1 }')
   r() { awk -v v="$1" 'BEGIN { printf "%d", (v < 0 ? v - 0.5 : v + 0.5) }'; }
   echo "$code $(r "$t") $(r "${max:-$t}") $(r "${min:-$t}") ${rain:--1} $(date +%H%M)" > "$D/now.tmp" && mv "$D/now.tmp" "$D/now"
+  for k in 1 2 3; do
+    c=$(echo "$dcode" | cut -d, -f$k); x=$(echo "$dmax" | cut -d, -f$k); m=$(echo "$dmin" | cut -d, -f$k)
+    [ -n "$c" ] && echo "$c $(r "$x") $(r "$m")"
+  done > "$D/days.tmp" && mv "$D/days.tmp" "$D/days"
+  log "fetched: $(cat "$D/now")"
 }
 
 mkdir -p "$D"
 log "weather started"
 n=0
 while :; do
-  # every 30 minutes, or within 10 seconds after a new place was typed
-  if [ $((n % 180)) = 0 ] || { [ -s "$D/place" ] && [ "$D/place" -nt "$D/tried" ]; }; then fetch; n=0; fi
+  # every 30 minutes (every 2 while there is no weather yet: Wi-Fi may come later), and within 10 seconds
+  # after a new place was typed
+  every=180; [ -s "$D/place" ] && [ ! -s "$D/now" ] && every=12
+  if [ $((n % every)) = 0 ] || { [ -s "$D/place" ] && [ "$(cat "$D/place")" != "$(cat "$D/.place_seen" 2>/dev/null)" ]; }; then fetch; n=0; fi
   n=$((n + 1))
   sleep 10
 done

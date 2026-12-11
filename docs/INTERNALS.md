@@ -52,7 +52,7 @@ PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 and F8 are e
 
 ## Weather and quote
 
-`weather.sh` (started by `run.sh`) reads `PALM/Weather/place`, which Home's Weather dialog writes, looks the place up once with Open-Meteo's geocoding API (`PALM/Weather/location`), and every 30 minutes writes `PALM/Weather/now`: WMO weather code, temperature, today's high and low, the first hour from now with a 50 % rain chance (or -1), and the time it was fetched. The lock screen only reads that file when it redraws for the clock, so the weather costs no extra refresh. Icons are `apps/Lock/wx_icons.h` (`gen_wxicons.py`, 4-bit gray).
+`weather.sh` (started by `run.sh`) reads `PALM/Weather/place`, which Home's Weather dialog writes, looks the place up once with Open-Meteo's geocoding API (`PALM/Weather/location`), and every 30 minutes (every 2 while it has nothing yet) writes `PALM/Weather/days` (three days: code, high, low, for Today) and `PALM/Weather/now`: WMO weather code, temperature, today's high and low, the first hour from now with a 50 % rain chance (or -1), and the time it was fetched. The lock screen only reads that file when it redraws for the clock, so the weather costs no extra refresh. Icons are `apps/wx_icons.h` (`gen_wxicons.py`, 4-bit gray, 40 and 80 px). The drawing code is shared with Today in `apps/wxquote.h`.
 
 The quote changes at midnight: line *day number mod count* of `PALM/quotes.txt` if it exists, else of the built-in list in `lock.c`.
 

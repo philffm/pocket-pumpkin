@@ -78,6 +78,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Encryption** (optional): Home menu ▸ **Encryption...** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **PIN lock**: Home menu ▸ **PIN lock...** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same menu changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
 - **Lock**: press the power button. Press it again to wake, then tap **Unlock** (or swipe up from the bottom); with a PIN set, the keypad comes next. You're back in the app you were using.
+- **Today**: the weather for three days, the quote of the day, your next events and open To Dos on one page.
 - **Set up**: the first start plays the intro and then shows a checklist (name, weather, PIN, encryption, Nextcloud, intro). Home menu ▸ **Set up...** brings it back.
 - **Weather**: Home menu ▸ **Weather...**, type your town. The lock screen then shows today's weather from [Open-Meteo](https://open-meteo.com) (free, no account), fetched every 30 minutes over Wi-Fi. **Off** removes it.
 - **Quote of the day**: from a built-in list, or your own: put `pumpkin/vfs/app_card/PALM/quotes.txt` on the Kindle with one `text|author` a line (Windows-1252).

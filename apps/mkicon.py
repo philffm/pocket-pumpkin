@@ -18,6 +18,11 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.line(L(3, 9, 22, 9), fill=0, width=w)
         d.text((12 * k - 2 * k, 10 * k), '€', fill=0)
         d.ellipse(L(10, 10.5, 15, 15.5), outline=0, width=w)
+    elif kind == 'today':   # a sun over a calendar page
+        d.rounded_rectangle(L(4, 7, 21, 20), radius=2 * k, outline=0, width=w)
+        d.line(L(4, 11, 21, 11), fill=0, width=w)
+        d.ellipse(L(10.5, 13, 14.5, 17), outline=0, width=w)
+        for x in (8, 17): d.line(L(x, 5, x, 8), fill=0, width=w)
     elif kind == 'shelf':   # a shelf with three boxes standing on it
         d.line(L(3, 19, 22, 19), fill=0, width=w)
         d.rectangle(L(5, 10, 9, 18), outline=0, width=w)
