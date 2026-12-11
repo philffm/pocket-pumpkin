@@ -266,8 +266,18 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
         case 32: ((uint32_t *)row)[px0 + px] = 0xff000000u | (g << 16) | (g << 8) | g; break;
       }
     }
+    // the DIA is narrower than the screen: continue its edge colors to the screen edges, so the
+    // Graffiti area and the dock strip span the full width
+    if (t->invert && f->bpp == 8 && n > 0) {
+      if (tx == 0 && px0 > 0) xmemset(row, row[px0], px0);
+      if (tx + w == t->width && px0 + n < f->sw) xmemset(row + px0 + n, row[px0 + n - 1], f->sw - px0 - n);
+    }
   }
   (void)grow;
+  if (t->invert && f->bpp == 8) {
+    if (tx == 0) px0 = 0;
+    if (tx + w == t->width) px1 = f->sw;
+  }
   mark_dirty(f, px0, py0, px1, py1);
   return 0;
 }

@@ -272,8 +272,18 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
         case 32: ((uint32_t *)row)[px0 + px] = 0xff000000u | (g << 16) | (g << 8) | g; break;
       }
     }
+    // the DIA is narrower than the screen: continue its edge colors to the screen edges, so the
+    // Graffiti area and the dock strip span the full width
+    if (t->invert && f->bpp == 8 && n > 0) {
+      if (tx == 0 && px0 > 0) xmemset(row, row[px0], px0);
+      if (tx + w == t->width && px0 + n < f->sw) xmemset(row + px0 + n, row[px0 + n - 1], f->sw - px0 - n);
+    }
   }
   (void)grow;
+  if (t->invert && f->bpp == 8) {
+    if (tx == 0) px0 = 0;
+    if (tx + w == t->width) px1 = f->sw;
+  }
   mark_dirty(f, px0, py0, px1, py1);
   return 0;
 }
@@ -360,11 +370,24 @@ static int open_touch(kfb_t *f) {
   sim_taps = fn ? fopen(fn, "r") : NULL;
   return 5;
 }
+static char sim_text[128];
+static int sim_tpos = -1, sim_kup = 0;
 static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   int d;
   struct timeval tv;
+  char line[160];
+  if (sim_tpos >= 0) {   // typing a scripted string: key down then key up for each character
+    if (sim_now() < sim_next) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
+    *arg1 = (unsigned char)sim_text[sim_tpos]; *arg2 = 0;
+    if (!sim_kup) { sim_kup = 1; debug(DEBUG_INFO, "SIM", "key %d", *arg1); return WINDOW_KEYDOWN; }
+    sim_kup = 0; sim_next = sim_now() + 40;
+    if (!sim_text[++sim_tpos]) sim_tpos = -1;
+    return WINDOW_KEYUP;
+  }
   if (sim_phase == 0) {
-    if (!sim_taps || fscanf(sim_taps, "%d %d %d", &d, &sim_x, &sim_y) != 3) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
+    if (!sim_taps || !fgets(line, sizeof(line), sim_taps)) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
+    if (sscanf(line, "%d T %127s", &d, sim_text) == 2) { sim_next = sim_now() + d; sim_tpos = 0; debug(DEBUG_INFO, "SIM", "typing \"%s\"", sim_text); return 0; }
+    if (sscanf(line, "%d %d %d", &d, &sim_x, &sim_y) != 3) return 0;
     sim_next = sim_now() + d; sim_phase = 1;
   }
   if (sim_now() < sim_next) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
