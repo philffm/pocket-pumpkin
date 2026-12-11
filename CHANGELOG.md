@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.1
+- Encryption: the unlocked data gets a RAM disk of its own (tmpfs, up to half of the free memory). /tmp on the Kindle is too small, so turning encryption on stopped with "Not enough memory". The message now says how much is needed and free.
+
 ## 0.12: Encryption
 - Optional encryption of all Palm data (Home menu ▸ Encryption...): ChaCha20-Poly1305 with a key from your passphrase (PBKDF2-HMAC-SHA256). The passphrase is asked on an on-screen keyboard when Palm OS starts; the data then lives unlocked only in RAM and is saved encrypted every 5 minutes, on sleep and on exit. Change the passphrase or turn it off from the same menu. docs/ENCRYPTION.md.
 - New: `bin/vault`, `bin/vaultui`, `vault.sh`; run.sh starts Palm OS again after encryption changes.

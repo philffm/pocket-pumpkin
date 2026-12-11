@@ -22,7 +22,7 @@ With encryption on, the same menu offers **Change passphrase** and **Turn off**.
   - The vault is written to `vault.enc.tmp` first and then renamed, so a crash never leaves a broken vault.
 - **At start**, `run.sh` runs `vaultui`. It draws the passphrase screen with FBInk and reads the touchscreen.
   - The passphrase goes from `vaultui` through a pipe into `vault`, never into a file.
-  - The data is unpacked into `/tmp/palmvault`, which is RAM, and Palm OS runs from there. Its programs are linked from `pumpkin/`.
+  - The data is unpacked into `/tmp/palmvault`, a RAM disk of its own, and Palm OS runs from there. Its programs are linked from `pumpkin/`.
   - After 3 wrong tries, each try waits longer: 4 s, 8 s and so on, up to 5 minutes.
 - **While it runs**, the derived key stays in RAM (`/tmp/palmvault/key`), so saving needs no passphrase.
   - The vault is written again every 5 minutes when something changed, when the Kindle goes to sleep, and when Palm OS exits.
@@ -31,7 +31,7 @@ With encryption on, the same menu offers **Change passphrase** and **Turn off**.
 
 ## Limits
 
-- **Memory:** The data has to fit in `/tmp` twice, once for the unlocked copy and once while saving. Check with `df -h /tmp; du -sh /mnt/us/pumpkin/vfs`. If it doesn't fit, encryption doesn't turn on and nothing changes.
+- **Memory:** The unlocked data lives in a RAM disk of its own (`/tmp/palmvault`, tmpfs), limited to half of the memory available when Palm OS starts; `/tmp` itself is too small on the Kindle. The data has to fit twice (the copy and the vault while saving). If it doesn't, the screen says how much is needed and how much is free, and nothing changes. Restarting the Kindle frees memory. `pumpkin/vault.log` has the numbers.
 - **Overwriting deleted files:** Turning encryption on overwrites the old files before deleting them. Flash memory can still keep old blocks, so for data that was on the Kindle before, that's best effort.
 - **The PIN isn't the key:** The PIN only guards the screen while Palm OS runs. Security rests on the passphrase.
 - **While Palm OS runs**, anyone with root on the Kindle (SSH) can read the RAM copy. Close Palm OS to lock everything.

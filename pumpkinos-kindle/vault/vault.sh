@@ -27,18 +27,34 @@ vault_rundir() {
   ln -sfn "$P/vfs/app_install" "$RUN/vfs/app_install"
 }
 
-# free space in /tmp (KB) against what the data needs, twice (the copy and a new vault while saving)
+# The unlocked copy lives in a RAM disk of its own (tmpfs at $RAM): /tmp on the Kindle is small and fixed in size.
+# Its limit is half of the memory available now; it only uses what it holds. need: KB of data.
 vault_room() {
   need=$1
-  free=$(df -k /tmp | awk 'NR==2 {print $4}')
-  [ -n "$free" ] && [ "$free" -gt $((need * 2 + 4096)) ]
+  avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+  [ -n "$avail" ] || avail=$(awk '/^(MemFree|Cached):/ {s += $2} END {print s + 0}' /proc/meminfo)
+  cap=$((avail / 2))
+  ROOM_MSG="The data needs $(( (need * 2) / 1024 + 1 )) MB in memory, $((avail / 1024)) MB are free."
+  vlog "room: need ${need} KB x2, available ${avail} KB, RAM disk limit ${cap} KB"
+  [ "$cap" -gt $((need * 2 + 8192)) ] || return 1
+  mkdir -p "$RAM"
+  if ! grep -q " $RAM tmpfs " /proc/mounts; then
+    mount -t tmpfs -o "size=${cap}k,mode=0700" tmpfs "$RAM" 2>>"$P/vault.log" || {
+      # no RAM disk of its own: fall back to /tmp if it is big enough
+      free=$(df -k /tmp | awk 'NR==2 {print $4}')
+      [ -n "$free" ] && [ "$free" -gt $((need * 2 + 4096)) ] || return 1
+    }
+  fi
+  return 0
 }
+
+vault_umount() { grep -q " $RAM tmpfs " /proc/mounts && umount "$RAM" 2>/dev/null; rmdir "$RAM" 2>/dev/null; true; }
 
 vault_unlock() {   # 0: data in $RUN, key in $KEY. 1: cancelled
   tries=0; msg=""; wait=0
   size=$(( $(wc -c < "$VAULT") / 1024 ))
   if ! vault_room "$size"; then
-    "$VUI" msg "Not enough memory" "Unlocking needs about $((size * 2 / 1024 + 4)) MB of free memory in /tmp. Restart the Kindle and try again." -1
+    "$VUI" msg "Not enough memory" "$ROOM_MSG Restart the Kindle and try again." -1
     vlog "unlock: not enough room in /tmp for ${size} KB"; sleep 10; return 1
   fi
   vault_rundir
@@ -78,7 +94,7 @@ vault_saver() {   # every 5 minutes, when something changed
 
 vault_close() {   # on exit: save, then wipe the RAM copy (kept if saving failed)
   encrypted && [ -d "$RUN" ] || return 0
-  if vault_seal || vault_seal; then rm -rf "$RAM"; vlog "closed"
+  if vault_seal || vault_seal; then rm -rf "$RAM"/* "$RAM"/.[!.]* 2>/dev/null; vault_umount; vlog "closed"
   else vlog "closing: could not save; the unlocked copy stays in $RUN until the Kindle restarts"; fi
 }
 
@@ -98,7 +114,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       encrypted && return 0
       size=$(du -sk "$P/vfs/app_storage" "$P/vfs/app_card" 2>/dev/null | awk '{s += $1} END {print s + 0}')
       if ! vault_room "$size"; then
-        "$VUI" msg "Not enough memory" "The Kindle needs about $((size * 2 / 1024 + 4)) MB free in /tmp to keep your data unlocked while Palm OS runs. Nothing was changed." -1
+        "$VUI" msg "Not enough memory" "$ROOM_MSG Nothing was changed. Restarting the Kindle frees memory." -1
         sleep 10; return 0
       fi
       pass=$("$VUI" new) || return 0
@@ -107,11 +123,11 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       printf '%s\n' "$pass" | "$VB" new "$KEY" || { vlog "on: key failed"; return 0; }
       cp -a "$P/vfs/app_storage" "$P/vfs/app_card" "$RUN/vfs/" && { [ ! -f "$CONF_PLAIN" ] || cp "$CONF_PLAIN" "$RUN/vfs/nextcloud.conf"; }
       "$VUI" msg "Encrypting" "Writing the encrypted copy." 50
-      vault_seal || { "$VUI" msg "Encryption failed" "Nothing was changed. See pumpkin/vault.log." -1; rm -f "$VAULT"; rm -rf "$RAM"; sleep 8; return 0; }
+      vault_seal || { "$VUI" msg "Encryption failed" "Nothing was changed. See pumpkin/vault.log." -1; rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount; sleep 8; return 0; }
       # check that the passphrase opens it, before anything is deleted
       if ! printf '%s\n' "$pass" | "$VB" open "$VAULT" "$RAM/check.key" 2>>"$P/vault.log" | tar tf - >/dev/null 2>&1 || [ ! -s "$RAM/check.key" ]; then
         "$VUI" msg "Encryption failed" "The check of the encrypted copy failed. Nothing was changed." -1
-        rm -f "$VAULT"; rm -rf "$RAM"; vlog "on: check failed"; sleep 8; return 0
+        rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount; vlog "on: check failed"; sleep 8; return 0
       fi
       rm -f "$RAM/check.key"; pass=""
       "$VUI" msg "Encrypting" "Removing the unencrypted data from the drive." 80
@@ -135,7 +151,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
         "$VUI" msg "Turning off encryption" "Your data goes back to the drive, unencrypted." 30
         mkdir -p "$P/vfs"
         cp -a "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$P/vfs/" && { [ ! -f "$RUN/vfs/nextcloud.conf" ] || cp "$RUN/vfs/nextcloud.conf" "$CONF_PLAIN"; } || { vlog "off: copy failed"; return 0; }
-        rm -f "$VAULT"; rm -rf "$RAM"
+        rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount
         vlog "off: decrypted"
       fi
       return 0 ;;
