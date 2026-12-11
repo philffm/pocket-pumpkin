@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13: Full height without Graffiti
+- Hiding Graffiti (chevron in the dock) now gives apps the freed space: full-screen forms grow to the new height, buttons and popups at the bottom move down, and tall fields, tables, gadgets and scroll bars stretch. Dialogs stay on the bottom edge. Showing Graffiti again puts everything back. Apps that set their own DIA policy (frmDIAPolicyCustom) are left alone.
+- Graffiti stays hidden when you switch apps or forms (before, every new form opened it again).
+- Fixes underneath: the display bitmap is allocated for the tall screen so it can grow, and a display change is delivered right away instead of waiting for the next tap.
+
 ## 0.12.1
 - Encryption: the unlocked data gets a RAM disk of its own (tmpfs, up to half of the free memory). /tmp on the Kindle is too small, so turning encryption on stopped with "Not enough memory". The message now says how much is needed and free.
 

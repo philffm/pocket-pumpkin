@@ -161,7 +161,7 @@ index 9436cf1..14b6cc1 100644
    if (zone <= 0 || seconds >= zone) {
      seconds -= zone;
 diff --git a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
-index 190229e..9051938 100644
+index 190229e..282636f 100644
 --- a/src/libpumpkin/Event.c
 +++ b/src/libpumpkin/Event.c
 @@ -365,6 +365,8 @@ static int fillKeyEvent(Boolean down, int key, int mods, EventType *event) {
@@ -188,12 +188,25 @@ index 190229e..9051938 100644
      }
  
      if (ev == MSG_MOTION) {
+@@ -456,6 +464,7 @@ int EvtPumpEvents(Int32 timeoutUs) {
+     }
+ 
+     if (ev) break;
++    if (module->numEvents > 0) break;   // queued while pumping (e.g. winDisplayChangedEvent after the DIA closes)
+     if (forever) continue;
+     t = sys_get_clock();
+     dt = t - t0;
 diff --git a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
-index 97df8fc..497410a 100644
+index 97df8fc..771ef7a 100644
 --- a/src/libpumpkin/Form.c
 +++ b/src/libpumpkin/Form.c
-@@ -356,7 +356,8 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
-       if (PINGetInputAreaState() == pinInputAreaClosed) {
+@@ -353,10 +353,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+     }
+ 
+     if (formP->diaPolicy == frmDIAPolicyStayOpen && eventP && eventP->eType == frmOpenEvent) {
+-      if (PINGetInputAreaState() == pinInputAreaClosed) {
++      // kindle-palmos: forms follow the display (FrmFitToDisplay), so a closed area stays closed in mode 1
++      if (pumpkin_get_mode() != 1 && PINGetInputAreaState() == pinInputAreaClosed) {
          PINSetInputAreaState(pinInputAreaOpen);
        }
 -      if (PINGetInputTriggerState() == pinInputTriggerEnabled) {
@@ -202,6 +215,106 @@ index 97df8fc..497410a 100644
          PINSetInputTriggerState(pinInputTriggerDisabled);
        }
      }
+@@ -365,16 +367,91 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+   return r;
+ }
+ 
++// Kindle (mode 1): forms follow the display when the Graffiti area is closed or opened again.
++// Full-screen forms grow or shrink, objects in the bottom band (buttons, popups, the shift
++// indicator) move with the bottom edge, and tall fields, tables, gadgets and scroll bars that
++// reach down to that band stretch. Dialogs sitting on the bottom edge stay there.
++// Apps that set frmDIAPolicyCustom do their own layout and are left alone.
++#define FIT_BAND 22
++
++static void FrmFitToDisplay(FormType *formP) {
++  RectangleType wr, r;
++  Coord dw, dh, delta, bottom;
++  UInt16 i, prev;
++  FormObjectKind type;
++
++  if (pumpkin_get_mode() != 1 || formP == NULL || formP->magic != FORM_MAGIC) return;
++  if (formP->diaPolicy == frmDIAPolicyCustom) return;
++
++  prev = WinSetCoordinateSystem(kCoordinatesStandard);
++  WinGetDisplayExtent(&dw, &dh);
++  WinGetBounds(FrmGetWindowHandle(formP), &wr);
++  bottom = wr.topLeft.y + wr.extent.y;
++
++  if (WinGetFlag(&formP->window, WindowFlagModal)) {
++    delta = 0;
++    if (dh > 160 && bottom >= 154 && bottom <= 160) delta = dh - 160;   // designed for the bottom edge
++    else if (bottom > dh) delta = dh - 2 - bottom;                      // the screen got shorter again
++    if (delta) {
++      wr.topLeft.y += delta;
++      WinSetBounds(FrmGetWindowHandle(formP), &wr);
++      debug(DEBUG_INFO, "Form", "fit dialog %u by %d", formP->formId, delta);
++    }
++  } else if (wr.topLeft.x == 0 && wr.topLeft.y == 0 && wr.extent.y >= 150 && wr.extent.y != dh) {
++    delta = dh - wr.extent.y;
++    wr.extent.y = dh;
++    WinSetBounds(FrmGetWindowHandle(formP), &wr);
++    for (i = 0; i < formP->numObjects; i++) {
++      type = formP->objects[i].objectType;
++      if (type == frmTitleObj || type == frmLineObj || type == frmFrameObj || type == frmRectangleObj) continue;
++      FrmGetObjectBounds(formP, i, &r);
++      if (r.topLeft.y >= bottom - FIT_BAND && r.topLeft.y < bottom + 4) {
++        r.topLeft.y += delta;
++      } else if (r.topLeft.y + r.extent.y >= bottom - FIT_BAND && r.extent.y >= 40 &&
++                 (type == frmFieldObj || type == frmTableObj || type == frmGadgetObj || type == frmScrollBarObj)) {
++        r.extent.y += delta;
++      } else {
++        continue;
++      }
++      if (type == frmFieldObj) {
++        MemMove(&formP->objects[i].object.field->rect, &r, sizeof(RectangleType));
++        FldRecalculateField(formP->objects[i].object.field, false);
++      } else {
++        FrmSetObjectBounds(formP, i, &r);
++      }
++    }
++    debug(DEBUG_INFO, "Form", "fit form %u to height %d (%+d)", formP->formId, dh, delta);
++  }
++
++  WinSetCoordinateSystem(prev);
++}
++
+ Boolean FrmDispatchEvent(EventType *eventP) {
+   FormType *formP = FrmGetActiveForm();
+   Boolean r = false;
+ 
+   if (formP) {
++    if (eventP->eType == winDisplayChangedEvent && pumpkin_get_mode() == 1 && formP->diaPolicy != frmDIAPolicyCustom) {
++      frm_module_t *module = (frm_module_t *)pumpkin_get_local_storage(frm_key);
++      FormList *p;
++      for (p = module->list; p; p = p->next) {
++        if (p->formP != formP && !WinGetFlag(&p->formP->window, WindowFlagModal)) FrmFitToDisplay(p->formP);
++      }
++      FrmFitToDisplay(formP);
++      if (formP->attr.visible && !WinGetFlag(&formP->window, WindowFlagModal)) {
++        WinHandle old = WinSetDrawWindow(FrmGetWindowHandle(formP));
++        WinEraseWindow();
++        WinSetDrawWindow(old);
++      }
++    }
+     r = FrmDispatchEventInternal(formP, eventP);
+     if (!r) {
+       debug(DEBUG_TRACE, "Form", "FrmDispatchEvent calling FrmHandleEvent");
+       r = FrmHandleEvent(formP, eventP);
+     }
++    if (!r && eventP->eType == winDisplayChangedEvent && pumpkin_get_mode() == 1) {
++      FrmUpdateForm(formP->formId, frmRedrawUpdateCode);   // apps without their own handler get a redraw
++    }
+   }
+ 
+   return r;
+@@ -1316,6 +1393,7 @@ void FrmDrawForm(FormType *formP) {
+ 
+   if (formP && formP->magic == FORM_MAGIC) {
+     debug(DEBUG_TRACE, "Form", "FrmDrawForm %d", formP->formId);
++    if (!formP->attr.visible) FrmFitToDisplay(formP);
+     pumpkin_dirty_region_mode(dirtyRegionBegin);
+ 
+     // if this is not done, SimCity draws scrollbars in white
 diff --git a/src/libpumpkin/Makefile b/src/libpumpkin/Makefile
 index 9635ca3..7d7b167 100644
 --- a/src/libpumpkin/Makefile
@@ -480,6 +593,24 @@ index 454f7f3..f38bbc1 100644
  }
  
  // Compare the first <s1Len> bytes of <s1> with the first <s2Len> bytes
+diff --git a/src/libpumpkin/Window.c b/src/libpumpkin/Window.c
+index 54f1245..953d322 100644
+--- a/src/libpumpkin/Window.c
++++ b/src/libpumpkin/Window.c
+@@ -243,7 +243,12 @@ void *WinReinitModule(void *module) {
+     pumpkin_set_local_storage(win_key, module);
+   } else {
+     old = (win_module_t *)pumpkin_get_local_storage(win_key);
+-    WinInitModule(old->density, old->width, old->height, old->maxDepth, old->littleEndian, NULL);
++    WinInitModule(old->density, old->maxWidth, old->maxHeight, old->maxDepth, old->littleEndian, NULL);
++    if (old->width != old->maxWidth || old->height != old->maxHeight) {
++      // keep room for the tall screen (Kindle: Graffiti area closed) but start at the current size
++      UInt32 w = old->width, h = old->height;
++      WinScreenMode(winScreenModeSet, &w, &h, NULL, NULL);
++    }
+   }
+ 
+   return old;
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
 index aec0fe6..8af5f3b 100644
 --- a/src/libpumpkin/dia.c
@@ -1783,7 +1914,7 @@ index 0000000..e0ae514
 +238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..994f6b2 100644
+index 628a76a..fa5cd71 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
 @@ -1189,6 +1189,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
@@ -1794,7 +1925,26 @@ index 628a76a..994f6b2 100644
    }
  
    if (pumpkin_module.mode == 2) {
-@@ -3958,7 +3959,7 @@ static void pumpkin_update_single_app(void) {
+@@ -2210,7 +2211,17 @@ static int pumpkin_local_init(int i, uint32_t taskId, texture_t *texture, uint32
+   pumpkin_module.tasks[i].depth = task->depth;
+ 
+   UicInitModule();
+-  WinInitModule(task->density, width, height, task->depth, littleEndian, NULL);
++  if (pumpkin_module.dia && pumpkin_module.mode == 1 && task->density == pumpkin_module.density && dia_get_state(pumpkin_module.dia)) {
++    // Kindle: the display bitmap is allocated for the tall screen (Graffiti area closed),
++    // so the display can grow later without reallocating it
++    int gw, gh;
++    UInt32 w = width, h = height;
++    dia_get_graffiti_dimension(pumpkin_module.dia, &gw, &gh);
++    WinInitModule(task->density, width, height + gh, task->depth, littleEndian, NULL);
++    WinScreenMode(winScreenModeSet, &w, &h, NULL, NULL);
++  } else {
++    WinInitModule(task->density, width, height, task->depth, littleEndian, NULL);
++  }
+   FntInitModule(task->density);
+   FrmInitModule();
+   InsPtInitModule();
+@@ -3958,7 +3969,7 @@ static void pumpkin_update_single_app(void) {
  
  static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *data, uint32_t *n, uint32_t usec) {
    int ev, arg1, arg2, wait;
@@ -1803,7 +1953,7 @@ index 628a76a..994f6b2 100644
    int tmp;
  
    if ((ev = get_event(&arg1, &arg2, &tmp)) != 0) {
-@@ -3974,7 +3975,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -3974,7 +3985,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
        switch (ev) {
          case WINDOW_KEYDOWN:
            pumpkin_set_key(arg1);
@@ -1812,7 +1962,7 @@ index 628a76a..994f6b2 100644
              ev = 0;
            } else {
              *key = arg1;
-@@ -4039,8 +4040,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4039,8 +4050,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
            *buttons = 0;
            ev = MSG_BUTTON;
            break;
@@ -1822,7 +1972,7 @@ index 628a76a..994f6b2 100644
            ev = 0;
            x = arg1;
            y = arg2;
-@@ -4058,7 +4058,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4058,7 +4068,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
            pumpkin_module.lastX = x;
            pumpkin_module.lastY = y;
            break;
