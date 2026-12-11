@@ -448,6 +448,27 @@ static void pinAtStart(void) {
     SysUIAppSwitch(0, id, sysAppLaunchCmdCustomBase, NULL);   // Lock: ask for the PIN at once
 }
 
+// ---- encryption: run.sh does the work before Palm OS starts; Home writes the request and closes Palm OS
+static void encMenu(void) {
+  UInt16 vol = pinVol(), c;
+  FileRef f;
+  UInt32 put;
+  Boolean on = false;
+  const char *req = NULL;
+  if (vol == 0xffff) return;
+  if (VFSFileOpen(vol, "/PALM/Security/encrypted", vfsModeRead, &f) == errNone) { VFSFileClose(f); on = true; }
+  if (!on) { if (FrmAlert(EncOffAlert) == 0) req = "on"; }
+  else { c = FrmAlert(EncOnAlert); if (c == 0) req = "change"; else if (c == 1) req = "off"; }
+  if (!req) return;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, "/PALM/Security");
+  VFSFileDelete(vol, "/PALM/Security/request");
+  if (VFSFileCreate(vol, "/PALM/Security/request") != errNone || VFSFileOpen(vol, "/PALM/Security/request", vfsModeWrite, &f) != errNone) return;
+  VFSFileWrite(f, StrLen(req), req, &put);
+  VFSFileClose(f);
+  { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); }   // Palm OS closes; run.sh takes over
+}
+
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent:
@@ -478,6 +499,7 @@ static Boolean MainHandler(EventType *e) {
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
       if (e->data.menu.itemID == brightCmd) FrmPopupForm(LightForm);
       if (e->data.menu.itemID == pinCmd) { pinMenu(); draw(); }
+      if (e->data.menu.itemID == encCmd) { encMenu(); draw(); }
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;

@@ -19,3 +19,6 @@
 #define PinCancel  1301
 #define PinAlert   1002
 #define PinInfo    1003
+#define encCmd     7
+#define EncOffAlert 1004
+#define EncOnAlert  1005

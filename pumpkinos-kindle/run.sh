@@ -63,7 +63,7 @@ command -v lipc-wait-event >/dev/null || echo "$(date '+%F %T') lipc-wait-event 
 ( lipc-wait-event -m com.lab126.powerd goingToScreenSaver,outOfScreenSaver 2>>power.log | while read ev rest; do
     echo "$(date '+%F %T') $ev $rest" >> power.log
     case "$ev" in
-      goingToScreenSaver) echo L > "$FIFO" ;;
+      goingToScreenSaver) echo L > "$FIFO"; [ -f vault.enc ] && [ -s /tmp/palmvault/key ] && (. ./vault.sh; vault_seal) ;;
       outOfScreenSaver)   echo U > "$FIFO" ;;
     esac
   done ) &
@@ -81,20 +81,15 @@ battery() {
   fi
   [ -n "$lvl" ] && echo "$lvl ${chg:-0}" > vfs/app_card/PALM/battery.tmp && mv vfs/app_card/PALM/battery.tmp vfs/app_card/PALM/battery
 }
-mkdir -p vfs/app_card/PALM
-# current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
-lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
-( while :; do battery; sleep 60; done ) &
-BTPID=$!
 
-# Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
-./ncsync.sh &
-NCPID=$!
+# Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
+. ./vault.sh
 
 cleanup() {
-  kill $NCPID $PWPID $BTPID 2>/dev/null
+  kill $NCPID $PWPID $BTPID $SVPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
+  vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   killall -CONT cvm awesome 2>/dev/null
   if [ -n "$KO" ] && [ -x "$KODIR/koreader.sh" ]; then
@@ -104,4 +99,29 @@ cleanup() {
   fi
 }
 trap cleanup EXIT INT TERM
-./pumpkin -d 1 -f pumpkin.log -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+
+if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
+
+while :; do
+  # where Palm OS runs: pumpkin/ itself, or the unlocked copy in RAM
+  if encrypted; then cd "$RUN"; export NC_CONF="$RUN/vfs/nextcloud.conf"; else cd "$P"; export NC_CONF="$CONF_PLAIN"; fi
+  mkdir -p vfs/app_card/PALM/Security
+  if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
+  # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
+  lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
+  ( while :; do battery; sleep 60; done ) &
+  BTPID=$!
+  # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
+  ./ncsync.sh &
+  NCPID=$!
+  SVPID=
+  if encrypted; then vault_saver & SVPID=$!; fi
+
+  ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+
+  kill $NCPID $BTPID $SVPID 2>/dev/null
+  pkill -f ncsync.sh 2>/dev/null
+  encrypted && vault_seal
+  # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again
+  vault_request "$(pwd)/vfs" || break
+done

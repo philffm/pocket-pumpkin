@@ -16,7 +16,7 @@
 # They are sent in name order; the answer to a POST is kept as in/r_<name>.json (the new item's id).
 
 cd "$(dirname "$0")"
-CONF=/mnt/us/nextcloud.conf
+CONF=${NC_CONF:-/mnt/us/nextcloud.conf}   # run.sh sets NC_CONF to the RAM copy when the data is encrypted
 DIR=./vfs/app_card/PALM/Nextcloud
 mkdir -p "$DIR/in" "$DIR/out"
 

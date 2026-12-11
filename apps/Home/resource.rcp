@@ -7,6 +7,7 @@ BEGIN
     MENUITEM "Brightness..." brightCmd "B"
     MENUITEM "Dark mode on/off" darkCmd "D"
     MENUITEM "PIN lock..." pinCmd "P"
+    MENUITEM "Encryption..." encCmd "E"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -57,6 +58,22 @@ BEGIN
   TITLE "PIN lock"
   MESSAGE "The PIN lock is on: Palm OS asks for the PIN when it starts and when the Kindle wakes up."
   BUTTONS "Change PIN" "Turn off" "Cancel"
+END
+
+ALERT ID EncOffAlert
+CONFIRMATION
+BEGIN
+  TITLE "Encryption"
+  MESSAGE "Encrypt your Palm data on the Kindle: nobody can read it over USB or SSH. You type a passphrase each time Palm OS starts; waking up still only needs your PIN.\n\nPalm OS closes to set it up and starts again."
+  BUTTONS "Turn on" "Cancel"
+END
+
+ALERT ID EncOnAlert
+CONFIRMATION
+BEGIN
+  TITLE "Encryption"
+  MESSAGE "Your Palm data is encrypted. It is saved every 5 minutes, when the Kindle sleeps and when Palm OS exits.\n\nPalm OS closes for these and starts again."
+  BUTTONS "Change passphrase" "Turn off" "Cancel"
 END
 
 ALERT ID PinInfo

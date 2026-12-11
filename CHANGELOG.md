@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12: Encryption
+- Optional encryption of all Palm data (Home menu ▸ Encryption...): ChaCha20-Poly1305 with a key from your passphrase (PBKDF2-HMAC-SHA256). The passphrase is asked on an on-screen keyboard when Palm OS starts; the data then lives unlocked only in RAM and is saved encrypted every 5 minutes, on sleep and on exit. Change the passphrase or turn it off from the same menu. docs/ENCRYPTION.md.
+- New: `bin/vault`, `bin/vaultui`, `vault.sh`; run.sh starts Palm OS again after encryption changes.
+- ncsync.sh reads its settings from `NC_CONF` (the RAM copy when encrypted).
+- Docs: docs/STORY.md (how we got here); fresh screenshots of Home, the dock, the lock screen and dark mode.
+
 ## 0.11.1
 - No more ghosting after taps: the fast DU waveform is used only for small updates while the pen is down (Graffiti ink, pressed keys), and that area is redrawn once in full quality when the pen lifts. 0.10.1 used DU for everything drawn while touching, so a new screen opened by a tap kept gray traces of the old one.
 - Home: swipe across the icons (left/up for the next page, right/down to go back), or tap the arrows next to the page number; the dock's up/down still works.
