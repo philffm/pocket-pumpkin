@@ -42,3 +42,6 @@ zig/lld-built shared libraries crashed the Kindle's glibc 2.20 loader (ld.so seg
 Build PumpkinOS: native `make ERROR= BASE_MODULES="pilrc prcbuild" EXTRA_MODULES=` for host tools, then
 `make MACHINE=armv7l BITS=32 CC=arm-kindlehf-linux-gnueabihf-gcc AR=...-ar STRIP=...-strip ERROR= WINDOW_MODULE=libfb BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat" EXTRA_MODULES="libfb linux"` (run twice).
 On the Kindle: unpack and run `pumpkin/run.sh`.
+
+## Kindle display module
+`pumpkinos-kindle/libkindle` is a PumpkinOS window provider for the Kindle: draws a 320x480 logical Palm screen scaled 3x through FBInk (8bpp gray, partial e-ink refreshes, full flash every 30), reads multitouch from the auto-detected touch device. Copy it to PumpkinOS `src/libkindle`, build FBInk with `make CROSS_TC=arm-kindlehf-linux-gnueabihf KINDLE=1 MINIMAL=1 sharedlib`, then `make -C libkindle ... FBINK=<path>` and ship `libfbink.so.1` in `bin/`. `run.sh` pauses the Kindle UI (cvm/awesome) while PumpkinOS runs.
