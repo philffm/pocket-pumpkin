@@ -2,6 +2,7 @@
 
 ## 0.23: News
 - **News** (in Shelf, Cloud): headlines and articles from your FreshRSS or Miniflux (any server with the Fever API). Unread, Starred and All; an article opens on paper-like pages, tap the right or left half to turn; opening marks it read, the star keeps it. Set up in `/mnt/us/rss.conf` (docs/NEWS.md).
+- Charging shows when the Kindle is plugged in even if powerd doesn't say so (Kindle UI paused, or the battery full): any external power supply online counts. The battery file is updated every 20 seconds instead of every minute.
 - Weather: a town that Open-Meteo doesn't find is tried again later instead of never, the log shows Open-Meteo's answer, and coordinates work as the place ("49.99, 8.27").
 
 ## 0.22: Home Control

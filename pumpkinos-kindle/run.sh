@@ -73,12 +73,16 @@ PWPID=$!
 battery() {
   lvl=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
   chg=$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)
-  if [ -z "$lvl" ]; then
-    for b in /sys/class/power_supply/*; do
-      [ -r "$b/capacity" ] || continue
-      lvl=$(cat "$b/capacity"); [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && chg=1; break
-    done
-  fi
+  # plugged in also counts when powerd doesn't say so (Kindle UI paused, or full): any external supply online,
+  # a battery reporting Charging, or powerd's status text
+  for b in /sys/class/power_supply/*; do
+    case "$(cat "$b/type" 2>/dev/null)" in
+      Battery) [ -z "$lvl" ] && [ -r "$b/capacity" ] && lvl=$(cat "$b/capacity")
+               [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && chg=1;;
+      *) [ "$(cat "$b/online" 2>/dev/null)" = 1 ] && chg=1;;
+    esac
+  done
+  [ "$chg" = 1 ] || { lipc-get-prop com.lab126.powerd status 2>/dev/null | grep -qi 'charging: *yes' && chg=1; }
   [ -n "$lvl" ] && echo "$lvl ${chg:-0}" > vfs/app_card/PALM/battery.tmp && mv vfs/app_card/PALM/battery.tmp vfs/app_card/PALM/battery
 }
 
@@ -134,7 +138,7 @@ while :; do
     kual_installed && echo "KUAL|kual"
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs
-  ( while :; do battery; sleep 60; done ) &
+  ( while :; do battery; sleep 20; done ) &   # every 20 s: plugging in shows soon
   BTPID=$!
   # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
   ./ncsync.sh &
