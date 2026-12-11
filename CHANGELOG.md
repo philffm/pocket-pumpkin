@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.1: changes reach Nextcloud on their own
+- A new, changed or deleted event or contact goes to Nextcloud as soon as you're back on Home: only that item is sent, without a full sync.
+- Fixed: events and contacts edited on the Kindle were never sent to Nextcloud (only new ones were). PumpkinOS clears a record's dirty flag when it writes it to disk, so the Nextcloud app now compares each record with its hash from the last sync. Applies to notes too.
+- PumpkinOS now counts database changes (`modNum`) as Palm OS does.
+
 ## 0.17: a bigger keyboard, a flatter dock
 - New on-screen keyboard: five rows of large keys over the whole Graffiti area, QWERTZ with a row for ä ö ü ß € @ - ! ? on top, sharp anti-aliased letters. Shift once for one capital, twice for caps lock, a third time to release; 123 switches to digits and symbols, ABC back. Every key's touch area is its whole cell, so there are no dead gaps.
 - The dock is flatter: 76 instead of 94 rows (round buttons 37 instead of 41 px across), so apps get 18 rows more (338 with Graffiti open, 468 closed). Home shows five rows of icons.

@@ -5,6 +5,7 @@
 #include "common.h"
 #include <VFSMgr.h>
 #include "pin.h"
+#include "../ncpush.h"
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -307,6 +308,7 @@ static void draw(void) {
 static void launch(UInt16 i) {
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
+  ncPushIfChanged();   // back home: send a new or changed event or contact to Nextcloud now
 }
 
 static Coord downX = -1, downY = -1;
@@ -621,11 +623,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     loadPrefs();
     pinAtStart();
     FrmGotoForm(MainForm);
+    ncPushIfChanged();   // changes made before the last sync that never went out
     do {
       EvtGetEvent(&e, SysTicksPerSecond() * 20);   // wake up to keep the clock in the title current
       // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
       if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) continue;
-      if (SysHandleEvent(&e)) continue;
+      if (SysHandleEvent(&e)) { ncPushIfChanged(); continue; }   // a hard button may have run an app
+      if (e.eType == nilEvent) ncPushIfChanged();
       if (MenuHandleEvent(NULL, &e, &err)) continue;
       if (AppHandleEvent(&e)) continue;
       FrmDispatchEvent(&e);

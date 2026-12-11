@@ -17,6 +17,7 @@ There are two halves. They talk through files in `/PALM/Nextcloud` on the Palm c
 | File | Written by | Meaning |
 |---|---|---|
 | `request` | app | `sync`, or `login <server>` |
+| `push` | app (started by Home) | send what is in `out/` now, download nothing |
 | `done` | ncsync.sh | the request is finished |
 | `progress` | ncsync.sh | current step, shown in the app |
 | `status` | ncsync.sh | `ok HH:MM: …` or `error …`, shown in the app, Home and the lock screen |
@@ -38,6 +39,14 @@ A sync runs in this order:
 3. The app imports what changed in Nextcloud.
 
 Items are matched by UID. A hash of each item makes re-imports cheap: an item that didn't change is skipped.
+
+A change made on the Kindle is found by comparing each Palm record with its hash from the last sync (`local` in `NextcloudMapDB`). The record's dirty flag can't be used: PumpkinOS clears it as soon as the record is written to disk.
+
+## Sending changes right away
+
+New, changed and deleted events and contacts don't wait for the next sync. When Home is in front again, it looks at the modification numbers of Date Book's and Address Book's databases (`apps/ncpush.h`, two lookups). If either changed, it runs the Nextcloud app in the background with a custom launch code. The app writes only those records to `out/`, then drops `push`, and `ncsync.sh` uploads them without downloading anything. The status line keeps the last full sync; only a failure shows there (`ncsync.log` has `push: N sent`).
+
+Notes and Deck changes still go with the full sync, because a note made on the Kindle only learns its Nextcloud id there. Nothing happens while Nextcloud isn't set up.
 
 ## Setup and credentials
 

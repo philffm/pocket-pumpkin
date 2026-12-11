@@ -1,6 +1,7 @@
 #!/bin/sh
 # ncsync.sh: network side of the Nextcloud app for PumpkinOS on Kindle.
-# Started in the background by run.sh. Waits for the Palm app to drop a "request" file, then:
+# Started in the background by run.sh. A "push" file (dropped by the Nextcloud app when Home finds Date Book or
+# Address Book changed) only does step 1. Waits for the Palm app to drop a "request" file, then:
 #   1. uploads out/*.ics (PUT) and sends out/*.del (DELETE) to Nextcloud CalDAV,
 #   2. downloads every calendar's events from 30 days ago to 180 days ahead, repeating events expanded,
 #      into in/<calendar>.xml,
@@ -150,6 +151,7 @@ do_sync() {
 
   for f in "$DIR"/out/*.api; do
     [ -e "$f" ] || continue
+    [ "$1" = push ] && continue   # notes and Deck go with the full sync
     case $(basename "$f") in note_*) [ "${NC_NOTES:-1}" = 0 ] && continue;; deck_*) [ "${NC_DECK:-1}" = 0 ] && continue;; esac
     done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .api)
@@ -168,6 +170,13 @@ do_sync() {
     esac
     rm -f "$DIR/body.tmp" "$DIR/resp.tmp"
   done
+
+  if [ "$1" = push ]; then   # Home's background push: send only, keep the last full sync's status
+    rm -f "$DIR/progress"
+    t=$(date '+%H:%M')
+    if [ "$fail" -gt 0 ]; then status "error at $t: $fail changes not sent (see ncsync.log)"; else log "push: $up sent"; fi
+    return
+  fi
 
   # 2. which calendars
   progress "finding calendars"
@@ -319,6 +328,11 @@ while :; do
   # every 30 seconds: new sketches or expenses go up on their own, when Nextcloud is set up
   if [ $((n % 15)) = 0 ] && [ -f "$CONF" ] && files_pending; then
     ( . "$CONF"; read_settings; NC_URL=${NC_URL%/}; up=0; fail=0; push_files )
+  fi
+  # Home pushed changed events or contacts: send them, nothing else
+  if [ -f "$DIR/push" ] && [ ! -f "$DIR/request" ]; then
+    rm -f "$DIR/push"
+    [ -f "$CONF" ] && do_sync push
   fi
   if [ -f "$DIR/request" ]; then
     req=$(cat "$DIR/request"); rm -f "$DIR/request"

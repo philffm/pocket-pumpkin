@@ -39,7 +39,7 @@ typedef struct {
   UInt32 hash;         // hash of the item last imported (0 = created on the Kindle, not yet seen back)
   UInt8  readonly;     // never pushed back (instance of a repeating event, or a contact Palm cannot hold whole)
   UInt8  kind;         // KIND_EVENT, KIND_CONTACT or KIND_NOTE
-  UInt8  pad[2];
+  UInt16 local;        // hash of the Palm record as last sent or received (0 = not known yet)
   char   cal[40];      // calendar / address book id (last part of its URL); for notes the note's category
   char   key[KEYLEN];  // UID, or UID|RECURRENCE-ID for event instances; note id, or n<palm uid> before upload
 } MapRec;
@@ -115,7 +115,9 @@ static void firstLine(const char *path, char *out, UInt16 max) {
 }
 
 // ---------------------------------------------------------------- UI
+static Boolean quiet;   // running in the background for Home (ncPushCmd): draw nothing
 static void show(const char *a, const char *b) {
+  if (quiet) return;
   RectangleType r;
   Coord w, h;
   FormType *frm = FrmGetActiveForm();
@@ -757,6 +759,29 @@ static void exportContact(AddrDBRecordType *r, MapRec *m) {
 }
 
 // ---------------------------------------------------------------- push: both kinds
+// Changes made here are found by comparing the record with its hash from the last sync: PumpkinOS uses
+// dmRecAttrDirty for its own writing to disk and clears it at once, so Date Book's edits never show as dirty.
+static UInt16 recHash(DmOpenRef db, UInt16 i) {
+  MemHandle h = DmQueryRecord(db, i);
+  UInt32 v;
+  if (!h) return 1;
+  v = fnv((const char *)MemHandleLock(h), MemHandleSize(h));
+  MemHandleUnlock(h);
+  v = (v ^ (v >> 16)) & 0xffff;
+  return v ? (UInt16)v : 1;
+}
+
+// new here, or changed since the last sync? (a map record from before hashes were kept learns its hash)
+static Boolean changedHere(DmOpenRef db, UInt16 i, UInt16 attr, Int16 mi, MapRec *m) {
+  UInt16 cur;
+  if (mi < 0) return true;
+  if (m->readonly) return false;
+  cur = recHash(db, i);
+  if (attr & dmRecAttrDirty) return true;
+  if (m->local == 0) { m->local = cur; mapPut(mi, m); return false; }
+  return m->local != cur;
+}
+
 static void pushDB(UInt8 kind, DmOpenRef db, const char *defColl) {
   UInt16 i, attr, n;
   UInt32 uid;
@@ -776,7 +801,7 @@ static void pushDB(UInt8 kind, DmOpenRef db, const char *defColl) {
       DmRemoveRecord(db, i);
       continue;
     }
-    if (mi < 0 || ((attr & dmRecAttrDirty) && !m.readonly)) {
+    if (changedHere(db, i, attr, mi, &m)) {
       if (mi < 0) {
         MemSet(&m, sizeof(m), 0);
         m.kind = kind;
@@ -786,10 +811,10 @@ static void pushDB(UInt8 kind, DmOpenRef db, const char *defColl) {
       }
       if (kind == KIND_EVENT) {
         ApptDBRecordType r;
-        if (ApptGetRecord(db, i, &r, &h) == errNone) { exportEvent(&r, &m); MemHandleUnlock(h); mapPut(mi, &m); }
+        if (ApptGetRecord(db, i, &r, &h) == errNone) { exportEvent(&r, &m); MemHandleUnlock(h); m.local = recHash(db, i); mapPut(mi, &m); }
       } else {
         AddrDBRecordType r;
-        if (AddrDBGetRecord(db, i, &r, &h) == errNone) { exportContact(&r, &m); MemHandleUnlock(h); mapPut(mi, &m); }
+        if (AddrDBGetRecord(db, i, &r, &h) == errNone) { exportContact(&r, &m); MemHandleUnlock(h); m.local = recHash(db, i); mapPut(mi, &m); }
       }
     }
     attr &= ~dmRecAttrDirty;
@@ -937,6 +962,7 @@ static void importEvent(const char *cal, char *ev, UInt32 evLen) {
     if (mi < 0) { MemSet(&m, sizeof(m), 0); StrCopy(m.key, key); m.kind = KIND_EVENT; }
     m.palmUID = newUID;
     m.hash = h;
+    m.local = recHash(apptDB, idx);
     m.readonly = rid[0] != 0 || prop(ev, "RRULE", start, sizeof(start), NULL, 0) || lost > 0;
     StrNCopy(m.cal, cal, sizeof(m.cal) - 1);
     mapPut(mi, &m);
@@ -1066,6 +1092,7 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
     if (mi < 0) { MemSet(&m, sizeof(m), 0); StrCopy(m.key, uid); m.kind = KIND_CONTACT; }
     m.palmUID = newUID;
     m.hash = h;
+    m.local = recHash(addrDB, idx);
     // edits are only sent back when Palm holds every phone, e-mail and address of the contact
     // and when it has characters Palm can't show (emoji), which an edit here would drop
     m.readonly = (countProp(vc, "TEL") + countProp(vc, "EMAIL") > 5) || countProp(vc, "ADR") > 1 || lost > 0;
@@ -1404,7 +1431,7 @@ static void pushNotes(void) {
       DmRemoveRecord(memoDB, i);
       continue;
     }
-    if (mi < 0 || ((attr & dmRecAttrDirty) && !m.readonly)) {
+    if (changedHere(memoDB, i, attr, mi, &m)) {
       if (mi < 0) {
         MemSet(&m, sizeof(m), 0);
         m.kind = KIND_NOTE;
@@ -1412,6 +1439,7 @@ static void pushNotes(void) {
         StrPrintF(m.key, "n%lx", uid);
       }
       exportNote(memoDB, i, &m);
+      m.local = recHash(memoDB, i);
       mapPut(mi, &m);
     }
     attr &= ~dmRecAttrDirty;
@@ -1530,6 +1558,7 @@ static void pullNotes(const char *path) {
       DmSetRecordInfo(memoDB, idx, &attr, NULL);
       StrCopy(m.key, key);
       m.hash = h;
+      m.local = recHash(memoDB, idx);
       m.readonly = len > NOTE_MAX || lost > 0 || jtrue(it, "readonly");
       StrNCopy(m.cal, cat ? cat : "", sizeof(m.cal) - 1);
       m.cal[sizeof(m.cal) - 1] = 0;
@@ -1747,6 +1776,25 @@ static void syncNow(void) {
   closeDBs();
   StrPrintF(line, "In: %u events, %u contacts, %u notes, %u cards. Out: %u.", nIn, nCIn, nNIn, nDeck, nOut + nCOut + nNOut);
   show(statusLine, line);
+}
+
+// Background push for Home (../ncpush.h): only what changed in Date Book and Address Book goes out, no download.
+// Notes stay with the full sync (a new note's Nextcloud id only comes back with it).
+static void pushOnly(void) {
+  quiet = true;
+  nOut = nDel = nCOut = 0;
+  if ((vol != 0xffff || findVolume()) && exists(BASE "/account")) {
+    loadStatus();
+    apptDB = openAppt();
+    addrDB = openAddr();
+    if ((apptDB || addrDB) && openMap()) {
+      if (apptDB) pushDB(KIND_EVENT, apptDB, defaultCal);
+      if (addrDB) pushDB(KIND_CONTACT, addrDB, defaultAB);
+    }
+    closeDBs();
+    if (nOut + nDel + nCOut) writeFile(BASE "/push", "push\n", 5);
+  }
+  quiet = false;
 }
 
 // ---------------------------------------------------------------- setup (Nextcloud Login Flow v2)
@@ -1987,6 +2035,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       FrmDispatchEvent(&e);
     } while (e.eType != appStopEvent);
     FrmCloseAllForms();
+  } else if (cmd == sysAppLaunchCmdCustomBase + 1) {   // ncPushCmd, from Home
+    pushOnly();
   }
   return 0;
 }

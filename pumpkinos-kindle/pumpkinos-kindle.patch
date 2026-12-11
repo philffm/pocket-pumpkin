@@ -4334,3 +4334,111 @@ index 628a76a..c7d2b9a 100644
          default:
            ev = 0;
            break;
+diff --git a/src/libpumpkin/storage.c b/src/libpumpkin/storage.c
+index bbbd548..4c71f1e 100644
+--- a/src/libpumpkin/storage.c
++++ b/src/libpumpkin/storage.c
+@@ -1222,6 +1222,7 @@ Err DmReleaseRecord(DmOpenRef dbP, UInt16 index, Boolean dirty) {
+                 vfs_close(f);
+               }
+               h->d.rec.attr &= ~dmRecAttrDirty;
++              db->modNum++;   // kindle-palmos: a record was changed (see ncpush.h)
+             }
+             h->d.rec.attr &= ~dmRecAttrBusy;
+           }
+@@ -1780,6 +1781,7 @@ Err DmCloseDatabase(DmOpenRef dbP) {
+                         vfs_close(f);
+                       }
+                       h->d.rec.attr &= ~dmRecAttrDirty;
++                      db->modNum++;   // kindle-palmos: a changed record reaches the disk (see ncpush.h)
+                     } else {
+                       debug(DEBUG_ERROR, "STOR", "DmCloseDatabase dirty record %d but database is read only", i);
+                     }
+@@ -2156,6 +2158,7 @@ Err DmSetRecordInfo(DmOpenRef dbP, UInt16 index, UInt16 *attrP, UInt32 *uniqueID
+             err = errNone;
+           }
+           db->modDate = TimGetSeconds();
++          db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+         }
+       }
+       mutex_unlock(sto->mutex);
+@@ -2778,6 +2781,7 @@ MemHandle DmNewResourceEx(DmOpenRef dbP, DmResType resType, DmResID resID, UInt3
+             h->useCount = 1;
+             StoAddDatabaseHandle(sto, db, h);
+             db->modDate = TimGetSeconds();
++            db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+ 
+             storage_name(sto, db->name, STO_FILE_ELEMENT, resID, resType, 0x00, 0, buf);
+             if ((f = StoVfsOpen(sto->session, buf, VFS_WRITE | VFS_TRUNC)) != NULL) {
+@@ -2844,6 +2848,7 @@ Err DmAttachResource(DmOpenRef dbP, MemHandle newH, DmResType resType, DmResID r
+           }
+         }
+         db->modDate = TimGetSeconds();
++        db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+       }
+     }
+     mutex_unlock(sto->mutex);
+@@ -2879,6 +2884,7 @@ Err DmRemoveResource(DmOpenRef dbP, UInt16 index) {
+               db->elements[i] = db->elements[i+1];
+             }
+             db->modDate = TimGetSeconds();
++            db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+             err = errNone;
+           } else {
+             debug(DEBUG_ERROR, "STOR", "DmRemoveResource %p %u attempt to remove locked handle", dbP, index);
+@@ -3243,6 +3249,7 @@ MemHandle DmResizeRecord(DmOpenRef dbP, UInt16 index, UInt32 newSize) {
+         h->size = newSize;
+         h->d.rec.attr |= dmRecAttrDirty;
+         db->modDate = TimGetSeconds();
++        db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+         err = errNone;
+       }
+     }
+@@ -3305,6 +3312,7 @@ Err DmMoveRecord(DmOpenRef dbP, UInt16 from, UInt16 to) {
+             db->elements[to] = h;
+           }
+           db->modDate = TimGetSeconds();
++          db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+         }
+       }
+     }
+@@ -3358,6 +3366,7 @@ Err DmDeleteRecord(DmOpenRef dbP, UInt16 index) {
+                     debug(DEBUG_ERROR, "STOR", "DmDeleteRecord database \"%s\" index %d useCount < 0", db->name, index);
+                   }
+                   db->modDate = TimGetSeconds();
++                  db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+                   err = errNone;
+                 }
+               } else {
+@@ -3413,6 +3422,7 @@ Err DmRemoveRecord(DmOpenRef dbP, UInt16 index) {
+               }
+             }
+             db->modDate = TimGetSeconds();
++            db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+             err = errNone;
+           } else {
+             debug(DEBUG_ERROR, "STOR", "DmRemoveRecord %p %u attempt to remove locked handle", dbP, index);
+@@ -3499,6 +3509,7 @@ MemHandle DmNewRecordEx(DmOpenRef dbP, UInt16 *atP, UInt32 size, void *p, UInt32
+             h->buf = StoPtrNew(h, size, 0, 0);
+             h->size = size;
+             db->modDate = TimGetSeconds();
++            db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+ 
+             if (*atP == db->numRecs) {
+               StoAddDatabaseHandle(sto, db, h);
+@@ -3646,6 +3657,7 @@ Err DmAttachRecord(DmOpenRef dbP, UInt16 *atP, MemHandle newH, MemHandle *oldHP)
+             }
+           }
+           db->modDate = TimGetSeconds();
++          db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+           StoWriteIndex(sto, db);
+           err = errNone;
+         }
+@@ -3709,6 +3721,7 @@ Err DmDetachRecord(DmOpenRef dbP, UInt16 index, MemHandle *oldHP) {
+             }
+             db->numRecs--;
+             db->modDate = TimGetSeconds();
++            db->modNum++;   // kindle-palmos: Palm counts every change (Home uses it to spot new events)
+             err = errNone;
+           } else {
+             debug(DEBUG_ERROR, "STOR", "DmDetachRecord %p %u attempt to dettach locked handle", dbP, index);
