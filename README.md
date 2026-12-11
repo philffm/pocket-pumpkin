@@ -12,7 +12,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 
 ## What's in it
 
-- **Home**: a classic Palm launcher with the time and battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status.
+- **Home**: a classic Palm launcher with the time and battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Games**: Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.

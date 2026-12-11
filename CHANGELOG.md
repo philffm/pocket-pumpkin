@@ -2,6 +2,7 @@
 
 ## 0.11.1
 - No more ghosting after taps: the fast DU waveform is used only for small updates while the pen is down (Graffiti ink, pressed keys), and that area is redrawn once in full quality when the pen lifts. 0.10.1 used DU for everything drawn while touching, so a new screen opened by a tap kept gray traces of the old one.
+- Home: swipe across the icons (left/up for the next page, right/down to go back), or tap the arrows next to the page number; the dock's up/down still works.
 - Home's Nextcloud line is short on errors ("sync error 18:02") and never runs into the page number.
 
 ## 0.11: PIN lock

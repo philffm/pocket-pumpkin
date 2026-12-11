@@ -227,14 +227,18 @@ static void draw(void) {
         StrPrintF(line, "Nextcloud: %s", buf);
       }
     }
-    { Coord room = gW - 8 - (pages > 1 ? 30 : 0);   // never into the page number
+    { Coord room = gW - 8 - (pages > 1 ? 60 : 0);   // never into the page number
       FontID old = FntSetFont(stdFont);
       WinDrawTruncChars(line, StrLen(line), 4, footY + 3, room);
       FntSetFont(old); }
   }
-  if (pages > 1) {
+  if (pages > 1) {   // < 1/2 >: tap an arrow, swipe across the icons, or use the dock's up/down
+    Coord nx = gW - 22 - G_TextW("1/2", boldFont) / 2, cy = footY + 8;
     StrPrintF(buf, "%u/%u", s.page + 1, pages);
-    G_Text(buf, gW - 4 - G_TextW(buf, boldFont), footY + 3, boldFont, false);
+    G_Text(buf, nx - G_TextW(buf, boldFont) / 2, footY + 3, boldFont, false);
+    { Coord k; for (k = 0; k < 5; k++) {   // filled triangles
+        WinDrawLine(gW - 52 + k, cy - k, gW - 52 + k, cy + k);
+        WinDrawLine(gW - 4 - k, cy - k, gW - 4 - k, cy + k); } }
   }
   dockY = footY;
 }
@@ -243,10 +247,24 @@ static void launch(UInt16 i) {
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
 }
 
+static Coord downX = -1, downY = -1;
+
+static void turn(Int16 by) {
+  Coord per = rows * 4, pages = (nshown + per - 1) / per;
+  if (pages > 1) { s.page = (s.page + pages + by) % pages; draw(); }
+}
+
 static void tap(Coord x, Coord y) {
-  Coord per = rows * 4, pages = (nshown + per - 1) / per, i;
-  if (y >= dockY) {
-    if (pages > 1) { s.page = (s.page + 1) % pages; draw(); }
+  Coord per = rows * 4, i;
+  // a swipe (left/up: next page, right/down: back) instead of a tap
+  if (downX >= 0) {
+    Coord dx = x - downX, dy = y - downY;
+    downX = -1;
+    if ((dx > 24 || dx < -24) && (dx > dy * 2 || -dx > dy * 2 || dx > -dy * 2 || -dx > -dy * 2)) { turn(dx < 0 ? 1 : -1); return; }
+    if (dy > 24 || dy < -24) { turn(dy < 0 ? 1 : -1); return; }
+  }
+  if (y >= dockY) {   // the footer: the arrows next to the page number, elsewhere next page
+    if (x >= gW - 58 && x < gW - 38) turn(-1); else turn(1);
   } else if (y >= gridY) {
     i = ((y - gridY) / cellH) * 4 + x / cellW;
     if ((y - gridY) / cellH < rows && s.page * per + i < nshown) launch(shown[s.page * per + i]);
@@ -438,6 +456,7 @@ static Boolean MainHandler(EventType *e) {
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
     case penDownEvent:
       if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
+      if (e->screenY > 15) { downX = e->screenX; downY = e->screenY; }
       return e->screenY > 15;
     case popSelectEvent:
       if (e->data.popSelect.listID == CatList) { s.cat = e->data.popSelect.selection; s.page = 0; draw(); }
@@ -451,8 +470,7 @@ static Boolean MainHandler(EventType *e) {
     }
     case keyDownEvent:
       if (e->data.keyDown.chr == vchrPageDown || e->data.keyDown.chr == vchrPageUp) {
-        Coord per = rows * 4, pages = (nshown + per - 1) / per;
-        if (pages > 1) { s.page = (s.page + (e->data.keyDown.chr == vchrPageDown ? 1 : pages - 1)) % pages; draw(); }
+        turn(e->data.keyDown.chr == vchrPageDown ? 1 : -1);
         return true;
       }
       break;
