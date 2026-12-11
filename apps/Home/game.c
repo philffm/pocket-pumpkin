@@ -220,11 +220,17 @@ static void draw(void) {
       if (!StrNCompare(buf, "ok ", 3)) {
         if ((p = StrStr(buf + 3, ": ")) != NULL) *p = 0;   // "ok 12:05: 2 calendars" -> "12:05"
         StrPrintF(line, "Nextcloud synced %s", buf + 3);
+      } else if (!StrNCompare(buf, "error at ", 9)) {   // "error at 18:02: 1 steps failed ..." -> short
+        buf[14] = 0;
+        StrPrintF(line, "Nextcloud: sync error %s", buf + 9);
       } else if (buf[0]) {
         StrPrintF(line, "Nextcloud: %s", buf);
       }
     }
-    G_Text(line, 4, footY + 3, stdFont, false);
+    { Coord room = gW - 8 - (pages > 1 ? 30 : 0);   // never into the page number
+      FontID old = FntSetFont(stdFont);
+      WinDrawTruncChars(line, StrLen(line), 4, footY + 3, room);
+      FntSetFont(old); }
   }
   if (pages > 1) {
     StrPrintF(buf, "%u/%u", s.page + 1, pages);

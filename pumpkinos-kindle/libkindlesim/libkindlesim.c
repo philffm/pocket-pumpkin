@@ -38,6 +38,7 @@ typedef struct {
   int locked;           // lock screen shown
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
   int64_t dark_check;   // next time to look for that file (ms)
+  int du, ux0, uy0, ux1, uy1;   // area drawn in DU since the pen went down: redrawn in full quality after
   int fast;             // vfs/app_card/PALM/fast exists (Intro playing): A2 waveform, no periodic flash
   int nframes;          // refreshes since fps_t, written to PALM/fps_now each second in fast mode
   int64_t fps_t;
@@ -261,7 +262,14 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 static void flush(kfb_t *f) {
   if (!f->dirty) return;
   // dark mode ghosts more on e-ink: flash more often
-  f->cfg.wfm_mode = f->fast ? WFM_A2 : f->down ? WFM_DU : WFM_AUTO;   // A2 for animation, DU while the pen is down (Graffiti ink, taps)
+  // A2 for animation. DU (fast, black and white) only for small updates while the pen is down, such as
+  // Graffiti ink and pressed keys: a whole new screen drawn in DU leaves gray ghosts of the old one.
+  f->cfg.wfm_mode = f->fast ? WFM_A2 :
+    (f->down && (long)(f->dx1 - f->dx0) * (f->dy1 - f->dy0) < (long)f->sw * f->sh / 12) ? WFM_DU : WFM_AUTO;
+  if (f->cfg.wfm_mode == WFM_DU) {
+    if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
+    else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
+  }   // A2 for animation, DU while the pen is down (Graffiti ink, taps)
   f->cfg.is_flashing = !f->fast && (f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0);
   if (f->fast) f->nframes++;
   if (f->first) {
@@ -524,6 +532,13 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   if (f->flash_at && f->dirty) f->flash_at = now_ms() + 600;   // still drawing: flash once it has been quiet
   flush(f);
 
+  if (f->du && !f->down && !f->dirty) {   // pen up: the DU area once more in full quality, against ghosting
+    FBInkConfig cfg = f->cfg;
+    cfg.wfm_mode = WFM_AUTO;
+    cfg.is_flashing = false;
+    fbink_refresh(f->fbfd, f->uy0, f->ux0, f->ux1 - f->ux0, f->uy1 - f->uy0, &cfg);
+    f->du = 0;
+  }
   if (f->flash_at && now_ms() >= f->flash_at) {
     // the lock screen (or the app after waking) is drawn: one full flash, so e-ink shows it without ghosting
     FBInkConfig cfg = f->cfg;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+- No more ghosting after taps: the fast DU waveform is used only for small updates while the pen is down (Graffiti ink, pressed keys), and that area is redrawn once in full quality when the pen lifts. 0.10.1 used DU for everything drawn while touching, so a new screen opened by a tap kept gray traces of the old one.
+- Home's Nextcloud line is short on errors ("sync error 18:02") and never runs into the page number.
+
 ## 0.11: PIN lock
 - PIN lock: set a PIN in Home (menu ▸ PIN lock...). Palm OS asks for it at start and after every wake-up, with a keypad on the lock screen; 5 wrong tries wait 30 seconds. Stored as salt and SHA-256 (20,000 rounds) in `PALM/Security/pin`.
 - Intro plays at 3 frames a second by default (the 2022 Kindle's display doesn't do more); 5, 10 and 15 are a tap away.
