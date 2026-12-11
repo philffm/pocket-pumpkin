@@ -1,0 +1,33 @@
+--- ../../PumpkinOS/src/lib.mak	2026-12-10 13:01:36.000000000 +0000
++++ lib.mak	2026-12-11 10:33:03.134000681 +0000
+@@ -17,7 +17,7 @@
+ 
+ $(LIB)$(SOEXT): $(EXTDEPS) $(OBJS)
+ 	@echo Linking $(PROGRAM)$(SOEXT)
+-	@$(CC) -shared -o $(LIB)$(SOEXT) $(OBJS) -L$(BIN) -lpit $(LIBS)
++	@$(CC) -shared -o $(LIB)$(SOEXT) $(OBJS) -Wl,-soname,$(PROGRAM)$(SOEXT) -L$(BIN) -lpit $(LIBS)
+ 	@$(STRIP) $(LIB)$(SOEXT)
+ 
+ $(LIB).a: $(OBJS)
+--- ../../PumpkinOS/src/libpit/Makefile	2026-12-10 13:01:36.000000000 +0000
++++ libpit/Makefile	2026-12-11 10:33:03.132000681 +0000
+@@ -32,7 +32,7 @@
+ ifeq ($(OSNAME),Android)
+ 	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) $(OSLDEFS) -Wl,-soname,libpit$(SOEXT) -lm
+ else
+-	@$(CC) -shared -o $(PROGRAM) $(OBJS) -lpthread $(EXTLIBS) -lm
++	@$(CC) -shared -o $(PROGRAM) $(OBJS) -lpthread $(EXTLIBS) -Wl,-soname,libpit$(SOEXT) -lm
+ 	@$(STRIP) $(PROGRAM)
+ endif
+ 
+--- ../../PumpkinOS/src/libpumpkin/Makefile	2026-12-10 13:01:36.000000000 +0000
++++ libpumpkin/Makefile	2026-12-11 10:33:03.133000681 +0000
+@@ -84,7 +84,7 @@
+ OBJS=$(SOURCE:%.c=%.o)
+ $(PROGRAM): $(OBJS)
+ 	@echo Linking libpumpkin$(SOEXT)
+-	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) -L$(BIN) -lpit -lm
++	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) -L$(BIN) -lpit -Wl,-soname,libpumpkin$(SOEXT) -lm
+ 	@$(STRIP) $(PROGRAM)
+ 
+ emulation/systrap.o: emulation/systrap.c emulation/sc_case.c

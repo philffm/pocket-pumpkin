@@ -34,3 +34,4 @@ PumpkinOS already ships Palm SDK sample apps (MemoPad, AddressBook, MineHunt...)
 
 ## Toolchain note
 zig 0.17 links its own std runtime (TLS, 0x74 relocs) into shared libs and the Kindle's glibc 2.20 loader rejects it (`unexpected reloc type 0x74`). Use `pip install ziglang==0.13.0` (venv `~/zig13`). Wrappers are just `zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a53` and `zig ar`.
+`pumpkin-soname.patch` (apply to PumpkinOS `src/`) gives each library an explicit soname so DT_NEEDED is `libpit.so`, not `../../bin/libpit.so`.
