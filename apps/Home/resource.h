@@ -27,3 +27,7 @@
 #define KindleAlert 1007
 #define weatherCmd 9
 #define WeatherAlert 1008
+#define setupCmd 10
+#define SetupForm 1400
+#define SetupDone 1401
+#define NameAlert 1009

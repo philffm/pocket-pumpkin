@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19: set up on the first start
+- The first start plays the intro, then shows **Set up**: one checklist, in any order, all optional: your name (shown on the lock screen as "Phil's Palm"), the weather town, PIN lock, encryption (marked experimental), Nextcloud, the intro again. Home ▸ Menu ▸ **Set up...** brings it back.
+- Encryption's dialog says it is experimental and suggests a copy of the data first.
+- Fixed: after an app opened from Home closed, Home could keep the screen size from before Graffiti opened or closed.
+
 ## 0.18: weather and a quote on the lock screen
 - Lock screen: today's weather under the clock (icon, temperature, high and low, when rain starts) and a quote of the day above the footer. Set the place in Home ▸ Menu ▸ Weather...; the data comes from Open-Meteo (free, no account) every 30 minutes.
 - The lock screen uses the whole screen: no dock. Unlock with the **Unlock** button (or a swipe up from the bottom).

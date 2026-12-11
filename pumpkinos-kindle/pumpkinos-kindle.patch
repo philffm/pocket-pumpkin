@@ -947,7 +947,7 @@ index 25521e1..c4ebfdd 100644
  
  Char *StrToLower(Char *dst, const Char *src) {
 diff --git a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
-index 7b42c73..ffa3f2e 100644
+index 7b42c73..0fb9b68 100644
 --- a/src/libpumpkin/SystemMgr.c
 +++ b/src/libpumpkin/SystemMgr.c
 @@ -106,6 +106,59 @@ Err SysLaunchConsole(void) {
@@ -1027,7 +1027,7 @@ index 7b42c73..ffa3f2e 100644
          debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
          MemSet(&appStop, sizeof(EventType), 0);
          appStop.eType = appStopEvent;
-@@ -144,7 +205,16 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
+@@ -144,7 +205,17 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
      if (pumpkin_get_mode() != 0) {
        debug(DEBUG_INFO, PALMOS_MODULE, "SysUIAppSwitch calling \"%s\" cmd %d", name, cmd);
        flags = sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp;
@@ -1041,6 +1041,7 @@ index 7b42c73..ffa3f2e 100644
 +        SysAppLaunch(0, next, flags, sysAppLaunchCmdNormalLaunch, NULL, &result);
 +      }
 +      hardNested--;
++      pumpkin_resync_display();   // kindle-palmos: Graffiti may have opened or closed meanwhile
        return errNone;
      }
  
@@ -4177,7 +4178,7 @@ index 0000000..fa2169e
 +  { 0xFFFF, NULL }
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..51e9e7b 100644
+index 628a76a..6e921b0 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
 @@ -1048,6 +1048,140 @@ void pumpkin_set_abgr(int abgr) {
@@ -4416,7 +4417,46 @@ index 628a76a..51e9e7b 100644
  
        if (pumpkin_module.mode == 0) {
          data->x = (pumpkin_module.width - data->width) / 2;
-@@ -3958,7 +4123,7 @@ static void pumpkin_update_single_app(void) {
+@@ -3092,6 +3257,38 @@ static int pumpkin_changed_display(pumpkin_task_t *task, task_screen_t *screen,
+   return r;
+ }
+ 
++// kindle-palmos: after a nested app (Lock, an app opened from Home) returns, the caller's window module
++// still has the display size from before; when Graffiti opened or closed meanwhile, catch up and tell the app.
++void pumpkin_resync_display(void) {
++  pumpkin_task_t *task = (pumpkin_task_t *)thread_get(task_key);
++  task_screen_t *screen;
++  int i = pumpkin_module.current_task, width, height;
++  Coord w, h;
++  UInt16 prev;
++  EventType event;
++  if (!pumpkin_module.dia || pumpkin_module.mode != 1 || !task || i < 0) return;
++  if (dia_get_main_dimension(pumpkin_module.dia, &width, &height) != 0) return;
++  prev = WinSetCoordinateSystem(kCoordinatesDouble);
++  WinGetDisplayExtent(&w, &h);
++  if (w != width || h != height) {
++    debug(DEBUG_INFO, PUMPKINOS, "resync display %dx%d to %dx%d", w, h, width, height);
++    if (width != pumpkin_module.tasks[i].width || height != pumpkin_module.tasks[i].height) {
++      if ((screen = ptr_lock(pumpkin_module.tasks[i].screen_ptr, TAG_SCREEN))) {
++        pumpkin_changed_display(&pumpkin_module.tasks[i], screen, width, height);
++        ptr_unlock(pumpkin_module.tasks[i].screen_ptr, TAG_SCREEN);
++      }
++    }
++    task->width = width;
++    task->height = height;
++    WinSetDisplayExtent(width, height);
++    MemSet(&event, sizeof(EventType), 0);
++    event.eType = winDisplayChangedEvent;
++    RctSetRectangle(&event.data.winDisplayChanged.newBounds, 0, 0, width, height);
++    EvtAddEventToQueue(&event);
++  }
++  WinSetCoordinateSystem(prev);
++}
++
+ static int draw_task(int i, int *x, int *y, int *w, int *h) {
+   task_screen_t *screen;
+   pumpkin_task_t *task;
+@@ -3958,7 +4155,7 @@ static void pumpkin_update_single_app(void) {
  
  static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *data, uint32_t *n, uint32_t usec) {
    int ev, arg1, arg2, wait;
@@ -4425,7 +4465,7 @@ index 628a76a..51e9e7b 100644
    int tmp;
  
    if ((ev = get_event(&arg1, &arg2, &tmp)) != 0) {
-@@ -3974,7 +4139,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -3974,7 +4171,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
        switch (ev) {
          case WINDOW_KEYDOWN:
            pumpkin_set_key(arg1);
@@ -4434,7 +4474,7 @@ index 628a76a..51e9e7b 100644
              ev = 0;
            } else {
              *key = arg1;
-@@ -4034,13 +4199,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4034,13 +4231,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
              break;
            }
            pumpkin_module.buttonMask &= ~arg1;
@@ -4451,7 +4491,7 @@ index 628a76a..51e9e7b 100644
            ev = 0;
            x = arg1;
            y = arg2;
-@@ -4058,7 +4224,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4058,7 +4256,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
            pumpkin_module.lastX = x;
            pumpkin_module.lastY = y;
            break;
@@ -4461,14 +4501,15 @@ index 628a76a..51e9e7b 100644
            ev = 0;
            break;
 diff --git a/src/libpumpkin/pumpkin.h b/src/libpumpkin/pumpkin.h
-index 0f2bcaf..9e93c48 100644
+index 0f2bcaf..a1c70ad 100644
 --- a/src/libpumpkin/pumpkin.h
 +++ b/src/libpumpkin/pumpkin.h
-@@ -281,6 +281,8 @@ int pumpkin_dia_enabled(void);
+@@ -281,6 +281,9 @@ int pumpkin_dia_enabled(void);
  int pumpkin_dia_set_trigger(int trigger);
  int pumpkin_dia_get_trigger(void);
  int pumpkin_dia_set_state(int state);
 +int pumpkin_dia_set_hidden(int hidden);
++void pumpkin_resync_display(void);
 +int pumpkin_dia_get_hidden(void);
  int pumpkin_dia_get_state(void);
  int pumpkin_dia_set_graffiti_state(int state);

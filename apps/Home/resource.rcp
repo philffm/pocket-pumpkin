@@ -10,6 +10,7 @@ BEGIN
     MENUITEM "Encryption..." encCmd "E"
     MENUITEM "Wake by swipe..." wakeCmd "W"
     MENUITEM "Weather..." weatherCmd "T"
+    MENUITEM "Set up..." setupCmd "U"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -66,7 +67,7 @@ ALERT ID EncOffAlert
 CONFIRMATION
 BEGIN
   TITLE "Encryption"
-  MESSAGE "Encrypt your Palm data on the Kindle: nobody can read it over USB or SSH. You type a passphrase each time Palm OS starts; waking up still only needs your PIN.\n\nPalm OS closes to set it up and starts again."
+  MESSAGE "Experimental: keep a copy of your data first (a Nextcloud sync is one).\n\nEncrypt your Palm data on the Kindle: nobody can read it over USB or SSH. You type a passphrase each time Palm OS starts; waking up still only needs your PIN.\n\nPalm OS closes to set it up and starts again."
   BUTTONS "Turn on" "Cancel"
 END
 
@@ -122,4 +123,20 @@ BEGIN
   TITLE "Weather"
   MESSAGE "Today's weather on the lock screen, from Open-Meteo over Wi-Fi (free, no account).\n\nPlace: ^1\nType a town to change it:"
   BUTTONS "Save" "Off" "Cancel"
+END
+
+FORM ID SetupForm AT (0 0 160 160)
+NOFRAME
+USABLE
+BEGIN
+  TITLE "Set up"
+  BUTTON "Done" ID SetupDone AT (122 147 36 12)
+END
+
+ALERT ID NameAlert
+CONFIRMATION
+BEGIN
+  TITLE "Your name"
+  MESSAGE "The owner of this Palm, shown on the lock screen.\n\nNow: ^1\nType a name:"
+  BUTTONS "Save" "Cancel"
 END

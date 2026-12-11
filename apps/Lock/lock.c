@@ -479,6 +479,12 @@ static void draw(void) {
       }
     }
   }
+  { char owner[24], line[120];   // Home > Set up > Your name
+    if (readFile("/PALM/owner", owner, sizeof(owner))) {
+      Char *nl = StrChr(owner, '\n');
+      if (nl) *nl = 0;
+      if (owner[0]) { StrPrintF(line, "%s's Palm", owner); if (s[0]) { StrCat(line, "  \xB7  "); StrNCat(line, s, sizeof(line) - 1); } StrNCopy(s, line, sizeof(s) - 1); s[sizeof(s) - 1] = 0; }
+    } }
   FntSetFont(stdFont);
   if (s[0]) center(s, stdFont, w, footY);
   if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)

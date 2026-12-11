@@ -533,6 +533,182 @@ static void encMenu(void) {
   { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); }   // Palm OS closes; run.sh takes over
 }
 
+// ---- small text files on the card (the shell side and the lock screen read them)
+static Boolean readLine(const char *path, char *buf, UInt16 max) {
+  UInt16 vol = pinVol();
+  UInt32 got = 0;
+  FileRef f;
+  buf[0] = 0;
+  if (vol == 0xffff || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileRead(f, max - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  { Char *nl = StrChr(buf, '\n'); if (nl) *nl = 0; }
+  return buf[0] != 0;
+}
+
+static void writeLine(const char *dir, const char *path, const char *text) {
+  UInt16 vol = pinVol();
+  FileRef f;
+  if (vol == 0xffff) return;
+  VFSDirCreate(vol, "/PALM");
+  if (dir) VFSDirCreate(vol, dir);
+  VFSFileDelete(vol, path);
+  if (VFSFileCreate(vol, path) == errNone && VFSFileOpen(vol, path, vfsModeWrite, &f) == errNone) {
+    VFSFileWrite(f, StrLen(text), text, NULL);
+    VFSFileWrite(f, 1, "\n", NULL);
+    VFSFileClose(f);
+  }
+}
+
+// weather.sh (started by run.sh) reads the place, looks it up once and fetches the weather every 30 min
+static void weatherDialog(void) {
+  char place[48], typed[48];
+  UInt16 vol = pinVol(), b;
+  typed[0] = 0;
+  if (vol == 0xffff) return;
+  if (!readLine("/PALM/Weather/place", place, sizeof(place))) StrCopy(place, "none (off)");
+  b = FrmCustomResponseAlert(WeatherAlert, place, "", "", typed, sizeof(typed) - 1, NULL);
+  if (b == 0 && typed[0]) writeLine("/PALM/Weather", "/PALM/Weather/place", typed);
+  if (b == 1) { VFSFileDelete(vol, "/PALM/Weather/place"); VFSFileDelete(vol, "/PALM/Weather/now"); }
+}
+
+// ---- Set up: one checklist, any order (shown once after the intro at the first start; Home menu > Set up)
+#define NSETUP 6
+static Coord setupTop;
+
+static void launchCreator(UInt32 creator) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id = 0;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, creator, true, &card, &id) == errNone && id)
+    SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL);   // runs nested, comes back here
+}
+
+static Boolean setupRow(UInt16 i, char *name, char *sub, char *state) {   // true: done
+  char buf[64];
+  UInt16 vol = pinVol();
+  FileRef f;
+  Boolean done = false;
+  switch (i) {
+    case 0: StrCopy(name, "Your name"); StrCopy(sub, "The owner, on the lock screen");
+            if ((done = readLine("/PALM/owner", buf, 20))) StrCopy(state, buf); else StrCopy(state, "Set up"); break;
+    case 1: StrCopy(name, "Weather"); StrCopy(sub, "Today's weather on the lock screen");
+            if ((done = readLine("/PALM/Weather/place", buf, 20))) StrCopy(state, buf); else StrCopy(state, "Set up"); break;
+    case 2: StrCopy(name, "PIN lock"); StrCopy(sub, "Asked when the Kindle wakes");
+            done = pinIsSet(); StrCopy(state, done ? "On" : "Set up"); break;
+    case 3: StrCopy(name, "Encryption"); StrCopy(sub, "Experimental \xB7 passphrase at start");
+            done = vol != 0xffff && VFSFileOpen(vol, "/PALM/Security/encrypted", vfsModeRead, &f) == errNone;
+            if (done) VFSFileClose(f);
+            StrCopy(state, done ? "On" : "Set up"); break;
+    case 4: StrCopy(name, "Nextcloud"); StrCopy(sub, "Calendar, contacts, notes, Deck, files");
+            done = readLine("/PALM/Nextcloud/account", buf, 40); StrCopy(state, done ? "On" : "Set up"); break;
+    default: StrCopy(name, "Intro"); StrCopy(sub, "One minute: how it all works");
+            done = readLine("/PALM/intro_seen", buf, 8); StrCopy(state, "Watch"); break;
+  }
+  return done;
+}
+
+static Coord setupRowH(void) { return 27; }   // standard coordinates
+
+static void setupDraw(FormType *frm) {
+  RectangleType r;
+  char name[40], sub[48], state[24], top[40];
+  UInt16 i, done = 0;
+  Coord y, x, w;
+  G_FitForm();
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, SetupDone), gW - 38, gH - 14);
+  RctSetRectangle(&r, 0, 0, gW, gH);
+  WinEraseRectangle(&r, 0);
+  FrmDrawForm(frm);
+  for (i = 0; i < NSETUP; i++) if (setupRow(i, name, sub, state)) done++;
+  StrPrintF(top, "%u of %u done", done, NSETUP);
+  FntSetFont(stdFont);
+  WinDrawChars(top, StrLen(top), gW - FntCharsWidth(top, StrLen(top)) - 3, 1);
+  y = 17;
+  { const char *t1 = "Tap a line to set it up. Everything is", *t2 = "optional; Home menu > Set up brings this back.";
+    WinDrawChars(t1, StrLen(t1), 4, y); WinDrawChars(t2, StrLen(t2), 4, y + 11); }
+  y += 26;
+  setupTop = y;
+  for (i = 0; i < NSETUP; i++) {
+    Boolean ok = setupRow(i, name, sub, state);
+    RectangleType c;
+    FntSetFont(boldFont);
+    WinDrawChars(name, StrLen(name), 6, y + 2);
+    FntSetFont(stdFont);
+    WinDrawTruncChars(sub, StrLen(sub), 6, y + 13, gW - 82);
+    w = FntCharsWidth(state, StrLen(state)) + 12;
+    if (w > 62) w = 62;
+    x = gW - w - 4;
+    RctSetRectangle(&c, x, y + 7, w, 12);
+    if (ok && i != 5) {   // done: black chip, white text
+      WinDrawRectangle(&c, 5);
+      WinDrawInvertedChars(state, StrLen(state), x + 6, y + 8);
+    } else {
+      WinDrawRectangleFrame(roundFrame, &c);
+      WinDrawTruncChars(state, StrLen(state), x + 6, y + 8, w - 10);
+    }
+    { Coord k; for (k = 4; k < gW - 4; k += 3) WinDrawPixel(k, y + setupRowH() - 1); }
+    y += setupRowH();
+  }
+}
+
+static void setupAction(UInt16 i) {
+  char buf[48], cur[24];
+  switch (i) {
+    case 0:
+      buf[0] = 0;
+      if (!readLine("/PALM/owner", cur, sizeof(cur))) StrCopy(cur, "not set");
+      if (FrmCustomResponseAlert(NameAlert, cur, "", "", buf, 20, NULL) == 0 && buf[0]) writeLine(NULL, "/PALM/owner", buf);
+      break;
+    case 1: weatherDialog(); break;
+    case 2: pinMenu(); break;
+    case 3: encMenu(); break;
+    case 4: launchCreator('NCsy'); break;
+    case 5: writeLine(NULL, "/PALM/intro_seen", "1"); launchCreator('Kint'); break;
+  }
+}
+
+static void setupScreen(void) {
+  FormType *prev = FrmGetActiveForm(), *frm = FrmInitForm(SetupForm);
+  EventType e;
+  Boolean done = false;
+  FrmSetActiveForm(frm);
+  PINSetInputAreaState(pinInputAreaClosed);   // a list to tap, nothing to type yet
+  setupDraw(frm);
+  while (!done) {
+    Coord dw, dh;
+    EvtGetEvent(&e, SysTicksPerSecond());
+    if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); break; }   // encryption closes Palm OS
+    WinGetDisplayExtent(&dw, &dh);
+    if (dw != gW || dh != gH) { setupDraw(frm); continue; }   // Graffiti opened or closed
+    if (e.eType == penUpEvent && e.screenY >= setupTop && e.screenY < setupTop + NSETUP * setupRowH() && e.screenY < gH - 15) {
+      setupAction((UInt16)((e.screenY - setupTop) / setupRowH()));
+      if (EvtEventAvail()) { EventType n; EvtGetEvent(&n, 0); if (n.eType == appStopEvent) { EvtAddEventToQueue(&n); break; } EvtAddEventToQueue(&n); }
+      FrmSetActiveForm(frm);
+      setupDraw(frm);
+      continue;
+    }
+    if (e.eType == ctlSelectEvent && e.data.ctlSelect.controlID == SetupDone) { done = true; continue; }
+    if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { setupDraw(frm); continue; }
+    if (SysHandleEvent(&e)) continue;
+    FrmHandleEvent(frm, &e);
+  }
+  FrmEraseForm(frm);
+  FrmDeleteForm(frm);
+  if (prev) FrmSetActiveForm(prev);
+}
+
+// the very first start: the intro, then the checklist (once; /PALM/setup_done remembers)
+static void firstStart(void) {
+  char buf[8];
+  if (readLine("/PALM/setup_done", buf, sizeof(buf))) return;
+  writeLine(NULL, "/PALM/setup_done", "1");
+  writeLine(NULL, "/PALM/intro_seen", "1");
+  launchCreator('Kint');
+  setupScreen();
+}
+
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent:
@@ -578,35 +754,8 @@ static Boolean MainHandler(EventType *e) {
         }
         draw();
       }
-      if (e->data.menu.itemID == weatherCmd) {
-        // weather.sh (started by run.sh) reads the place, looks it up once and fetches the weather every 30 min
-        UInt16 vol, b;
-        UInt32 it = vfsIteratorStart, got = 0;
-        FileRef f;
-        char place[48], typed[48];
-        place[0] = typed[0] = 0;
-        if (VFSVolumeEnumerate(&vol, &it) == errNone) {
-          if (VFSFileOpen(vol, "/PALM/Weather/place", vfsModeRead, &f) == errNone) {
-            VFSFileRead(f, sizeof(place) - 1, place, &got);
-            VFSFileClose(f);
-            place[got] = 0;
-            { Char *nl = StrChr(place, '\n'); if (nl) *nl = 0; }
-          }
-          b = FrmCustomResponseAlert(WeatherAlert, place[0] ? place : "none (off)", "", "", typed, sizeof(typed) - 1, NULL);
-          if (b == 0 && typed[0]) {
-            VFSDirCreate(vol, "/PALM");
-            VFSDirCreate(vol, "/PALM/Weather");
-            VFSFileDelete(vol, "/PALM/Weather/place");
-            if (VFSFileCreate(vol, "/PALM/Weather/place") == errNone && VFSFileOpen(vol, "/PALM/Weather/place", vfsModeWrite, &f) == errNone) {
-              StrCat(typed, "\n");
-              VFSFileWrite(f, StrLen(typed), typed, NULL);
-              VFSFileClose(f);
-            }
-          }
-          if (b == 1) { VFSFileDelete(vol, "/PALM/Weather/place"); VFSFileDelete(vol, "/PALM/Weather/now"); }
-        }
-        draw();
-      }
+      if (e->data.menu.itemID == weatherCmd) { weatherDialog(); draw(); }
+      if (e->data.menu.itemID == setupCmd) { setupScreen(); draw(); }
       if (e->data.menu.itemID == darkCmd) {
         // the Kindle display driver (libkindle) watches for this file and inverts the screen
         UInt16 vol;
@@ -651,6 +800,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd == sysAppLaunchCmdNormalLaunch) {
     loadPrefs();
     pinAtStart();
+    firstStart();
     FrmGotoForm(MainForm);
     ncPushIfChanged();   // changes made before the last sync that never went out
     do {
