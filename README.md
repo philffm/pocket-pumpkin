@@ -61,7 +61,9 @@ On the Kindle: unpack and run `pumpkin/run.sh`.
 `apps/`: three games written for this port in the classic Palm look (title tab, system fonts, New button, Game menu), drawn black-on-white for e-ink: **2048** (swipe or tap a side), **Four in a Row** (you against a 6-ply search), **Lights Out** (endless solvable levels). Build: copy a folder plus `common.h` into PumpkinOS `src/` and `appmain.h` next to it, then `make -C <dir>` with the same cross flags.
 
 ## Home launcher (v0.5)
-`apps/Home`: classic Palm launcher used instead of the stock one (`launcher = "Home"` in `pumpkin_kindle.lua`): time in the title tab, a category picker (All / Apps / Games / Nextcloud), a 4-column icon grid with paging, and a status line. The dock is the Palm hard-button row in the Graffiti strip.
+`apps/Home`: classic Palm launcher used instead of the stock one (`launcher = "Home"` in `pumpkin_kindle.lua`): time in the title tab, a category picker (All / Apps / Games / Nextcloud), a 4-column icon grid with paging, and a status line. The dock is the Palm hard-button row under the Graffiti area, redrawn flat (`dia_draw_dock` in the patch): Date Book, Address Book, up/down, To Do, Memo Pad. Stock PumpkinOS never acted on hard-button keys; the patch makes `SysHandleEvent` launch the app set in Preferences ▸ Buttons (defaults date/addr/todo/memo), switching directly from inside another app.
+
+![dock](docs/dock.png)
 Known limit: in PumpkinOS mode 1 an app's screen cannot grow after launch, so Home does not use the extra rows when Graffiti is collapsed.
 
 ![Home](docs/home-launcher.png)
@@ -72,6 +74,7 @@ Two-way sync between Nextcloud Calendar (CalDAV) and Date Book, and between Next
 - `ncsync.sh`: network side on the Kindle, started by `run.sh`; uses `curl`. Pulls every calendar from 30 days back to 180 days ahead with repeating events expanded (times in UTC) and every address book (`?export`), and pushes new, changed and deleted events and contacts.
 - Edits keep what Palm can't show: the last version of each item from Nextcloud is kept in `PALM/Nextcloud/orig/`, and an edit made on the Kindle replaces only the fields Palm knows (title, times, note; name, company, title, phones, e-mails, address, note). Photos, birthdays, alarms, attendees and other fields stay.
 - Contacts: up to 5 phone numbers and e-mails go into Address Book's five phone slots (mobile, work, home, fax, pager, other, e-mail labels); the first address into the address fields. A contact with more than 5 numbers/e-mails or more than one address is read-only on the Kindle, so nothing gets lost. New contacts go to the `contacts` address book (`NC_DEFAULT_AB` to change).
+- The sync creates Date Book's and Address Book's databases if those apps were never opened.
 - An edit made on the Kindle wins over a deletion made in Nextcloud at the same time.
 - Setup on the Kindle: Nextcloud ▸ Set up, enter the server address, Connect, scan the QR code with a phone, sign in and Grant access (Nextcloud Login Flow v2). `ncsync.sh` receives an app password and writes `/mnt/us/nextcloud.conf` (mode 600; `nextcloud.conf.example` shows the format for manual setup). QR codes: Nayuki's qrcodegen (MIT).
 

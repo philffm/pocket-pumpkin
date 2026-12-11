@@ -191,8 +191,76 @@ index 9635ca3..7d7b167 100644
  	@$(STRIP) $(PROGRAM)
  
  emulation/systrap.o: emulation/systrap.c emulation/sc_case.c
+diff --git a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
+index 7b42c73..ad95f42 100644
+--- a/src/libpumpkin/SystemMgr.c
++++ b/src/libpumpkin/SystemMgr.c
+@@ -106,6 +106,36 @@ Err SysLaunchConsole(void) {
+   return 0;
+ }
+ 
++// kindle-palmos: hard buttons (the dock under the Graffiti area). In mode 1 the launcher starts apps with
++// SysUIAppSwitch, which runs them nested. A hard button pressed inside a launched app stops that app and
++// leaves the target here, so the launcher's SysUIAppSwitch starts it next; from the launcher it starts directly.
++static int hardNested = 0;
++static LocalID hardPending = 0;
++
++static void hardButton(UInt16 n) {
++  static const UInt32 defaults[] = { 'date', 'addr', 'todo', 'memo' };
++  UInt32 creator = PrefGetPreference(prefHard1CharAppCreator + n), curCreator = 0;
++  DmSearchStateType state;
++  UInt16 cardNo;
++  LocalID dbID = 0, cur = 0;
++  EventType appStop;
++
++  if (creator == 0) creator = defaults[n];
++  if (DmGetNextDatabaseByTypeCreator(true, &state, sysFileTApplication, creator, true, &cardNo, &dbID) != errNone || !dbID) return;
++  SysCurAppDatabase(NULL, &cur);
++  if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
++  if (curCreator == creator) return;
++
++  if (pumpkin_get_mode() != 0 && hardNested > 0) {
++    hardPending = dbID;
++    MemSet(&appStop, sizeof(EventType), 0);
++    appStop.eType = appStopEvent;
++    EvtAddEventToQueue(&appStop);
++  } else {
++    SysUIAppSwitch(0, dbID, sysAppLaunchCmdNormalLaunch, NULL);
++  }
++}
++
+ Boolean SysHandleEvent(EventPtr eventP) {
+   EventType appStop;
+   Boolean handled = false;
+@@ -114,7 +144,10 @@ Boolean SysHandleEvent(EventPtr eventP) {
+ 
+   switch (eventP->eType) {
+     case keyDownEvent:
+-      if (eventP->data.keyDown.chr == vchrLaunch && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++      if (eventP->data.keyDown.chr >= vchrHard1 && eventP->data.keyDown.chr <= vchrHard4 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        hardButton(eventP->data.keyDown.chr - vchrHard1);
++        handled = true;
++      } else if (eventP->data.keyDown.chr == vchrLaunch && (eventP->data.keyDown.modifiers & commandKeyMask)) {
+         debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
+         MemSet(&appStop, sizeof(EventType), 0);
+         appStop.eType = appStopEvent;
+@@ -144,7 +177,14 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
+     if (pumpkin_get_mode() != 0) {
+       debug(DEBUG_INFO, PALMOS_MODULE, "SysUIAppSwitch calling \"%s\" cmd %d", name, cmd);
+       flags = sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp;
++      hardNested++;
+       SysAppLaunch(0, dbID, flags, cmd, cmdPBP, &result);
++      while (hardPending) {   // a hard button was pressed inside that app
++        LocalID next = hardPending;
++        hardPending = 0;
++        SysAppLaunch(0, next, flags, sysAppLaunchCmdNormalLaunch, NULL, &result);
++      }
++      hardNested--;
+       return errNone;
+     }
+ 
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
-index aec0fe6..ee2af3d 100644
+index aec0fe6..8ea1cc1 100644
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -42,6 +42,7 @@ struct dia_t {
@@ -212,7 +280,127 @@ index aec0fe6..ee2af3d 100644
    //if (dia->wp->render) dia->wp->render(dia->w);
  }
  
-@@ -287,7 +288,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -208,6 +209,111 @@ static void dia_draw_bmp(UInt16 resID, Coord x, Coord y) {
+   }
+ }
+ 
++// Flat "dock" drawn over the stock hard-button row (kindle-palmos): outlined circles with line icons for
++// Date Book, Address Book, To Do and Memo Pad, and the up/down rocker in the middle. Coordinates are in the
++// double-density DIA (320 wide); the Kindle window provider shows the DIA inverted, so this draws light on dark.
++static void dock_px(Coord x, Coord y) { WinDrawPixel(x, y); }
++
++static void dock_circle(Coord cx, Coord cy, Coord r) {
++  Coord x = r, y = 0, err = 1 - r;
++  while (x >= y) {
++    dock_px(cx + x, cy + y); dock_px(cx + y, cy + x); dock_px(cx - y, cy + x); dock_px(cx - x, cy + y);
++    dock_px(cx - x, cy - y); dock_px(cx - y, cy - x); dock_px(cx + y, cy - x); dock_px(cx + x, cy - y);
++    y++;
++    if (err < 0) err += 2 * y + 1; else { x--; err += 2 * (y - x) + 1; }
++  }
++}
++
++static void dock_ring(Coord cx, Coord cy, Coord r) { dock_circle(cx, cy, r); dock_circle(cx, cy, r - 1); }
++
++static void dock_line(Coord x1, Coord y1, Coord x2, Coord y2) {   // 2 px thick
++  WinDrawLine(x1, y1, x2, y2);
++  if (x1 == x2) WinDrawLine(x1 + 1, y1, x2 + 1, y2); else WinDrawLine(x1, y1 + 1, x2, y2 + 1);
++}
++
++static void dock_frame(Coord x, Coord y, Coord w, Coord h) {
++  dock_line(x, y, x + w - 1, y); dock_line(x, y + h - 2, x + w - 1, y + h - 2);
++  dock_line(x, y, x, y + h - 1); dock_line(x + w - 2, y, x + w - 2, y + h - 1);
++}
++
++static void dock_fill(Coord x, Coord y, Coord w, Coord h) {
++  RectangleType r;
++  RctSetRectangle(&r, x, y, w, h);
++  WinDrawRectangle(&r, 0);
++}
++
++static void dock_calendar(Coord cx, Coord cy) {
++  dock_frame(cx - 11, cy - 9, 23, 21);
++  dock_fill(cx - 11, cy - 9, 23, 6);
++  dock_line(cx - 6, cy - 13, cx - 6, cy - 8);
++  dock_line(cx + 5, cy - 13, cx + 5, cy - 8);
++  dock_fill(cx - 7, cy, 3, 3); dock_fill(cx - 1, cy, 3, 3); dock_fill(cx + 5, cy, 3, 3);
++  dock_fill(cx - 7, cy + 5, 3, 3); dock_fill(cx - 1, cy + 5, 3, 3);
++}
++
++static void dock_contact(Coord cx, Coord cy) {
++  Coord x, y;
++  dock_circle(cx, cy - 5, 6); dock_circle(cx, cy - 5, 5);
++  for (y = -11; y <= 0; y++) for (x = -11; x <= 11; x++) {   // shoulders: upper half ring
++    Coord d = x * x + y * y;
++    if (d <= 121 && d >= 90) dock_px(cx + x, cy + 11 + y);
++  }
++  dock_line(cx - 11, cy + 11, cx + 11, cy + 11);
++}
++
++static void dock_todo(Coord cx, Coord cy) {
++  Coord i;
++  for (i = 0; i < 3; i++) {
++    Coord y = cy - 10 + i * 8;
++    dock_frame(cx - 11, y, 6, 6);
++    dock_line(cx - 2, y + 2, cx + 11, y + 2);
++  }
++  dock_line(cx - 10, cy - 8, cx - 8, cy - 6);   // tick in the first box
++  dock_line(cx - 8, cy - 6, cx - 5, cy - 12);
++}
++
++static void dock_memo(Coord cx, Coord cy) {
++  dock_line(cx - 9, cy - 11, cx + 4, cy - 11);
++  dock_line(cx + 4, cy - 11, cx + 9, cy - 6);
++  dock_line(cx + 8, cy - 6, cx + 8, cy + 11);
++  dock_line(cx - 9, cy + 11, cx + 9, cy + 11);
++  dock_line(cx - 9, cy - 11, cx - 9, cy + 11);
++  dock_line(cx - 5, cy - 3, cx + 4, cy - 3);
++  dock_line(cx - 5, cy + 2, cx + 4, cy + 2);
++  dock_line(cx - 5, cy + 7, cx + 1, cy + 7);
++}
++
++static void dock_arrows(Coord cx, Coord cy) {
++  Coord i;
++  for (i = 0; i < 7; i++) {
++    WinDrawLine(cx - i, cy - 15 + i, cx + i, cy - 15 + i);   // up
++    WinDrawLine(cx - i, cy + 15 - i, cx + i, cy + 15 - i);   // down
++  }
++}
++
++static void dia_draw_dock(dia_t *dia) {
++  RGBColorType fg = { 0, 255, 255, 255 }, bg = { 0, 0, 0, 0 }, ofg, obg;
++  Coord top = dia->alpha_height + dia->taskbar_height - dia->button_height;
++  Coord cy = top + dia->button_height / 2, x0 = 3 + dia->button_width / 2;
++  RectangleType r;
++
++  if (!dia->dbl) return;
++  WinSetForeColorRGB(&fg, &ofg);
++  WinSetBackColorRGB(&bg, &obg);
++  RctSetRectangle(&r, 0, top, dia->width, dia->button_height);
++  WinEraseRectangle(&r, 0);
++  WinDrawLine(8, top, dia->width - 9, top);   // hairline under the taskbar icons
++
++  dock_ring(x0 + ICON_HARD1 * dia->button_width, cy, 19); dock_calendar(x0 + ICON_HARD1 * dia->button_width, cy);
++  dock_ring(x0 + ICON_HARD2 * dia->button_width, cy, 19); dock_contact(x0 + ICON_HARD2 * dia->button_width, cy);
++  dock_arrows(x0 + ICON_UPDOWN * dia->button_width, cy);
++  dock_ring(x0 + ICON_HARD3 * dia->button_width, cy, 19); dock_todo(x0 + ICON_HARD3 * dia->button_width, cy);
++  dock_ring(x0 + ICON_HARD4 * dia->button_width, cy, 19); dock_memo(x0 + ICON_HARD4 * dia->button_width, cy);
++
++  WinSetForeColorRGB(&ofg, NULL);
++  WinSetBackColorRGB(&obg, NULL);
++}
++
+ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
+   WinHandle old;
+   UInt16 prev;
+@@ -233,6 +339,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
+     if ((dia->wh = WinCreateOffscreenWindow(dia->width, dia->graffiti_height, nativeFormat, &err)) != NULL) {
+       old = WinSetDrawWindow(dia->wh);
+       dia_draw_bmp(32501, 0, dia->alpha_height);
++      dia_draw_dock(dia);
+       WinSetDrawWindow(old);
+     }
+   }
+@@ -287,7 +394,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
  
    raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
    dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, x, y, fw, fh);
@@ -221,7 +409,7 @@ index aec0fe6..ee2af3d 100644
  }
  
  static void draw_graffiti_state(dia_t *dia) {
-@@ -382,10 +383,10 @@ int dia_update(dia_t *dia) {
+@@ -382,10 +489,10 @@ int dia_update(dia_t *dia) {
      dia->wp->update_texture(dia->w, dia->graffiti, raw);
      if (dia->state) {
        // show whole DIA
@@ -234,7 +422,7 @@ index aec0fe6..ee2af3d 100644
      }
      dia->first = 0;
      r = 1;
-@@ -395,7 +396,7 @@ int dia_update(dia_t *dia) {
+@@ -395,7 +502,7 @@ int dia_update(dia_t *dia) {
      if (dia->xmax > dia->xmin && dia->ymax > dia->ymin) {
        raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
        dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1);
@@ -243,7 +431,7 @@ index aec0fe6..ee2af3d 100644
        dia->xmin = dia->width;
        dia->ymin = dia->height;
        dia->xmax = dia->ymax = 0;
-@@ -439,6 +440,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -439,6 +546,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
    uint32_t aux;
    int i, c, glyph, r = -1;
  
@@ -252,7 +440,7 @@ index aec0fe6..ee2af3d 100644
    if (y >= (dia->height - dia->button_height) && y < dia->height && x >= 3 && x < dia->width - 2) {
      // hard button area
      i = (x - 3) / dia->button_width;
-@@ -723,7 +726,7 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -723,7 +832,7 @@ int dia_set_state(dia_t *dia, int state) {
          raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
          surface_rectangle(dia->surface, 0, 0, dia->width - 1, dia->graffiti_height - dia->taskbar_height - 1, 1, dia->bg);
          dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height);
@@ -261,7 +449,7 @@ index aec0fe6..ee2af3d 100644
        }
        debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
        dia->first = 1;
-@@ -742,7 +745,7 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+@@ -742,7 +851,7 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
    if (dia && width && height) {
@@ -270,7 +458,7 @@ index aec0fe6..ee2af3d 100644
      *height = dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
      r = 0;
    }
-@@ -777,6 +780,8 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+@@ -777,6 +886,8 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
  int dia_stroke(dia_t *dia, int x, int y) {
    int r = 0;
  
@@ -279,7 +467,7 @@ index aec0fe6..ee2af3d 100644
    if (dia->graffiti_alpha != -1 &&
        y >= (dia->height - dia->graffiti_height) &&
        y <  (dia->height - dia->taskbar_height) && x < dia->width) {
-@@ -833,3 +838,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -833,3 +944,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    dia->graffiti_drawn = 1;
    dia->stroke_dirty = 1;
  }

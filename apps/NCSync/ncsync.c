@@ -20,6 +20,8 @@
 #include "sec.h"
 #include "AddressDB.h"
 #include "qrcodegen.h"
+#include "AddrTools.h"
+Err ApptAppInfoInit(DmOpenRef dbP);
 
 #define CREATOR   'NCsy'
 #define MAPDB     "NextcloudMapDB"
@@ -871,6 +873,23 @@ static void pull(void) {
   seenKeys = NULL;
 }
 
+
+// open Date Book's and Address Book's databases, creating them the way the apps do if they don't exist yet
+static DmOpenRef openAppt(void) {
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadWrite);
+  if (!db && DmCreateDatabase(0, "DatebookDB", 'date', 'DATA', false) == errNone) {
+    db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadWrite);
+    if (db) { ToolsSetDBAttrBits(db, dmHdrAttrBackup); ApptAppInfoInit(db); }
+  }
+  return db;
+}
+
+static DmOpenRef openAddr(void) {
+  DmOpenRef db = NULL;
+  AddrDBGetDatabase(&db, dmModeReadWrite);
+  return db;
+}
+
 // ---------------------------------------------------------------- sync
 static void syncNow(void) {
   UInt32 t0;
@@ -883,9 +902,9 @@ static void syncNow(void) {
   VFSDirCreate(vol, BASE "/in");
   VFSDirCreate(vol, BASE "/orig");
   loadStatus();
-  apptDB = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadWrite);
-  addrDB = DmOpenDatabaseByTypeCreator('DATA', 'addr', dmModeReadWrite);
-  if ((!apptDB && !addrDB) || !openMap()) { closeDBs(); show("Open Date Book and Address Book", "once first (they create their data)."); return; }
+  apptDB = openAppt();
+  addrDB = openAddr();
+  if ((!apptDB && !addrDB) || !openMap()) { closeDBs(); show("Could not open Date Book", "or Address Book data."); return; }
 
   show("Preparing changes...", NULL);
   if (exists(BASE "/test_dirty")) {
@@ -917,8 +936,8 @@ static void syncNow(void) {
   loadStatus();
 
   show("Updating Date Book and Address Book...", NULL);
-  apptDB = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadWrite);
-  addrDB = DmOpenDatabaseByTypeCreator('DATA', 'addr', dmModeReadWrite);
+  apptDB = openAppt();
+  addrDB = openAddr();
   if (openMap()) pull();
   closeDBs();
   StrPrintF(line, "Events %u in, %u out. Contacts %u in, %u out.", nIn, nOut, nCIn, nCOut);
