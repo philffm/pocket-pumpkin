@@ -35,3 +35,10 @@ PumpkinOS already ships Palm SDK sample apps (MemoPad, AddressBook, MineHunt...)
 ## Toolchain note
 zig 0.17 links its own std runtime (TLS, 0x74 relocs) into shared libs and the Kindle's glibc 2.20 loader rejects it (`unexpected reloc type 0x74`). Use `pip install ziglang==0.13.0` (venv `~/zig13`). Wrappers are just `zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a53` and `zig ar`.
 `pumpkin-soname.patch` (apply to PumpkinOS) gives each library an explicit soname (DT_NEEDED `libpit.so`, not `../../bin/libpit.so`) and builds stb_image without thread-locals (-DSTBI_NO_THREAD_LOCALS), which crashed the Kindle loader.
+
+## Toolchain: use koxtoolchain, not zig
+zig/lld-built shared libraries crashed the Kindle's glibc 2.20 loader (ld.so segfault during relocation, any lib). The working build uses KOReader's prebuilt GCC toolchain:
+`https://github.com/koreader/koxtoolchain/releases/download/2026.08/kindlehf.tar.zst` (x86_64 Linux host, extract to /opt).
+Build PumpkinOS: native `make ERROR= BASE_MODULES="pilrc prcbuild" EXTRA_MODULES=` for host tools, then
+`make MACHINE=armv7l BITS=32 CC=arm-kindlehf-linux-gnueabihf-gcc AR=...-ar STRIP=...-strip ERROR= WINDOW_MODULE=libfb BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat" EXTRA_MODULES="libfb linux"` (run twice).
+On the Kindle: unpack and run `pumpkin/run.sh`.
