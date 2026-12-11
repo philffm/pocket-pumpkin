@@ -31,3 +31,6 @@ Candidates found on PalmOpenSource / SourceForge, check each license before bund
 - Vexed (puzzle), Boulder Palm (Boulder Dash clone, GPL)
 - Simon Tatham's Portable Puzzles, Palm port (MIT)
 PumpkinOS already ships Palm SDK sample apps (MemoPad, AddressBook, MineHunt...). Real Palm .prc apps need 68k support in PumpkinOS (unverified).
+
+## Toolchain note
+zig 0.17 links its own std runtime (TLS, 0x74 relocs) into shared libs and the Kindle's glibc 2.20 loader rejects it (`unexpected reloc type 0x74`). Use `pip install ziglang==0.13.0` (venv `~/zig13`); `cc-arm13`/`ar-arm13`/`build13.sh` are the wrappers used for the PumpkinOS build.
