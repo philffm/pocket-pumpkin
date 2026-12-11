@@ -197,7 +197,7 @@ index 190229e..282636f 100644
      t = sys_get_clock();
      dt = t - t0;
 diff --git a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
-index 97df8fc..771ef7a 100644
+index 97df8fc..cc0d6b8 100644
 --- a/src/libpumpkin/Form.c
 +++ b/src/libpumpkin/Form.c
 @@ -353,10 +353,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
@@ -215,14 +215,14 @@ index 97df8fc..771ef7a 100644
          PINSetInputTriggerState(pinInputTriggerDisabled);
        }
      }
-@@ -365,16 +367,91 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -365,16 +367,94 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
    return r;
  }
  
 +// Kindle (mode 1): forms follow the display when the Graffiti area is closed or opened again.
 +// Full-screen forms grow or shrink, objects in the bottom band (buttons, popups, the shift
 +// indicator) move with the bottom edge, and tall fields, tables, gadgets and scroll bars that
-+// reach down to that band stretch. Dialogs sitting on the bottom edge stay there.
++// reach down to that band stretch. Alerts and dialogs are centered.
 +// Apps that set frmDIAPolicyCustom do their own layout and are left alone.
 +#define FIT_BAND 22
 +
@@ -241,13 +241,16 @@ index 97df8fc..771ef7a 100644
 +  bottom = wr.topLeft.y + wr.extent.y;
 +
 +  if (WinGetFlag(&formP->window, WindowFlagModal)) {
-+    delta = 0;
-+    if (dh > 160 && bottom >= 154 && bottom <= 160) delta = dh - 160;   // designed for the bottom edge
-+    else if (bottom > dh) delta = dh - 2 - bottom;                      // the screen got shorter again
-+    if (delta) {
-+      wr.topLeft.y += delta;
++    // alerts and dialogs sit in the middle of the screen (the forms were made for 160x160,
++    // the Kindle screen is 201 wide and 160 or 225 high)
++    Coord x = (dw - wr.extent.x) / 2, y = (dh - wr.extent.y) / 2;
++    if (x < 2) x = wr.topLeft.x;
++    if (y < 2) y = wr.topLeft.y;
++    if (x != wr.topLeft.x || y != wr.topLeft.y) {
++      wr.topLeft.x = x;
++      wr.topLeft.y = y;
 +      WinSetBounds(FrmGetWindowHandle(formP), &wr);
-+      debug(DEBUG_INFO, "Form", "fit dialog %u by %d", formP->formId, delta);
++      debug(DEBUG_INFO, "Form", "center dialog %u at %d,%d", formP->formId, x, y);
 +    }
 +  } else if (wr.topLeft.x == 0 && wr.topLeft.y == 0 && wr.extent.y >= 150 && wr.extent.y != dh) {
 +    delta = dh - wr.extent.y;
@@ -307,7 +310,7 @@ index 97df8fc..771ef7a 100644
    }
  
    return r;
-@@ -1316,6 +1393,7 @@ void FrmDrawForm(FormType *formP) {
+@@ -1316,6 +1396,7 @@ void FrmDrawForm(FormType *formP) {
  
    if (formP && formP->magic == FORM_MAGIC) {
      debug(DEBUG_TRACE, "Form", "FrmDrawForm %d", formP->formId);
