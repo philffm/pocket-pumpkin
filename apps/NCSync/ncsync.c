@@ -40,6 +40,11 @@ typedef struct {
   char   key[KEYLEN];  // UID, or UID|RECURRENCE-ID for event instances
 } MapRec;
 
+static void xmlUnescape(char *s);
+static void unfold(char *s);
+static Boolean prop(const char *blk, const char *name, char *val, UInt16 max, char *params, UInt16 pmax);
+static void origFree(void);
+
 static UInt16 vol = 0xffff;
 static DmOpenRef apptDB, addrDB, mapDB;
 static char statusLine[80] = "Not synced yet";
@@ -131,6 +136,15 @@ static void show(const char *a, const char *b) {
   }
 }
 
+// redraw the status at most every 2 seconds while a long step runs (e-ink: each redraw costs a refresh)
+static UInt32 lastProgress;
+static void progress(const char *a, const char *b) {
+  UInt32 now = TimGetTicks();
+  if (lastProgress && now - lastProgress < 2 * SysTicksPerSecond()) return;
+  lastProgress = now;
+  show(a, b);
+}
+
 static void loadStatus(void) {
   firstLine(BASE "/status", statusLine, sizeof(statusLine));
   firstLine(BASE "/defaultcal", defaultCal, sizeof(defaultCal));
@@ -155,17 +169,58 @@ static void closeDBs(void) {
   apptDB = addrDB = mapDB = NULL;
 }
 
-static Int16 mapFind(UInt8 kind, UInt32 palmUID, const char *key, MapRec *out) {
+// In-memory index of NextcloudMapDB: one pass to build, then lookups without touching the records.
+typedef struct { UInt32 palmUID, keyHash; UInt16 idx; UInt8 kind; } MapIx;
+static MapIx *ix;
+static UInt16 ixN, ixMax;
+
+static UInt32 keyHash(UInt8 kind, const char *key) { return fnv(key, StrLen(key)) ^ kind; }
+
+static void ixAdd(UInt16 idx, MapRec *m) {
+  if (ixN == ixMax) {
+    MapIx *n = MemPtrNew((ixMax + 256) * sizeof(MapIx));
+    if (!n) return;
+    if (ix) { MemMove(n, ix, ixN * sizeof(MapIx)); MemPtrFree(ix); }
+    ix = n;
+    ixMax += 256;
+  }
+  ix[ixN].palmUID = m->palmUID;
+  ix[ixN].keyHash = keyHash(m->kind, m->key);
+  ix[ixN].idx = idx;
+  ix[ixN].kind = m->kind;
+  ixN++;
+}
+
+static void mapIndex(void) {
   UInt16 i, n = DmNumRecords(mapDB);
   MemHandle h;
-  MapRec *m;
+  ixN = 0;
   for (i = 0; i < n; i++) {
     if ((h = DmQueryRecord(mapDB, i)) == NULL) continue;
+    ixAdd(i, MemHandleLock(h));
+    MemHandleUnlock(h);
+  }
+}
+
+static void ixFree(void) {
+  if (ix) MemPtrFree(ix);
+  ix = NULL;
+  ixN = ixMax = 0;
+}
+
+static Int16 mapFind(UInt8 kind, UInt32 palmUID, const char *key, MapRec *out) {
+  UInt32 kh = key ? keyHash(kind, key) : 0;
+  UInt16 i;
+  MemHandle h;
+  MapRec *m;
+  for (i = 0; i < ixN; i++) {
+    if (ix[i].kind != kind || (key ? ix[i].keyHash != kh : ix[i].palmUID != palmUID)) continue;
+    if ((h = DmQueryRecord(mapDB, ix[i].idx)) == NULL) continue;
     m = MemHandleLock(h);
-    if (m->kind == kind && ((key && !StrCompare(m->key, key)) || (!key && m->palmUID == palmUID))) {
+    if (!key || !StrCompare(m->key, key)) {
       if (out) *out = *m;
       MemHandleUnlock(h);
-      return i;
+      return ix[i].idx;
     }
     MemHandleUnlock(h);
   }
@@ -174,17 +229,130 @@ static Int16 mapFind(UInt8 kind, UInt32 palmUID, const char *key, MapRec *out) {
 
 static void mapPut(Int16 idx, MapRec *m) {
   MemHandle h;
-  UInt16 at = dmMaxRecordIndex;
+  UInt16 at = dmMaxRecordIndex, i;
   if (idx >= 0) h = DmGetRecord(mapDB, idx);
   else h = DmNewRecord(mapDB, &at, sizeof(MapRec));
   if (!h) return;
   DmWrite(MemHandleLock(h), 0, m, sizeof(MapRec));
   MemHandleUnlock(h);
   DmReleaseRecord(mapDB, idx >= 0 ? idx : at, true);
+  if (idx < 0) ixAdd(at, m);
+  else for (i = 0; i < ixN; i++) if (ix[i].idx == idx) { ix[i].palmUID = m->palmUID; ix[i].keyHash = keyHash(m->kind, m->key); }
 }
 
-static void origPath(UInt8 kind, const char *key, char *path) {
-  StrPrintF(path, BASE "/orig/%c%08lx.txt", kind == KIND_EVENT ? 'e' : 'c', fnv(key, StrLen(key)));
+// sorted unique IDs of a Palm database, to tell quickly whether a record still exists
+static UInt32 *uids;
+static UInt16 nUids;
+
+static void loadUids(DmOpenRef db) {
+  UInt16 i, j, n = DmNumRecords(db);
+  if (uids) MemPtrFree(uids);
+  uids = MemPtrNew((n + 1) * sizeof(UInt32));
+  nUids = 0;
+  if (!uids) return;
+  for (i = 0; i < n; i++) DmRecordInfo(db, i, NULL, &uids[nUids++], NULL);
+  for (i = 1; i < nUids; i++) {   // insertion sort: IDs are mostly in order already
+    UInt32 v = uids[i];
+    for (j = i; j > 0 && uids[j - 1] > v; j--) uids[j] = uids[j - 1];
+    uids[j] = v;
+  }
+}
+
+static Boolean hasUid(UInt32 uid) {
+  Int32 lo = 0, hi = (Int32)nUids - 1;
+  while (lo <= hi) {
+    Int32 mid = (lo + hi) / 2;
+    if (uids[mid] == uid) return true;
+    if (uids[mid] < uid) lo = mid + 1; else hi = mid - 1;
+  }
+  return false;
+}
+
+// The last download of each collection stays in in/o_<file>: edits made on the Kindle are merged into the
+// item found there, so fields Palm doesn't hold are kept.
+static char cachePath[80], *cacheData;
+typedef struct { UInt32 hash, start, len; } OrigIx;   // one per item that isn't an event instance
+static OrigIx *oix;
+static UInt32 nOix;
+
+static void origIndex(UInt8 kind) {
+  const char *begin = kind == KIND_EVENT ? "BEGIN:VEVENT" : "BEGIN:VCARD";
+  const char *fin = kind == KIND_EVENT ? "END:VEVENT" : "END:VCARD";
+  char *p = cacheData, *e, save, uid[KEYLEN];
+  UInt32 max = 64, i, j;
+  nOix = 0;
+  oix = MemPtrNew(max * sizeof(OrigIx));
+  while (oix && (p = StrStr(p, begin)) != NULL && (e = StrStr(p, fin)) != NULL) {
+    save = *e;
+    *e = 0;
+    if (prop(p, "UID", uid, sizeof(uid), NULL, 0) && !(kind == KIND_EVENT && StrStr(p, "\nRECURRENCE-ID"))) {
+      if (nOix == max) {
+        OrigIx *n = MemPtrNew(max * 2 * sizeof(OrigIx));
+        if (!n) { *e = save; break; }
+        MemMove(n, oix, nOix * sizeof(OrigIx));
+        MemPtrFree(oix);
+        oix = n;
+        max *= 2;
+      }
+      oix[nOix].hash = fnv(uid, StrLen(uid));
+      oix[nOix].start = (UInt32)(p - cacheData);
+      oix[nOix].len = (UInt32)(e - p);
+      nOix++;
+    }
+    *e = save;
+    p = e + 1;
+  }
+  for (i = 1; i < nOix; i++) {   // sort by hash
+    OrigIx v = oix[i];
+    for (j = i; j > 0 && oix[j - 1].hash > v.hash; j--) oix[j] = oix[j - 1];
+    oix[j] = v;
+  }
+}
+
+static char *origItem(UInt8 kind, const char *cal, const char *key) {
+  char path[80], uid[KEYLEN], *copy;
+  UInt32 h = fnv(key, StrLen(key));
+  Int32 lo, hi, mid;
+  if (kind == KIND_EVENT) StrPrintF(path, BASE "/in/o_%s.xml", cal);
+  else StrPrintF(path, BASE "/in/o_ab_%s.vcf", cal);
+  if (StrCompare(path, cachePath)) {
+    origFree();
+    cacheData = readFile(path, NULL);
+    StrCopy(cachePath, path);
+    if (cacheData) {
+      if (kind == KIND_EVENT) xmlUnescape(cacheData);
+      unfold(cacheData);
+      origIndex(kind);
+    }
+  }
+  if (!cacheData || !oix) return NULL;
+  lo = 0; hi = (Int32)nOix - 1;
+  while (lo <= hi) {   // first entry with this hash
+    mid = (lo + hi) / 2;
+    if (oix[mid].hash < h) lo = mid + 1; else hi = mid - 1;
+  }
+  for (; lo < (Int32)nOix && oix[lo].hash == h; lo++) {
+    char *blk = cacheData + oix[lo].start, save = blk[oix[lo].len];
+    Boolean match;
+    blk[oix[lo].len] = 0;
+    match = prop(blk, "UID", uid, sizeof(uid), NULL, 0) && !StrCompare(uid, key);
+    blk[oix[lo].len] = save;
+    if (!match) continue;
+    if ((copy = MemPtrNew(oix[lo].len + 1)) == NULL) return NULL;
+    MemMove(copy, blk, oix[lo].len);
+    copy[oix[lo].len] = 0;
+    return copy;
+  }
+  return NULL;
+}
+
+static void origFree(void) {
+  if (cacheData) MemPtrFree(cacheData);
+  if (oix) MemPtrFree(oix);
+  cacheData = NULL;
+  oix = NULL;
+  nOix = 0;
+  cachePath[0] = 0;
 }
 
 static Boolean wasPulled(const char *cal) {
@@ -203,9 +371,12 @@ static void icsUnescape(char *s) {   // \n \, \; \\ in place
   *o = 0;
 }
 
-static void appendEscaped(char *dst, UInt16 max, const char *src) {
-  UInt16 n = StrLen(dst);
-  for (; src && *src && n < max - 3; src++) {
+// Item text can be large (contact photos), past what Palm's 16-bit StrLen counts: use 32-bit lengths here.
+static UInt32 slen(const char *s) { const char *p = s; while (*p) p++; return (UInt32)(p - s); }
+
+static void appendEscaped(char *dst, UInt32 max, const char *src) {
+  UInt32 n = slen(dst);
+  for (; src && *src && n + 3 < max; src++) {
     if (*src == '\n') { dst[n++] = '\\'; dst[n++] = 'n'; }
     else if (*src == ',' || *src == ';' || *src == '\\') { dst[n++] = '\\'; dst[n++] = *src; }
     else if (*src != '\r') dst[n++] = *src;
@@ -213,12 +384,16 @@ static void appendEscaped(char *dst, UInt16 max, const char *src) {
   dst[n] = 0;
 }
 
-static void addLine(char *buf, UInt16 max, const char *name, const char *rawValue) {   // value already escaped
-  if (StrLen(buf) + StrLen(name) + StrLen(rawValue) + 4 >= max) return;
-  StrCat(buf, name); StrCat(buf, ":"); StrCat(buf, rawValue); StrCat(buf, "\r\n");
+static void addLine(char *buf, UInt32 max, const char *name, const char *rawValue) {   // value already escaped
+  UInt32 n = slen(buf), a = slen(name), v = slen(rawValue);
+  if (n + a + v + 4 >= max) return;
+  MemMove(buf + n, name, a); n += a;
+  buf[n++] = ':';
+  MemMove(buf + n, rawValue, v); n += v;
+  buf[n++] = '\r'; buf[n++] = '\n'; buf[n] = 0;
 }
 
-static void addText(char *buf, UInt16 max, const char *name, const char *text) {   // escapes text
+static void addText(char *buf, UInt32 max, const char *name, const char *text) {   // escapes text
   static char v[2048];
   v[0] = 0;
   appendEscaped(v, sizeof(v), text);
@@ -296,14 +471,15 @@ static UInt16 countProp(const char *blk, const char *name) {
 }
 
 // copy the top-level lines of orig whose property is not in managed ("|NAME|NAME|"), plus nested components
-static void keepUnmanaged(char *buf, UInt16 max, const char *orig, const char *managed) {
+static void keepUnmanaged(char *buf, UInt32 max, const char *orig, const char *managed) {
   const char *p = orig;
   UInt16 depth = 0;
+  UInt32 n = slen(buf);
   Boolean first = true;
   char name[40];
   while (p && *p) {
     const char *e = StrChr(p, '\n');
-    UInt16 len = e ? (UInt16)(e - p) : StrLen(p), i;
+    UInt32 len = e ? (UInt32)(e - p) : slen(p), i;
     Boolean keep;
     for (i = 0; i < len && i < 38 && p[i] != ':' && p[i] != ';'; i++) name[i + 1] = p[i];
     name[0] = '|'; name[i + 1] = '|'; name[i + 2] = 0;
@@ -311,11 +487,10 @@ static void keepUnmanaged(char *buf, UInt16 max, const char *orig, const char *m
     else if (!StrNCompare(p, "BEGIN:", 6)) { depth++; keep = true; }
     else if (!StrNCompare(p, "END:", 4)) { keep = depth > 0; if (depth) depth--; }
     else keep = depth > 0 || StrStr(managed, name) == NULL;
-    if (keep && len && StrLen(buf) + len + 3 < max) {
-      UInt16 n = StrLen(buf);
+    if (keep && len && n + len + 3 < max) {
       MemMove(buf + n, p, len);
-      buf[n + len] = 0;
-      StrCat(buf, "\r\n");
+      n += len;
+      buf[n++] = '\r'; buf[n++] = '\n'; buf[n] = 0;
     }
     first = false;
     p = e ? e + 1 : NULL;
@@ -406,33 +581,35 @@ static void writeDelete(UInt8 kind, const char *cal, const char *key) {
 #define EVENT_MANAGED "|DTSTART|DTEND|DURATION|SUMMARY|DESCRIPTION|DTSTAMP|LAST-MODIFIED|"
 
 static void exportEvent(ApptDBRecordType *r, MapRec *m) {
-  static char buf[8192];
+  char *buf;
+  UInt32 bufMax;
   char t1[20], t2[20], path[200], *orig, loc[200];
   const char *note = r->note;
   DateTimeType dt;
 
-  origPath(KIND_EVENT, m->key, path);
-  orig = readFile(path, NULL);
+  orig = origItem(KIND_EVENT, m->cal, m->key);
+  bufMax = (orig ? slen(orig) : 0) + 8192;
+  if ((buf = MemPtrNew(bufMax)) == NULL) { if (orig) MemPtrFree(orig); return; }
   StrCopy(buf, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//kindle-palmos//Date Book//EN\r\nBEGIN:VEVENT\r\n");
   if (orig) {
-    keepUnmanaged(buf, sizeof(buf) - 600, orig, EVENT_MANAGED);
+    keepUnmanaged(buf, bufMax - 600, orig, EVENT_MANAGED);
     // the location was shown as the first note line: take it off again
     if (note && prop(orig, "LOCATION", loc, sizeof(loc), NULL, 0)) {
       icsUnescape(loc);
       if (!StrNCompare(note, loc, StrLen(loc)) && note[StrLen(loc)] == '\n') note += StrLen(loc) + 1;
     }
   } else {
-    addLine(buf, sizeof(buf), "UID", m->key);
+    addLine(buf, bufMax, "UID", m->key);
   }
   utcFields(TimGetSeconds(), t1);
-  addLine(buf, sizeof(buf), "DTSTAMP", t1);
+  addLine(buf, bufMax, "DTSTAMP", t1);
   if (r->when->startTime.hours == 0xff) {   // untimed (apptNoTime)
     DateType next = r->when->date;
     DateAdjust(&next, 1);
     StrPrintF(t1, "%04u%02u%02u", r->when->date.year + firstYear, r->when->date.month, r->when->date.day);
     StrPrintF(t2, "%04u%02u%02u", next.year + firstYear, next.month, next.day);
-    addLine(buf, sizeof(buf), "DTSTART;VALUE=DATE", t1);
-    addLine(buf, sizeof(buf), "DTEND;VALUE=DATE", t2);
+    addLine(buf, bufMax, "DTSTART;VALUE=DATE", t1);
+    addLine(buf, bufMax, "DTEND;VALUE=DATE", t2);
   } else {
     MemSet(&dt, sizeof(dt), 0);
     dt.year = r->when->date.year + firstYear; dt.month = r->when->date.month; dt.day = r->when->date.day;
@@ -440,8 +617,8 @@ static void exportEvent(ApptDBRecordType *r, MapRec *m) {
     utcFields(TimDateTimeToSeconds(&dt), t1);
     dt.hour = r->when->endTime.hours; dt.minute = r->when->endTime.minutes;
     utcFields(TimDateTimeToSeconds(&dt), t2);
-    addLine(buf, sizeof(buf), "DTSTART", t1);
-    addLine(buf, sizeof(buf), "DTEND", t2);
+    addLine(buf, bufMax, "DTSTART", t1);
+    addLine(buf, bufMax, "DTEND", t2);
   }
   if (!orig && r->repeat && r->repeat->repeatType != repeatNone) {
     static const char *freq[] = { "", "DAILY", "WEEKLY", "MONTHLY", "MONTHLY", "YEARLY" };
@@ -452,14 +629,15 @@ static void exportEvent(ApptDBRecordType *r, MapRec *m) {
       StrPrintF(u, ";UNTIL=%04u%02u%02u", r->repeat->repeatEndDate.year + firstYear, r->repeat->repeatEndDate.month, r->repeat->repeatEndDate.day);
       StrCat(rr, u);
     }
-    addLine(buf, sizeof(buf), "RRULE", rr);
+    addLine(buf, bufMax, "RRULE", rr);
   }
-  addText(buf, sizeof(buf), "SUMMARY", r->description ? r->description : "");
-  if (note && note[0]) addText(buf, sizeof(buf), "DESCRIPTION", note);
-  StrCat(buf, "END:VEVENT\r\nEND:VCALENDAR\r\n");
+  addText(buf, bufMax, "SUMMARY", r->description ? r->description : "");
+  if (note && note[0]) addText(buf, bufMax, "DESCRIPTION", note);
+  { UInt32 n = slen(buf); MemMove(buf + n, "END:VEVENT\r\nEND:VCALENDAR\r\n", 28); }
   if (orig) MemPtrFree(orig);
   StrPrintF(path, BASE "/out/%s__%s.ics", m->cal, m->key);
-  writeFile(path, buf, StrLen(buf));
+  writeFile(path, buf, slen(buf));
+  MemPtrFree(buf);
   nOut++;
 }
 
@@ -467,31 +645,33 @@ static void exportEvent(ApptDBRecordType *r, MapRec *m) {
 #define CONTACT_MANAGED "|FN|N|ORG|TITLE|TEL|EMAIL|NOTE|ADR|REV|"
 
 static void exportContact(AddrDBRecordType *r, MapRec *m) {
-  static char buf[8192];
+  char *buf;
+  UInt32 bufMax;
   char path[200], *orig, fn[200], v[600];
   UInt16 i;
   static const char *telType[] = { "WORK", "HOME", "FAX", "OTHER", "", "MAIN", "PAGER", "CELL" };
   Char **f = r->fields;
 
-  origPath(KIND_CONTACT, m->key, path);
-  orig = readFile(path, NULL);
+  orig = origItem(KIND_CONTACT, m->cal, m->key);
+  bufMax = (orig ? slen(orig) : 0) + 8192;
+  if ((buf = MemPtrNew(bufMax)) == NULL) { if (orig) MemPtrFree(orig); return; }
   StrCopy(buf, "BEGIN:VCARD\r\nVERSION:3.0\r\n");
   if (orig) {
-    keepUnmanaged(buf, sizeof(buf) - 1500, orig, "|VERSION|FN|N|ORG|TITLE|TEL|EMAIL|NOTE|ADR|REV|");
+    keepUnmanaged(buf, bufMax - 1500, orig, "|VERSION|FN|N|ORG|TITLE|TEL|EMAIL|NOTE|ADR|REV|");
   } else {
-    addLine(buf, sizeof(buf), "UID", m->key);
+    addLine(buf, bufMax, "UID", m->key);
   }
   fn[0] = 0;
   if (f[ad_firstName]) StrCat(fn, f[ad_firstName]);
   if (f[ad_name]) { if (fn[0]) StrCat(fn, " "); StrCat(fn, f[ad_name]); }
   if (!fn[0] && f[ad_company]) StrCopy(fn, f[ad_company]);
-  addText(buf, sizeof(buf), "FN", fn);
+  addText(buf, bufMax, "FN", fn);
   v[0] = 0;
   appendEscaped(v, sizeof(v), f[ad_name]); StrCat(v, ";");
   appendEscaped(v, sizeof(v), f[ad_firstName]); StrCat(v, ";;;");
-  addLine(buf, sizeof(buf), "N", v);
-  if (f[ad_company] && f[ad_company][0]) addText(buf, sizeof(buf), "ORG", f[ad_company]);
-  if (f[ad_title] && f[ad_title][0]) addText(buf, sizeof(buf), "TITLE", f[ad_title]);
+  addLine(buf, bufMax, "N", v);
+  if (f[ad_company] && f[ad_company][0]) addText(buf, bufMax, "ORG", f[ad_company]);
+  if (f[ad_title] && f[ad_title][0]) addText(buf, bufMax, "TITLE", f[ad_title]);
   for (i = 0; i < 5; i++) {
     UInt32 lbl;
     char name[30];
@@ -505,7 +685,7 @@ static void exportContact(AddrDBRecordType *r, MapRec *m) {
     }
     if (lbl == emailLabel) StrCopy(name, "EMAIL;TYPE=INTERNET");
     else StrPrintF(name, "TEL;TYPE=%s", telType[lbl & 7]);
-    addText(buf, sizeof(buf), name, f[ad_phone1 + i]);
+    addText(buf, bufMax, name, f[ad_phone1 + i]);
   }
   if ((f[ad_address] && f[ad_address][0]) || (f[ad_city] && f[ad_city][0])) {
     v[0] = 0;
@@ -517,13 +697,14 @@ static void exportContact(AddrDBRecordType *r, MapRec *m) {
     { char adrName[64], tmp[300], params[50];
       StrCopy(adrName, "ADR");
       if (orig && prop(orig, "ADR", tmp, sizeof(tmp), params, sizeof(params))) StrCat(adrName, params);
-      addLine(buf, sizeof(buf), adrName, v); }
+      addLine(buf, bufMax, adrName, v); }
   }
-  if (f[ad_note] && f[ad_note][0]) addText(buf, sizeof(buf), "NOTE", f[ad_note]);
-  StrCat(buf, "END:VCARD\r\n");
+  if (f[ad_note] && f[ad_note][0]) addText(buf, bufMax, "NOTE", f[ad_note]);
+  { UInt32 n = slen(buf); MemMove(buf + n, "END:VCARD\r\n", 12); }
   if (orig) MemPtrFree(orig);
   StrPrintF(path, BASE "/out/%s__%s.vcf", m->cal, m->key);
-  writeFile(path, buf, StrLen(buf));
+  writeFile(path, buf, slen(buf));
+  MemPtrFree(buf);
   nCOut++;
 }
 
@@ -535,11 +716,15 @@ static void pushDB(UInt8 kind, DmOpenRef db, const char *defColl) {
   MapRec m;
   Int16 mi;
 
+  mapIndex();
   for (i = 0; i < DmNumRecords(db); ) {
+    char line[60];
+    StrPrintF(line, "%s %u of %u", kind == KIND_EVENT ? "Events" : "Contacts", i + 1, DmNumRecords(db));
+    progress("Looking for changes made here...", line);
     if (DmRecordInfo(db, i, &attr, &uid, NULL) != errNone) { i++; continue; }
     mi = mapFind(kind, uid, NULL, &m);
     if (attr & dmRecAttrDelete) {
-      if (mi >= 0) { if (!m.readonly) writeDelete(kind, m.cal, m.key); DmRemoveRecord(mapDB, mi); }
+      if (mi >= 0) { if (!m.readonly) writeDelete(kind, m.cal, m.key); DmRemoveRecord(mapDB, mi); mapIndex(); }
       DmRemoveRecord(db, i);
       continue;
     }
@@ -565,49 +750,55 @@ static void pushDB(UInt8 kind, DmOpenRef db, const char *defColl) {
   }
 
   // mapped items whose Palm record is gone
+  loadUids(db);
   n = DmNumRecords(mapDB);
   for (i = 0; i < n; ) {
-    UInt16 idx;
     h = DmQueryRecord(mapDB, i);
     if (!h) { i++; continue; }
     m = *(MapRec *)MemHandleLock(h);
     MemHandleUnlock(h);
-    if (m.kind == kind && DmFindRecordByID(db, m.palmUID, &idx) != errNone) {
+    if (m.kind == kind && !hasUid(m.palmUID)) {
       if (!m.readonly) writeDelete(kind, m.cal, m.key);
       DmRemoveRecord(mapDB, i);
       n--;
     } else i++;
   }
+  mapIndex();
+  origFree();
 }
 
 // ---------------------------------------------------------------- pull bookkeeping
-static char *seenKeys;
-static UInt32 seenLen, seenMax;
+static UInt32 *seen;
+static UInt32 nSeen, seenMax;
+static Boolean seenSorted;
 
 static void markSeen(UInt8 kind, const char *key) {
-  UInt32 n = StrLen(key) + 2;
-  if (seenLen + n + 1 > seenMax) {
-    char *nb = MemPtrNew(seenMax * 2 + n);
-    if (!nb) return;
-    MemMove(nb, seenKeys, seenLen + 1);
-    MemPtrFree(seenKeys);
-    seenKeys = nb;
-    seenMax = seenMax * 2 + n;
+  if (nSeen == seenMax) {
+    UInt32 *n = MemPtrNew((seenMax + 1024) * sizeof(UInt32));
+    if (!n) return;
+    if (seen) { MemMove(n, seen, nSeen * sizeof(UInt32)); MemPtrFree(seen); }
+    seen = n;
+    seenMax += 1024;
   }
-  seenKeys[seenLen] = '0' + kind;
-  MemMove(seenKeys + seenLen + 1, key, n - 2);
-  seenLen += n;
-  seenKeys[seenLen - 1] = '\n';
-  seenKeys[seenLen] = 0;
+  seen[nSeen++] = keyHash(kind, key);
+  seenSorted = false;
 }
 
 static Boolean wasSeen(UInt8 kind, const char *key) {
-  char *p = seenKeys;
-  UInt16 n = StrLen(key);
-  while (p && *p) {
-    if (p[0] == '0' + kind && !StrNCompare(p + 1, key, n) && p[n + 1] == '\n') return true;
-    p = StrChr(p, '\n');
-    if (p) p++;
+  UInt32 h = keyHash(kind, key), i, j;
+  Int32 lo = 0, hi = (Int32)nSeen - 1;
+  if (!seenSorted) {
+    for (i = 1; i < nSeen; i++) {
+      UInt32 v = seen[i];
+      for (j = i; j > 0 && seen[j - 1] > v; j--) seen[j] = seen[j - 1];
+      seen[j] = v;
+    }
+    seenSorted = true;
+  }
+  while (lo <= hi) {
+    Int32 mid = (lo + hi) / 2;
+    if (seen[mid] == h) return true;
+    if (seen[mid] < h) lo = mid + 1; else hi = mid - 1;
   }
   return false;
 }
@@ -617,7 +808,7 @@ static void dropVanished(UInt8 kind, DmOpenRef db) {
   UInt16 i, n = DmNumRecords(mapDB), idx;
   MemHandle h;
   MapRec m;
-  char path[80];
+  progress("Removing items deleted in Nextcloud...", NULL);
   for (i = 0; i < n; ) {
     h = DmQueryRecord(mapDB, i);
     if (!h) { i++; continue; }
@@ -625,12 +816,11 @@ static void dropVanished(UInt8 kind, DmOpenRef db) {
     MemHandleUnlock(h);
     if (m.kind == kind && m.hash != 0 && wasPulled(m.cal) && !wasSeen(kind, m.key)) {
       if (DmFindRecordByID(db, m.palmUID, &idx) == errNone) DmRemoveRecord(db, idx);
-      origPath(kind, m.key, path);
-      VFSFileDelete(vol, path);
       DmRemoveRecord(mapDB, i);
       n--;
     } else i++;
   }
+  mapIndex();
 }
 
 static void clearDirty(DmOpenRef db, UInt16 idx, UInt32 *uid) {
@@ -642,7 +832,7 @@ static void clearDirty(DmOpenRef db, UInt16 idx, UInt32 *uid) {
 
 // ---------------------------------------------------------------- events: Nextcloud -> Palm
 static void importEvent(const char *cal, char *ev, UInt32 evLen) {
-  char uid[KEYLEN], rid[24], key[KEYLEN], start[24], end[24], summary[256], descr[1024], params[60], path[80];
+  char uid[KEYLEN], rid[24], key[KEYLEN], start[24], end[24], summary[256], descr[1024], params[60];
   Boolean allDay = false, dOnly = false;
   DateTimeType s, e;
   ApptDateTimeType when;
@@ -699,21 +889,30 @@ static void importEvent(const char *cal, char *ev, UInt32 evLen) {
     m.readonly = rid[0] != 0 || prop(ev, "RRULE", start, sizeof(start), NULL, 0);
     StrNCopy(m.cal, cal, sizeof(m.cal) - 1);
     mapPut(mi, &m);
-    origPath(KIND_EVENT, key, path);
-    writeFile(path, ev, evLen);
     nIn++;
   }
 }
 
+static UInt16 countBlocks(const char *data, const char *begin) {
+  UInt16 n = 0;
+  const char *p = data;
+  while ((p = StrStr(p, begin)) != NULL) { n++; p++; }
+  return n;
+}
+
 static void pullCalendar(const char *cal, const char *path) {
-  char *data, *p, *e;
+  char *data, *p, *e, line[80];
+  UInt16 n = 0, total;
   if ((data = readFile(path, NULL)) == NULL) return;
   xmlUnescape(data);
   unfold(data);
+  total = countBlocks(data, "BEGIN:VEVENT");
   p = data;
   while ((p = StrStr(p, "BEGIN:VEVENT")) != NULL) {
     if ((e = StrStr(p, "END:VEVENT")) == NULL) break;
     *e = 0;
+    StrPrintF(line, "%s: event %u of %u", cal, ++n, total);
+    progress("Updating Date Book...", line);
     importEvent(cal, p, (UInt32)(e - p));
     p = e + 1;
   }
@@ -723,7 +922,7 @@ static void pullCalendar(const char *cal, const char *path) {
 // ---------------------------------------------------------------- contacts: Nextcloud -> Palm
 static void importContact(const char *book, char *vc, UInt32 vcLen) {
   static char buf[3000];
-  char uid[KEYLEN], params[80], v[600], path[80], *parts[8], *line;
+  char uid[KEYLEN], params[80], v[600], *parts[8], *line;
   char *store[ad_addressFieldsCount];
   AddrDBRecordType r;
   MapRec m;
@@ -812,21 +1011,23 @@ static void importContact(const char *book, char *vc, UInt32 vcLen) {
     m.readonly = (countProp(vc, "TEL") + countProp(vc, "EMAIL") > 5) || countProp(vc, "ADR") > 1;
     StrNCopy(m.cal, book, sizeof(m.cal) - 1);
     mapPut(mi, &m);
-    origPath(KIND_CONTACT, uid, path);
-    writeFile(path, vc, vcLen);
     nCIn++;
   }
 #undef KEEP
 }
 
 static void pullContacts(const char *book, const char *path) {
-  char *data, *p, *e;
+  char *data, *p, *e, line[80];
+  UInt16 n = 0, total;
   if ((data = readFile(path, NULL)) == NULL) return;
   unfold(data);
+  total = countBlocks(data, "BEGIN:VCARD");
   p = data;
   while ((p = StrStr(p, "BEGIN:VCARD")) != NULL) {
     if ((e = StrStr(p, "END:VCARD")) == NULL) break;
     *e = 0;
+    StrPrintF(line, "%s: contact %u of %u", book, ++n, total);
+    progress("Updating Address Book...", line);
     importContact(book, p, (UInt32)(e - p));
     p = e + 1;
   }
@@ -838,39 +1039,51 @@ static void pull(void) {
   FileRef dir;
   UInt32 it = vfsIteratorStart;
   FileInfoType info;
-  char name[64], path[160], coll[40], *dot;
-  UInt16 n;
+  char names[24][48], name[64], path[96], keep[64], coll[40], *dot;
+  UInt16 n, k, count = 0;
 
-  seenMax = 4096; seenLen = 0;
-  seenKeys = MemPtrNew(seenMax);
-  seenKeys[0] = 0;
+  nSeen = 0;
   pulled[0] = '|'; pulled[1] = 0;
+  mapIndex();
 
+  // list first: the files are renamed while being processed
   if (VFSFileOpen(vol, BASE "/in", vfsModeRead, &dir) == errNone) {
     info.nameP = name;
     info.nameBufLen = sizeof(name);
-    while (it != vfsIteratorStop && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
-      Boolean isAB = !StrNCompare(name, "ab_", 3);
-      const char *base = isAB ? name + 3 : name;
-      if ((dot = StrChr(base, '.')) == NULL) continue;
-      n = (UInt16)(dot - base);
-      if (n > 39) n = 39;
-      MemMove(coll, base, n);
-      coll[n] = 0;
-      StrPrintF(path, BASE "/in/%s", name);
-      if (isAB && addrDB) pullContacts(coll, path);
-      else if (!isAB && apptDB && StrStr(name, ".xml")) pullCalendar(coll, path);
-      else continue;
-      if (StrLen(pulled) + n + 2 < sizeof(pulled)) { StrCat(pulled, coll); StrCat(pulled, "|"); }
-      VFSFileDelete(vol, path);
+    while (it != vfsIteratorStop && count < 24 && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
+      if (!StrNCompare(name, "o_", 2) || StrLen(name) >= 48) continue;   // o_ = kept from the last sync
+      StrCopy(names[count++], name);
     }
     VFSFileClose(dir);
   }
 
+  for (k = 0; k < count; k++) {
+    Boolean isAB = !StrNCompare(names[k], "ab_", 3);
+    const char *base = isAB ? names[k] + 3 : names[k];
+    if ((dot = StrChr(base, '.')) == NULL) continue;
+    n = (UInt16)(dot - base);
+    if (n > 39) n = 39;
+    MemMove(coll, base, n);
+    coll[n] = 0;
+    StrPrintF(path, BASE "/in/%s", names[k]);
+    if (isAB && addrDB) pullContacts(coll, path);
+    else if (!isAB && apptDB && StrStr(names[k], ".xml")) pullCalendar(coll, path);
+    else continue;
+    if (StrLen(pulled) + n + 2 < sizeof(pulled)) { StrCat(pulled, coll); StrCat(pulled, "|"); }
+    StrPrintF(keep, BASE "/in/o_%s", names[k]);
+    VFSFileDelete(vol, keep);
+    if (VFSFileRename(vol, path, keep) != errNone) {   // PumpkinOS takes a full path; Palm OS takes a name
+      StrPrintF(keep, "o_%s", names[k]);
+      if (VFSFileRename(vol, path, keep) != errNone) VFSFileDelete(vol, path);
+    }
+  }
+
   if (apptDB) dropVanished(KIND_EVENT, apptDB);
   if (addrDB) dropVanished(KIND_CONTACT, addrDB);
-  MemPtrFree(seenKeys);
-  seenKeys = NULL;
+  if (seen) MemPtrFree(seen);
+  seen = NULL;
+  nSeen = seenMax = 0;
+  ixFree();
 }
 
 
@@ -900,13 +1113,13 @@ static void syncNow(void) {
   VFSDirCreate(vol, BASE);
   VFSDirCreate(vol, BASE "/out");
   VFSDirCreate(vol, BASE "/in");
-  VFSDirCreate(vol, BASE "/orig");
   loadStatus();
   apptDB = openAppt();
   addrDB = openAddr();
   if ((!apptDB && !addrDB) || !openMap()) { closeDBs(); show("Could not open Date Book", "or Address Book data."); return; }
 
-  show("Preparing changes...", NULL);
+  lastProgress = 0;
+  progress("Looking for changes made here...", NULL);
   if (exists(BASE "/test_dirty")) {
     UInt16 i, attr;
     DmOpenRef dbs[2];
@@ -928,14 +1141,20 @@ static void syncNow(void) {
   VFSFileDelete(vol, BASE "/done");
   writeFile(BASE "/request", "sync\n", 5);
   t0 = TimGetSeconds();
+  lastProgress = 0;
   while (!exists(BASE "/done")) {
+    char step[60] = "waiting for ncsync.sh";
     SysTaskDelay(SysTicksPerSecond() / 2);
-    if (TimGetSeconds() - t0 > 240) { show("No answer from ncsync.sh", "Is run.sh starting it?"); return; }
+    firstLine(BASE "/progress", step, sizeof(step));
+    StrPrintF(line, "%s (%lu s)", step, TimGetSeconds() - t0);
+    progress("Talking to Nextcloud...", line);
+    if (TimGetSeconds() - t0 > 600) { show("No answer from ncsync.sh", "Is run.sh starting it?"); return; }
   }
   VFSFileDelete(vol, BASE "/done");
   loadStatus();
 
-  show("Updating Date Book and Address Book...", NULL);
+  lastProgress = 0;
+  progress("Updating Date Book and Address Book...", NULL);
   apptDB = openAppt();
   addrDB = openAddr();
   if (openMap()) pull();

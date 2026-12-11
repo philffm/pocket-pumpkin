@@ -26,6 +26,8 @@ dav() {  # dav METHOD URL [curl args...]
   curl -sS -m 60 -k -u "$NC_USER:$NC_PASS" -X "$m" "$u" "$@"
 }
 
+progress() { echo "$1" > "$DIR/progress"; }
+
 do_sync() {
   if [ ! -f "$CONF" ]; then status "error: create /mnt/us/nextcloud.conf"; return; fi
   . "$CONF"
@@ -37,15 +39,19 @@ do_sync() {
   echo "${NC_DEFAULT_AB:-contacts}" > "$DIR/defaultab"
 
   # 1. push
+  total=$(ls "$DIR"/out 2>/dev/null | wc -l); done_n=0
+  progress "sending $total changes"
   up=0; fail=0
   for f in "$DIR"/out/*.ics; do
     [ -e "$f" ] || continue
+    done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .ics); cal=${n%%__*}; uid=${n#*__}
     code=$(dav PUT "$BASEURL/$cal/$uid.ics" -H 'Content-Type: text/calendar; charset=utf-8' --data-binary "@$f" -o /dev/null -w '%{http_code}')
     case $code in 2*) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "PUT $cal/$uid: HTTP $code";; esac
   done
   for f in "$DIR"/out/*.del; do
     [ -e "$f" ] || continue
+    done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .del); cal=${n%%__*}; uid=${n#*__}
     code=$(dav DELETE "$BASEURL/$cal/$uid.ics" -o /dev/null -w '%{http_code}')
     case $code in 2*|404) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "DELETE $cal/$uid: HTTP $code";; esac
@@ -53,18 +59,21 @@ do_sync() {
 
   for f in "$DIR"/out/*.vcf; do
     [ -e "$f" ] || continue
+    done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .vcf); book=${n%%__*}; uid=${n#*__}
     code=$(dav PUT "$ABURL/$book/$uid.vcf" -H 'Content-Type: text/vcard; charset=utf-8' --data-binary "@$f" -o /dev/null -w '%{http_code}')
     case $code in 2*) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "PUT contact $book/$uid: HTTP $code";; esac
   done
   for f in "$DIR"/out/*.vdel; do
     [ -e "$f" ] || continue
+    done_n=$((done_n+1)); progress "sending $done_n of $total"
     n=$(basename "$f" .vdel); book=${n%%__*}; uid=${n#*__}
     code=$(dav DELETE "$ABURL/$book/$uid.vcf" -o /dev/null -w '%{http_code}')
     case $code in 2*|404) rm -f "$f"; up=$((up+1));; *) fail=$((fail+1)); log "DELETE contact $book/$uid: HTTP $code";; esac
   done
 
   # 2. which calendars
+  progress "finding calendars"
   if [ -n "$NC_CALENDARS" ]; then
     cals=$NC_CALENDARS
   else
@@ -86,6 +95,7 @@ do_sync() {
   fi
   got=0
   for cal in $cals; do
+    progress "downloading calendar $cal"
     out="$DIR/in/$cal.xml"
     code=$(dav REPORT "$BASEURL/$cal/" -H 'Depth: 1' -H 'Content-Type: application/xml; charset=utf-8' --data \
 "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/><c:calendar-data><c:expand start=\"$from\" end=\"$to\"/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range start=\"$from\" end=\"$to\"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>" \
@@ -97,6 +107,7 @@ do_sync() {
   done
 
   # 4. contacts: whole address books (Nextcloud's ?export gives one .vcf)
+  progress "finding address books"
   if [ -n "$NC_ADDRESSBOOKS" ]; then
     books=$NC_ADDRESSBOOKS
   else
@@ -106,6 +117,7 @@ do_sync() {
       | sed -n 's#.*<d:href>[^<]*/addressbooks/users/[^/]*/\([^/<]*\)/</d:href>.*#\1#p' | grep -v '^z-')
   fi
   for book in $books; do
+    progress "downloading address book $book"
     out="$DIR/in/ab_$book.vcf"
     code=$(dav GET "$ABURL/$book/?export" -o "$out.tmp" -w '%{http_code}')
     case $code in
@@ -115,6 +127,7 @@ do_sync() {
   done
 
   t=$(date '+%H:%M')
+  rm -f "$DIR/progress"
   if [ "$fail" -gt 0 ]; then status "error at $t: $fail steps failed (see ncsync.log)"
   else status "ok $t: $got collections, $up sent"; fi
 }
