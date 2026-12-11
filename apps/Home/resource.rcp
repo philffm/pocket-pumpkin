@@ -4,6 +4,7 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Home"
   BEGIN
+    MENUITEM "Dark mode on/off" darkCmd "D"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd

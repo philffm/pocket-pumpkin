@@ -22,6 +22,8 @@ PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA)
 - **Touch:** read from the auto-detected multitouch device. PumpkinOS expects a motion to the press position before button-down, so libkindle sends one.
 - **Power button:** reads `KINDLE_POWER_FIFO` (see Lock screen below).
 
+- **Dark mode:** when the file `vfs/app_card/PALM/dark` exists (Home's menu creates or deletes it), every pixel is drawn inverted and a full flash comes every 10 refreshes instead of 30. libkindle checks for the file once a second. When it changes, libkindle inverts what is on screen and flashes, so nothing needs redrawing.
+
 `libkindlesim` is the same code with a fake FBInk, for the desktop simulator (see BUILDING.md).
 
 ## Dock and hard buttons

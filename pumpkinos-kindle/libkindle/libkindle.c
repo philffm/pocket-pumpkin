@@ -10,6 +10,7 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/time.h>
+#include <sys/stat.h>
 
 #include "sys.h"
 #include "script.h"
@@ -32,6 +33,8 @@ typedef struct {
   int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up, 'P' power key
   int kfd;              // input device with the power key
   int locked;           // lock screen shown
+  int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
+  int64_t dark_check;   // next time to look for that file (ms)
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   FBInkConfig cfg;
 } kfb_t;
@@ -171,7 +174,8 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
     f->sw, f->sh, f->bpp, f->stride, f->lw, f->lh, f->scale, f->ox, f->oy);
 
   // clear the whole framebuffer to white (refreshed with the first frame)
-  { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, f->inverted ? 0x00 : 0xff, f->stride); }
+  { struct stat st; f->dark = stat("vfs/app_card/PALM/dark", &st) == 0; }
+  { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, (f->inverted != f->dark) ? 0x00 : 0xff, f->stride); }
   draw_bar(f);
   mark_dirty(f, 0, 0, f->sw, f->sh);
   return (window_t *)f;
@@ -243,7 +247,8 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 
 static void flush(kfb_t *f) {
   if (!f->dirty) return;
-  f->cfg.is_flashing = f->first || (++f->nrefresh % 30) == 0;
+  // dark mode ghosts more on e-ink: flash more often
+  f->cfg.is_flashing = f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0;
   if (f->first) {
     // first frame: full-screen flash so nothing from the previous app is left
     fbink_refresh(f->fbfd, 0, 0, 0, 0, &f->cfg);
@@ -289,6 +294,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     for (px = 0; px < n; px++) {
       uint8_t g = gray565(src[lxmap[px]]);
       if (t->invert) g = 255 - g;
+      if (f->dark) g = 255 - g;
       if (f->inverted) g = 255 - g;
       switch (f->bpp) {
         case 8:  row[px0 + px] = g; break;
@@ -391,6 +397,21 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   int ev, i;
   char c;
 
+  if (now_ms() >= f->dark_check) {   // dark mode switched in Home: invert what is on screen now, then flash
+    struct stat st;
+    int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
+    f->dark_check = now_ms() + 1000;
+    if (dark != f->dark && f->fbp && f->bpp == 8) {
+      int x, y;
+      for (y = 0; y < f->sh; y++) {
+        uint8_t *row = f->fbp + (size_t)y * f->stride;
+        for (x = 0; x < f->sw; x++) row[x] = 255 - row[x];
+      }
+      f->dark = dark;
+      f->flash_at = now_ms() + 600;
+      debug(DEBUG_INFO, "KINDLE", "dark mode %s", dark ? "on" : "off");
+    }
+  }
   if (f->flash_at && f->dirty) f->flash_at = now_ms() + 600;   // still drawing: flash once it has been quiet
   flush(f);
 

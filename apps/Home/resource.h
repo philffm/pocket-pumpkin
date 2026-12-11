@@ -7,3 +7,4 @@
 #define CatList    1201
 #define ExitAlert  1001
 #define exitCmd    3
+#define darkCmd    4

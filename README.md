@@ -45,6 +45,9 @@ While Palm OS runs, the Kindle's own UI and KOReader are paused, not closed.
 - **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). You can also tap the keyboard icon in the dock for an on-screen keyboard.
 - **Hide Graffiti**: tap the chevron at the right of the dock.
 - **Lock**: press the power button. Press it again to wake; you're back in the app you were using. While locked, the clock still updates every minute.
+- **Dark mode**: Home menu ▸ **Dark mode on/off**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
+
+  ![dark mode](docs/dark-mode.png)
 - **Clock**: it follows the Kindle's time. If the time zone is wrong, put a zone name such as `Europe/Berlin` in `/mnt/us/pumpkin/tz`.
 
 ### Nextcloud

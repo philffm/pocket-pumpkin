@@ -222,6 +222,21 @@ static Boolean MainHandler(EventType *e) {
       break;
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
+      if (e->data.menu.itemID == darkCmd) {
+        // the Kindle display driver (libkindle) watches for this file and inverts the screen
+        UInt16 vol;
+        UInt32 it = vfsIteratorStart;
+        FileRef f;
+        if (VFSVolumeEnumerate(&vol, &it) == errNone) {
+          if (VFSFileOpen(vol, "/PALM/dark", vfsModeRead, &f) == errNone) {
+            VFSFileClose(f);
+            VFSFileDelete(vol, "/PALM/dark");
+          } else {
+            VFSDirCreate(vol, "/PALM");
+            VFSFileCreate(vol, "/PALM/dark");
+          }
+        }
+      }
       if (e->data.menu.itemID == exitCmd && FrmAlert(ExitAlert) == 0) {
         // Home returning ends PumpkinOS; run.sh then gives the screen back to the Kindle
         EventType stop;
