@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.14.1
+- Date Book no longer stops with "Fatal Alert DateDay.c, Line 5832: Error saving appointment" when you tap an empty time slot and then another row (a known PumpkinOS bug: the empty slot has no record to save).
+
 ## 0.14: Calculator, Note Pad, Expense, Clock
 - Four new apps, all working without Nextcloud (designs from the canvas: Calculator B, Note Pad A, Expense B+C with split, Clock A+C):
   - Calculator: big keys, segment-digit result, a tape of the last steps.

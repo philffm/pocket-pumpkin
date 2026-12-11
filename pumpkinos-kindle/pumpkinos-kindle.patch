@@ -46,6 +46,22 @@ index 0622702..dea10ee 100644
  	} phones;
  	UInt32 phoneBits;
  } AddrOptionsType;
+diff --git a/src/DateBook/DateDay.c b/src/DateBook/DateDay.c
+index b36333a..f3ff220 100644
+--- a/src/DateBook/DateDay.c
++++ b/src/DateBook/DateDay.c
+@@ -5828,8 +5828,9 @@ static Boolean DayViewSaveDescription (void * table, Int16 row, Int16 column)
+ 	recordNum = appts[apptIndex].recordNum;
+ 	MemHandleUnlock (ApptsH);
+ 
+-	// XXX da erro quando estah em uma linha vazia e clica em outra linha
+-	ErrFatalDisplayIf ( (recordNum == emptySlot), "Error saving appointment");
++	// kindle-palmos: an empty time slot has no record yet; leaving it (tapping another row) used to stop
++	// Date Book with a fatal alert here. There is nothing to save, so just let it go.
++	if (recordNum == emptySlot) return false;
+ 
+ 
+ 	// If the description has been modified mark the record dirty,  any 
 diff --git a/src/libos/libos.c b/src/libos/libos.c
 index 6d7e387..3607931 100644
 --- a/src/libos/libos.c
