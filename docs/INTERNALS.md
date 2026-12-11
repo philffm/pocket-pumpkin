@@ -37,7 +37,7 @@ Changes to stock PumpkinOS:
 
 1. libkindle finds the input device that has `KEY_POWER` and reads it next to the touchscreen. powerd sends no sleep events while the Kindle UI is paused, so the key is read directly.
 2. `run.sh` also forwards powerd's `goingToScreenSaver` / `outOfScreenSaver` through the FIFO `/tmp/pumpkin_power` as `L` / `U`, in case they come. Each event is logged to `power.log`.
-3. libkindle keeps the locked state. A key press toggles it, and `L`/`U` set it, so duplicates do nothing. Locking sends hard key 7 and unlocking hard key 8, and each schedules one full-screen flash 0.9 s later, after the screen is drawn.
+3. libkindle keeps the locked state. A key press toggles it, and `L`/`U` set it, so duplicates do nothing. Locking sends hard key 7 and unlocking hard key 8, and each schedules one full-screen flash once nothing has been drawn for 0.6 s, so the flash shows the finished screen without ghosting.
 4. `SysHandleEvent` runs `apps/Lock` (creator `Klck`, hidden from Home) nested in the current app on hard key 7. Hard key 8 outside the lock screen does nothing.
 5. Lock closes Graffiti and draws the screen, then redraws the clock every minute while the Kindle stays awake. On hard key 8 it returns, Graffiti comes back, and the app underneath gets a redraw.
 

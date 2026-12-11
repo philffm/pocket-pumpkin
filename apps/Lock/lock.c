@@ -181,7 +181,7 @@ static void draw(void) {
   syncStatus(s, sizeof(s) - 1);
   FntSetFont(stdFont);
   if (s[0]) center(s, stdFont, w, h - 2 * FntLineHeight() - 14);
-  center("Sleeping. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
+  center("Locked. Press the power button to unlock.", stdFont, w, h - FntLineHeight() - 8);
   WinSetCoordinateSystem(prev);
 }
 

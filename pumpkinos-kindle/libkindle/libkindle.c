@@ -391,6 +391,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   int ev, i;
   char c;
 
+  if (f->flash_at && f->dirty) f->flash_at = now_ms() + 600;   // still drawing: flash once it has been quiet
   flush(f);
 
   if (f->flash_at && now_ms() >= f->flash_at) {
@@ -416,7 +417,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     debug(DEBUG_INFO, "KINDLE", "power event %c: %s", c, lock ? "lock" : "unlock");
     if (lock != f->locked) {
       f->locked = lock;
-      f->flash_at = now_ms() + 900;
+      f->flash_at = now_ms() + 1200;
       *arg1 = lock ? WINDOW_KEY_F7 : WINDOW_KEY_F8;
       *arg2 = 0;
       f->pend_key = *arg1;

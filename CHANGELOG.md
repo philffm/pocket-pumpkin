@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.8.2
+- Lock screen works on the device. Its full e-ink flash waits until drawing has finished, so the previous screen no longer shows through; the footer says "Locked".
 - Lock screen: the power key is read directly from its input device (powerd sends no sleep events while the Kindle UI is paused). Lock and unlock are separate keys, so a key press and a powerd event can't undo each other.
 
 ## 0.8.1
