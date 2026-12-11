@@ -90,7 +90,7 @@ static void draw_bar(kfb_t *f) {
 }
 
 struct texture_t {
-  int width, height, size;
+  int width, height, size, invert;
   uint16_t *b16;
 };
 
@@ -165,6 +165,8 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->height = height;
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
+    // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
+    t->invert = (width == 320 && height == 224);
   }
   return t;
 }
@@ -256,6 +258,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     row = f->fbp + (size_t)py * f->stride;
     for (px = 0; px < n; px++) {
       uint8_t g = gray565(src[lxmap[px]]);
+      if (t->invert) g = 255 - g;
       if (f->inverted) g = 255 - g;
       switch (f->bpp) {
         case 8:  row[px0 + px] = g; break;

@@ -30,9 +30,11 @@ if pit.getenv("KINDLE_LAYOUT") == "bar" then
     height  = (lib.screen_height - barh) // scale,
   }
 else
+  -- Palm DIA layout (544 tall incl. Graffiti + icon bar); width stretched to the panel's aspect,
+  -- the 320px Graffiti strip is centered. The down-arrow in the strip collapses the Graffiti pad.
   lib.setup(0, 0)
   pumpkin.start {
     density = 144, depth = 16, mode = 1, dia = true, hdepth = lib.hdepth,
-    width = 320, height = 480,
+    width = (544 * lib.screen_width) // lib.screen_height, height = 480,
   }
 end

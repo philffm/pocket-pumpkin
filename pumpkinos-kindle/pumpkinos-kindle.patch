@@ -1,0 +1,170 @@
+diff --git a/src/libos/libos.c b/src/libos/libos.c
+index 6d7e387..3607931 100644
+--- a/src/libos/libos.c
++++ b/src/libos/libos.c
+@@ -388,11 +388,13 @@ static int libos_start(int pe) {
+     }
+ 
+     if (data->mode != 0) {
+-      if (data->dia || data->width == 0) {
+-        data->width = data->density == kDensityDouble ?  APP_SCREEN_WIDTH : APP_SCREEN_WIDTH / 2;
++      // Kindle: with DIA, a wider screen is allowed (the 320px DIA is centered); height stays Palm DIA height
++      int dw = data->density == kDensityDouble ?  APP_SCREEN_WIDTH : APP_SCREEN_WIDTH / 2;
++      if (data->width < dw) {
++        data->width = dw;
+       }
+       if (data->dia || data->height == 0) {
+-        data->height = data->dia ? (data->width * 3 ) / 2 + BUTTONS_HEIGHT : data->width;
++        data->height = data->dia ? (dw * 3 ) / 2 + BUTTONS_HEIGHT : data->width;
+       }
+     }
+ 
+diff --git a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
+index 190229e..8f00e22 100644
+--- a/src/libpumpkin/Event.c
++++ b/src/libpumpkin/Event.c
+@@ -365,6 +365,8 @@ static int fillKeyEvent(Boolean down, int key, int mods, EventType *event) {
+       break;
+     default:
+       event->data.keyDown.chr = key;
++      // Kindle: virtual characters (vchrMenu, vchrFind, vchrKeyboard...) sent as keys need commandKeyMask
++      if (key > WINDOW_KEY_CUSTOM && key < 0x200) event->data.keyDown.modifiers |= commandKeyMask;
+       break;
+   }
+ 
+diff --git a/src/libpumpkin/Makefile b/src/libpumpkin/Makefile
+index 9635ca3..7d7b167 100644
+--- a/src/libpumpkin/Makefile
++++ b/src/libpumpkin/Makefile
+@@ -84,7 +84,7 @@ PROGRAM=$(BIN)/libpumpkin$(SOEXT)
+ OBJS=$(SOURCE:%.c=%.o)
+ $(PROGRAM): $(OBJS)
+ 	@echo Linking libpumpkin$(SOEXT)
+-	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) -L$(BIN) -lpit -lm
++	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) -L$(BIN) -lpit -Wl,-soname,libpumpkin$(SOEXT) -lm
+ 	@$(STRIP) $(PROGRAM)
+ 
+ emulation/systrap.o: emulation/systrap.c emulation/sc_case.c
+diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
+index aec0fe6..ee2af3d 100644
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -42,6 +42,7 @@ struct dia_t {
+   window_t *w;
+   int first, mode, sel;
+   int width, height;
++  int screen_width, xoff;   // Kindle: host screen may be wider than the 320px DIA; DIA is centered
+   int graffiti_height;
+   int alpha_width;
+   int alpha_height;
+@@ -85,7 +86,7 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
+   dia->wp->draw_texture_rect(dia->w, dia->graffiti,
+     r->topLeft.x, r->topLeft.y,
+     r->extent.x,  r->extent.y,
+-    r->topLeft.x, y0 + r->topLeft.y);
++    dia->xoff + r->topLeft.x, y0 + r->topLeft.y);
+   //if (dia->wp->render) dia->wp->render(dia->w);
+ }
+ 
+@@ -287,7 +288,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+ 
+   raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
+   dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, x, y, fw, fh);
+-  dia->wp->draw_texture_rect(dia->w, dia->graffiti, x, y, fw, fh, x, dia->height - dia->graffiti_height + y);
++  dia->wp->draw_texture_rect(dia->w, dia->graffiti, x, y, fw, fh, dia->xoff + x, dia->height - dia->graffiti_height + y);
+ }
+ 
+ static void draw_graffiti_state(dia_t *dia) {
+@@ -382,10 +383,10 @@ int dia_update(dia_t *dia) {
+     dia->wp->update_texture(dia->w, dia->graffiti, raw);
+     if (dia->state) {
+       // show whole DIA
+-      dia->wp->draw_texture(dia->w, dia->graffiti, 0, dia->height - dia->graffiti_height);
++      dia->wp->draw_texture(dia->w, dia->graffiti, dia->xoff, dia->height - dia->graffiti_height);
+     } else {
+       // show only taskbar
+-      dia->wp->draw_texture_rect(dia->w, dia->graffiti, 0, dia->graffiti_height - dia->taskbar_height, dia->width, dia->taskbar_height, 0, dia->height - dia->taskbar_height);
++      dia->wp->draw_texture_rect(dia->w, dia->graffiti, 0, dia->graffiti_height - dia->taskbar_height, dia->width, dia->taskbar_height, dia->xoff, dia->height - dia->taskbar_height);
+     }
+     dia->first = 0;
+     r = 1;
+@@ -395,7 +396,7 @@ int dia_update(dia_t *dia) {
+     if (dia->xmax > dia->xmin && dia->ymax > dia->ymin) {
+       raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
+       dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1);
+-      dia->wp->draw_texture_rect(dia->w, dia->graffiti, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1, 0 + dia->xmin, dia->height - dia->graffiti_height + dia->ymin);
++      dia->wp->draw_texture_rect(dia->w, dia->graffiti, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1, dia->xoff + dia->xmin, dia->height - dia->graffiti_height + dia->ymin);
+       dia->xmin = dia->width;
+       dia->ymin = dia->height;
+       dia->xmax = dia->ymax = 0;
+@@ -439,6 +440,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+   uint32_t aux;
+   int i, c, glyph, r = -1;
+ 
++  x -= dia->xoff;
++
+   if (y >= (dia->height - dia->button_height) && y < dia->height && x >= 3 && x < dia->width - 2) {
+     // hard button area
+     i = (x - 3) / dia->button_width;
+@@ -723,7 +726,7 @@ int dia_set_state(dia_t *dia, int state) {
+         raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
+         surface_rectangle(dia->surface, 0, 0, dia->width - 1, dia->graffiti_height - dia->taskbar_height - 1, 1, dia->bg);
+         dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height);
+-        dia->wp->draw_texture_rect(dia->w, dia->graffiti, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height, 0, dia->height - dia->graffiti_height);
++        dia->wp->draw_texture_rect(dia->w, dia->graffiti, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height, dia->xoff, dia->height - dia->graffiti_height);
+       }
+       debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
+       dia->first = 1;
+@@ -742,7 +745,7 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+   int r = -1;
+ 
+   if (dia && width && height) {
+-    *width = dia->width;
++    *width = dia->screen_width > dia->width ? dia->screen_width : dia->width;
+     *height = dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
+     r = 0;
+   }
+@@ -777,6 +780,8 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+ int dia_stroke(dia_t *dia, int x, int y) {
+   int r = 0;
+ 
++  x -= dia->xoff;
++
+   if (dia->graffiti_alpha != -1 &&
+       y >= (dia->height - dia->graffiti_height) &&
+       y <  (dia->height - dia->taskbar_height) && x < dia->width) {
+@@ -833,3 +838,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+   dia->graffiti_drawn = 1;
+   dia->stroke_dirty = 1;
+ }
++
++void dia_set_screen_width(dia_t *dia, int screen_width) {
++  if (dia && screen_width > dia->width) {
++    dia->screen_width = screen_width;
++    dia->xoff = (screen_width - dia->width) / 2;
++  }
++}
+diff --git a/src/libpumpkin/dia.h b/src/libpumpkin/dia.h
+index 6dd754b..432c4df 100644
+--- a/src/libpumpkin/dia.h
++++ b/src/libpumpkin/dia.h
+@@ -5,6 +5,7 @@
+ 
+ typedef struct dia_t dia_t;
+ 
++void dia_set_screen_width(dia_t *dia, int screen_width);
+ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl);
+ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds);
+ void dia_refresh(dia_t *dia);
+diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
+index 628a76a..60cc2d5 100644
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -1189,6 +1189,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
+ 
+   if (dia) {
+     pumpkin_module.dia = dia_init(pumpkin_module.wp, pumpkin_module.w, pumpkin_module.encoding, depth, pumpkin_module.density == kDensityDouble);
++    dia_set_screen_width(pumpkin_module.dia, pumpkin_module.width);
+   }
+ 
+   if (pumpkin_module.mode == 2) {

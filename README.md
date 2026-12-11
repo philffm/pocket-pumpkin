@@ -49,3 +49,10 @@ On the Kindle: unpack and run `pumpkin/run.sh`.
 ## Layout and apps (v0.2)
 - No Palm silkscreen: the app screen is panel/3 (357x442 logical at 3x) and libkindle draws a button bar: HOME, MENU, FIND, KEYS (on-screen keyboard), UP, DOWN. `event-vchr.patch` lets those virtual keys through PumpkinOS.
 - Bundled: PumpkinOS MemoPad, AddressBook, ToDoList, DateBook, MineHunt, Edit; Vexed 2.2 (GPL-2.0) with level packs; Simon Tatham's Puzzles Palm port (MIT). Licenses in `pumpkin/licenses/`.
+
+## v0.3: Palm layout fitted to the panel
+- PumpkinOS patch (`pumpkinos-kindle/pumpkinos-kindle.patch`): the DIA (Graffiti + icon bar) may sit on a wider screen, centered; apps get the full width (402x320, or 402x450 with Graffiti collapsed via the down-arrow). Also lets virtual keys (menu/find/keyboard) through.
+- libkindle draws the DIA inverted (dark-on-light for e-ink) and scales 402x544 to 1070x1448.
+- `libkindlesim`: desktop simulator of libkindle (fake framebuffer -> PGM frames, scripted taps via SIM_TAPS) to test without a device.
+
+![simulator](docs/sim-launcher.png)

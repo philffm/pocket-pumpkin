@@ -1,0 +1,22 @@
+// Fake FBInk for desktop simulation of libkindle: in-memory 8bpp 1072x1448 framebuffer, frames dumped as PGM.
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+typedef struct { bool is_quiet, is_flashing; } FBInkConfig;
+typedef struct { uint32_t screen_width, screen_height, scanline_stride, bpp; bool inverted_grayscale, is_mtk; char device_name[32], device_codename[32]; } FBInkState;
+static uint8_t sim_fb[1072 * 1448];
+static int sim_frame = 0;
+static int fbink_open(void) { return 3; }
+static int fbink_init(int fd, const FBInkConfig *c) { return 0; }
+static void fbink_get_state(const FBInkConfig *c, FBInkState *s) {
+  s->screen_width = 1072; s->screen_height = 1448; s->scanline_stride = 1072; s->bpp = 8;
+  s->inverted_grayscale = 0; s->is_mtk = 1; snprintf(s->device_name, 32, "Sim"); snprintf(s->device_codename, 32, "sim");
+}
+static unsigned char *fbink_get_fb_pointer(int fd, size_t *len) { *len = sizeof(sim_fb); return sim_fb; }
+static int fbink_refresh(int fd, uint32_t t, uint32_t l, uint32_t w, uint32_t h, const FBInkConfig *c) {
+  char name[64]; FILE *fp;
+  snprintf(name, sizeof(name), "/tmp/sim/frame_%04d.pgm", sim_frame++);
+  if ((fp = fopen(name, "wb"))) { fprintf(fp, "P5\n1072 1448\n255\n"); fwrite(sim_fb, 1, sizeof(sim_fb), fp); fclose(fp); }
+  return 0;
+}
