@@ -3,6 +3,8 @@
 # If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; pkill -CONT -f reader.lua
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
+# Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
+[ -s ./tz ] && export TZ="$(cat ./tz)"
 lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
 KO=$(pgrep -f reader.lua)
 killall -STOP cvm awesome 2>/dev/null

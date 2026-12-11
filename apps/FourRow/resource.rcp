@@ -5,6 +5,7 @@ BEGIN
   PULLDOWN "Game"
   BEGIN
     MENUITEM "New Game" newCmd "N"
+    MENUITEM "One / Two Players" twoCmd "T"
     MENUITEM "About" aboutCmd
   END
 END
@@ -22,7 +23,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Four in a Row"
-  MESSAGE "Drop discs to get four in a row before the Kindle does.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  MESSAGE "Play against the Kindle, or switch to two players in the Game menu and pass it around. Drop discs to get four in a row before the Kindle does.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
   BUTTONS "OK"
 END
 

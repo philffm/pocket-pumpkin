@@ -4,3 +4,4 @@
 #define NewButton  1100
 #define newCmd     1
 #define aboutCmd   2
+#define twoCmd     3

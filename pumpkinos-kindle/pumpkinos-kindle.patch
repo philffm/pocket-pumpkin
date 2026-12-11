@@ -19,6 +19,89 @@ index 6d7e387..3607931 100644
        }
      }
  
+diff --git a/src/libpit/Makefile b/src/libpit/Makefile
+index a17c720..e524d41 100644
+--- a/src/libpit/Makefile
++++ b/src/libpit/Makefile
+@@ -1,6 +1,6 @@
+ include ../common.mak
+ 
+-CUSTOMFLAGS=-I$(SRC)/font -I$(SRC)/libfatfs -I$(SRC)/libbcm2835 -I./custom_malloc -D_DEFAULT_SOURCE
++CUSTOMFLAGS=-I$(SRC)/font -I$(SRC)/libfatfs -I$(SRC)/libbcm2835 -I./custom_malloc -D_DEFAULT_SOURCE -DSTBI_NO_THREAD_LOCALS -DSTBI_NO_THREAD_LOCALS
+ 
+ SOURCE=main.c sig.c sys.c math.c malloc.c strtol.c strtoul.c ctype.c bsearch.c sha1.c base64.c printf.c string.c ptr.c debug.c builtin.c list.c sock.c websocket.c io.c loadfile.c util.c bytes.c ts.c yuv.c graphic.c vfont.c surface.c time.c timeutc.c media.c xalloc.c endianness.c gps.c vfs.c vfslocal.c filter.c telnet.c ctelnet.c login.c pterm.c bmp.c findargs.c rgb.c average.c custom_malloc/custom_malloc.c
+ 
+@@ -32,7 +32,7 @@ $(PROGRAM): $(OBJS)
+ ifeq ($(OSNAME),Android)
+ 	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) $(OSLDEFS) -Wl,-soname,libpit$(SOEXT) -lm
+ else
+-	@$(CC) -shared -o $(PROGRAM) $(OBJS) -lpthread $(EXTLIBS) -lm
++	@$(CC) -shared -o $(PROGRAM) $(OBJS) -lpthread $(EXTLIBS) -Wl,-soname,libpit$(SOEXT) -lm
+ 	@$(STRIP) $(PROGRAM)
+ endif
+ 
+diff --git a/src/libpit/sys.c b/src/libpit/sys.c
+index 83bf468..8be0995 100644
+--- a/src/libpit/sys.c
++++ b/src/libpit/sys.c
+@@ -2087,6 +2087,15 @@ static int my_clock_gettime(clockid_t clockid, struct timespec *tp) {
+ #endif
+ }
+ 
++int32_t sys_gmtoff(void) {
++#if defined(LINUX)
++  time_t t = time(NULL);
++  struct tm tm;
++  if (localtime_r(&t, &tm)) return (int32_t)tm.tm_gmtoff;
++#endif
++  return 0;
++}
++
+ uint64_t sys_time(void) {
+ #if defined(KERNEL) && defined(RPI)
+   struct timespec t;
+diff --git a/src/libpit/sys.h b/src/libpit/sys.h
+index 192c469..2a830a3 100644
+--- a/src/libpit/sys.h
++++ b/src/libpit/sys.h
+@@ -131,6 +131,9 @@ void sys_usleep(uint32_t us);
+ 
+ uint64_t sys_time(void);
+ 
++// Kindle: the host's current UTC offset in seconds (system time zone, DST included)
++int32_t sys_gmtoff(void);
++
+ uint64_t sys_timegm(sys_tm_t *tm);
+ 
+ int sys_gmtime(const uint64_t *t, sys_tm_t *tm);
+diff --git a/src/libpumpkin/DateTime.c b/src/libpumpkin/DateTime.c
+index 9436cf1..14b6cc1 100644
+--- a/src/libpumpkin/DateTime.c
++++ b/src/libpumpkin/DateTime.c
+@@ -103,8 +103,9 @@ static UInt32 TimTimeGm(sys_tm_t *tm) {
+ static void tim_t2tm(UInt32 seconds, sys_tm_t *tm) {
+   Int32 zone, dls;
+ 
+-  zone = PrefGetPreference(prefTimeZone)*60;
+-  dls = PrefGetPreference(prefDaylightSavingAdjustment)*60;
++  // Kindle: follow the host's system time zone (like automatic time zone on a phone)
++  zone = sys_gmtoff();
++  dls = 0;
+   if (zone >= 0 || seconds >= -zone) {
+     seconds += zone;
+   }
+@@ -118,8 +119,9 @@ static uint64_t tim_tm2t(sys_tm_t *tm) {
+   Int32 zone, dls;
+   UInt32 seconds;
+ 
+-  zone = PrefGetPreference(prefTimeZone)*60;
+-  dls = PrefGetPreference(prefDaylightSavingAdjustment)*60;
++  // Kindle: follow the host's system time zone (like automatic time zone on a phone)
++  zone = sys_gmtoff();
++  dls = 0;
+   seconds = TimTimeGm(tm);
+   if (zone <= 0 || seconds >= zone) {
+     seconds -= zone;
 diff --git a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
 index 190229e..8f00e22 100644
 --- a/src/libpumpkin/Event.c
