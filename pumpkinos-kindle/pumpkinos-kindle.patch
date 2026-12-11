@@ -103,7 +103,7 @@ index 9436cf1..14b6cc1 100644
    if (zone <= 0 || seconds >= zone) {
      seconds -= zone;
 diff --git a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
-index 190229e..8f00e22 100644
+index 190229e..9051938 100644
 --- a/src/libpumpkin/Event.c
 +++ b/src/libpumpkin/Event.c
 @@ -365,6 +365,8 @@ static int fillKeyEvent(Boolean down, int key, int mods, EventType *event) {
@@ -115,6 +115,21 @@ index 190229e..8f00e22 100644
        break;
    }
  
+@@ -436,7 +438,13 @@ int EvtPumpEvents(Int32 timeoutUs) {
+     }
+ 
+     if (ev == MSG_KEY) {
+-      continue;
++      // Kindle: in mode 1 with the Graffiti area, characters from Graffiti strokes and the on-screen
++      // keyboard arrive only as MSG_KEY (window key presses are dropped), so turn them into key presses
++      if (pumpkin_get_mode() == 1 && pumpkin_dia_enabled()) {
++        ev = MSG_KEYDOWN;
++      } else {
++        continue;
++      }
+     }
+ 
+     if (ev == MSG_MOTION) {
 diff --git a/src/libpumpkin/Makefile b/src/libpumpkin/Makefile
 index 9635ca3..7d7b167 100644
 --- a/src/libpumpkin/Makefile
