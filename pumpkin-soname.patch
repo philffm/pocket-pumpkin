@@ -1,5 +1,5 @@
---- ../../PumpkinOS/src/lib.mak	2026-12-10 13:01:36.000000000 +0000
-+++ lib.mak	2026-12-11 10:33:03.134000681 +0000
+--- a/src/lib.mak
++++ b/src/lib.mak
 @@ -17,7 +17,7 @@
  
  $(LIB)$(SOEXT): $(EXTDEPS) $(OBJS)
@@ -9,8 +9,16 @@
  	@$(STRIP) $(LIB)$(SOEXT)
  
  $(LIB).a: $(OBJS)
---- ../../PumpkinOS/src/libpit/Makefile	2026-12-10 13:01:36.000000000 +0000
-+++ libpit/Makefile	2026-12-11 10:33:03.132000681 +0000
+--- a/src/libpit/Makefile
++++ b/src/libpit/Makefile
+@@ -1,6 +1,6 @@
+ include ../common.mak
+ 
+-CUSTOMFLAGS=-I$(SRC)/font -I$(SRC)/libfatfs -I$(SRC)/libbcm2835 -I./custom_malloc -D_DEFAULT_SOURCE
++CUSTOMFLAGS=-I$(SRC)/font -I$(SRC)/libfatfs -I$(SRC)/libbcm2835 -I./custom_malloc -D_DEFAULT_SOURCE -DSTBI_NO_THREAD_LOCALS
+ 
+ SOURCE=main.c sig.c sys.c math.c malloc.c strtol.c strtoul.c ctype.c bsearch.c sha1.c base64.c printf.c string.c ptr.c debug.c builtin.c list.c sock.c websocket.c io.c loadfile.c util.c bytes.c ts.c yuv.c graphic.c vfont.c surface.c time.c timeutc.c media.c xalloc.c endianness.c gps.c vfs.c vfslocal.c filter.c telnet.c ctelnet.c login.c pterm.c bmp.c findargs.c rgb.c average.c custom_malloc/custom_malloc.c
+ 
 @@ -32,7 +32,7 @@
  ifeq ($(OSNAME),Android)
  	@$(CC) -shared -o $(PROGRAM) $(OBJS) $(EXTLIBS) $(OSLDEFS) -Wl,-soname,libpit$(SOEXT) -lm
@@ -20,8 +28,8 @@
  	@$(STRIP) $(PROGRAM)
  endif
  
---- ../../PumpkinOS/src/libpumpkin/Makefile	2026-12-10 13:01:36.000000000 +0000
-+++ libpumpkin/Makefile	2026-12-11 10:33:03.133000681 +0000
+--- a/src/libpumpkin/Makefile
++++ b/src/libpumpkin/Makefile
 @@ -84,7 +84,7 @@
  OBJS=$(SOURCE:%.c=%.o)
  $(PROGRAM): $(OBJS)
