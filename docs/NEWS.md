@@ -2,7 +2,7 @@
 
 News shows headlines and opens articles as pages to turn. Get it from Shelf (category Cloud). It works in two ways:
 
-- **Feeds** (no server, the default): News reads RSS and Atom feeds itself. It starts with BBC News World, tagesschau.de and philwornath.com; **Menu ▸ Feeds...** lists them, adds one (type its address) or removes one. Read and starred items are remembered on the Kindle.
+- **Feeds** (no server, the default): News reads RSS and Atom feeds itself. It starts with BBC News World, The Guardian World, NPR News, tagesschau.de and Phil Wornath's blog (English); **Menu ▸ Feeds...** lists them, adds one (type its address) or removes one. Read and starred items are remembered on the Kindle.
 - **Your own server**: FreshRSS or Miniflux through the Fever API, set up as below. Then your server's subscriptions and read marks are used instead.
 
 ## Your own server

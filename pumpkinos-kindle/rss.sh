@@ -40,8 +40,10 @@ refresh() {
 
 # ---- plain feeds (no server) ----
 DEFAULT_FEEDS='https://feeds.bbci.co.uk/news/world/rss.xml
+https://www.theguardian.com/world/rss
+https://feeds.npr.org/1001/rss.xml
 https://www.tagesschau.de/xml/rss2/
-https://philwornath.com/api/rss/de.xml'
+https://philwornath.com/api/rss/en.rss'
 
 get() { curl -fsSL -m 60 "$1" 2>/dev/null || curl -fsSL -k -m 60 "$1" 2>>./rss.log; }
 
@@ -114,6 +116,7 @@ json_str() {  # stdin text -> JSON string body (no quotes)
 
 refresh_manual() {
   [ -s "$D/feeds.txt" ] || echo "$DEFAULT_FEEDS" > "$D/feeds.txt"
+  sed -i 's#philwornath.com/api/rss/de.xml#philwornath.com/api/rss/en.rss#' "$D/feeds.txt" 2>/dev/null   # 0.25 started with the German one
   touch "$D/read.txt" "$D/saved.txt"
   : > "$D/all.tsv"; fj='{"api_version":3,"auth":1,"feeds":['; fid=0; sep=''; fails=0
   while read -r url; do
