@@ -6,8 +6,10 @@ import sys, io, cairosvg
 from PIL import Image
 S = 2730 / 1024
 src = open(__file__.replace('gen_hi.py', 'gen.py')).read().split("out = [")[0]
+import re
+DW, DH = (int(v) for v in re.search(r'W, H, ROW = (\d+), (\d+)', src).groups())
 real = cairosvg.svg2png
-def big(bytestring=None, **kw): return real(bytestring=bytestring, output_width=round(320 * S), output_height=round(94 * S))
+def big(bytestring=None, **kw): return real(bytestring=bytestring, output_width=round(DW * S), output_height=round(DH * S))
 cairosvg.svg2png = big
 g = {'__file__': __file__}
 exec(src, g)

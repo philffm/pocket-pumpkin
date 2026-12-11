@@ -80,7 +80,9 @@ For sync tests, run `ncsync.sh` from the PumpkinOS folder against a fake DAV ser
 
 ## Dock artwork
 
-`pumpkinos-kindle/dockgen/gen.py` renders the dock strip from the design canvas icons into `dock_img.h` (16 gray levels, 320×94). `gen_hi.py` renders the same strip at the Kindle's pixel size into `dock_hi.h` (853×251), which libkindle uses to draw the dock sharp. Run both after changing the design and copy `dock_img.h` to libpumpkin and both headers to libkindle, then rebuild.
+`pumpkinos-kindle/dockgen/gen.py` renders the dock strip from the design canvas icons into `dock_img.h` (16 gray levels, 320×76). `gen_hi.py` renders the same strip at the Kindle's pixel size into `dock_hi.h` (853×203), which libkindle uses to draw the dock sharp. Run both after changing the design and copy `dock_img.h` to libpumpkin and both headers to libkindle and libkindlesim, then rebuild. The dock height also lives in dia.c (`DIA_GHEIGHT`) and libkindle (`DOCK_TEX_H`); see ARCHITECTURE.md.
+
+`pumpkinos-kindle/kbd/gen_kbdfont.py` makes `kbd_font.h` (the keyboard letters) for libpumpkin.
 
 ## Start screen and encryption helpers
 

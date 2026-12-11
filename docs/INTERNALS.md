@@ -18,7 +18,7 @@ PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA)
 
 - **Scaling:** RGB565 is converted to 8-bit gray and scaled uniformly by 1072/402 (fixed point, 1/1024 steps).
 - **DIA colors:** the DIA artwork is dark, so libkindle draws it inverted. Its edge colors are extended to the screen edges.
-- **Refresh:** only the changed rectangle is refreshed, with a full flash on the first frame and every 30 refreshes.
+- **Refresh:** only the changed rectangle is refreshed. Big changes (over 40 % of the panel) flash; otherwise GC16, DU for small pen-down updates, and a cleaning flash every 20 refreshes.
 - **Touch:** read from the auto-detected multitouch device. PumpkinOS expects a motion to the press position before button-down, so libkindle sends one.
 - **Power button:** reads `KINDLE_POWER_FIFO` (see Lock screen below).
 
@@ -28,12 +28,16 @@ PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA)
 
 ## Dock and hard buttons
 
-The DIA's bottom strip is drawn from `dock_img.h`, which `dockgen/gen.py` renders from the design canvas icons. It replaces PumpkinOS's skeuomorphic bitmap. Tap areas follow the new layout: four circles and the up/down pill.
+The DIA's bottom strip (76 rows) is drawn from `dock_img.h`, which `dockgen/gen.py` renders from the design canvas icons. It replaces PumpkinOS's skeuomorphic bitmap. Tap areas follow the new layout: four circles and the up/down pill.
 
 Changes to stock PumpkinOS:
 
 - **Hard buttons:** stock PumpkinOS never acted on hard-button keys (`vchrHard1`–`4`). `SysHandleEvent` now launches the app set in Preferences ▸ Buttons (defaults date/addr/todo/memo). From inside another app it stops that app and the launcher starts the new one; from Home it starts directly.
-- **Show/hide chevron:** every form with the default DIA policy switched the trigger off, and the trigger's handler deadlocked on the pumpkin mutex. Both are fixed. Hiding Graffiti doesn't make apps taller: in mode 1 an app's screen can't grow after launch.
+- **Show/hide chevron:** every form with the default DIA policy switched the trigger off, and the trigger's handler deadlocked on the pumpkin mutex. Both are fixed. Hiding Graffiti makes apps taller: each task's display is allocated for the tall size, and forms are re-laid out on `winDisplayChangedEvent`.
+
+## Keyboard
+
+The keyboard icon in the dock cycles Graffiti → letters → 123 → Graffiti. `pumpkin_kbd_draw` in pumpkin.c draws the three pages once at start into the DIA's offscreen windows (layout tables `kbd_lower`, `kbd_upper`, `kbd_number`), with letters from `kbd_font.h` (DejaVu Sans Bold, made by `pumpkinos-kindle/kbd/gen_kbdfont.py`). Each key's rectangle is stored at the index of the character it sends; dia.c inverts the key on press and forwards the index as `MSG_KEY`. Codes 158 (shift) and 159 (123/ABC) are handled in dia.c. Characters are Windows-1252, so ä is 0xE4; none of them collide with PumpkinOS's window key codes 0x81–0xA5.
 
 ## Lock screen
 

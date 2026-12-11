@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17: a bigger keyboard, a flatter dock
+- New on-screen keyboard: five rows of large keys over the whole Graffiti area, QWERTZ with a row for ä ö ü ß € @ - ! ? on top, sharp anti-aliased letters. Shift once for one capital, twice for caps lock, a third time to release; 123 switches to digits and symbols, ABC back. Every key's touch area is its whole cell, so there are no dead gaps.
+- The dock is flatter: 76 instead of 94 rows (round buttons 37 instead of 41 px across), so apps get 18 rows more (338 with Graffiti open, 468 closed). Home shows five rows of icons.
+- Apps start at the height the DIA leaves free instead of a fixed 320.
+- docs/ARCHITECTURE.md: layers, where a change belongs, rules and the performance budget.
+
 ## 0.16.1
 - Less ghosting: a big change (new screen, list page, other app: over 40 % of the panel) is drawn with a flash, as the Kindle does on page turns; other updates use GC16 instead of AUTO; the regular cleaning flash comes every 20 updates (8 in dark mode) instead of 30 (10). DU stays for ink and pressed keys.
 - Nextcloud: **What to sync** (button and menu) turns Calendar, Contacts, Notes, Deck and Files on or off; ncsync.sh follows `PALM/Nextcloud/settings`. The Done button made way for it (the dock's Home does the same).

@@ -206,6 +206,8 @@ static int window_render(window_t *window) {
   return 0;
 }
 
+#define DOCK_TEX_H 206   // the DIA texture is 320 x (Graffiti 130 + dock 76): it is drawn inverted
+
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
   if (t) {
@@ -214,7 +216,7 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
     // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
-    t->invert = (width == 320 && height == 224);
+    t->invert = (width == 320 && height == DOCK_TEX_H);
   }
   return t;
 }
