@@ -1,0 +1,39 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Game"
+  BEGIN
+    MENUITEM "New Game" newCmd "N"
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  TITLE "Lights Out"
+  BUTTON "New" ID NewButton AT (1 147 36 12) USABLE
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Lights Out"
+  MESSAGE "Tap a square to flip it and its neighbours. Turn every light off.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
+
+SMALLICONFAMILYEX
+BEGIN
+  BITMAP "icon_small.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_small_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

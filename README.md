@@ -56,3 +56,6 @@ On the Kindle: unpack and run `pumpkin/run.sh`.
 - `libkindlesim`: desktop simulator of libkindle (fake framebuffer -> PGM frames, scripted taps via SIM_TAPS) to test without a device.
 
 ![simulator](docs/sim-launcher.png)
+
+## Games (v0.4)
+`apps/`: three games written for this port in the classic Palm look (title tab, system fonts, New button, Game menu), drawn black-on-white for e-ink: **2048** (swipe or tap a side), **Four in a Row** (you against a 6-ply search), **Lights Out** (endless solvable levels). Build: copy a folder plus `common.h` into PumpkinOS `src/` and `appmain.h` next to it, then `make -C <dir>` with the same cross flags.
