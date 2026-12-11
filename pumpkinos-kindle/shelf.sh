@@ -12,7 +12,9 @@ SHELF_URL=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/m
 [ -f ./shelf.conf ] && . ./shelf.conf
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./shelf.log; }
 status() { echo "$*" > "$D/status"; log "$*"; }
-get() { curl -fsS -m 120 -o "$2" "$1" 2>/dev/null || curl -fsS -k -m 120 -o "$2" "$1" 2>/dev/null; }
+get() {  # slow Wi-Fi: up to 10 minutes and two retries for a big app (Puzzles is 700 KB); errors go to the log
+  curl -fsS -m 600 --retry 2 -o "$2" "$1" 2>>./shelf.log || curl -fsS -k -m 600 --retry 2 -o "$2" "$1" 2>>./shelf.log
+}
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 
 fetch_index() {

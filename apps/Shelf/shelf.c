@@ -154,7 +154,7 @@ static Boolean request(const char *req, const char *what) {
     StrPrintF(msg, "%s (%lu s)", what, s);
     kFill(0, H - 40, W, 40, false);
     kText(msg, 12, H - 34, stdFont, false);
-    if (s > 180) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
+    if (s > 900) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
     SysTaskDelay(SysTicksPerSecond() / 2);
   }
   VFSFileDelete(vol, BASE "/done");
