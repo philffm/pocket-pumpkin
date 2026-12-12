@@ -1,0 +1,34 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Puzzle"
+  BEGIN
+    MENUITEM "Today's Picture" todayCmd "T"
+    MENUITEM "Another Picture" anotherCmd "A"
+    MENUITEM "Clear" clearCmd "C"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Nonogram"
+  MESSAGE "The numbers say how many filled squares follow one another in each row and column, in order, with at least one gap between. Fill the squares; mark the ones you know are empty. Each picture can be solved without guessing.\n\nA new picture every morning. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

@@ -1,5 +1,9 @@
 # Changelog
 
+## Games in Shelf
+- FreeCell: the classic numbered deals, tap a card and then where it goes, safe cards go up by themselves, undo
+- Nonogram: a new 10 x 10 picture every morning (a year of them, each solvable without guessing), fill and mark, drag across a row, a streak
+
 ## 0.30.2: Deck with tabs
 - Deck (in Shelf) shows a board's lists as tabs with their card counts, one list at a time with every card, paged with the arrows or the hard buttons; New adds to the list shown
 
