@@ -2,7 +2,7 @@
 
 ## 0.35.1: Shelf shows the download on the button
 - Get and Update turn into a circle that fills up while the app downloads, right where you tapped
-- Shelf looks at the repository every time it opens (the list from last time shows first), with "checking…" in the title
+- Shelf looks at the repository every time it opens (the list from last time shows first), with "checking..." in the title
 
 ## 0.35: Phone (experimental)
 - New in Shelf (Cloud): Phone, SIP calls with your Fritz!Box or provider. You hear over Bluetooth; you speak with a USB-C headset, if your Kindle's port works as host. See docs/PHONE.md

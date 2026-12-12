@@ -1,6 +1,6 @@
 version 0.35.1
 file pumpkin-kindle-armhf.tar.gz
-size 2701461
-sha256 701ebfdbd6a0e6b191664f4787d3a503062148dd4056059afd5616380eaa1845
+size 2701459
+sha256 38baf413bfe74e067feed51341cc46ea371e7e001472c62f81912b924a8ad9a6
 - Get and Update turn into a circle that fills up while the app downloads, right where you tapped
-- Shelf looks at the repository every time it opens (the list from last time shows first), with "checking…" in the title
+- Shelf looks at the repository every time it opens (the list from last time shows first), with "checking..." in the title
