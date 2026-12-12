@@ -38,6 +38,7 @@ typedef struct {
   int locked;           // lock screen shown
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
   int64_t dark_check;   // next time to look for that file (ms)
+  int diatop;
   int du, ux0, uy0, ux1, uy1;   // area drawn in DU since the pen went down: redrawn in full quality after
   int fast;             // vfs/app_card/PALM/fast exists (Intro playing): A2 waveform, no periodic flash
   int nframes;          // refreshes since fps_t, written to PALM/fps_now each second in fast mode
@@ -342,7 +343,8 @@ static void flush(kfb_t *f) {
     int big = !f->fast && !f->down && area > screen * 4 / 10;
     // a small change with the pen up (a status line counting, a clock, a sync message) in GL16, made for text
     // on white: no flashing of the line each time; the periodic flash cleans up what it leaves
-    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && area < screen / 12) ? WFM_DU : area < screen / 8 ? WFM_GL16 : WFM_GC16;
+    int inDia = f->diatop > 0 && f->dy0 >= f->diatop;
+    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && inDia && area < screen / 12) ? WFM_DU : area < screen / 8 ? WFM_GL16 : WFM_GC16;
     if (f->cfg.wfm_mode == WFM_DU) {
       if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
       else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
@@ -402,6 +404,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     lxmap[px] = lx - x;
   }
 
+  if (t->invert) { int top = f->oy + ((y - ty) * S) / 1024; if (top > 0) f->diatop = top; }
   int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
   for (py = py0; py < py1; py++) {
     ly = ((py - f->oy) * 1024) / S;

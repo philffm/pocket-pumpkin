@@ -105,7 +105,7 @@ index a17c720..e524d41 100644
  endif
  
 diff --git a/src/libpit/sys.c b/src/libpit/sys.c
-index 83bf468..bd6bc83 100644
+index 83bf468..0f56d86 100644
 --- a/src/libpit/sys.c
 +++ b/src/libpit/sys.c
 @@ -2087,6 +2087,24 @@ static int my_clock_gettime(clockid_t clockid, struct timespec *tp) {
@@ -133,6 +133,27 @@ index 83bf468..bd6bc83 100644
  uint64_t sys_time(void) {
  #if defined(KERNEL) && defined(RPI)
    struct timespec t;
+@@ -2316,6 +2334,20 @@ void *sys_lib_load(char *libname, int *first_load) {
+ */
+ #define NODELETE 0
+ 
++  // kindle-palmos: an app's library is a file of its database. Updating the app (Shelf) replaces that file, but
++  // dlopen goes by the name and would hand back the old library, now on a deleted file, until Palm OS restarts.
++  // So each version of a file is opened through its own name: a link in /tmp named after the file's inode and
++  // time, pointing at it.
++  {
++    struct stat st;
++    char real[FILE_PATH], alias[FILE_PATH];
++    if (sys_strchr(buf, '/') && stat(buf, &st) == 0 && realpath(buf, real) != NULL) {
++      snprintf(alias, sizeof(alias), "/tmp/pumpkin_lib_%lu_%lu.so", (unsigned long)st.st_ino, (unsigned long)st.st_mtime);
++      if (access(alias, F_OK) != 0 && symlink(real, alias) != 0) alias[0] = 0;
++      if (alias[0]) sys_strncpy(buf, alias, FILE_PATH - 1);
++    }
++  }
++
+ #if defined(RTLD_NOLOAD)
+   lib = dlopen(buf, RTLD_NOW | RTLD_NOLOAD);
+ #else
 diff --git a/src/libpit/sys.h b/src/libpit/sys.h
 index 192c469..3e272a3 100644
 --- a/src/libpit/sys.h
@@ -749,6 +770,49 @@ index 97df8fc..e723e23 100644
          fieldX = 8;
  
          fld = FldNewField((void **)&formP, 3000, fieldX, fieldY,
+diff --git a/src/libpumpkin/InsPoint.c b/src/libpumpkin/InsPoint.c
+index d6cdad3..5e73b0b 100644
+--- a/src/libpumpkin/InsPoint.c
++++ b/src/libpumpkin/InsPoint.c
+@@ -16,7 +16,7 @@ insertion point; the Palm OS UI manages the insertion point.
+ */
+ 
+ typedef struct {
+-  UInt32 lastBlink, tps;
++  UInt32 lastBlink, tps, lastMove;
+   Boolean enabled, on;
+   Int16 x, y, height;
+ } inspt_module_t;
+@@ -75,6 +75,7 @@ void InsPtSetLocation(const Int16 x, const Int16 y) {
+   }
+   module->x = x;
+   module->y = y;
++  module->lastMove = TimGetTicks();   // typing: the caret stays away until a short pause (see InsPtCheckBlink)
+ }
+ 
+ // Return the screen-relative position of the insertion point.
+@@ -144,13 +145,16 @@ void InsPtCheckBlink(void) {
+   if (module->enabled) {
+     t = TimGetTicks();
+ 
+-    if ((t - module->lastBlink) >= module->tps / 2) {
+-      module->on = !module->on;
+-//debug(1, "XXX", "InsPtCheckBlink %d", module->on);
++    // e-ink: no blinking (each blink is a refresh, and the old caret leaves a bar behind). The caret is hidden while
++    // the text changes and shows, steady, once typing has paused for about a second.
++    // drawn again about once a second while it shows: a field that redrew its text may have covered it (a caret
++    // already on screen changes no pixels, so libkindle refreshes nothing)
++    if ((t - module->lastMove) >= module->tps && (t - module->lastBlink) >= module->tps) {
++      module->lastBlink = t;
+       if (!MenuGetActiveMenu()) {
+-        drawCursor(module->on);
++        drawCursor(true);
++        module->on = true;
+       }
+-      module->lastBlink = t;
+     }
+   }
+ }
 diff --git a/src/libpumpkin/Makefile b/src/libpumpkin/Makefile
 index 9635ca3..1a58277 100644
 --- a/src/libpumpkin/Makefile

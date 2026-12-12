@@ -1,6 +1,6 @@
-version 0.35.1
+version 0.35.2
 file pumpkin-kindle-armhf.tar.gz
-size 2701459
-sha256 38baf413bfe74e067feed51341cc46ea371e7e001472c62f81912b924a8ad9a6
-- Get and Update turn into a circle that fills up while the app downloads, right where you tapped
-- Shelf looks at the repository every time it opens (the list from last time shows first), with "checking..." in the title
+size 2701659
+sha256 075dd8c7e2885f4733f18ec3f41c738579a6e54bf59fb20ba89b3d71605d0dcf
+- While a key is held down, only the keyboard and Graffiti area use the fast black-and-white refresh; the text you type appears in clean quality, without bars or smudges
+- The cursor no longer blinks: it hides while you type and comes back, steady, after a short pause (less refreshing, less ghosting, less battery)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.2: no more smudged fields while typing
+- While a key is held down, only the keyboard and Graffiti area use the fast black-and-white refresh; the text you type appears in clean quality, without bars or smudges
+- The cursor no longer blinks: it hides while you type and comes back, steady, after a short pause (less refreshing, less ghosting, less battery)
+
 ## 0.35.1: Shelf shows the download on the button
 - Deck (update in Shelf): a card's description is drawn as Markdown: headings, bold, lists, numbered lists, quotes, links, code; check boxes tick with a tap and are saved at once. Edit shows the text to type
 - Get and Update turn into a circle that fills up while the app downloads, right where you tapped
