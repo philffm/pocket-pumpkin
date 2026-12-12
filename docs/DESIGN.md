@@ -71,6 +71,51 @@ Dark mode is one switch for the whole system (Home ▸ Menu ▸ Dark mode): libk
 - **Pictures are inverted too.** Line icons and pixel art are made to work both ways. Photos, album art and maps would show as negatives, so apps don't show photos; weather icons are drawn as lines. The one exception is a QR code: scanners expect dark on light, so an app that shows one checks for `PALM/dark` and draws it inverted, with its white quiet zone, so it comes out right in both modes (Mastodon's sign-in does this).
 - **Check both.** The design canvas shows light; every new screen is also checked once in the simulator with `vfs/app_card/PALM/dark` present.
 
+## Token layers
+
+Three layers, with short English names. The middle one is the one apps think in, and it lines up with Palm OS's own semantic colours: since Palm OS 3.5 an app doesn't ask for "black" but for an entry of the **UI colour table** (`UIColorGetTableEntryIndex(UIObjectFrame)` and so on), and PumpkinOS implements that table.
+
+**1. Primitives**: the raw values, never used directly in an app.
+
+| Token | Value |
+|---|---|
+| `ink` | #000000 |
+| `paper` | #FFFFFF |
+| `gray-90` | #E6E6E6 |
+| `gray-10` | #191919 |
+| `space-4`, `space-8`, `space-12`, `space-16` | points |
+| `radius-4` (std), `radius-14` (chips) | |
+| `stroke-2` | 2 points |
+
+**2. Semantic**: what a value means. Light and dark differ only here (dark is drawn by inverting, so code always uses the light mapping).
+
+| Token | Light | Palm OS UI colour table |
+|---|---|---|
+| `bg` | paper | `UIFormFill`, `UIFieldBackground`, `UIDialogFill` |
+| `fg` | ink | `UIObjectForeground`, `UIFieldText` |
+| `border` | ink | `UIObjectFrame`, `UIFormFrame`, `UIDialogFrame` |
+| `selected-bg` / `selected-fg` | ink / paper | `UIObjectSelectedFill` / `UIObjectSelectedForeground` |
+| `surface` / `on-surface` | gray-90 / ink | `UIMenuFill` / `UIMenuForeground` (and the dock, the keyboard) |
+| `separator` | ink, dotted | |
+| `margin-screen` | 12–16 | |
+| `gap-button` | 8 | |
+| `target-min` | 34 | |
+
+There is no accent colour: on e-ink, *filled* is the only emphasis.
+
+**3. Components**: each refers to semantic tokens only.
+
+| Component | Tokens |
+|---|---|
+| Title tab | `title.bg = fg`, `title.fg = bg`, `title.height = 34` |
+| Button | `button.border = border`, `button.bg-on = selected-bg`, `button.height = 34` |
+| Chip | like the button, `radius-14` |
+| Dock | `dock.bg = surface`, `dock.button = border` |
+| Keyboard key | `key.bg = bg`, `key.border = border`, on `surface` |
+| Mahjong tile | `tile.bg = bg`, `tile.border = border`, lifted or newest: `stroke-2` |
+
+Palm's own controls (buttons, lists, fields, menus) already draw from the UI colour table, so they follow the semantic layer by themselves. The apps written for this port (`kui.h`) still draw in black and white directly; moving them onto the same table entries is the next step, and would also let dark mode come from the table instead of from inverting the whole screen (so pictures and QR codes would stay as they are).
+
 ## Tokens
 
 | Token | Value | Where |
