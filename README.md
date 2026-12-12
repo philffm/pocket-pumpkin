@@ -12,7 +12,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 
 ## What's in it
 
-- **Home**: a classic Palm launcher with the time and battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
+- **Home**: a classic Palm launcher with the time, the Wi-Fi signal and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Shelf**: more apps on demand, from this repository: the games and tools below are one tap away (Games, Tools, Cloud), checked and installed without a restart. The package itself stays small.
@@ -85,6 +85,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Kindle programs**: Home's **Kindle** category (also under All) shows KOReader and KUAL when they're installed, and the Kindle's own home screen. Tapping one closes Palm OS and opens it; come back with KUAL ▸ Palm OS ▸ Start Palm OS.
 - **Beam as a QR code**: the Beam items in Address, Date Book, To Do and Memo Pad (Record menu) show a QR code instead of using infrared. Your phone's camera reads it: a contact as a vCard, an event as a calendar entry, a to do or memo as text. Long memos are cut at about 2,900 characters.
 - **Wake by swipe**: Home menu ▸ **Wake by swipe...**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
+- **Connection**: the bars left of the battery show the Wi-Fi signal; a little wave means the internet answers, `!` Wi-Fi without internet, `x` Wi-Fi off. Tap them for the **Connection** panel: the front of an old desktop modem whose eight lights follow the Kindle (HS strong signal, AA SSH or Phone listening, CD joined a network, OH internet answers, RD/SD data in/out, TR Palm OS running, MR Wi-Fi on), with network name, signal, address, the internet's answer time, traffic and what listens. With headphones on it plays a dial-up handshake (made here from sine waves and noise). Tap anywhere to hang up.
 - **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
   ![front light in the dock](docs/light-bar.png)

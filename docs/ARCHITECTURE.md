@@ -29,7 +29,7 @@ Each layer talks to the next through one narrow channel, and that is deliberate:
 | From → to | Channel | Examples |
 |---|---|---|
 | apps → shell / libkindle | small files under `vfs/app_card/PALM/` | `light`, `dark`, `wake`, `touchwake`, `Kindle/launch`, `Nextcloud/settings`, `Weather/place`, `Shelf/request` |
-| shell → apps | small files under `PALM/` | `battery`, `light_now`, `Kindle/programs`, `Nextcloud/status` |
+| shell → apps | small files under `PALM/` | `battery`, `net`, `light_now`, `Kindle/programs`, `Nextcloud/status` |
 | libkindle → PumpkinOS | window-provider events | touch, keys (F7 lock, F8 unlock), power FIFO |
 | PumpkinOS → libkindle | textures | the app screen and the DIA texture (320 × 206, drawn inverted) |
 

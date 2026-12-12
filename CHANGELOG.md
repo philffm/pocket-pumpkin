@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36: the connection in the title bar
+- Home shows the Wi-Fi signal left of the battery: bars, with a little wave when the internet answers, ! without internet, x with Wi-Fi off
+- Tap it for the Connection panel: an old desktop modem whose lights follow the Kindle (HS AA CD OH RD SD TR MR), with network, signal, address, answer time, traffic and what listens (SSH, Phone)
+- With headphones on, opening it plays a dial-up handshake. Tap anywhere to hang up
+
 ## 0.35.4: Music reads tags
 - Songs show their title and artist from their tags (ID3, Vorbis comments, MP4) instead of the file name, in the lists and in the player line
 - Tags are read in the background when you open a folder, and remembered; Nextcloud songs need only their first 256 KB for it

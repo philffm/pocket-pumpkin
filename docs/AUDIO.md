@@ -35,8 +35,9 @@ MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3
 | Starting Palm OS | a rising chord |
 | Taps and keys | a click (off by default; not wired up yet) |
 | Sync done, new posts | pop (when Nextcloud brought changes) |
+| Home's Connection panel | a dial-up modem handshake |
 
-**Quiet 22:00 to 7:00** lets only alarms through. The sounds are made for this project (`pumpkinos-kindle/sounds/gen_sounds.py`), from sine waves.
+**Quiet 22:00 to 7:00** lets only alarms through. The sounds are made for this project (`pumpkinos-kindle/sounds/gen_sounds.py`), from sine waves (and, for the modem, a little noise).
 
 ## Behind the scenes
 

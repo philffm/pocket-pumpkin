@@ -19,3 +19,28 @@ save('beep', mix(*[(i * .28, tone(1046.5, .16, decay=12, harm=(1, .15))) for i i
 save('startup', mix((0, tone(523.3, .9, .4, 4)), (.12, tone(784, .9, .4, 4)), (.24, tone(1046.5, 1.2, .45, 3))))   # a rising chord
 save('click', tone(2000, .025, .6, 120, (1,)))                                                       # taps and keys
 save('pop', mix((0, tone(740, .12, .5, 25)), (.07, tone(1108.7, .18, .5, 18))))                       # sync done, new posts
+# the modem handshake for Home's connection panel: dial tone, dialling, the answer tone, then the training
+# warble and the hiss of the line (all synthesized here)
+import random
+def sines(fs, d, vol=.3):
+    n = int(R * d)
+    return [vol * sum(math.sin(2 * math.pi * f * i / R) for f in fs) / len(fs) * min(1, i / (R * .005), (n - i) / (R * .005)) for i in range(n)]
+def fsk(f0, f1, d, baud, vol=.3, seed=1):
+    rnd = random.Random(seed); n = int(R * d); ph = 0.0; out = []; f = f0
+    for i in range(n):
+        if i % int(R / baud) == 0: f = f1 if rnd.random() < .5 else f0
+        ph += 2 * math.pi * f / R; out.append(vol * math.sin(ph) * min(1, i / (R * .005), (n - i) / (R * .005)))
+    return out
+def hiss(d, vol=.25, seed=2):
+    rnd = random.Random(seed); n = int(R * d); out = []; a = b = 0.0
+    for i in range(n):
+        x = rnd.uniform(-1, 1); a += .35 * (x - a); b += .5 * (a - b)   # a soft band of noise
+        env = min(1, i / (R * .02)) * (1 - i / n) ** 1.5
+        out.append(vol * 3 * (a - b) * env * (.6 + .4 * math.sin(2 * math.pi * 1800 * i / R)))
+    return out
+answer = [v * (1 if int(i / (R * .15)) % 2 == 0 else -1) for i, v in enumerate(sines((2100,), .5, .28))]
+keys = [(697, 1209), (770, 1336), (852, 1477), (941, 1336)]
+save('modem', mix((0, sines((350, 440), .35, .25)),
+                  *[(.42 + k * .1, sines(keys[k], .07, .3)) for k in range(4)],
+                  (.95, answer), (1.5, fsk(1650, 1850, .3, 300)), (1.82, fsk(1200, 2400, .22, 600, .25, 3)),
+                  (2.05, hiss(.6))))

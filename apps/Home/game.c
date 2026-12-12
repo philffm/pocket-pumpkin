@@ -169,6 +169,7 @@ static Int16 findCreator(UInt32 c) {
 }
 
 static void drawBattery(void);
+static void drawNetIcon(void);
 static Boolean readLine(const char *path, char *buf, UInt16 max);
 static void writeLine(const char *dir, const char *path, const char *text);
 static void launchCreator(UInt32 creator);
@@ -230,7 +231,7 @@ static void setTitle(void) {
   lastMinute = dt.minute;
   TimeToAscii(dt.hour, dt.minute, (TimeFormatType)PrefGetPreference(prefTimeFormat), title);
   FrmSetTitle(FrmGetActiveForm(), title);
-  if (FrmVisible(FrmGetActiveForm())) drawBattery();
+  if (FrmVisible(FrmGetActiveForm())) { drawBattery(); drawNetIcon(); }
 }
 
 // Battery level, written by run.sh to /PALM/battery as "<percent> <charging 0|1>" every minute
@@ -284,6 +285,178 @@ static void drawBattery(void) {
   }
 }
 
+// ------------------------------------------------------------------ the connection: title bar signal, and a modem panel
+// run.sh writes /PALM/net: "state online|wifi|off", "signal 0-100", "ssid", "ip", "ping ms|-", "rx", "tx" (bytes),
+// "answer ssh phone" (what listens for calls in). Tap the signal for the panel: the front of an old modem, its
+// lights lit by the Kindle's Wi-Fi, and the details. While it is open, Home leaves /PALM/netwatch: run.sh then
+// checks every 2 s.
+typedef struct { char state[8], ssid[34], ip[16], ping[8], answer[16]; Int16 sig; UInt32 rx, tx; } NetInfo;
+static NetInfo net, netPrev;
+static Boolean netSwallow = false, netOpen = false, netRd = false, netSd = false;
+static Coord netX0 = -1, netX1 = -1, netY0 = 0, netY1 = 0;
+static UInt32 netRead = 0;
+
+static UInt32 numOf(const char *p) { UInt32 v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); return v; }
+static Boolean readNet(NetInfo *n) {
+  UInt16 vol = pinVol();
+  UInt32 got = 0;
+  FileRef f;
+  char buf[256], *p, *e;
+  MemSet(n, sizeof(*n), 0);
+  StrCopy(n->state, "off");
+  if (vol == 0xffff || VFSFileOpen(vol, "/PALM/net", vfsModeRead, &f) != errNone) return false;
+  VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  for (p = buf; *p; p = e) {
+    char *v;
+    e = StrChr(p, '\n');
+    if (e) *e++ = 0; else e = p + StrLen(p);
+    v = StrChr(p, ' ');
+    if (!v) continue;
+    *v++ = 0;
+    if (!StrCompare(p, "state")) StrNCopy(n->state, v, sizeof(n->state) - 1);
+    else if (!StrCompare(p, "ssid")) StrNCopy(n->ssid, v, sizeof(n->ssid) - 1);
+    else if (!StrCompare(p, "ip")) StrNCopy(n->ip, v, sizeof(n->ip) - 1);
+    else if (!StrCompare(p, "ping")) StrNCopy(n->ping, v, sizeof(n->ping) - 1);
+    else if (!StrCompare(p, "answer")) StrNCopy(n->answer, v, sizeof(n->answer) - 1);
+    else if (!StrCompare(p, "signal")) n->sig = (Int16)numOf(v);
+    else if (!StrCompare(p, "rx")) n->rx = numOf(v);
+    else if (!StrCompare(p, "tx")) n->tx = numOf(v);
+  }
+  return true;
+}
+static Int16 netBars(const NetInfo *n) { Int16 b = (n->sig + 12) / 25; return StrCompare(n->state, "off") ? (b < 1 ? 1 : b > 4 ? 4 : b) : 0; }
+
+// four rising bars at x (right edge xr), filled to the signal; with no internet a small "!", Wi-Fi off an "x"
+static void drawNetIcon(void) {
+  RectangleType r;
+  Coord x, i, bars;
+  if (batX0 < 0) return;
+  netX1 = batX0 - 2; netX0 = netX1 - 20;
+  RctSetRectangle(&r, netX0, 0, 21, 12);
+  WinEraseRectangle(&r, 0);
+  bars = netBars(&net);
+  x = netX0 + 2;
+  for (i = 0; i < 4; i++) {
+    Coord h = 3 + i * 2, bx = x + i * 3;
+    if (i < bars) { RctSetRectangle(&r, bx, 10 - h, 2, h); WinDrawRectangle(&r, 0); }
+    else WinDrawPixel(bx, 9);   // an empty bar: a dot at its foot
+  }
+  x += 13;
+  if (!StrCompare(net.state, "off")) {           // radio off: a small x
+    WinDrawLine(x, 3, x + 4, 7); WinDrawLine(x + 4, 3, x, 7);
+  } else if (StrCompare(net.state, "online")) {  // Wi-Fi without the internet
+    WinDrawLine(x + 2, 1, x + 2, 6); WinDrawPixel(x + 2, 8);
+  } else {                                        // online: the little carrier wave
+    WinDrawPixel(x, 6); WinDrawPixel(x + 1, 5); WinDrawPixel(x + 2, 6); WinDrawPixel(x + 3, 7); WinDrawPixel(x + 4, 6);
+  }
+}
+
+static void bytesText(UInt32 b, char *out) {   // "812 KB", "12.4 MB", "1.03 GB"
+  if (b < 1024UL * 1024) StrPrintF(out, "%lu KB", (b + 512) / 1024);
+  else if (b < 1024UL * 1024 * 1024) { UInt32 t = b / (1024UL * 1024 / 10); StrPrintF(out, "%lu.%lu MB", t / 10, t % 10); }
+  else { UInt32 t = b / (1024UL * 1024 * 1024 / 100); StrPrintF(out, "%lu.%02lu GB", t / 100, t % 100); }
+}
+
+// the front of a desktop modem: a sloped case, eight lights with their two-letter names (HS AA CD OH RD SD TR MR,
+// the classic order), and below it what they mean in plain words
+static void drawNetPanel(void) {
+  static const char *lbl[8] = { "HS", "AA", "CD", "OH", "RD", "SD", "TR", "MR" };
+  Boolean lit[8];
+  RectangleType r;
+  Coord x0 = 8, w = gW - 16, y0 = 22, h, y, i, cell;
+  char t[64], a[16], b[16];
+  Boolean on = StrCompare(net.state, "off") != 0, online = !StrCompare(net.state, "online");
+  lit[0] = on && net.sig >= 60;                   // HS: high speed, a strong signal
+  lit[1] = net.answer[0] != 0;                     // AA: auto answer, SSH or Phone listening
+  lit[2] = on && net.ssid[0];                      // CD: carrier detect, joined a network
+  lit[3] = online;                                 // OH: off hook, the internet answers
+  lit[4] = netRd; lit[5] = netSd;                  // RD/SD: data came in, went out (the last 2 s)
+  lit[6] = true;                                   // TR: terminal ready, Palm OS is running
+  lit[7] = on;                                     // MR: modem ready, Wi-Fi on
+  h = 150;
+  netY0 = y0; netY1 = y0 + h;
+  RctSetRectangle(&r, x0, y0, w, h);
+  WinEraseRectangle(&r, 0);
+  WinDrawRectangleFrame(popupFrame, &r);
+  // title strip
+  RctSetRectangle(&r, x0, y0, w, 13);
+  WinDrawRectangle(&r, 0);
+  G_Text("Connection", x0 + 4, y0 + 1, boldFont, true);
+  G_Text(online ? "CONNECT" : on ? "NO CARRIER" : "OFF LINE", x0 + w - 4 - G_TextW(online ? "CONNECT" : on ? "NO CARRIER" : "OFF LINE", boldFont), y0 + 1, boldFont, true);
+  // the modem: a wedge-shaped case with a ventilation grille and the light bar
+  y = y0 + 18;
+  WinDrawLine(x0 + 10, y + 2, x0 + w - 10, y + 2);           // top edge, slightly behind
+  WinDrawLine(x0 + 10, y + 2, x0 + 6, y + 30);
+  WinDrawLine(x0 + w - 10, y + 2, x0 + w - 6, y + 30);
+  WinDrawLine(x0 + 6, y + 30, x0 + w - 6, y + 30);
+  for (i = x0 + 16; i < x0 + w - 16; i += 4) WinDrawLine(i, y + 4, i - 1, y + 8);   // grille
+  cell = (w - 24) / 8;
+  for (i = 0; i < 8; i++) {
+    Coord cx = x0 + 12 + i * cell + cell / 2;
+    RctSetRectangle(&r, cx - 4, y + 12, 8, 4);
+    if (lit[i]) WinDrawRectangle(&r, 2); else WinDrawRectangleFrame(roundFrame, &r);
+    G_TextC(lbl[i], cx, y + 23, stdFont, false);
+  }
+  // in plain words
+  y += 36;
+  G_Text("Network", x0 + 6, y, boldFont, false);
+  G_Text(net.ssid[0] ? net.ssid : on ? "(joining)" : "Wi-Fi is off", x0 + 62, y, stdFont, false);
+  y += 12;
+  G_Text("Signal", x0 + 6, y, boldFont, false);
+  { Coord k, segs = on ? (net.sig + 5) / 10 : 0;
+    for (k = 0; k < 10; k++) {
+      RctSetRectangle(&r, x0 + 62 + k * 6, y + 2, 5, 7);
+      if (k < segs) WinDrawRectangle(&r, 0); else WinDrawRectangleFrame(simpleFrame, &r);
+    }
+    StrPrintF(t, "%d%%", on ? net.sig : 0);
+    G_Text(t, x0 + 62 + 64, y, stdFont, false); }
+  y += 12;
+  G_Text("Address", x0 + 6, y, boldFont, false);
+  G_Text(net.ip[0] ? net.ip : "-", x0 + 62, y, stdFont, false);
+  y += 12;
+  G_Text("Internet", x0 + 6, y, boldFont, false);
+  if (online && net.ping[0] && net.ping[0] != '-') StrPrintF(t, "answers in %s ms", net.ping);
+  else StrCopy(t, online ? "answers" : on ? "no answer" : "-");
+  G_Text(t, x0 + 62, y, stdFont, false);
+  y += 12;
+  G_Text("Traffic", x0 + 6, y, boldFont, false);
+  bytesText(net.rx, a); bytesText(net.tx, b);
+  StrPrintF(t, "in %s, out %s", a, b);
+  G_Text(on ? t : "-", x0 + 62, y, stdFont, false);
+  y += 12;
+  G_Text("Listening", x0 + 6, y, boldFont, false);
+  t[0] = 0;
+  if (StrStr(net.answer, "ssh")) StrCat(t, "SSH");
+  if (StrStr(net.answer, "phone")) StrCat(t, t[0] ? ", Phone" : "Phone");
+  G_Text(t[0] ? t : "nothing", x0 + 62, y, stdFont, false);
+  G_TextC("Tap to hang up", x0 + w / 2, y0 + h - 12, stdFont, false);
+}
+
+// read /PALM/net again; true when what the title bar shows changed (RD/SD: the counters moved)
+static Boolean netRefresh(void) {
+  Int16 bars = netBars(&net);
+  char st[8];
+  StrCopy(st, net.state);
+  netPrev = net;
+  readNet(&net);
+  netRd = netPrev.rx && net.rx > netPrev.rx;
+  netSd = netPrev.tx && net.tx > netPrev.tx;
+  netRead = TimGetTicks();
+  return bars != netBars(&net) || StrCompare(st, net.state);
+}
+static void netShow(Boolean open) {
+  UInt16 vol = pinVol();
+  netOpen = open;
+  if (open) {
+    writeLine(NULL, "/PALM/netwatch", "1");
+    writeLine("/PALM/Audio", "/PALM/Audio/request", "sound modem modem");   // the handshake, if headphones are on
+    netRefresh();
+    drawNetPanel();
+  } else if (vol != 0xffff) VFSFileDelete(vol, "/PALM/netwatch");
+}
+
 static void placeTrigger(void) {
   FormType *frm = FrmGetActiveForm();
   UInt16 t = FrmGetObjectIndex(frm, CatTrigger), l = FrmGetObjectIndex(frm, CatList);
@@ -304,6 +477,8 @@ static void draw(void) {
   placeTrigger();
   G_Clear();
   drawBattery();
+  if (!netRead) readNet(&net);
+  drawNetIcon();
   filter();
   gridY = 20;
   footY = gH - 24;
@@ -779,17 +954,22 @@ static Boolean MainHandler(EventType *e) {
       return true;
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
     case penDownEvent:
+      if (netOpen) { netShow(false); draw(); downX = -1; netSwallow = true; return true; }   // any tap closes the panel (and only that)
+      if (e->screenY < 13 && netX0 >= 0 && e->screenX >= netX0 && e->screenX <= netX1) { netShow(true); return true; }
       if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
       if (e->screenY > 15) { downX = e->screenX; downY = e->screenY; }
       return e->screenY > 15;
     case popSelectEvent:
       if (e->data.popSelect.listID == CatList) { s.cat = e->data.popSelect.selection; s.page = 0; draw(); }
       return true;
-    case penUpEvent: if (e->screenY > 15) { tap(e->screenX, e->screenY); return true; } break;
+    case penUpEvent: if (netSwallow) { netSwallow = false; return true; }
+      if (e->screenY > 15) { tap(e->screenX, e->screenY); return true; } break;
     case nilEvent: {
       DateTimeType dt;
       TimSecondsToDateTime(TimGetSeconds(), &dt);
       if (dt.minute != lastMinute) setTitle();
+      if (netOpen) { if (TimGetTicks() - netRead >= SysTicksPerSecond()) { netRefresh(); drawNetIcon(); drawNetPanel(); } }
+      else if (TimGetTicks() - netRead >= SysTicksPerSecond() * 15 && netRefresh()) drawNetIcon();
       { Boolean was = cardY >= 0; char old[32]; StrCopy(old, updState);   // shelf.sh found an update, or got further
         if (updCard() != was || StrCompare(old, updState)) draw(); }
       return true;
@@ -880,7 +1060,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmGotoForm(MainForm);
     ncPushIfChanged();   // changes made before the last sync that never went out
     do {
-      EvtGetEvent(&e, SysTicksPerSecond() * 20);   // wake up to keep the clock in the title current
+      EvtGetEvent(&e, netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);   // the clock in the title; the modem panel
       // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
       if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) continue;
       if (SysHandleEvent(&e)) { ncPushIfChanged(); continue; }   // a hard button may have run an app
@@ -889,6 +1069,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (AppHandleEvent(&e)) continue;
       FrmDispatchEvent(&e);
     } while (e.eType != appStopEvent);
+    if (netOpen) netShow(false);
     PrefSetAppPreferences(CREATOR, 0, 1, &s, sizeof(s), true);
     FrmCloseAllForms();
   }

@@ -1,7 +1,7 @@
-version 0.35.4
+version 0.36
 file pumpkin-kindle-armhf.tar.gz
-size 2702288
-sha256 e83426fe5b2744642ebb1b18d5e9bd9ae7245d10662dde36e48069424d5bb8c6
-- Songs show their title and artist from their tags (ID3, Vorbis comments, MP4) instead of the file name, in the lists and in the player line
-- Tags are read in the background when you open a folder, and remembered; Nextcloud songs need only their first 256 KB for it
-- Offline songs show their length
+size 2753125
+sha256 d63bcfaf09c1aa50b4bdfac4ced825a2c39c487aa9973f26fc95071d86c56a30
+- Home shows the Wi-Fi signal left of the battery: bars, with a little wave when the internet answers, ! without internet, x with Wi-Fi off
+- Tap it for the Connection panel: an old desktop modem whose lights follow the Kindle (HS AA CD OH RD SD TR MR), with network, signal, address, answer time, traffic and what listens (SSH, Phone)
+- With headphones on, opening it plays a dial-up handshake

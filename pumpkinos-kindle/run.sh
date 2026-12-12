@@ -94,6 +94,38 @@ battery() {
   [ -n "$lvl" ] && echo "$lvl ${chg:-0}" > vfs/app_card/PALM/battery.tmp && mv vfs/app_card/PALM/battery.tmp vfs/app_card/PALM/battery
 }
 
+# Network for Home's title bar and its connection panel: /PALM/net, "key value" lines (state online|wifi|off,
+# signal 0-100, ssid, ip, ping ms or -, rx/tx bytes, answer: ssh and phone listening). Every 20 s, every 2 s while
+# the panel is open (Home leaves /PALM/netwatch); the internet is checked every minute, every 6 s with the panel.
+NETN=0
+network() {
+  n=vfs/app_card/PALM; st=off sig=0 ssid= ip= rx=0 tx=0
+  if [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] || ifconfig wlan0 2>/dev/null | grep -q 'inet addr'; then
+    st=wifi
+    ip=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+    ssid=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p')
+    [ -n "$ssid" ] || ssid=$(lipc-get-prop com.lab126.wifid currentEssid 2>/dev/null)
+    # /proc/net/wireless: "wlan0: status link level noise ...": level in dBm (-90 poor .. -40 great), else link of 70
+    sig=$(awk '/wlan0:/ { l = $4 + 0; q = $3 + 0; if (l < 0) s = (l + 90) * 2; else s = q * 100 / 70; if (s > 100) s = 100; if (s < 0) s = 0; printf "%d", s }' /proc/net/wireless 2>/dev/null)
+    rx=$(cat /sys/class/net/wlan0/statistics/rx_bytes 2>/dev/null); tx=$(cat /sys/class/net/wlan0/statistics/tx_bytes 2>/dev/null)
+  fi
+  if [ $st = off ]; then PING=- NETOK=0
+  elif [ $((NETN % 3)) = 0 ] || [ "$NETST" != "$st" ]; then   # every third call (a minute; 6 s with the panel)
+    PING=$(ping -c 1 -W 3 1.1.1.1 2>/dev/null | sed -n 's/.*time=\([0-9]*\).*/\1/p' | head -1)
+    [ -n "$PING" ] || PING=$(ping6 -c 1 -W 3 2606:4700:4700::1111 2>/dev/null | sed -n 's/.*time=\([0-9]*\).*/\1/p' | head -1)
+    if [ -n "$PING" ]; then NETOK=1
+    elif wget -q -T 5 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then NETOK=1 PING=-
+    else NETOK=0 PING=-; fi
+  fi
+  NETST=$st; NETN=$((NETN + 1))
+  [ $st = wifi ] && [ "$NETOK" = 1 ] && st=online
+  ans=
+  pgrep dropbear >/dev/null 2>&1 && ans="ssh"
+  grep -q '^ready' $n/Phone/status 2>/dev/null && ans="${ans:+$ans }phone"
+  { echo "state $st"; echo "signal ${sig:-0}"; echo "ssid $ssid"; echo "ip $ip"; echo "ping ${PING:--}"
+    echo "rx ${rx:-0}"; echo "tx ${tx:-0}"; echo "answer $ans"; } > $n/net.tmp && mv $n/net.tmp $n/net
+}
+
 # Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
 . ./vault.sh
 export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from RAM (shelf.sh: software update)
@@ -189,7 +221,8 @@ while :; do
     kual_installed && echo "KUAL|kual"
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs
-  ( while :; do battery; sleep 20; done ) &   # every 20 s: plugging in shows soon
+  ( k=0; while :; do [ $((k % 10)) = 0 ] && battery; network; k=$((k + 1))   # every 20 s: plugging in shows soon
+      if [ -f vfs/app_card/PALM/netwatch ]; then sleep 2; else k=0; sleep 20; fi; done ) &
   BTPID=$!
   # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
   ./ncsync.sh &
