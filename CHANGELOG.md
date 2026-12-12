@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.35: Phone (experimental)
+- New in Shelf (Cloud): Phone, SIP calls with your Fritz!Box or provider. You hear over Bluetooth; you speak with a USB-C headset, if your Kindle's port works as host. See docs/PHONE.md
+
 ## 0.34.2: natural sound
 - Music and sounds play at 48 kHz, the rate the Kindle's Bluetooth audio uses: before, everything came out a little too fast and too high
 

@@ -1,0 +1,153 @@
+#!/bin/sh
+# phone.sh: the Phone app's network side (experimental): SIP calls with baresip (BSD), fetched from the store on
+# first use like ffmpeg. Started by run.sh; does nothing until /mnt/us/sip.conf exists:
+#   SIP_USER=phil  SIP_DOMAIN=sipgate.de  SIP_PASS=...  [SIP_SERVER=sipconnect.sipgate.de]  [SIP_NAME=Phil]
+# You hear the call over Bluetooth (baresip writes the call's sound to a FIFO, ffmpeg turns it into what mixersink
+# plays). You speak only with a USB-C headset or audio dongle (ALSA); without one the other side hears silence.
+# The app writes lines to PALM/Phone/request:
+#   setup <user@domain> <password> [server] [name]   write sip.conf (the line is deleted at once)
+#   dial <number or sip address> | accept | hangup | mute | dtmf <digits> | signout
+# and reads PALM/Phone/status ("off", "setup", "registering", "ready <user@domain>", "error ..."), call
+# ("state idle|incoming|calling|ringing|talking", "peer <number or name>", "since <unix time>", "mic usb|none",
+# "muted 0|1") and recent ("<unix time>|in|out|missed|<peer>|<seconds>|<local dd.mm. HH:MM>" lines, newest first).
+cd "$(dirname "$0")"
+D=./vfs/app_card/PALM/Phone
+AD=./vfs/app_card/PALM/Audio
+CONF=${SIP_CONF:-/mnt/us/sip.conf}
+CACHE=./audio
+STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
+B=/tmp/baresip
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./phone.log; }
+status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
+mkdir -p "$D" "$CACHE"
+GST=$(command -v gst-launch || command -v gst-launch-0.10)
+SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
+fetch() { curl -fsS -m 600 --retry 2 -o "$2" "$1" 2>>./phone.log || curl -fsS -k -m 600 --retry 2 -o "$2" "$1" 2>>./phone.log; }
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
+tool() {  # tool NAME: bin/NAME-armhf.gz from the store, checked against bin/SHA256SUMS
+  [ -x "$CACHE/$1" ] && return 0
+  status "busy getting $1 (once)"
+  fetch "$STORE/bin/SHA256SUMS" "$CACHE/.sums" && fetch "$STORE/bin/$1-armhf.gz" "$CACHE/.$1.gz" || { status "error: couldn't download $1"; return 1; }
+  want=$(grep " $1-armhf.gz\$" "$CACHE/.sums" | cut -d' ' -f1)
+  if [ -z "$want" ] || [ "$(sha "$CACHE/.$1.gz")" != "$want" ]; then status "error: $1 download was damaged"; rm -f "$CACHE/.$1.gz"; return 1; fi
+  gunzip -c "$CACHE/.$1.gz" > "$CACHE/$1.new" && chmod 755 "$CACHE/$1.new" && mv "$CACHE/$1.new" "$CACHE/$1"
+  rm -f "$CACHE/.$1.gz"
+}
+utf8() { LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i }
+  function enc(u) { if (u < 128) return sprintf("%c", u); return sprintf("%c%c", 192 + int(u / 64), 128 + u % 64) }
+  { o = ""; for (i = 1; i <= length($0); i++) o = o enc(ord[substr($0, i, 1)]); print o }'; }
+
+# ------------------------------------------------------------------ call state for the app
+STATE=idle PEER= SINCE=0 MUTED=0 DIR=
+mic() { if grep -qi usb /proc/asound/cards 2>/dev/null; then echo usb; else echo none; fi; }
+callfile() { { echo "state $STATE"; echo "peer $PEER"; echo "since $SINCE"; echo "mic $(mic)"; echo "muted $MUTED"; } > "$D/call.tmp"; mv "$D/call.tmp" "$D/call"; }
+recent() {  # recent KIND: a line on top of the list, 50 kept
+  secs=0; [ "$SINCE" -gt 0 ] 2>/dev/null && secs=$(( $(date +%s) - SINCE ))
+  { echo "$(date +%s)|$1|$PEER|$secs|$(date '+%d.%m. %H:%M')"; head -n 49 "$D/recent" 2>/dev/null; } > "$D/recent.tmp"; mv "$D/recent.tmp" "$D/recent"
+}
+ring() {  # the ring tone over Bluetooth, every 3 seconds while it rings
+  ( while [ -f /tmp/phone-ringing ]; do echo "sound chime alarm" >> "$AD/request"; sleep 3; done ) &
+}
+hear() {  # what the other side says: baresip's FIFO -> Bluetooth
+  [ -n "$EARPID" ] && kill -0 "$EARPID" 2>/dev/null && return
+  setsid sh -c "while [ -f /tmp/phone-incall ]; do $CACHE/ffmpeg -v error -nostdin -f wav -i /tmp/phone-out.wav -ac 2 -ar 48000 -f s16le pipe:1 | $GST -q $SINK; done" >/dev/null 2>>/tmp/phone-gst.log &
+  EARPID=$!
+}
+quiet() { rm -f /tmp/phone-incall; [ -n "$EARPID" ] && kill -TERM -"$EARPID" 2>/dev/null; EARPID=; }
+
+# ------------------------------------------------------------------ baresip
+start_baresip() {
+  [ -f "$CONF" ] || { status setup; return 1; }
+  . "$CONF"
+  tool baresip || return 1
+  [ -x "$CACHE/ffmpeg" ] || tool ffmpeg || return 1
+  umask 077; mkdir -p "$B"
+  src="alsa,null"; [ "$(mic)" = usb ] && src="alsa,plughw:$(grep -i usb /proc/asound/cards | head -1 | awk '{print $1}'),0"
+  rm -f /tmp/phone-out.wav; mkfifo /tmp/phone-out.wav
+  cat > "$B/config" <<EOF
+poll_method		epoll
+sip_listen		0.0.0.0:5060
+audio_player		aufile,/tmp/phone-out.wav
+audio_source		$src
+audio_alert		aufile,/dev/null
+ausrc_srate		16000
+auplay_srate		16000
+module			stdio.so
+module			menu.so
+module			account.so
+module			contact.so
+module			g711.so
+module			aufile.so
+module			alsa.so
+module			auconv.so
+module			auresamp.so
+module			stun.so
+module			ice.so
+module			srtp.so
+EOF
+  printf '"%s" <sip:%s@%s>;auth_pass=%s%s;regint=600\n' "${SIP_NAME:-Kindle}" "$SIP_USER" "$SIP_DOMAIN" "$SIP_PASS" \
+    "${SIP_SERVER:+;outbound=\"sip:$SIP_SERVER\"}" > "$B/accounts"
+  : > "$B/contacts"; umask 022
+  rm -f /tmp/phone-in; mkfifo /tmp/phone-in
+  ( tail -f /dev/null > /tmp/phone-in & echo $! > /tmp/phone-hold ) 2>/dev/null   # keeps the FIFO open
+  "$CACHE/baresip" -f "$B" < /tmp/phone-in > /tmp/phone-out.log 2>&1 &
+  BPID=$!
+  exec 3> /tmp/phone-in
+  status "registering"
+  log "baresip started (mic $(mic))"
+}
+say() { [ -n "$BPID" ] && printf '%s\n' "$1" >&3; }
+stop_baresip() { say "/quit"; sleep 1; [ -n "$BPID" ] && kill "$BPID" 2>/dev/null; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
+
+watch() {  # read what baresip said since last time, and follow the call
+  [ -f /tmp/phone-out.log ] || return
+  n=$(wc -l < /tmp/phone-out.log); [ "$n" -gt "${SEEN:-0}" ] || return
+  tail -n $((n - ${SEEN:-0})) /tmp/phone-out.log | while read -r l; do echo "$l"; done > /tmp/phone-new
+  SEEN=$n
+  while read -r l; do
+    case $l in
+      *"200 OK"*) [ "$STATE" = idle ] && status "ready $SIP_USER@$SIP_DOMAIN";;
+      *" 401 "*|*" 403 "*|*"Unauthorized"*|*"Forbidden"*) status "error: the server refused the login (check sip.conf)"; log "$l";;
+      *"Incoming call from:"*) STATE=incoming; DIR=in; PEER=$(printf %s "$l" | sed 's/.*Incoming call from: *//; s/ - audio.*//; s/.*<sip:\([^@>]*\).*/\1/; s/sip:\([^@]*\)@.*/\1/'); SINCE=0
+                               touch /tmp/phone-ringing; ring; echo "wake" > ./vfs/app_card/PALM/wake 2>/dev/null; log "incoming $PEER";;
+      *"call: connecting to"*) STATE=calling; DIR=out; SINCE=0;;
+      *"180 Ringing"*|*"183 Session"*) [ "$STATE" = calling ] && STATE=ringing;;
+      *"Call established"*) STATE=talking; SINCE=$(date +%s); rm -f /tmp/phone-ringing; touch /tmp/phone-incall; hear; log "talking $PEER";;
+      *"session closed"*|*"Call terminated"*)
+        rm -f /tmp/phone-ringing
+        if [ "$STATE" = incoming ]; then recent missed; elif [ -n "$DIR" ]; then recent "$DIR"; fi
+        quiet; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=; log "closed: $l";;
+    esac
+  done < /tmp/phone-new
+  callfile
+}
+
+# ------------------------------------------------------------------ the loop
+callfile
+[ -f "$CONF" ] && start_baresip || status setup
+log "phone started"
+while :; do
+  if [ -s "$D/request" ]; then
+    mv "$D/request" "$D/request.run"
+    while read -r verb a b c d; do
+      case $verb in
+        setup) rm -f "$D/request.run.keep"
+               u=${a%@*}; dom=${a#*@}; [ "$u" != "$a" ] && [ -n "$b" ] || { status "error: type the address as name@server"; continue; }
+               umask 077; { printf 'SIP_USER=%s\nSIP_DOMAIN=%s\n' "$u" "$dom"; printf "SIP_PASS='%s'\n" "$(printf %s "$b" | sed "s/'/'\\\\''/g")"
+                 [ -n "$c" ] && [ "$c" != - ] && printf 'SIP_SERVER=%s\n' "$c"; [ -n "$d" ] && printf "SIP_NAME='%s'\n" "$(printf %s "$d" | utf8 | sed "s/'//g")"; } > "$CONF"
+               chmod 600 "$CONF"; umask 022
+               stop_baresip; start_baresip;;
+        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; say "/dial $n"; STATE=calling; DIR=out; callfile; };;
+        accept) say "/accept";;
+        hangup) say "/hangup"; rm -f /tmp/phone-ringing;;
+        mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
+        dtmf) printf %s "$a" | tr -cd '0-9*#' | fold -w1 | while read -r k; do say "$k"; sleep 0.2; done;;
+        signout) stop_baresip; rm -f "$CONF"; status setup;;
+      esac
+    done < "$D/request.run"
+    rm -f "$D/request.run"
+  fi
+  [ -n "$BPID" ] && ! kill -0 "$BPID" 2>/dev/null && { log "baresip ended"; BPID=; status "error: the phone stopped (see phone.log)"; quiet; STATE=idle; callfile; }
+  [ -n "$BPID" ] && watch
+  sleep 1
+done

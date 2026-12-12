@@ -20,3 +20,12 @@ No GPL or non-free parts. Configure line:
 ```
 
 The source is the unchanged FFmpeg n7.1 tree at the address above.
+
+## baresip-armhf.gz (Phone, experimental)
+
+baresip 4.14 (https://github.com/baresip/baresip, BSD-3-Clause) with libre (https://github.com/baresip/re,
+BSD-3-Clause), statically linked with OpenSSL 3.0.15 (Apache-2.0) and alsa-lib 1.2.17pre1 (LGPL-2.1-or-later).
+Modules built in: account, alsa, aufile, auconv, auresamp, ausine, contact, ctrl_tcp, g711, ice, l16, menu, stdio,
+stun, turn, srtp. All four are unchanged upstream sources; to relink against another alsa-lib, build baresip the
+same way with the CMake options `-DSTATIC=ON -DCMAKE_C_STANDARD_LIBRARIES="-lm -ldl -lpthread"` and the module
+list above (alsa-lib configured with `--with-configdir=/usr/share/alsa`, OpenSSL `linux-armv4 no-shared`).

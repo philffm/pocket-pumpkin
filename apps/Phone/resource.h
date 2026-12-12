@@ -1,0 +1,12 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define AboutAlert   1000
+#define SignOutAlert 1001
+#define TextForm     1100
+#define TextLabel    1101
+#define TextField    1102
+#define TextOK       1103
+#define TextCancel   1104
+#define setupCmd     1
+#define signOutCmd   2
+#define aboutCmd     3

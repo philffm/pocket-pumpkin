@@ -254,6 +254,7 @@ stateDiagram-v2
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.
 - [docs/MASTODON.md](docs/MASTODON.md): Mastodon, signing in with a QR code.
+- [docs/PHONE.md](docs/PHONE.md): Phone (experimental), SIP calls over Bluetooth and a USB-C headset.
 - [docs/MAHJONG.md](docs/MAHJONG.md): Mahjong, Hong Kong rules, the coach.
 - [docs/AUDIO.md](docs/AUDIO.md): sound over Bluetooth: radio, Nextcloud music offline, system sounds, pairing.
 - [docs/MUSIC.md](docs/MUSIC.md): Music, a remote for MPD.

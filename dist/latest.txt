@@ -1,5 +1,5 @@
-version 0.34.2
+version 0.35
 file pumpkin-kindle-armhf.tar.gz
-size 2697761
-sha256 ef7c126f45206d62a8d16308c750d404b82474e78b9d227b7380657b01655597
-- Music and sounds play at 48 kHz, the rate the Kindle's Bluetooth audio uses: before, everything came out a little too fast and too high
+size 2701204
+sha256 a7f30ccb9ce9074cf16d9ec6aef482e624d22b170824448082234a572f2cfc6a
+- New in Shelf (Cloud): Phone, SIP calls with your Fritz!Box or provider
