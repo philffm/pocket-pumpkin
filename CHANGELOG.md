@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.35.1: Shelf shows the download on the button
+- Deck (update in Shelf): a card's description is drawn as Markdown: headings, bold, lists, numbered lists, quotes, links, code; check boxes tick with a tap and are saved at once. Edit shows the text to type
 - Get and Update turn into a circle that fills up while the app downloads, right where you tapped
 - Shelf looks at the repository every time it opens (the list from last time shows first), with "checking..." in the title
 

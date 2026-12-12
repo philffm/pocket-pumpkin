@@ -21,3 +21,4 @@
 #define CardStackTrig 1107
 #define CardStackList 1108
 #define CardInfo      1109
+#define CardEdit      1110

@@ -610,6 +610,256 @@ static void fitCard(FormType *frm) {
   FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, CardCancel), r.topLeft.x + r.extent.x + 5, gH - 13);
   FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, CardCancel), &r);
   FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, CardDelete), r.topLeft.x + r.extent.x + 5, gH - 13);
+  FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, CardDelete), &r);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, CardEdit), r.topLeft.x + r.extent.x + 5, gH - 13);
+}
+
+
+// ------------------------------------------------------------------ the description as Markdown (Deck stores Markdown)
+// A card opens with its description drawn: headings, **bold**, lists, numbered lists, check boxes (tap to tick,
+// saved at once), quotes, rules, `code`, [links](...) as underlined text, ~~struck~~. Edit shows the plain text.
+static Boolean mdRead;          // the description is shown drawn, not as a field
+static Int16 mdTop;             // scrolled this far (double-density points)
+static Coord mdTotal;
+#define MAXCB 32
+static struct { RectangleType r; UInt16 line; } cbs[MAXCB];
+static UInt16 ncb;
+#define S_BOLD 1
+#define S_UNDER 2
+#define S_STRIKE 4
+
+static void mdArea(FormType *frm, RectangleType *r) {   // the description's place, in double-density points
+  FldGetBounds(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, CardDesc)), r);
+  r->topLeft.x *= 2; r->topLeft.y *= 2; r->extent.x *= 2; r->extent.y *= 2;
+}
+// inline Markdown of one line: the text without the marks, and a style for each character
+static UInt16 mdInline(const char *s, UInt16 n, char *out, UInt8 *sty, UInt16 max) {
+  UInt16 i = 0, k = 0;
+  UInt8 st = 0;
+  Boolean code = false;
+  while (i < n && k < max - 1) {
+    char c = s[i];
+    if (c == '`') { code = !code; i++; continue; }
+    if (!code) {
+      if ((c == '*' || c == '_') && i + 1 < n && s[i + 1] == c) { st ^= S_BOLD; i += 2; continue; }
+      if (c == '~' && i + 1 < n && s[i + 1] == '~') { st ^= S_STRIKE; i += 2; continue; }
+      if ((c == '*' || c == '_') && (i == 0 || s[i - 1] == ' ' || (i + 1 < n && s[i + 1] != ' '))) {   // *italic*: no italic font, the marks go
+        UInt16 j = i + 1;
+        while (j < n && s[j] != c) j++;
+        if (j < n && j > i + 1) { i++; continue; }
+      }
+      if (c == '*' || c == '_') {   // the closing mark of an italic
+        UInt16 j = i;
+        Boolean open = false;
+        while (j > 0) { j--; if (s[j] == c) { open = true; break; } }
+        if (open && i > 0 && s[i - 1] != ' ') { i++; continue; }
+      }
+      if (c == '[') {   // [text](address): the text, underlined
+        UInt16 j = i + 1;
+        while (j < n && s[j] != ']') j++;
+        if (j + 1 < n && s[j + 1] == '(') {
+          UInt16 e = j + 2;
+          while (e < n && s[e] != ')') e++;
+          if (e < n) {
+            UInt16 t;
+            for (t = i + 1; t < j && k < max - 1; t++) { out[k] = s[t]; sty[k++] = st | S_UNDER; }
+            i = e + 1;
+            continue;
+          }
+        }
+      }
+    }
+    out[k] = c; sty[k++] = st;
+    i++;
+  }
+  out[k] = 0;
+  return k;
+}
+// lays out (and draws, when draw is true) the text from x to right, starting at y; returns the height
+static Coord mdFlow(const char *t, const UInt8 *sty, UInt16 n, Coord x0, Coord right, Coord y, FontID base, Boolean draw, Coord top, Coord bottom) {
+  Coord x = x0, lh = 22, yy = y;
+  UInt16 i = 0;
+  FntSetFont(base);
+  lh = FntLineHeight();
+  while (i < n) {
+    UInt16 j = i, w0;
+    Coord ww = 0;
+    while (j < n && t[j] == ' ') j++;
+    w0 = j;
+    while (j < n && t[j] != ' ') j++;
+    { UInt16 q; for (q = i; q < j; q++) { FntSetFont((sty[q] & S_BOLD) ? (base == stdFont ? boldFont : base) : base); ww += FntCharWidth(t[q]); } }
+    if (x + ww > right && x > x0) {   // the word goes to the next line, without its leading spaces
+      x = x0; yy += lh; i = w0;
+      ww = 0;
+      { UInt16 q; for (q = i; q < j; q++) { FntSetFont((sty[q] & S_BOLD) ? (base == stdFont ? boldFont : base) : base); ww += FntCharWidth(t[q]); } }
+    }
+    if (draw && yy + lh > top && yy < bottom) {
+      UInt16 q = i;
+      Coord cx = x;
+      while (q < j) {   // runs of one style
+        UInt16 e = q;
+        Coord rw;
+        FontID f = (sty[q] & S_BOLD) ? (base == stdFont ? boldFont : base) : base;
+        while (e < j && sty[e] == sty[q]) e++;
+        FntSetFont(f);
+        rw = FntCharsWidth(t + q, e - q);
+        WinDrawChars(t + q, e - q, cx, yy);
+        if (sty[q] & S_UNDER) { RectangleType u; RctSetRectangle(&u, cx, yy + lh - 3, rw, 1); WinDrawRectangle(&u, 0); }
+        if (sty[q] & S_STRIKE) { RectangleType u; RctSetRectangle(&u, cx, yy + lh / 2, rw, 2); WinDrawRectangle(&u, 0); }
+        cx += rw;
+        q = e;
+      }
+    }
+    x += ww;
+    i = j;
+  }
+  return yy - y + lh;
+}
+static Coord mdRender(const char *d, RectangleType *a, Boolean draw) {
+  Coord y = a->topLeft.y - mdTop, left = a->topLeft.x + 4, right = a->topLeft.x + a->extent.x - 6;
+  Coord top = a->topLeft.y, bottom = a->topLeft.y + a->extent.y;
+  UInt16 line = 0;
+  Boolean code = false;
+  static char out[520];
+  static UInt8 sty[520];
+  ncb = 0;
+  while (*d) {
+    const char *e = StrChr(d, '\n'), *p = d;
+    UInt16 n = e ? (UInt16)(e - d) : StrLen(d), ind = 0, k;
+    Coord x = left, h;
+    FontID f = stdFont;
+    while (ind < n && p[ind] == ' ') ind++;
+    p += ind; n -= ind;
+    x += (ind / 2) * 14;
+    if (n >= 3 && !StrNCompare(p, "```", 3)) { code = !code; y += 4; goto next; }
+    if (code) {   // a code block: as it is, a bar on the left
+      UInt16 c;
+      for (c = 0; c < n && c < 519; c++) { out[c] = p[c]; sty[c] = 0; }
+      h = mdFlow(out, sty, n, x + 10, right, y, stdFont, draw, top, bottom);
+      if (draw && y + h > top && y < bottom) { RectangleType r; RctSetRectangle(&r, x + 2, y, 3, h); WinDrawRectangle(&r, 0); }
+      y += h;
+      goto next;
+    }
+    if (n == 0) { y += 10; goto next; }
+    if (n >= 3 && (p[0] == '-' || p[0] == '*' || p[0] == '_') && p[1] == p[0] && p[2] == p[0]) {   // ---
+      Boolean rule = true; UInt16 c;
+      for (c = 0; c < n; c++) if (p[c] != p[0] && p[c] != ' ') rule = false;
+      if (rule) { if (draw && y + 12 > top && y < bottom) { RectangleType r; RctSetRectangle(&r, left, y + 8, right - left, 2); WinDrawRectangle(&r, 0); } y += 18; goto next; }
+    }
+    if (p[0] == '#') {   // # heading
+      UInt16 lv = 0;
+      while (lv < n && p[lv] == '#') lv++;
+      if (lv < n && p[lv] == ' ') { f = lv <= 2 ? largeBoldFont : boldFont; p += lv + 1; n -= lv + 1; y += 6; }
+    }
+    if (n >= 2 && p[0] == '>' ) {   // > quote
+      Coord h2;
+      p += (n > 1 && p[1] == ' ') ? 2 : 1; n -= (n > 1 && p[-1] == ' ') ? 2 : 1;
+      k = mdInline(p, n, out, sty, 520);
+      h2 = mdFlow(out, sty, k, x + 14, right, y, stdFont, draw, top, bottom);
+      if (draw && y + h2 > top && y < bottom) { RectangleType r; RctSetRectangle(&r, x + 2, y, 4, h2); WinDrawRectangle(&r, 0); }
+      y += h2;
+      goto next;
+    }
+    if (n >= 2 && (p[0] == '-' || p[0] == '*' || p[0] == '+') && p[1] == ' ') {   // a list, maybe with a check box
+      p += 2; n -= 2;
+      if (n >= 3 && p[0] == '[' && (p[1] == ' ' || p[1] == 'x' || p[1] == 'X') && p[2] == ']') {
+        Boolean on = p[1] != ' ';
+        Coord bx = x, by = y + 2;
+        p += 3; n -= 3;
+        if (n && p[0] == ' ') { p++; n--; }
+        if (draw && y + 20 > top && y < bottom) {
+          RectangleType r;
+          RctSetRectangle(&r, bx, by, 16, 16); WinDrawRectangleFrame(simpleFrame, &r);
+          if (on) { RctSetRectangle(&r, bx + 3, by + 3, 10, 10); WinDrawRectangle(&r, 0); }
+        }
+        if (ncb < MAXCB && y + 20 > top && y < bottom) { RctSetRectangle(&cbs[ncb].r, bx - 6, y - 4, right - bx + 6, 28); cbs[ncb].line = line; ncb++; }
+        k = mdInline(p, n, out, sty, 520);
+        if (on) { UInt16 c; for (c = 0; c < k; c++) sty[c] |= S_STRIKE; }   // done: struck through
+        y += mdFlow(out, sty, k, x + 24, right, y, stdFont, draw, top, bottom);
+        goto next;
+      }
+      if (draw && y + 20 > top && y < bottom) { RectangleType r; RctSetRectangle(&r, x + 4, y + 8, 6, 6); WinDrawRectangle(&r, 3); }
+      k = mdInline(p, n, out, sty, 520);
+      y += mdFlow(out, sty, k, x + 18, right, y, stdFont, draw, top, bottom);
+      goto next;
+    }
+    { UInt16 c = 0;   // 1. numbered
+      while (c < n && c < 3 && p[c] >= '0' && p[c] <= '9') c++;
+      if (c && c + 1 < n && p[c] == '.' && p[c + 1] == ' ') {
+        if (draw && y + 20 > top && y < bottom) { FntSetFont(stdFont); WinDrawChars(p, c + 1, x, y); }
+        p += c + 2; n -= c + 2;
+        k = mdInline(p, n, out, sty, 520);
+        y += mdFlow(out, sty, k, x + 26, right, y, stdFont, draw, top, bottom);
+        goto next;
+      } }
+    k = mdInline(p, n, out, sty, 520);
+    y += mdFlow(out, sty, k, x, right, y, f, draw, top, bottom) + (f != stdFont ? 4 : 0);
+  next:
+    line++;
+    if (!e) break;
+    d = e + 1;
+  }
+  return y + mdTop - a->topLeft.y;
+}
+static void mdBar(FormType *frm, RectangleType *a) {   // the scroll bar in lines of 22 points
+  Int16 max = mdTotal > a->extent.y ? (mdTotal - a->extent.y + 21) / 22 : 0;
+  SclSetScrollBar(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, CardDescBar)), mdTop / 22, 0, max, a->extent.y / 22 - 1);
+}
+static void mdDraw(FormType *frm) {
+  RectangleType a;
+  UInt16 prev;
+  const char *d;
+  if (!mdRead) return;
+  mdArea(frm, &a);
+  d = fieldText(frm, CardDesc);
+  prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  WinEraseRectangle(&a, 0);
+  mdTotal = mdRender(d, &a, false);
+  if (mdTop > 0 && mdTop > mdTotal - a.extent.y) mdTop = mdTotal > a.extent.y ? mdTotal - a.extent.y : 0;
+  WinSetClip(&a);
+  if (!d[0]) { FntSetFont(stdFont); WinDrawChars("No description. Tap Edit to write one.", 38, a.topLeft.x + 4, a.topLeft.y + 4); }
+  else mdRender(d, &a, true);
+  WinResetClip();
+  WinSetCoordinateSystem(prev);
+  mdBar(frm, &a);
+}
+// tick or untick the check box on line `line`, keep it in the field and save the card at once
+static void mdToggle(FormType *frm, UInt16 line) {
+  const char *d = fieldText(frm, CardDesc);
+  UInt16 n = StrLen(d), l = 0, i = 0;
+  char *c = MemPtrNew(n + 1);
+  if (!c) return;
+  StrCopy(c, d);
+  while (i < n && l < line) { if (c[i] == '\n') l++; i++; }
+  while (i < n && c[i] != '\n' && c[i] != '[') i++;
+  if (i + 2 < n && c[i] == '[' && c[i + 2] == ']') {
+    c[i + 1] = c[i + 1] == ' ' ? 'x' : ' ';
+    setField(frm, CardDesc, c);
+    if (editRec >= 0) {
+      MemHandle h;
+      DeckHdr *dh = rec(editRec, &h), hd;
+      if (dh) {
+        char *title = MemPtrNew(StrLen(recTitle(dh)) + 1);
+        hd = *dh;
+        if (title) StrCopy(title, recTitle(dh));
+        MemHandleUnlock(h);
+        if (title) { recWrite(editRec, &hd, title, c); sendCard(&hd, title, c); MemPtrFree(title); }
+      }
+    }
+  }
+  MemPtrFree(c);
+  mdDraw(frm);
+}
+static void mdEdit(FormType *frm) {   // from the drawn text to the field, to type
+  RectangleType a;
+  UInt16 prev;
+  mdRead = false;
+  mdArea(frm, &a);
+  prev = WinSetCoordinateSystem(kCoordinatesDouble); WinEraseRectangle(&a, 0); WinSetCoordinateSystem(prev);
+  FrmHideObject(frm, FrmGetObjectIndex(frm, CardEdit));
+  FrmShowObject(frm, FrmGetObjectIndex(frm, CardDesc));
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, CardDesc));
+  updateBar(frm);
 }
 
 static Boolean CardHandler(EventType *e) {
@@ -632,9 +882,13 @@ static Boolean CardHandler(EventType *e) {
           MemHandleUnlock(h);
         }
         FrmSetTitle(frm, "Card");
+        mdRead = true; mdTop = 0;   // an existing card: its description drawn, Edit for the text
+        FrmHideObject(frm, FrmGetObjectIndex(frm, CardDesc));
       } else {
         FrmSetTitle(frm, "New card");
         FrmHideObject(frm, FrmGetObjectIndex(frm, CardDelete));
+        FrmHideObject(frm, FrmGetObjectIndex(frm, CardEdit));
+        mdRead = false;
       }
       FrmCopyLabel(frm, CardInfo, info);
       setStackLabel(frm);
@@ -644,16 +898,23 @@ static Boolean CardHandler(EventType *e) {
       G_FitForm();
       fitCard(frm);
       G_Clear();
-      FrmSetFocus(frm, FrmGetObjectIndex(frm, CardTitle));
-      updateBar(frm);
+      if (!mdRead) FrmSetFocus(frm, FrmGetObjectIndex(frm, CardTitle));
+      if (mdRead) mdDraw(frm); else updateBar(frm);
       return true;
     }
     case winDisplayChangedEvent:   // Graffiti or the keyboard opened or closed
       G_FitForm();
       fitCard(frm);
       G_Clear();
-      updateBar(frm);
+      if (mdRead) mdDraw(frm); else updateBar(frm);
       return true;
+    case penDownEvent:
+      if (mdRead) {   // a check box in the drawn description
+        UInt16 i;
+        Coord x = e->screenX * 2, y = e->screenY * 2;
+        for (i = 0; i < ncb; i++) if (RctPtInRectangle(x, y, &cbs[i].r)) { mdToggle(frm, cbs[i].line); return true; }
+      }
+      break;
     case popSelectEvent:
       if (e->data.popSelect.controlID == CardStackTrig) {
         editStack = e->data.popSelect.selection;
@@ -662,11 +923,12 @@ static Boolean CardHandler(EventType *e) {
       }
       break;
     case fldChangedEvent:
-      updateBar(frm);
+      if (!mdRead) updateBar(frm);
       break;
     case sclRepeatEvent: {
       FieldType *f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, CardDesc));
       Int16 d = e->data.sclRepeat.newValue - e->data.sclRepeat.value;
+      if (mdRead) { mdTop = e->data.sclRepeat.newValue * 22; mdDraw(frm); return false; }
       if (d > 0) FldScrollField(f, d, winDown); else if (d < 0) FldScrollField(f, -d, winUp);
       return false;
     }
@@ -674,6 +936,7 @@ static Boolean CardHandler(EventType *e) {
       switch (e->data.ctlSelect.controlID) {
         case CardOK: saveCard(frm); FrmGotoForm(MainForm); return true;
         case CardCancel: FrmGotoForm(MainForm); return true;
+        case CardEdit: mdEdit(frm); return true;
         case CardDelete:
           if (editRec >= 0 && FrmAlert(DeleteAlert) == 0) {
             MemHandle h;
