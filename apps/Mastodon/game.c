@@ -262,14 +262,20 @@ static void drawSetup(void) {
     if (url && (nl = StrChr(url, '\n')) != NULL) *nl = 0;
     kText("1. Scan this with your phone.", 14, y, boldFont, false); y += 26;
     kText("2. Sign in and tap Authorize.", 14, y, boldFont, false); y += 26;
-    kText("3. Type the code it shows here.", 14, y, boldFont, false); y += 34;
+    kText("3. Type the code it shows here.", 14, y, boldFont, false); y += 26;
     if (url && qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_LOW, 1, 12, qrcodegen_Mask_AUTO, true)) {
       Int16 n = qrcodegen_getSize(qr), px = (W - 40) / (n + 8), i, j, x0;
-      if (px > (H - 56 - y) / (n + 4)) px = (H - 56 - y) / (n + 4);
+      if (px > (H - 52 - y) / (n + 8)) px = (H - 52 - y) / (n + 8);
       if (px > 8) px = 8;
       if (px < 1) px = 1;
       x0 = (W - n * px) / 2;
-      for (j = 0; j < n; j++) for (i = 0; i < n; i++) if (qrcodegen_getModule(qr, i, j)) kFill(x0 + i * px, y + j * px, px, px, true);
+      y += 4 * px - 4;   // the quiet zone
+      { // in dark mode the screen is inverted: draw the code inverted so it shows dark on light, as scanners expect
+        FileRef f;
+        Boolean dark = VFSFileOpen(vol, "/PALM/dark", vfsModeRead, &f) == errNone;
+        if (dark) { VFSFileClose(f); kFill(x0 - 4 * px, y - 4 * px, (n + 8) * px, (n + 8) * px, true); }
+        for (j = 0; j < n; j++) for (i = 0; i < n; i++) if (qrcodegen_getModule(qr, i, j)) kFill(x0 + i * px, y + j * px, px, px, !dark);
+      }
       y += n * px + 16;
     }
     if (url) MemPtrFree(url);
