@@ -16,9 +16,9 @@ expense|Expense|Tools|26|Expense.prc|0ba1dbf311caf494ce046e974a199c49407246e7654
 notepad|Note Pad|Tools|18|NotePad.prc|47cef47a1235a180d7e11bea7ec97999e0115b8775f9ee27dfb93463579f269f|Knpd|Sketches, saved as SVG|1797028427
 nextcloud|Nextcloud|Cloud|79|Nextcloud.prc|c1a0c016d575ffad81095b24ae8e273b5224bc0f6c2111a0cc9eff60aec23971|NCsy|Sync calendars, contacts, notes and Deck; set up with a QR code|1797080229
 deck|Deck|Cloud|30|Deck.prc|8b02c6a0a73e81e018f8c926147ea5eb384faec83176fb04bb76e7c86b20325a|NCdk|Nextcloud Deck boards|1797084718
-claude|Claude|Cloud|26|Claude.prc|0e842b32735864b29c6d1d0ad95abb2dc1bb9b2aca7404cccbbebc6504498adc|KClu|Chat with Claude, follow Claude Code sessions|1797100811
+claude|Claude|Cloud|26|Claude.prc|0e842b32735864b29c6d1d0ad95abb2dc1bb9b2aca7404cccbbebc6504498adc|KClu|Chat with Claude, follow Claude Code sessions|1797100847
 mastodon|Mastodon|Cloud|38|Mastodon.prc|cf393e7f921c068aadc1233f751527ebe65fb7ebf4503b6023886fdeacdfae2d|Kmst|Home timeline and mentions, fav, boost, short posts|1797070671
 phone|Phone|Cloud|22|Phone.prc|7c19c6e21513a390e84acbef7ef4ca467f9091ee9f368199cebc24c6030011c5|Kphn|Experimental: SIP calls, hear over Bluetooth, speak with a USB-C headset|1797083912
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors|1797029839
 news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux|1797032036
-music|Music|Cloud|34|Music.prc|bd407a56fc9207542178af6e4af4c21b4c94974919fc75c43c21a820a53bdf06|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth|1797080229
+music|Music|Cloud|34|Music.prc|a1a075b4729d6c49c854bd2541b57efb1563e805576e722ebe69bafcc6f67134|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth|1797106255

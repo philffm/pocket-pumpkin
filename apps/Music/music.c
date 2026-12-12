@@ -388,7 +388,7 @@ static void tap(Coord x, Coord y) {
     case 62: request("next"); break;
     case 80: if (askText("Find a station (name):", line, 60)) { char r[80]; StrPrintF(r, "find %s", line); request(r); view = 1; page = 0; nrows = 0; StrCopy(aStatus, "busy"); } break;
     case 81: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
-    case 82: { UInt16 i; for (i = 0; i < nrows && rows[i].t != 'f'; i++) ; if (i < nrows) { StrPrintF(line, "play %u", i); request(line); } } break;
+    case 82: request("playall"); break;   // this folder and every folder inside it
     case 83: view = 1; page = 0; nrows = 0; request("folders"); break;
     case 86: view = 2; page = 0; nrows = 0; request("pick"); break;
     case 87: view = 0; page = 0; nrows = 0; request("open nc"); break;

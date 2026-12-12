@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.1: Play all goes deep
+- Music: Play all plays every song in this folder and in all the folders inside it, folder by folder (Nextcloud and Offline, up to 1000 songs)
+
 ## 0.37: Claude, for real
 - Claude (Shelf) talks to the Claude bridge on your computer (bridge/ in the project: python3 install.py on the Mac)
 - Chat: write to Claude and read the answer as it grows, from Claude Code on your computer, with your sign-in

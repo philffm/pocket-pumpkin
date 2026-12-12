@@ -1,8 +1,5 @@
-version 0.37
+version 0.37.1
 file pumpkin-kindle-armhf.tar.gz
-size 2753301
-sha256 5c889e4d91cff656de9a3c96d5d4dd860cd21c709a2eb62cfa0b46fbca644522
-- Claude (Shelf) talks to the Claude bridge on your computer (bridge/ in the project: python3 install.py on the Mac)
-- Chat: write to Claude and read the answer as it grows, from Claude Code on your computer, with your sign-in
-- Sessions: your Claude Code sessions live, through Claude Code's hooks; Away from the desk sends permission requests to the Kindle to Allow or Deny
-- The app has the new look (title tab, round buttons, tabs at the bottom)
+size 2754052
+sha256 6b03cba13ccf684348ebec1c64d829dc98d4f2c2652f534cd755c33d40dd9013
+- Music: Play all plays every song in this folder and in all the folders inside it, folder by folder (Nextcloud and Offline, up to 1000 songs)

@@ -9,6 +9,7 @@
 #   open nc|local [<i>]        (songs are named by their tags: see "tags" below) list your Nextcloud music folders, or the offline copies, or open entry <i> of the list
 #   up                         one folder up
 #   play <i>                   play entry <i> of the list and the songs after it, or a playlist (.m3u)
+#   playall                    play every song in this folder and the folders inside it
 #   save <i> | unsave <i>      keep entry <i> (folder, song, playlist) offline in /mnt/us/palm/Music, or remove it
 #   sync                       fetch what is new in what you keep offline (also done after each start)
 #   pick [<i>] | use           choose a music folder: browse your Nextcloud Files, then use the folder shown
@@ -305,6 +306,37 @@ playat() {  # play I: entry I and the songs after it in this folder; a playlist:
   COUNT=$(grep -c . "$D/.queue"); [ "$COUNT" -gt 0 ] && start 0
 }
 
+playall() {  # Play all: every song in this folder and the folders inside it, folder by folder (at most 1000)
+  where
+  [ "$WSRC" = nc ] || [ "$WSRC" = local ] || return
+  : > "$D/.queue"
+  if [ "$WSRC" = local ]; then
+    ( cd "$MUSIC" 2>/dev/null && find "./${WPATH:-.}" -type f 2>/dev/null ) | sed 's#^\./##; s#^\./##' | sort | while read -r f; do
+      isaudio "$f" && printf '%s\n' "$f"; done | head -n 1000 > /tmp/audio-all
+  else
+    ncready || return
+    if [ -n "$WPATH" ]; then printf '%s\n' "$WPATH" > /tmp/audio-dirs; else folders > /tmp/audio-dirs; fi
+    : > /tmp/audio-all; n=0
+    while [ -s /tmp/audio-dirs ] && [ $n -lt 200 ]; do   # breadth first, each folder's songs in name order
+      dir=$(head -n 1 /tmp/audio-dirs); sed -i '1d' /tmp/audio-dirs; n=$((n + 1))
+      status "busy collecting songs: $(grep -c . /tmp/audio-all) ($(printf %s "${dir##*/}" | latin))"
+      ncls "$dir" > /tmp/audio-ls2 || continue
+      sort -t'|' -k2 /tmp/audio-ls2 | while IFS='|' read -r t nm; do
+        case $t in f) printf '%s\n' "$dir/$nm" >> /tmp/audio-all;; d) printf '%s\n' "$dir/$nm" >> /tmp/audio-dirs;; esac
+      done
+      [ "$(grep -c . /tmp/audio-all)" -ge 1000 ] && break
+    done
+    rm -f /tmp/audio-dirs /tmp/audio-ls2
+  fi
+  head -n 1000 /tmp/audio-all | while read -r f; do
+    tt=$(printf %s "${f##*/}" | sed 's/\.[^.]*$//' | latin); al=$(dirname "/$f" | sed 's#.*/##' | latin)
+    printf '%s|%s|%s|%s\n' "$WSRC" "$f" "$tt" "$al"
+  done > "$D/.queue"
+  rm -f /tmp/audio-all
+  IDX=0; COUNT=$(grep -c . "$D/.queue")
+  if [ "$COUNT" -gt 0 ]; then status ok; start 0; else status "error: no songs in here"; fi
+}
+
 # keeping music offline: $D/kept lists what you kept ("path/" a folder, "path" a song or a playlist); Sync
 # fetches what is new in them (a song added to a kept playlist or folder) and runs after each start too
 saver() {  # in the background: download what $D/.savequeue lists, one at a time
@@ -468,6 +500,7 @@ while :; do
         rmfolder) case $a in *[!0-9]*|'') ;; *) rmfolder "$a";; esac;;
         sync) sync;;
         play) case $a in *[!0-9]*|'') ;; *) playat "$a";; esac;;
+        playall) playall;;
         save) case $a in *[!0-9]*|'') ;; *) save "$a";; esac;;
         unsave) case $a in *[!0-9]*|'') ;; *) unsave "$a";; esac;;
         pause) [ "$STATE" = play ] && { kill -STOP -"$PID" 2>/dev/null; STATE=pause; PAUSED=$(date +%s); now; };;
