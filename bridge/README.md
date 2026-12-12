@@ -25,6 +25,8 @@ On Linux, run `python3 bridge.py` yourself (or as a systemd user service); `inst
 
 The Kindle needs to reach the computer. At home, the computer's address on the Wi-Fi works. From anywhere: **Tailscale** on both (`install.py` shows the Tailscale address when Tailscale runs). The bridge listens on all addresses by default; to listen only on Tailscale, set `"listen"` in `~/.palm-claude/config.json` to the Mac's Tailscale address.
 
+**From anywhere without Tailscale on the Kindle**: `tailscale funnel --bg 8765` on the computer, then use the `https://....ts.net` address it shows (off again: `tailscale funnel --https=443 off`). The address is then on the public internet, so requests that come through it (or any proxy) may chat, watch and deny, but not **Allow**, not switch to **Away** and not send hooks: a stolen token can't run things on your computer. Allow works in your own network. To switch, use **Claude ▸ Connect...**: for an address the Kindle has connected to before, the token field can stay empty.
+
 Every request needs the token. It lives in `~/.palm-claude/config.json` on the computer and in `/mnt/us/claude.conf` on the Kindle (mode 600), never in Palm OS.
 
 ## Settings

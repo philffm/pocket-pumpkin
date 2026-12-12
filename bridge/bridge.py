@@ -323,6 +323,11 @@ class Handler(BaseHTTPRequestHandler):
         tok = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         return secrets.compare_digest(tok, CFG["token"])
 
+    def proxied(self):
+        """Came through a proxy such as Tailscale Funnel or Serve, so maybe from anywhere on the internet. The
+        token alone must not be enough to run things then: no approving, no hooks, no switching to Away."""
+        return any(self.headers.get(h) for h in ("Tailscale-Funnel-Request", "X-Forwarded-For", "X-Forwarded-Host"))
+
     def reply(self, code, body, ctype="text/plain; charset=utf-8"):
         b = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
@@ -352,6 +357,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authed(q):
             return self.reply(403, "token\n")
         data = self.body()
+        if self.proxied() and (u.path == "/hook" or (u.path == "/away" and data.strip() == "1")
+                               or (u.path == "/answer" and data.split()[1:] != ["deny"])):
+            return self.reply(409, "only in your own network\n")
         if u.path == "/hook":
             try:
                 h = json.loads(data)

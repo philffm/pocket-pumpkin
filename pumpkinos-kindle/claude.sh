@@ -17,7 +17,7 @@ CONF=${CLAUDE_CONF:-/mnt/us/claude.conf}
 mkdir -p "$D/answers"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./claude.log; }
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
-load() { CLAUDE_URL=; CLAUDE_TOKEN=; [ -f "$CONF" ] && . "$CONF"; }
+load() { CLAUDE_URL=; CLAUDE_TOKEN=; CLAUDE_KNOWN=; [ -f "$CONF" ] && . "$CONF"; }
 latin() {  # UTF-8 -> Windows-1252 for the letters Palm fonts have
   LC_ALL=C awk 'BEGIN { split("8364 8218 402 8222 8230 8224 8225 710 8240 352 8249 338 381 8216 8217 8220 8221 8226 8211 8212 732 8482 353 8250 339 382 376", u, " ")
       split("128 130 131 132 133 134 135 136 137 138 139 140 142 145 146 147 148 149 150 151 152 153 154 155 156 158 159", c, " ")
@@ -63,13 +63,23 @@ poller() {  # in the background: keeps feed.txt current
 }
 
 setup() {
-  u=$(printf %s "$1" | sed 's#/*$##'); case $u in http://*|https://*) ;; *) u="http://$u";; esac
-  case $u in *:[0-9]*) ;; *) u="$u:8765";; esac
+  u=$(printf %s "$1" | tr -cd 'A-Za-z0-9.:/_-' | sed 's#/*$##'); case $u in http://*|https://*) ;; *) u="http://$u";; esac
+  case $u in https://*|*:[0-9]*) ;; *) u="$u:8765";; esac   # https (e.g. Tailscale Funnel) keeps port 443
   t=$(printf %s "$2" | tr -cd 'A-Za-z0-9_-')
+  load
+  if [ -z "$t" ]; then   # no token typed: the saved one, but only for an address it has worked with before
+    case " $CLAUDE_KNOWN $CLAUDE_URL " in
+      *" $u "*) t=$CLAUDE_TOKEN;;
+      *) status "error: new address, type the token too"; return;;
+    esac
+  fi
+  known="$CLAUDE_KNOWN $CLAUDE_URL"; [ "$t" = "$CLAUDE_TOKEN" ] || known=
+  case " $known " in *" $u "*) ;; *) known="$known $u";; esac
+  known=$(printf '%s\n' $known | awk '!seen[$0]++' | tr '\n' ' ')
   status "busy checking $u"
   code=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' -H "X-Token: $t" "$u/feed?v=0&wait=0" 2>>./claude.log)
   case $code in
-    200) umask 077; { echo "CLAUDE_URL='$u'"; echo "CLAUDE_TOKEN='$t'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"; chmod 600 "$CONF"
+    200) umask 077; { echo "CLAUDE_URL='$u'"; echo "CLAUDE_TOKEN='$t'"; echo "CLAUDE_KNOWN='${known% }'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"; chmod 600 "$CONF"
          log "connected to $u"; status ok;;
     403) status "error: the bridge refused the token";;
     *) status "error: no bridge at $u (is it running? same network or Tailscale?)";;
@@ -91,7 +101,7 @@ while :; do
         say) if [ -s "$D/say.txt" ]; then utf8 < "$D/say.txt" > "$D/.say"
                c=$(post /say --data-binary @"$D/.say"); [ "$c" = 200 ] || status "error: couldn't send ($c)"; rm -f "$D/say.txt" "$D/.say"; fi;;
         new) post /new -d x >/dev/null;;
-        away) case $a in 0|1) post /away -d "$a" >/dev/null;; esac;;
+        away) case $a in 0|1) [ "$(post /away -d "$a")" = 409 ] && status "error: Away can only be switched on in your own network";; esac;;
       esac
     done < "$D/request.run"
     rm -f "$D/request.run"
@@ -103,7 +113,8 @@ while :; do
     load; [ -n "$CLAUDE_URL" ] || break
     id=${f##*/}; ans=$(tr -cd 'a-z' < "$f")
     c=$(post /answer -d "$id $ans"); log "answer $id $ans: $c"
-    case $c in 200|404) : > "$f.sent";; esac
+    case $c in 200|404) : > "$f.sent";;
+      409) : > "$f.sent"; status "error: Allow works only in your own network, not from outside";; esac
   done
   find "$D/answers" -type f -mtime +1 -exec rm -f {} \; 2>/dev/null
   sleep 1
