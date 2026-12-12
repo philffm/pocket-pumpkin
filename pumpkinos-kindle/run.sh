@@ -244,6 +244,9 @@ while :; do
   # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
   ./mastodon.sh &
   MDPID=$!
+  # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
+  ./claude.sh &
+  CLPID=$!
   # sound over Bluetooth: music, radio, system sounds, Bluetooth pairing (PALM/Audio)
   ./audio.sh &
   AUPID=$!
@@ -261,7 +264,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $AUPID $PHPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
@@ -269,6 +272,7 @@ while :; do
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
+  pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null
   pkill -f audio.sh 2>/dev/null; [ -f /tmp/audio-pipe.sh ] && pkill -f "gst-launch fdsrc" 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37: Claude, for real
+- Claude (Shelf) talks to the Claude bridge on your computer (bridge/ in the project: python3 install.py on the Mac)
+- Chat: write to Claude and read the answer as it grows, from Claude Code on your computer, with your sign-in
+- Sessions: your Claude Code sessions live, through Claude Code's hooks; Away from the desk sends permission requests to the Kindle to Allow or Deny
+- The app has the new look (title tab, round buttons, tabs at the bottom)
+
 ## 0.36: the connection in the title bar
 - Home shows the Wi-Fi signal left of the battery: bars, with a little wave when the internet answers, ! without internet, x with Wi-Fi off
 - Tap it for the Connection panel: an old desktop modem whose lights follow the Kindle (HS AA CD OH RD SD TR MR), with network, signal, address, answer time, traffic and what listens (SSH, Phone)

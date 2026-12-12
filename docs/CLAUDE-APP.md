@@ -1,12 +1,13 @@
 # Claude app
 
-The Claude app shows your Claude sessions on the Kindle in three views:
+Claude on the Kindle, through the **Claude bridge** on your computer ([bridge/](../bridge/README.md)): `python3 bridge/install.py` there, then **Claude ▸ Connect...** on the Kindle with the address and token it shows. Four views, tabs at the bottom:
 
-- **Sessions**: what is running, what needs you, what is done, with progress.
-- **Usage**: how much of your plan is used (session window, weekly limits) and the last 7 days.
-- **Activity**: the recent steps of one session, and a pending permission request with **Allow** and **Deny**.
+- **Chat**: talk with Claude. Tap **Write to Claude...**, write, **Send**. The answer comes from Claude Code on your computer, with your sign-in, and grows a sentence at a time. The page keys scroll. **Menu ▸ New Chat** starts over.
+- **Sessions**: your Claude Code sessions: what runs, what needs you, what is done. **At the desk / Away from the desk**: away, permission requests come to the Kindle.
+- **Activity**: a pending permission request with **Allow** and **Deny**, and the recent steps of one session.
+- **Usage**: steps per day, the last 7 days (and meters, if a feed brings them).
 
-The app doesn't talk to the internet. It reads a text file that something else writes, so you decide where the data comes from. Without that file it shows demo data, marked "Demo" in the title.
+`claude.sh` (started with Palm OS) does the network: while the app is open it keeps the feed open, so changes show at once; otherwise it looks once a minute. Address and token live in `/mnt/us/claude.conf`.
 
 ## The feed
 
@@ -22,6 +23,9 @@ The app doesn't talk to the internet. It reads a text file that something else w
 | `f\|name` | the session the Activity view is about |
 | `e\|time\|kind\|text` | an activity line, newest first, for example `e\|17:12:40\|Bash\|make ARM release` |
 | `a\|id\|session\|question` | a pending permission request |
+| `away\|0` or `1` | at the desk or away (from the bridge) |
+| `busy\|0` or `1` | Claude is writing a chat answer |
+| `m\|you\|text`, `m\|claude\|text` | the chat, oldest first; newlines written as `\n` |
 
 Example:
 
@@ -43,14 +47,6 @@ Text is Windows-1252 (plain ASCII is safest).
 
 ## Answers
 
-**Allow** and **Deny** write `/PALM/Claude/answers/<id>` containing `allow` or `deny`. The feed writer picks the file up (for example over SSH), acts on it and drops the `a|` line. Until then, the app doesn't ask again for an id it has an answer file for.
+**Allow** and **Deny** write `/PALM/Claude/answers/<id>` containing `allow` or `deny`; claude.sh sends it to the bridge. The app doesn't ask again for an id it has an answer file for.
 
-## Writing the feed
-
-Over SSH from your computer, for example:
-
-```sh
-scp -P 2222 feed.txt root@<kindle-ip>:/mnt/us/pumpkin/vfs/app_card/PALM/Claude/feed.txt
-```
-
-Where the numbers come from is up to you. This project doesn't ship a feed writer, because it depends on how your sessions and plan data can be reached.
+The feed can also come from something else than the bridge: write `feed.txt` yourself (over SSH, say) and leave out the chat lines.

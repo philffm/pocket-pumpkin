@@ -4,8 +4,10 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Claude"
   BEGIN
+    MENUITEM "New Chat" newCmd "N"
+    MENUITEM "Connect..." connectCmd
     MENUITEM "Refresh" refreshCmd "R"
-    MENUITEM "Where the data comes from" feedCmd
+    MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
   END
 END
@@ -15,27 +17,34 @@ NOFRAME
 USABLE
 MENUID MainMenu
 BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
   TITLE "Claude"
-  PUSHBUTTON "Sessions" ID NewButton AT (1 147 44 12) GROUP 1
-  PUSHBUTTON "Usage" ID TabUsage AT (PREVRIGHT+1 PREVTOP 34 12) GROUP 1
-  PUSHBUTTON "Activity" ID TabActivity AT (PREVRIGHT+1 PREVTOP 40 12) GROUP 1
-  BUTTON "Allow" ID AllowBtn AT (6 80 40 12) NONUSABLE
-  BUTTON "Deny" ID DenyBtn AT (PREVRIGHT+6 PREVTOP 36 12) NONUSABLE
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 60 FONT 0
+  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+FORM ID SayForm AT (2 40 156 92)
+MODAL
+USABLE
+BEGIN
+  TITLE "Write to Claude"
+  FIELD ID SayField AT (4 16 148 55) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 990 FONT 0
+  BUTTON "Send" ID SayOK AT (4 77 40 12)
+  BUTTON "Cancel" ID SayCancel AT (PREVRIGHT+6 PREVTOP 44 12)
 END
 
 ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About"
-  MESSAGE "Your Claude sessions on the Kindle: what runs, what needs you, how much of your plan is used.\n\nGPL-3.0. Not made by Anthropic."
-  BUTTONS "OK"
-END
-
-ALERT ID FeedAlert
-INFORMATION
-BEGIN
-  TITLE "Data"
-  MESSAGE "The app shows /PALM/Claude/feed.txt (pumpkin/vfs/app_card/PALM/Claude on the Kindle). Something on your computer writes it, for example over SSH. Allow and Deny write /PALM/Claude/answers/<id>.\n\nThe format is in docs/CLAUDE-APP.md. Without a feed, the app shows demo data."
+  MESSAGE "Claude on the Kindle: chat with Claude and follow your Claude Code sessions, through the Claude bridge on your computer (bridge/ in the project).\n\nGPL-3.0. A fan project, not made by Anthropic."
   BUTTONS "OK"
 END
 

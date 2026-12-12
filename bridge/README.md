@@ -1,0 +1,59 @@
+# Claude bridge
+
+Claude on the Kindle talks to this small service on your computer, where Claude Code is signed in. It needs Python 3 and nothing else.
+
+- **Chat**: what you write in the Claude app goes to `claude -p` on your computer (your Claude Code sign-in, no API key) and the answer streams back, a sentence at a time. The chat may search and read the web; anything else it would need asks you.
+- **Sessions**: your Claude Code sessions report to the bridge through Claude Code's hooks: what runs, what needs you, what is done, and each session's recent steps.
+- **Away from the desk**: switch it on in the app, and a session's permission requests wait for **Allow** or **Deny** on the Kindle (up to 10 minutes; after that Claude Code asks on the screen). At the desk, Claude Code asks on the screen as always.
+
+## Install
+
+On the Mac:
+
+```sh
+cd kindle-palmos/bridge
+python3 install.py
+```
+
+It adds the bridge's hooks to `~/.claude/settings.json` (backed up to `settings.json.palm-backup` first; your other settings and hooks stay), starts the bridge as a LaunchAgent so it runs after every login, and prints an **address** and a **token**. On the Kindle: **Claude ▸ Connect...** and type both.
+
+Sessions that already run don't have the hooks yet: restart them. `python3 install.py --remove` takes everything out again.
+
+On Linux, run `python3 bridge.py` yourself (or as a systemd user service); `install.py` still sets up the hooks.
+
+## The network
+
+The Kindle needs to reach the computer. At home, the computer's address on the Wi-Fi works. From anywhere: **Tailscale** on both (`install.py` shows the Tailscale address when Tailscale runs). The bridge listens on all addresses by default; to listen only on Tailscale, set `"listen"` in `~/.palm-claude/config.json` to the Mac's Tailscale address.
+
+Every request needs the token. It lives in `~/.palm-claude/config.json` on the computer and in `/mnt/us/claude.conf` on the Kindle (mode 600), never in Palm OS.
+
+## Settings
+
+`~/.palm-claude/config.json`:
+
+| Key | Default | |
+|---|---|---|
+| `port` | 8765 | |
+| `listen` | `0.0.0.0` | an address to listen on |
+| `hold` | 600 | seconds a permission request waits for the Kindle while you are away |
+| `claude` | found on PATH | the `claude` command |
+| `chat_tools` | `["WebSearch", "WebFetch"]` | tools the chat may use without asking |
+
+The chat's history and the step counts are kept in `~/.palm-claude/state.json`; the log in `~/.palm-claude/bridge.log`.
+
+## How it talks
+
+| Request | |
+|---|---|
+| `GET /feed?v=N&wait=25` | the feed (docs/CLAUDE-APP.md) plus `away`, `busy` and `m|you|...` / `m|claude|...` chat lines; waits up to `wait` seconds for a version newer than `N` |
+| `POST /say` | a chat message (UTF-8) |
+| `POST /new` | a new chat |
+| `POST /away` | `1` away, `0` at the desk |
+| `POST /answer` | `<id> allow` or `<id> deny` |
+| `POST /hook` | Claude Code's hooks (installed by install.py) |
+
+All with the header `X-Token: <token>`.
+
+## Coming next
+
+Phoning Claude: the bridge answers calls to a SIP address of its own, with speech recognition and a voice that run on the computer (no extra tokens: Claude only sees text), speaking each sentence as soon as Claude has written it.
