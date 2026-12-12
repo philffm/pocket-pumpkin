@@ -1,0 +1,51 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Game"
+  BEGIN
+    MENUITEM "New Game" newCmd "N"
+    MENUITEM "Coach On/Off" coachCmd "C"
+    MENUITEM "Game Length..." lengthCmd
+    MENUITEM SEPARATOR
+    MENUITEM "Rules" rulesCmd "R"
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Mahjong"
+  MESSAGE "Mahjong for four, Hong Kong rules, against Ana, Mei and Kenji. Tap a tile to lift it, tap it again to discard. The coach says what to discard, what you wait on and whether a win reaches 3 faan; Menu > Coach turns it off.\n\nTile characters drawn from Noto Sans CJK (SIL OFL 1.1). GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID NewAlert
+CONFIRMATION
+BEGIN
+  TITLE "New game"
+  MESSAGE "Stop this game and start again with 1000 points each?"
+  BUTTONS "New Game" "Cancel"
+END
+
+ALERT ID LengthAlert
+CONFIRMATION
+BEGIN
+  TITLE "Game length"
+  MESSAGE "Play the East round only (about 4 to 8 hands), or all four rounds (East to North, 16 or more)? Applies from the next hand."
+  BUTTONS "East Round" "Four Rounds"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

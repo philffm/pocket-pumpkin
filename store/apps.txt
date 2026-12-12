@@ -4,6 +4,7 @@
 2048|2048|Games|T2048.prc|T48k|Slide the tiles to 2048
 fourrow|Four in a Row|Games|FourRow.prc|F4Rw|Play the Kindle or a friend
 freecell|FreeCell|Games|FreeCell.prc|KfcL|The classic solitaire, numbered deals
+mahjong|Mahjong|Games|Mahjong.prc|KmjH|Real four-player Mahjong, Hong Kong rules, with a coach
 lightsout|Lights Out|Games|LightsOut.prc|LtOt|Switch all the lights off
 minehunt|MineHunt|Games|MineHunt.prc|mine|The classic Palm mine sweeper
 nonogram|Nonogram|Games|Nonogram.prc|KngR|A new picture puzzle every morning

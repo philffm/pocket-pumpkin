@@ -1,0 +1,10 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define AboutAlert   1000
+#define NewAlert     1001
+#define LengthAlert  1002
+#define newCmd       1
+#define coachCmd     2
+#define lengthCmd    3
+#define rulesCmd     4
+#define aboutCmd     5

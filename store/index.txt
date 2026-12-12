@@ -2,6 +2,7 @@
 2048|2048|Games|14|T2048.prc|ed8670cd1e9d126f7574a21ff64fb76fdf3891361a0a7eda4c0e0226b2c44bb5|T48k|Slide the tiles to 2048|1797028427
 fourrow|Four in a Row|Games|14|FourRow.prc|3fee12f08066560aa3735304fb8054739a86a2d671b68b968a356247789d469a|F4Rw|Play the Kindle or a friend|1797028427
 freecell|FreeCell|Games|17|FreeCell.prc|e8cc04d1dde19db4f9e1998e62b09a8021c3794c87fa686b31e22c3fa8ca8dea|KfcL|The classic solitaire, numbered deals|1797064047
+mahjong|Mahjong|Games|42|Mahjong.prc|b09b359de981bedac78c63f0bf06f271da3f59f86dc438037d57037423103af3|KmjH|Real four-player Mahjong, Hong Kong rules, with a coach|1797074098
 lightsout|Lights Out|Games|14|LightsOut.prc|b47be69a14a453104019222775db684c1061cf62dba49aeb90cb5445563df2e3|LtOt|Switch all the lights off|1797028427
 minehunt|MineHunt|Games|34|MineHunt.prc|a37bd106fcd488980a555d6077b38080cd46430c5bc621533d3b0cd80adf5d4b|mine|The classic Palm mine sweeper|1797028427
 nonogram|Nonogram|Games|21|Nonogram.prc|55ee82a1beac04e6e3616105244d78d3f0bdb2bd1c13d91e6444c530c099789d|KngR|A new picture puzzle every morning|1797064369

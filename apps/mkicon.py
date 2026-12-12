@@ -47,6 +47,11 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
             d.line(L(4, 3 + i * 5.5, 20.5, 3 + i * 5.5), fill=0, width=max(1, w // 2))
         for (cx, cy) in ((0, 0), (1, 0), (1, 1), (2, 1), (0, 2), (2, 2)):
             d.rectangle(L(4 + cx * 5.5, 3 + cy * 5.5, 9.5 + cx * 5.5, 8.5 + cy * 5.5), fill=0)
+    elif kind == 'mahjong':   # two tiles, the front one with a dot circle
+        d.rounded_rectangle(L(3, 3, 13, 17), radius=2 * k, outline=0, width=w)
+        d.rounded_rectangle(L(10, 6, 21, 21), radius=2 * k, fill=255, outline=0, width=w)
+        d.ellipse(L(12.5, 10, 18.5, 16), outline=0, width=w)
+        d.ellipse(L(14.7, 12.2, 16.3, 13.8), fill=0)
     elif kind == 'mastodon':   # a speech bubble with an M
         d.rounded_rectangle(L(3, 3, 22, 17), radius=4 * k, outline=0, width=w)
         d.line(L(7, 17, 6, 21, 11, 17), fill=0, width=w)

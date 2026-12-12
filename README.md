@@ -16,7 +16,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Shelf**: more apps on demand, from this repository: the games and tools below are one tap away (Games, Tools, Cloud), checked and installed without a restart. The package itself stays small.
-- **Games**: Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
+- **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
 - **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
 - **Nextcloud**: two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
@@ -116,6 +116,133 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 - **Emoji**: Palm fonts have no emoji, so they're left out on the Kindle. Contacts and events that contain emoji are read-only there, so Nextcloud keeps them.
 - **Sync shows "error"**: see `ncsync.log`. "refused the user or app password" means the app password was revoked; run Set up again.
 
+## Architecture
+
+Four layers talk through one narrow channel each: the Palm apps and the shell scripts only exchange small files under `PALM/`, so no app ever holds a password or opens a network connection. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details. The diagrams are UML in Mermaid (GitHub draws them).
+
+**Components**
+
+```mermaid
+flowchart TB
+  subgraph Kindle["Kindle (not ours)"]
+    FB[FBInk / e-ink panel]
+    EV[evdev touch and keys]
+    LIPC[lipc, powerd, KOReader, KUAL]
+  end
+  subgraph Shell["Shell layer (pumpkin/*.sh)"]
+    RUN[run.sh: start, stop, update, hand-off]
+    BOOT[bootui: boot and update screens]
+    VAULT[vault: optional encryption]
+    D["daemons: ncsync, weather, shelf,<br/>ha, rss, mpd, mastodon"]
+  end
+  subgraph Native["Native layer (C)"]
+    LK[libkindle: scaling, waveforms,<br/>dark mode, dock, touch, power]
+    PO[PumpkinOS + patch:<br/>Palm OS API, Graffiti, keyboard]
+  end
+  subgraph Apps["Palm apps (PRC)"]
+    CORE[Home, Lock, System, PIM apps]
+    STORE[Shelf apps: games, Deck,<br/>News, Mastodon, Mahjong ...]
+  end
+  CONF[("/mnt/us/*.conf<br/>tokens, mode 600")]
+  NET(("Nextcloud, GitHub store,<br/>Mastodon, Home Assistant,<br/>Open-Meteo, RSS, MPD"))
+  PALM[("vfs/app_card/PALM/<br/>request and status files")]
+
+  RUN --> BOOT & VAULT & D & PO
+  PO --> LK --> FB
+  EV --> LK
+  RUN --> LIPC
+  CORE & STORE -->|Palm OS API| PO
+  CORE & STORE <-->|write request, read status| PALM
+  D <-->|poll| PALM
+  D --> CONF
+  D <-->|HTTPS| NET
+```
+
+**An app asks for something from the network** (Mastodon here; News, Home Control, Shelf and the Nextcloud sync work the same way)
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant App as Mastodon app (Palm OS)
+  participant Files as PALM/Mastodon/
+  participant Daemon as mastodon.sh
+  participant Conf as /mnt/us/mastodon.conf
+  participant Server as Mastodon server
+  You->>App: tap Refresh
+  App->>Files: append "home" to request
+  App->>Files: read status (busy)
+  loop every 2 s
+    Daemon->>Files: request there?
+  end
+  Daemon->>Conf: read token
+  Daemon->>Server: GET /api/v1/timelines/home
+  Server-->>Daemon: JSON
+  Daemon->>Files: write home (one line per post), status "ok"
+  App->>Files: status changed: read home
+  App-->>You: draw the timeline
+```
+
+**A software update** (System app)
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant Sys as System app
+  participant Shelf as shelf.sh
+  participant GH as GitHub (dist/)
+  participant Run as run.sh
+  participant Boot as bootui
+  You->>Sys: Install 0.32
+  Sys->>Shelf: PALM/Update/request "install"
+  Shelf->>GH: download package, check SHA-256
+  Shelf-->>Sys: state "ready"
+  Sys->>Run: PALM/Kindle/launch = update, close Palm OS
+  Run->>Boot: bootui -u 0.32 (floppy, progress bar)
+  Run->>Run: unpack over pumpkin/, data stays
+  Run->>Run: exec the new run.sh
+  Run-->>You: Palm OS starts again, new version
+```
+
+**What runs on the Kindle**
+
+```mermaid
+stateDiagram-v2
+  [*] --> KindleUI
+  KindleUI --> PalmOS: KUAL or SSH starts run.sh
+  KOReader --> PalmOS: KUAL (KOReader is closed, remembered)
+  PalmOS --> PalmOS: lock screen while the Kindle sleeps
+  PalmOS --> Updating: System > Install
+  Updating --> PalmOS: new run.sh
+  PalmOS --> KOReader: Home > Kindle > KOReader, or back where you came from
+  PalmOS --> KindleUI: Exit to Kindle
+  PalmOS --> KUAL: Home > Kindle > KUAL
+```
+
+**A turn in Mahjong** (the engine runs the computer players until you are needed)
+
+```mermaid
+stateDiagram-v2
+  [*] --> Draw
+  Draw --> YourTurn: you drew
+  Draw --> AITurn: a computer player drew
+  Draw --> HandOver: the wall is empty
+  AITurn --> HandOver: self-drawn win (3 faan or more)
+  AITurn --> Draw: kong, replacement tile
+  AITurn --> Resolve: discard
+  YourTurn --> Resolve: discard
+  YourTurn --> Draw: kong
+  YourTurn --> HandOver: Mahjong!
+  Resolve --> Claim: you may win, pung, kong or chow
+  Claim --> HandOver: Mahjong!
+  Claim --> YourTurn: pung or chow
+  Claim --> Resolve: Pass
+  Resolve --> HandOver: a computer player wins
+  Resolve --> AITurn: a computer player pungs or chows
+  Resolve --> Draw: nobody claims, next player
+  HandOver --> Draw: Next hand
+  HandOver --> [*]: last round played
+```
+
 ## More
 
 - [docs/STORY.md](docs/STORY.md): how this came about, from a Palm Tungsten E2 with a dead battery to the iterations of one long day.
@@ -127,6 +254,7 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.
 - [docs/MASTODON.md](docs/MASTODON.md): Mastodon, signing in with a QR code.
+- [docs/MAHJONG.md](docs/MAHJONG.md): Mahjong, Hong Kong rules, the coach.
 - [docs/MUSIC.md](docs/MUSIC.md): Music, a remote for MPD.
 - [docs/UPDATES.md](docs/UPDATES.md): software updates from the Kindle (System app).
 - [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.
