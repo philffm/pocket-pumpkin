@@ -185,7 +185,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { drawAll(); wasDark = dark(); continue; }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); wasDark = dark(); continue; }
     if (e.eType == nilEvent) {
-      if (s.running && !s.paused && remaining() <= 0) { ringing = true; s.running = false; drawAll(); blink(); wasDark = true; continue; }
+      if (s.running && !s.paused && remaining() <= 0) { ringing = true; s.running = false; drawAll(); kAudio("sound beep timer"); blink(); wasDark = true; continue; }
       if (dark() != wasDark) { drawAll(); wasDark = dark(); continue; }
       if (dark()) drawAll(); else { drawClock(); drawTimer(); }
       continue;

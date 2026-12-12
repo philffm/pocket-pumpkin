@@ -329,6 +329,7 @@ do_sync() {
   if [ "$fail" -gt 0 ] && ! mostly $((got + same + up)); then status "error at $t: $fail steps failed (see ncsync.log)"
   elif [ "$fail" -gt 0 ]; then status "ok $t: $got changed, $same unchanged, $up sent, $fail failed (see ncsync.log)"
   else status "ok $t: $got changed, $same unchanged, $up sent"; fi
+  [ "$got" -gt 0 ] 2>/dev/null && mkdir -p "$DIR/../Audio" && echo "sound pop notify" >> "$DIR/../Audio/request"   # System > Sounds decides
 }
 
 # ---- setup: Nextcloud Login Flow v2. The Palm app shows the login link as a QR code; the phone approves;

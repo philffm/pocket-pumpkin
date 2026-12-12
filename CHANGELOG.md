@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33: sound over Bluetooth
+- Music plays internet radio, your music from Nextcloud and copies kept on the Kindle, over Bluetooth headphones or a speaker (get the new Music in Shelf). See docs/AUDIO.md
+- System: Bluetooth (connect, add and pair, forget), Sounds (volume, which events, quiet hours) and KOReader's SSH server on and off
+- System sounds: a chime, the Clock timer, the start of Palm OS, a pop after a Nextcloud sync that brought changes
+
 ## 0.32: Mastodon
 - New in Shelf (Cloud): Mastodon. Home timeline and mentions, a post in full, fav, boost, reply and short posts. Sign in with a QR code on your phone; the token stays in mastodon.conf, outside Palm OS. See docs/MASTODON.md
 

@@ -130,8 +130,38 @@ system_info() {
   mkdir -p ./vfs/app_card/PALM/System
   free=$(df -k "$HOME_P" 2>/dev/null | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
   wifi=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
-  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; } > ./vfs/app_card/PALM/System/info
+  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "ssh $(ssh_state)"; } > ./vfs/app_card/PALM/System/info
 }
+
+# KOReader's SSH server (dropbear), from System: started the way it last ran, or the way KOReader starts it,
+# with KOReader's own settings (port, "login without password") and keys (koreader/settings/SSH)
+ko_dir() { for d in "$PUMPKIN_KODIR" /mnt/us/koreader; do [ -n "$d" ] && [ -x "$d/dropbear" ] && { echo "$d"; return; }; done; }
+ssh_cmd() {  # the directory and the command line, two lines
+  if [ -s /tmp/pumpkin-ssh ]; then cat /tmp/pumpkin-ssh; return; fi
+  k=$(ko_dir); [ -n "$k" ] || return 1
+  port=$(sed -n 's/.*\["SSH_port"\] *= *\([0-9]*\).*/\1/p' "$k/settings.reader.lua" 2>/dev/null | head -1)
+  nopw=$(grep -q '\["SSH_allow_no_password"\] *= *true' "$k/settings.reader.lua" 2>/dev/null && echo " -n")
+  printf '%s\n./dropbear -E -R -p %s -P /tmp/dropbear_koreader.pid%s\n' "$k" "${port:-2222}" "$nopw"
+}
+ssh_state() {  # "on PORT ADDRESS", "off PORT" or "none"
+  c=$(ssh_cmd) || { echo none; return; }
+  port=$(printf %s "$c" | sed -n 's/.* -p \([0-9]*\).*/\1/p'); port=${port:-2222}
+  if pgrep dropbear >/dev/null 2>&1; then
+    ip=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+    echo "on $port ${ip:-?}"
+  else echo "off $port"; fi
+}
+ssh_on() {
+  pgrep dropbear >/dev/null 2>&1 && return
+  c=$(ssh_cmd) || return
+  dir=$(printf '%s\n' "$c" | sed -n 1p); cmd=$(printf '%s\n' "$c" | sed -n 2p)
+  port=$(printf %s "$cmd" | sed -n 's/.* -p \([0-9]*\).*/\1/p')
+  iptables -C INPUT -p tcp --dport "${port:-2222}" -j ACCEPT 2>/dev/null || iptables -A INPUT -p tcp --dport "${port:-2222}" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null
+  iptables -C OUTPUT -p tcp --sport "${port:-2222}" -j ACCEPT 2>/dev/null || iptables -A OUTPUT -p tcp --sport "${port:-2222}" -m conntrack --ctstate ESTABLISHED -j ACCEPT 2>/dev/null
+  (cd "$dir" && $cmd) >> ./shelf.log 2>&1
+  log "ssh on: $cmd"
+}
+ssh_off() { [ -s /tmp/dropbear_koreader.pid ] && kill "$(cat /tmp/dropbear_koreader.pid)" 2>/dev/null; pkill dropbear 2>/dev/null; log "ssh off"; }
 
 mkdir -p "$D" "$U"
 # after a start: an installed package, or a download that was cut off, shows as it is now
@@ -157,6 +187,8 @@ while :; do
         check) check_update;;
         install) install_update;;
         info) system_info;;
+        sshon) ssh_on; sleep 1; system_info;;
+        sshoff) ssh_off; sleep 1; system_info;;
       esac
     done
   fi

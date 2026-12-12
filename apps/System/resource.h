@@ -5,3 +5,5 @@
 #define ExitAlert2    1002
 #define aboutCmd      1
 #define checkCmd      2
+#define ForgetAlert   1003
+#define SshOffAlert   1004

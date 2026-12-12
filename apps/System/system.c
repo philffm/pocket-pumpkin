@@ -14,8 +14,19 @@ static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[M
 static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
+static char ssh[40], btConn[40], btPin[12];
+static Int16 btOn = -1, sndVol = 60;
+#define MAXD 8
+typedef struct { char mac[18], name[32]; } Dev;
+static Dev paired[MAXD], found[MAXD];
+static UInt16 npaired, nfound;
+static UInt8 page;            // 0 the main page, 1 Bluetooth, 2 add a device, 3 Sounds
+static Boolean evOn[5] = { true, true, true, false, false }, quiet = true;
+static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
+static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "Starting Palm OS", "Taps and keys", "Sync done, new posts" };
+static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
-enum { B_UPDATE = 1, B_AUTO, B_EXIT };
+enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -79,6 +90,29 @@ static Boolean load(void) {   // true when something on the screen changed
   keyValue(info, "version", version, sizeof(version));
   keyValue(info, "storage", storage, sizeof(storage));
   keyValue(info, "wifi", wifi, sizeof(wifi));
+  keyValue(info, "ssh", ssh, sizeof(ssh));
+  { char *bt = readAll("/PALM/Audio/bt"), *p, v[8];   // from audio.sh: "enabled 1", "connected NAME", "p|mac|name", "f|mac|name", "pairing N"
+    keyValue(bt, "enabled", v, sizeof(v)); btOn = v[0] ? (Int16)StrAToI(v) : -1;
+    keyValue(bt, "connected", btConn, sizeof(btConn));
+    keyValue(bt, "pairing", btPin, sizeof(btPin));
+    npaired = nfound = 0;
+    for (p = bt; p && *p; ) {
+      if ((p[0] == 'p' || p[0] == 'f') && p[1] == '|') {
+        Dev *d = p[0] == 'p' ? (npaired < MAXD ? &paired[npaired++] : NULL) : (nfound < MAXD ? &found[nfound++] : NULL);
+        UInt16 i = 0;
+        p += 2;
+        if (d) { while (*p && *p != '|' && i < 17) d->mac[i++] = *p++; d->mac[i] = 0; if (*p == '|') p++;
+                 i = 0; while (*p && *p != '\n' && i < 31) d->name[i++] = *p++; d->name[i] = 0; }
+      }
+      while (*p && *p != '\n') p++;
+      if (*p) p++;
+    }
+    if (bt) MemPtrFree(bt); }
+  { char *sv = readAll("/PALM/Audio/sounds"), v[8], k[12]; UInt16 i;
+    for (i = 0; i < 5; i++) { StrCopy(k, evKey[i]); keyValue(sv, k, v, sizeof(v)); if (v[0]) evOn[i] = v[0] == '1'; }
+    if (sv) MemPtrFree(sv);
+    firstLine("/PALM/Audio/volume", v, sizeof(v)); if (v[0]) sndVol = (Int16)StrAToI(v);
+    firstLine("/PALM/Audio/quiet", v, sizeof(v)); if (v[0]) quiet = v[1] == 'n'; }
   firstLine("/PALM/battery", bat, sizeof(bat));
   battery = bat[0] ? (Int16)StrAToI(bat) : -1;
   charging = StrStr(bat, " 1") != NULL;
@@ -95,7 +129,7 @@ static Boolean load(void) {   // true when something on the screen changed
     MemPtrFree(latest);
   }
   if (info) MemPtrFree(info);
-  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u", state, autoMode, version, storage, wifi, battery, charging, nnotes);
+  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s|%d", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin, sndVol);
   if (!StrCompare(s, sig)) return false;
   StrCopy(sig, s);
   return true;
@@ -111,10 +145,13 @@ static void row(const char *label, const char *value) {   // label left, value r
   Coord x;
   kText(label, 14, y + 10, stdFont, false);
   if (value) kText(value, W - 14 - kTextW(value, boldFont), y + 10, boldFont, false);
-  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 38);
-  y += 40;
+  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 34);
+  y += 36;
 }
 
+static void drawBT(void);
+static void drawAdd(void);
+static void drawSounds(void);
 static void draw(void) {
   char v[48];
   KButton *b;
@@ -122,6 +159,9 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
+  if (page == 1) { drawBT(); return; }
+  if (page == 2) { drawAdd(); return; }
+  if (page == 3) { drawSounds(); return; }
   kTitle("System", NULL);
   b = kAdd(B_EXIT, "Exit to Kindle", W - 150, 4, 142, 26);   // in the title bar: the rest needs the room
   kDrawButton(b, boldFont);
@@ -169,7 +209,7 @@ static void draw(void) {
     kText("What's new", 14, y + 8, boldFont, false);
     y += 32;
     // one line each, as many as fit above THIS KINDLE (a header and three rows)
-    for (i = 0; i < nnotes && y + 22 <= H - (36 + 3 * 40 + 4); i++) {
+    for (i = 0; i < nnotes && y + 22 <= H - (36 + 6 * 36 + 4); i++) {
       kText("\x95", 16, y, stdFont, false);
       FntSetFont(stdFont);
       WinDrawTruncChars(notes[i], StrLen(notes[i]), 32, y, W - 46);
@@ -183,6 +223,111 @@ static void draw(void) {
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   row("Battery", v);
   row("Wi-Fi", !wifi[0] ? "..." : !StrCompare(wifi, "CONNECTED") ? "connected" : !StrCompare(wifi, "unknown") ? "?" : "not connected");
+  kAdd(B_BT, "", 0, y, W, 36);
+  row("Bluetooth  >", btOn == 0 ? "off" : btConn[0] ? btConn : btOn < 0 ? "..." : "nothing connected");
+  StrPrintF(v, "%d %%", sndVol);
+  kAdd(B_SOUNDS, "", 0, y, W, 36);
+  row("Sounds  >", v);
+  if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
+    StrCopy(v, ssh[0] ? "off" : "...");
+    if (!StrNCompare(ssh, "on ", 3)) { char port[8], ip[20]; UInt16 i = 0; const char *p = ssh + 3;
+      while (*p && *p != ' ' && i < 7) port[i++] = *p++; port[i] = 0; if (*p) p++; StrNCopy(ip, p, 19); ip[19] = 0; StrPrintF(v, "on \x95 %s:%s", ip, port); }
+    kAdd(B_SSH, "", 0, y, W, 36);
+    row("SSH server", v);
+  }
+}
+
+static void back(void) { KButton *b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont); }
+static void drawBT(void) {
+  KButton *b;
+  UInt16 i;
+  kTitle("System", "Bluetooth");
+  y = KTITLE + 4;
+  kText("Bluetooth", 14, y + 10, boldFont, false);
+  b = kAdd(B_BTON, btOn == 0 ? "Turn on" : "Turn off", W - 120, y + 3, 108, 32); b->inv = btOn == 0; kDrawButton(b, boldFont);
+  y += 44; kFill(0, y - 4, W, 2, true);
+  if (btOn != 0) {
+    head("CONNECTED");
+    if (btConn[0]) {
+      UInt16 k;
+      for (k = 0; k < npaired && StrCompare(paired[k].name, btConn); k++) ;
+      kText(btConn, 14, y + 8, boldFont, false);
+      if (k < npaired) { b = kAdd((UInt16)(400 + k), "Disconnect", W - 124, y + 2, 112, 32); kDrawButton(b, boldFont); }
+      y += 40;
+    } else { kText("Nothing. Sounds stay silent.", 14, y + 8, stdFont, false); y += 36; }
+    head("PAIRED");
+    for (i = 0; i < npaired && y + 40 < H - 90; i++) {
+      if (!StrCompare(paired[i].name, btConn)) continue;
+      kText(paired[i].name, 14, y + 8, stdFont, false);
+      b = kAdd((UInt16)(300 + i), "Connect", W - 196, y + 2, 92, 32); kDrawButton(b, boldFont);
+      b = kAdd((UInt16)(500 + i), "Forget", W - 96, y + 2, 84, 32); kDrawButton(b, boldFont);
+      y += 40;
+    }
+    if (!npaired) { kText("None yet.", 14, y + 8, stdFont, false); y += 36; }
+  }
+  y += 8;
+  { const char *t = "Sounds, music and alarms go to the connected headphones or speaker. The Kindle has no speaker of its own.";
+    UInt16 len = StrLen(t); FntSetFont(stdFont);
+    while (len && y < H - 70) { UInt16 k = FntWordWrap(t, W - 28); WinDrawChars(t, k, 14, y); t += k; len -= k; y += 20; while (len && *t == ' ') { t++; len--; } } }
+  back();
+  if (btOn != 0) { b = kAdd(B_ADD, "Add device\x85", W - 146, H - 42, 140, 34); b->inv = true; kDrawButton(b, boldFont); }
+}
+static void drawAdd(void) {
+  KButton *b;
+  UInt16 i;
+  kTitle("System", "Add device");
+  y = KTITLE + 8;
+  { const char *t = "Put the headphones or speaker into pairing mode: usually hold the power button until a light flashes.";
+    UInt16 len = StrLen(t); FntSetFont(stdFont);
+    while (len) { UInt16 k = FntWordWrap(t, W - 28); WinDrawChars(t, k, 14, y); t += k; len -= k; y += 20; while (len && *t == ' ') { t++; len--; } } }
+  y += 6;
+  head(nfound ? "FOUND" : "LOOKING\x85");
+  for (i = 0; i < nfound && y + 40 < H - 60; i++) {
+    kText(found[i].name, 14, y + 8, stdFont, false);
+    b = kAdd((UInt16)(600 + i), "Pair", W - 86, y + 2, 74, 32); b->inv = i == 0; kDrawButton(b, boldFont);
+    y += 40;
+  }
+  if (btPin[0]) {   // the number to compare, over the list
+    Coord bx = 14, by = 120, bw = W - 28, bh = 170;
+    kFill(bx - 3, by - 3, bw + 6, bh + 6, true); kFill(bx, by, bw, bh, false); kFrame(bx, by, bw, bh, 2);
+    kText("Pair?", bx + 14, by + 12, largeBoldFont, false);
+    kText("If the device shows or says a number,", bx + 14, by + 44, stdFont, false);
+    kText("it should be:", bx + 14, by + 64, stdFont, false);
+    kText(btPin, bx + (bw - kTextW(btPin, largeBoldFont)) / 2, by + 92, largeBoldFont, false);
+    b = kAdd(B_PAIROK, "Pair", bx + 14, by + bh - 44, 80, 34); b->inv = true; kDrawButton(b, boldFont);
+    b = kAdd(B_PAIRNO, "Cancel", bx + 104, by + bh - 44, 90, 34); kDrawButton(b, boldFont);
+  }
+  b = kAdd(B_BACK, "Cancel", 6, H - 42, 90, 34); kDrawButton(b, boldFont);
+  b = kAdd(B_SCANAGAIN, "Look again", W - 130, H - 42, 124, 34); kDrawButton(b, boldFont);
+}
+static void drawSounds(void) {
+  KButton *b;
+  UInt16 i;
+  char v[16];
+  kTitle("System", "Sounds");
+  y = KTITLE + 8;
+  b = kAdd(B_VOLDN, "-", 10, y, 44, 34); kDrawButton(b, largeBoldFont);
+  kFrame(62, y + 11, W - 170, 14, 2);
+  kFill(64, y + 13, (Coord)((Int32)(W - 174) * sndVol / 100), 10, true);
+  b = kAdd(B_VOLUP, "+", W - 102, y, 44, 34); kDrawButton(b, largeBoldFont);
+  StrPrintF(v, "%d%%", sndVol); kText(v, W - 52, y + 8, boldFont, false);
+  y += 46; kFill(0, y - 4, W, 2, true);
+  head("PLAY A SOUND FOR");
+  for (i = 0; i < 5; i++) {
+    kFrame(14, y + 8, 20, 20, 2);
+    if (evOn[i]) { kFill(18, y + 12, 12, 12, true); }
+    kText(evName[i], 44, y + 8, stdFont, false);
+    kAdd((UInt16)(700 + i), "", 0, y, W - 90, 36);
+    b = kAdd((UInt16)(710 + i), "Play", W - 80, y + 2, 68, 30); kDrawButton(b, boldFont);
+    { Coord x; for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 36); }
+    y += 38;
+  }
+  y += 4;
+  kFrame(14, y + 8, 20, 20, 2);
+  if (quiet) kFill(18, y + 12, 12, 12, true);
+  kText("Quiet 22:00 to 7:00 (only alarms)", 44, y + 8, stdFont, false);
+  kAdd(B_QUIET, "", 0, y, W, 36);
+  back();
 }
 
 // Palm OS closes; Home ends it when it finds PALM/Update/go (and run.sh installs when launch is "update")
@@ -198,10 +343,68 @@ static void askRestart(void) {
   else draw();
 }
 
+static void audio(const char *line) {   // a request for audio.sh (Bluetooth, sounds)
+  FileRef f;
+  UInt32 size = 0;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, "/PALM/Audio");
+  if (VFSFileOpen(vol, "/PALM/Audio/request", vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, "/PALM/Audio/request") != errNone || VFSFileOpen(vol, "/PALM/Audio/request", vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileWrite(f, 1, "\n", NULL);
+  VFSFileClose(f);
+}
+static void saveSounds(void) {
+  char t[96];
+  UInt16 i;
+  t[0] = 0;
+  for (i = 0; i < 5; i++) { char l[16]; StrPrintF(l, "%s %d\n", evKey[i], evOn[i] ? 1 : 0); StrCat(t, l); }
+  writeText("/PALM/Audio", "/PALM/Audio/sounds", t);
+  writeText("/PALM/Audio", "/PALM/Audio/quiet", quiet ? "on 22:00 07:00\n" : "off 22:00 07:00\n");
+}
+static void openPage(UInt8 p) {
+  page = p;
+  if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
+  else VFSFileDelete(vol, "/PALM/Audio/active");
+  if (p == 2) audio("bt scan");
+  sig[0] = 0;
+}
+
 static void tap(Coord x, Coord yy) {
   KButton *b = kHit(x, yy);
+  char line[40];
   if (!b) return;
+  if (b->id >= 300 && b->id < 300 + MAXD) { StrPrintF(line, "bt connect %s", paired[b->id - 300].mac); audio(line); draw(); return; }
+  if (b->id >= 400 && b->id < 400 + MAXD) { StrPrintF(line, "bt disconnect %s", paired[b->id - 400].mac); audio(line); btConn[0] = 0; draw(); return; }
+  if (b->id >= 500 && b->id < 500 + MAXD) {
+    if (kCustomAlert(ForgetAlert, paired[b->id - 500].name, NULL, NULL) == 0) { StrPrintF(line, "bt forget %s", paired[b->id - 500].mac); audio(line); }
+    draw(); return; }
+  if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
+  if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
+  if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
   switch (b->id) {
+    case B_BT: openPage(1); draw(); break;
+    case B_SOUNDS: openPage(3); draw(); break;
+    case B_BACK: if (page == 2) { audio("bt done"); openPage(1); } else openPage(0); load(); draw(); break;
+    case B_ADD: openPage(2); draw(); break;
+    case B_SCANAGAIN: audio("bt scan"); break;
+    case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
+    case B_PAIROK: audio("bt confirm"); btPin[0] = 0; openPage(1); draw(); break;
+    case B_PAIRNO: audio("bt cancel"); btPin[0] = 0; draw(); break;
+    case B_VOLDN: case B_VOLUP:
+      sndVol += b->id == B_VOLDN ? -10 : 10;
+      if (sndVol < 0) sndVol = 0;
+      if (sndVol > 100) sndVol = 100;
+      StrPrintF(line, "volume %d", sndVol); audio(line); audio("sound pop");
+      draw(); break;
+    case B_QUIET: quiet = !quiet; saveSounds(); draw(); break;
+    case B_SSH:
+      if (!StrNCompare(ssh, "on ", 3)) { if (kAlert(SshOffAlert) == 0) { request("sshoff"); StrCopy(ssh, "..."); } }
+      else { request("sshon"); StrCopy(ssh, "..."); }
+      sig[0] = 0; draw(); break;
     case B_UPDATE:
       if (!StrNCompare(state, "ready ", 6)) { askRestart(); return; }
       if (!StrNCompare(state, "available ", 10)) { request("install"); StrCopy(state, "downloading 0"); }
@@ -228,10 +431,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   request("info");
   load();
+  openPage(0);
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, (!StrNCompare(state, "downloading", 11) || !StrCompare(state, "checking") ? 2 : 5) * SysTicksPerSecond());
+    kGetEvent(&e, (page || !StrNCompare(state, "downloading", 11) || !StrCompare(state, "checking") || !StrCompare(ssh, "...") ? 2 : 5) * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -261,6 +465,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   }
+  VFSFileDelete(vol, "/PALM/Audio/active");
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

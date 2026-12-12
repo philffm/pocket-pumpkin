@@ -137,6 +137,24 @@ static Boolean kWriteFile(const char *dir, const char *path, const char *data, U
   return n == len;
 }
 
+// a line for audio.sh (sounds over Bluetooth): "sound beep timer", "sound chime alarm" ... appended to PALM/Audio/request
+static void kAudio(const char *line) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, size = 0;
+  FileRef f;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, "/PALM/Audio");
+  if (VFSFileOpen(vol, "/PALM/Audio/request", vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, "/PALM/Audio/request") != errNone || VFSFileOpen(vol, "/PALM/Audio/request", vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileWrite(f, 1, "\n", NULL);
+  VFSFileClose(f);
+}
+
 // alerts and dialogs are drawn in standard coordinates: switch for them and back
 static UInt16 kAlert(UInt16 id) { UInt16 p = WinSetCoordinateSystem(kCoordinatesStandard), r = FrmAlert(id); WinSetCoordinateSystem(p); return r; }
 static UInt16 kCustomAlert(UInt16 id, const char *a, const char *b, const char *c) {

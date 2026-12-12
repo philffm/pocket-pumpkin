@@ -1,0 +1,49 @@
+# Sound over Bluetooth
+
+The Kindle has no speaker, but it can send sound to Bluetooth headphones or a speaker, the way Audible and VoiceView do. Palm OS uses the same path: music, internet radio, your music from Nextcloud (also kept offline), and short system sounds.
+
+## Connect headphones
+
+**System ▸ Bluetooth** shows what is connected and paired, with **Connect**, **Disconnect** and **Forget**. **Add device…** looks for headphones and speakers in pairing mode; tap **Pair**. If the device shows or says a number, the Kindle shows the same number to compare.
+
+Pairing from Palm OS uses the Kindle's own Bluetooth service (`lipc com.lab126.btfd`: triggerBTscan, ListDiscovered, Bond, PairUserConfirmation, Connect, Disconnect, Unbond). It is new and not yet tested on every Kindle: if it doesn't find or pair a device, pair it once in the Kindle's own Settings ▸ Bluetooth; Palm OS then shows it and can connect it. `pumpkin/audio.log` records what the Kindle answered.
+
+## Music
+
+Get **Music** in Shelf (Cloud). The popup at the top right picks the source:
+
+- **Radio**: your stations, with a star. **Find…** looks for stations by name on [radio-browser.info](https://www.radio-browser.info) (about 30,000, free); tap the plus to keep one. Deutschlandfunk and SomaFM Groove Salad are there to start with.
+- **Nextcloud**: the folder `Music` in your Nextcloud Files (the Nextcloud app's sign-in is used; set `NC_MUSIC=OtherFolder` in `nextcloud.conf` for another). Tap a folder to open it, a song to play it and the ones after it. **Save** next to a folder or song keeps a copy on the Kindle; the arrow shows what is kept.
+- **Offline**: what is kept, in `/mnt/us/palm/Music` on the Kindle's USB drive. It plays without Wi-Fi. You can also copy music there over USB. **Remove** deletes the copy only.
+- **Speakers**: the remote for an MPD player at home, as before ([MUSIC.md](MUSIC.md)).
+
+The line at the bottom shows what plays, with previous, play/pause and next; − and + set the volume. Music plays on while you use other Palm apps. It stops when Palm OS closes.
+
+MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3 MB, LGPL) that is downloaded once, with the first song or station, and checked with SHA-256 ([store/bin](../store/bin/README.md)).
+
+## System sounds
+
+**System ▸ Sounds** sets the volume and which events play a sound, each with **Play** to hear it:
+
+| Event | Sound |
+|---|---|
+| Alarms and reminders | chime |
+| Clock timer at 0 | three beeps |
+| Starting Palm OS | a rising chord |
+| Taps and keys | a click (off by default; not wired up yet) |
+| Sync done, new posts | pop (when Nextcloud brought changes) |
+
+**Quiet 22:00 to 7:00** lets only alarms through. The sounds are made for this project (`pumpkinos-kindle/sounds/gen_sounds.py`), from sine waves.
+
+## Behind the scenes
+
+`audio.sh` (started by `run.sh`) does all of it; the apps only write lines to `PALM/Audio/request` and read `now`, `list`, `found`, `bt` and `status` there (the header of `audio.sh` lists them). The firmware's GStreamer is a stripped-down 0.10 with only a few elements (no `wavparse`, `audioconvert` or `audiotestsrc`), so FFmpeg turns every file or stream into raw 16-bit stereo at 44.1 kHz and pipes it straight into `mixersink`:
+
+```
+curl … | ffmpeg -i pipe:0 -af volume=0.6 -ac 2 -ar 44100 -f s16le pipe:1 \
+  | gst-launch fdsrc fd=0 ! audio/x-raw-int,rate=44100,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink
+```
+
+`tools/audiotest.sh` checks a Kindle: Bluetooth state, the GStreamer elements there, and two short test tones.
+
+Coming next: alarms in Clock (chime, a station, or a spoken briefing), and the briefing itself with Pico TTS voices (English, German, …) downloaded only when you choose one.

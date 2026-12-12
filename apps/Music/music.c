@@ -1,272 +1,411 @@
-// Music: a remote for MPD (design "Music A", with the queue as a second page). mpd.sh (started by run.sh) talks
-// to MPD while this app is open; the address stays in /mnt/us/mpd.conf.
-// Files in /PALM/Music: active (exists while open), now ("key: value" from MPD), queue ("pos|title|artist|s"),
-// status ("ok", "setup" or "error ..."), request (commands for mpd.sh).
+// Music (design "Audio C", Palm style): one list, the source in the popup at the top right: Radio, Nextcloud,
+// Offline, Speakers (MPD). What plays sits in a line at the bottom. audio.sh (started by run.sh) plays over
+// Bluetooth; this app writes PALM/Audio/request and reads now, list, found, stations, saving and status there.
+// The Speakers source is the earlier remote for MPD (mpdview.h, mpd.sh, PALM/Music).
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
 
-#define CREATOR 'Kmpd'
-#define BASE "/PALM/Music"
-#define MAXQ 100
-
-typedef struct { char title[40], artist[32]; UInt16 secs; } QItem;
-static QItem queue[MAXQ];
-static UInt16 nq, qpage, qpages;
+#define BASE "/PALM/Audio"
+#define MAXR 60
 static UInt16 vol = 0xffff;
-static char state[12], title[64], artist[48], album[48], status[64], sig[160];
-static Int16 volume = -1, song = -1;
-static UInt32 elapsed, duration;
-static Boolean showQueue;
-static Coord progY = -1;          // where the progress bar is, for its own small update
-static UInt32 progAt;
-static Coord qTop, qRowH = 48;
+#include "mpdview.h"
+
+enum { S_RADIO, S_NC, S_LOCAL, S_MPD, S_N };
+static const char *srcName[S_N] = { "Radio", "Nextcloud", "Offline", "Speakers" };
+typedef struct { char t; char name[48]; char info[56]; Boolean saved; } Row;
+static Row rows[MAXR];
+static UInt16 nrows, page, pages, perPg;
+static UInt8 source, view;                     // view: 0 the list, 1 the stations found
+static Boolean popup;
+static char path[64], aStatus[64], saving[48], space[24], aSig[200];
+static char nState[8], nTitle[48], nArtist[40];
+static UInt32 nElapsed, nDur;
+static Int16 nVol = 60;
+static Coord listTop, rowH = 46;
 
 // ------------------------------------------------------------------ files
-static char *readAll(const char *path) {
+static char *readAll(const char *p) {
   FileRef f;
   UInt32 size = 0, got = 0;
-  char *p;
-  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return NULL;
+  char *b;
+  if (VFSFileOpen(vol, p, vfsModeRead, &f) != errNone) return NULL;
   VFSFileSize(f, &size);
-  if ((p = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, p, &got); p[got] = 0; }
+  if ((b = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, b, &got); b[got] = 0; }
   VFSFileClose(f);
-  return p;
+  return b;
 }
-static void active(Boolean on) {
-  VFSDirCreate(vol, "/PALM");
-  VFSDirCreate(vol, BASE);
-  if (on) VFSFileCreate(vol, BASE "/active"); else VFSFileDelete(vol, BASE "/active");
+static void firstLine(const char *p, char *out, UInt16 max) {
+  char *b = readAll(p), *nl;
+  out[0] = 0;
+  if (!b) return;
+  if ((nl = StrChr(b, '\n')) != NULL) *nl = 0;
+  StrNCopy(out, b, max - 1); out[max - 1] = 0;
+  MemPtrFree(b);
 }
-static void send(const char *cmd) {   // appended: mpd.sh runs them within 3 seconds
+static void request(const char *line) {
   FileRef f;
   UInt32 size = 0;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
   if (VFSFileOpen(vol, BASE "/request", vfsModeReadWrite, &f) != errNone) {
     if (VFSFileCreate(vol, BASE "/request") != errNone || VFSFileOpen(vol, BASE "/request", vfsModeReadWrite, &f) != errNone) return;
   }
   VFSFileSize(f, &size);
   VFSFileSeek(f, vfsOriginBeginning, size);
-  VFSFileWrite(f, StrLen(cmd), cmd, NULL);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileWrite(f, 1, "\n", NULL);
   VFSFileClose(f);
 }
-static UInt32 num(const char *s) { UInt32 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0'); return v; }
-
-// "key: value" -> value into out
-static void value(const char *data, const char *key, char *out, UInt16 max) {
-  char k[24];
-  const char *p;
+static void copyField(char **p, char *out, UInt16 max, char sep) {
   UInt16 i = 0;
+  while (**p && **p != sep && **p != '\n') { if (i < max - 1) out[i++] = **p; (*p)++; }
+  out[i] = 0;
+  if (**p == sep) (*p)++;
+}
+static void val(const char *data, const char *key, char *out, UInt16 max) {   // "key: value"
+  const char *p;
+  UInt16 n = StrLen(key), i = 0;
   out[0] = 0;
-  StrPrintF(k, "%s: ", key);
   for (p = data; p && *p; ) {
-    if (!StrNCompare(p, k, StrLen(k))) {
-      p += StrLen(k);
-      while (*p && *p != '\n' && i < max - 1) out[i++] = *p++;
-      out[i] = 0;
-      return;
-    }
+    if (!StrNCompare(p, key, n) && p[n] == ':' && p[n + 1] == ' ') { p += n + 2; while (*p && *p != '\n' && i < max - 1) out[i++] = *p++; out[i] = 0; return; }
     while (*p && *p != '\n') p++;
     if (*p) p++;
   }
 }
 
-static Boolean load(void) {   // true when something changed
-  char *now = readAll(BASE "/now"), *st = readAll(BASE "/status"), v[24], newSig[160];
-  { const char *el = now ? StrStr(now, "elapsed: ") : NULL;   // the seconds tick: not a reason to redraw all
-    UInt32 n1 = el ? (UInt32)(el - now) : (now ? StrLen(now) : 0);
-    StrNCopy(newSig, now ? now : "", n1 < sizeof(newSig) - 20 ? n1 + 1 : sizeof(newSig) - 20); newSig[n1 < sizeof(newSig) - 20 ? n1 : sizeof(newSig) - 21] = 0;
-    StrNCat(newSig, "|", sizeof(newSig) - 1); StrNCat(newSig, st ? st : "", sizeof(newSig) - 1); }
-  newSig[sizeof(newSig) - 1] = 0;
-  { char *q = readAll(BASE "/queue");   // the queue, when it changed too
-    if (q) { UInt16 l = StrLen(q); StrPrintF(v, "|%u", l); StrNCat(newSig, v, sizeof(newSig) - 1); }
-    if (q && StrCompare(newSig, sig)) {
-      char *p = q;
-      nq = 0;
-      while (*p && nq < MAXQ) {
-        char *f[4];
-        UInt16 k = 0;
-        f[0] = p;
-        while (*p && *p != '\n') { if (*p == '|' && k < 3) { *p = 0; f[++k] = p + 1; } p++; }
-        if (*p) *p++ = 0;
-        if (k < 3) continue;
-        StrNCopy(queue[nq].title, f[1], sizeof(queue[nq].title) - 1); queue[nq].title[sizeof(queue[nq].title) - 1] = 0;
-        StrNCopy(queue[nq].artist, f[2], sizeof(queue[nq].artist) - 1); queue[nq].artist[sizeof(queue[nq].artist) - 1] = 0;
-        queue[nq].secs = (UInt16)num(f[3]);
-        nq++;
-      }
+// the rows: stations (url|name|info), found (same) or the list (#src, #path, then t|name|saved)
+static void loadRows(void) {
+  char *b, *p;
+  nrows = 0; path[0] = 0;
+  if (source == S_RADIO) b = readAll(view ? BASE "/found" : BASE "/stations");
+  else b = readAll(BASE "/list");
+  if (!b) return;
+  if (source != S_RADIO) {   // only when the list is the one asked for
+    char want[12];
+    StrPrintF(want, "#src %s", source == S_NC ? "nc" : "local");
+    if (StrNCompare(b, want, StrLen(want))) { MemPtrFree(b); return; }
+  }
+  for (p = b; *p && nrows < MAXR; ) {
+    Row *r = &rows[nrows];
+    if (*p == '#') {
+      if (!StrNCompare(p, "#path ", 6)) { p += 6; copyField(&p, path, sizeof(path), '\n'); }
+      while (*p && *p != '\n') p++;
+      if (*p) p++;
+      continue;
     }
-    if (q) MemPtrFree(q); }
-  if (!StrCompare(newSig, sig)) {
-    value(now, "elapsed", v, sizeof(v)); elapsed = num(v);
-    if (now) MemPtrFree(now); if (st) MemPtrFree(st); return false; }
-  StrCopy(sig, newSig);
-  status[0] = 0;
-  if (st) { Char *nl = StrChr(st, '\n'); if (nl) *nl = 0; StrNCopy(status, st, sizeof(status) - 1); status[sizeof(status) - 1] = 0; }
-  value(now, "state", state, sizeof(state));
-  value(now, "Title", title, sizeof(title));
-  if (!title[0]) value(now, "Name", title, sizeof(title));
-  if (!title[0]) { value(now, "file", title, sizeof(title)); }
-  value(now, "Artist", artist, sizeof(artist));
-  value(now, "Album", album, sizeof(album));
-  value(now, "volume", v, sizeof(v)); volume = v[0] ? (Int16)num(v) : -1;
-  value(now, "song", v, sizeof(v)); song = v[0] ? (Int16)num(v) : -1;
-  value(now, "elapsed", v, sizeof(v)); elapsed = num(v);
-  value(now, "duration", v, sizeof(v)); duration = num(v);
-  if (now) MemPtrFree(now);
-  if (st) MemPtrFree(st);
+    if (source == S_RADIO) {
+      char url[4];
+      copyField(&p, url, sizeof(url), '|');   // the address stays in the file; the row is found again by its number
+      r->t = 's';
+      copyField(&p, r->name, sizeof(r->name), '|');
+      copyField(&p, r->info, sizeof(r->info), '|');
+      r->saved = false;
+    } else {
+      char t[4], sv[4];
+      copyField(&p, t, sizeof(t), '|');
+      copyField(&p, r->name, sizeof(r->name), '|');
+      copyField(&p, sv, sizeof(sv), '|');
+      r->t = t[0]; r->saved = sv[0] == '1'; r->info[0] = 0;
+    }
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+    if (r->name[0]) nrows++;
+  }
+  MemPtrFree(b);
+}
+static Boolean loadAll(void) {   // true when something on screen changed
+  char *n = readAll(BASE "/now"), s[200], v[16];
+  firstLine(BASE "/status", aStatus, sizeof(aStatus));
+  firstLine(BASE "/saving", saving, sizeof(saving));
+  firstLine(BASE "/space", space, sizeof(space));
+  val(n, "state", nState, sizeof(nState));
+  val(n, "title", nTitle, sizeof(nTitle));
+  val(n, "artist", nArtist, sizeof(nArtist));
+  val(n, "elapsed", v, sizeof(v)); nElapsed = (UInt32)StrAToI(v);
+  val(n, "duration", v, sizeof(v)); nDur = (UInt32)StrAToI(v);
+  val(n, "volume", v, sizeof(v)); if (v[0]) nVol = (Int16)StrAToI(v);
+  if (n) MemPtrFree(n);
+  { char *l = readAll(source == S_RADIO ? (view ? BASE "/found" : BASE "/stations") : BASE "/list");
+    StrPrintF(s, "%s|%s|%s|%s|%s|%d|%lu|%d|%d", aStatus, saving, nState, nTitle, nArtist, nVol, l ? (UInt32)StrLen(l) : 0UL, source, view);
+    if (l) { UInt16 k, h = 0; for (k = 0; l[k]; k++) h = h * 31 + (UInt8)l[k]; StrPrintF(v, "|%u", h); StrCat(s, v); MemPtrFree(l); } }
+  if (!StrCompare(s, aSig)) return false;
+  StrCopy(aSig, s);
+  loadRows();
   return true;
 }
 
-// ------------------------------------------------------------------ screen
-static void mmss(UInt32 s, char *out) { StrPrintF(out, "%lu:%02lu", s / 60, s % 60); }
-
-static void centerText(const char *s, Coord y, FontID f) {
-  FontID old = FntSetFont(f);
-  Coord w = FntCharsWidth(s, StrLen(s));
-  if (w > W - 24) { WinDrawTruncChars(s, StrLen(s), 12, y, W - 24); }
-  else WinDrawChars(s, StrLen(s), (W - w) / 2, y);
-  FntSetFont(old);
+// stations: remove one (by its number), or add one found
+static void editStations(Int16 removeAt, Int16 addFound) {
+  char *b = readAll(BASE "/stations"), *f = NULL, *out, *p;
+  UInt32 n = b ? StrLen(b) : 0, k = 0;
+  Int16 i = 0;
+  if (addFound >= 0) f = readAll(BASE "/found");
+  out = MemPtrNew(n + (f ? StrLen(f) : 0) + 4);
+  if (!out) { if (b) MemPtrFree(b); if (f) MemPtrFree(f); return; }
+  for (p = b; p && *p; i++) {
+    char *e = StrChr(p, '\n');
+    UInt32 len = e ? (UInt32)(e - p + 1) : StrLen(p);
+    if (i != removeAt) { MemMove(out + k, p, len); k += len; if (!e) out[k++] = '\n'; }
+    p += len;
+  }
+  if (f) {
+    for (p = f, i = 0; *p; i++) {
+      char *e = StrChr(p, '\n');
+      UInt32 len = e ? (UInt32)(e - p + 1) : StrLen(p);
+      if (i == addFound) { MemMove(out + k, p, len); k += len; if (!e) out[k++] = '\n'; }
+      p += len;
+    }
+  }
+  kWriteFile(BASE, BASE "/stations", out, k);
+  MemPtrFree(out);
+  if (b) MemPtrFree(b);
+  if (f) MemPtrFree(f);
+}
+static void playStation(UInt16 i) {   // the station's line: url|name|info
+  char *b = readAll(view ? BASE "/found" : BASE "/stations"), *p, line[300];
+  UInt16 k = 0;
+  if (!b) return;
+  for (p = b; *p && k < i; p++) if (*p == '\n') k++;
+  if (*p) {
+    char url[220], name[48];
+    copyField(&p, url, sizeof(url), '|');
+    copyField(&p, name, sizeof(name), '|');
+    StrPrintF(line, "radio %s %s", url, name);
+    request(line);
+    StrCopy(nState, "play"); StrCopy(nTitle, name); StrCopy(nArtist, "Radio");
+  }
+  MemPtrFree(b);
 }
 
-static void drawNow(void) {
-  Coord y = KTITLE + 20, x, bw;
-  char a[16], b[16], line[100];
+// ------------------------------------------------------------------ text input
+static Boolean askText(const char *label, char *out, UInt16 max) {
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
+  FormType *frm = FrmInitForm(TextForm);
+  FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  FrmCopyLabel(frm, TextLabel, label);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  r = FrmDoDialog(frm);
+  out[0] = 0;
+  if (r == TextOK) { const char *s = FldGetTextPtr(fld); StrNCopy(out, s ? s : "", max - 1); out[max - 1] = 0; }
+  FrmDeleteForm(frm);
+  WinSetCoordinateSystem(prev);
+  PINSetInputAreaState(area);
+  return r == TextOK && out[0];
+}
+
+// ------------------------------------------------------------------ drawing
+static void dotted(Coord y) { Coord x; for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y); }
+static void savedMark(Coord x, Coord y) {   // a small arrow down onto a line: kept offline
+  kFill(x + 5, y, 3, 9, true);
+  kFill(x + 1, y + 6, 11, 2, true); kFill(x + 3, y + 8, 7, 2, true); kFill(x + 5, y + 10, 3, 2, true);
+  kFill(x, y + 14, 13, 2, true);
+}
+static void folderMark(Coord x, Coord y) { kFrame(x, y + 3, 18, 13, 2); kFill(x, y, 8, 4, true); }
+
+static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   KButton *k;
-  // a record sleeve with a note
-  kFrame(W / 2 - 55, y, 110, 110, 4);
-  { Coord cx = W / 2, cy = y + 55;
-    kFill(cx - 26, cy + 18, 20, 16, true); kFill(cx + 8, cy + 10, 20, 16, true);
-    kFill(cx - 10, cy - 30, 5, 58, true); kFill(cx + 24, cy - 38, 5, 58, true); kFill(cx - 10, cy - 38, 39, 8, true); }
-  y += 124;
-  if (!StrCompare(status, "setup")) {
-    centerText("Not set up yet:", y, boldFont);
-    centerText("Menu > Set up... says how.", y + 28, stdFont);
+  char t[24];
+  Boolean playing = !StrCompare(nState, "play");
+  kFill(0, y, W, 3, true);
+  if (!nTitle[0] || !StrCompare(nState, "stop")) {
+    kText(StrNCompare(aStatus, "error", 5) ? "Nothing playing." : aStatus + 7, 10, y + 14, stdFont, false);
     return;
   }
-  if (!StrNCompare(status, "error", 5)) { centerText("MPD didn't answer.", y, boldFont); centerText(status + 7, y + 28, stdFont); return; }
-  centerText(state[0] ? (title[0] ? title : "Nothing playing") : "Asking MPD...", y, largeBoldFont);
-  StrPrintF(line, "%s%s%s", artist, artist[0] && album[0] ? " \xB7 " : "", album);
-  centerText(line, y + 34, stdFont);
-  y += 60;
-  // progress
-  progY = y; progAt = TimGetSeconds();
-  bw = W - 80;
-  kFrame(40, y, bw, 12, 2);
-  if (duration) kFill(42, y + 2, (Coord)((UInt32)(bw - 4) * (elapsed > duration ? duration : elapsed) / duration), 8, true);
-  mmss(elapsed, a); mmss(duration, b);
-  StrPrintF(line, "%s / %s", a, b);
-  centerText(duration ? line : a, y + 18, stdFont);
-  y += 44;
-  // transport: previous, play/pause, next
-  x = W / 2 - 150;
-  k = kAdd(1, "|<", x, y, 90, 50); kDrawButton(k, largeBoldFont);
-  k = kAdd(2, !StrCompare(state, "play") ? "Pause" : "Play", x + 105, y, 90, 50); k->inv = true; kDrawButton(k, boldFont);
-  k = kAdd(3, ">|", x + 210, y, 90, 50); kDrawButton(k, largeBoldFont);
-  y += 60;
-  // volume: - bar +
-  if (volume >= 0) {
-    k = kAdd(4, "-", 20, y, 50, 40); kDrawButton(k, largeBoldFont);
-    kFrame(84, y + 14, W - 168, 14, 2);
-    kFill(86, y + 16, (Coord)((Int32)(W - 172) * volume / 100), 10, true);
-    k = kAdd(5, "+", W - 70, y, 50, 40); kDrawButton(k, largeBoldFont);
-  } else centerText("Volume: set by the player", y + 10, stdFont);
+  FntSetFont(boldFont); WinDrawTruncChars(nTitle, StrLen(nTitle), 10, y + 8, W - 200);
+  if (nDur) { char a[12], b2[12]; mmss(nElapsed, a); mmss(nDur, b2); StrPrintF(t, "%s / %s", a, b2); }
+  else { mmss(nElapsed, t); }
+  { char line[80]; StrPrintF(line, "%s \x95 %s", nArtist, t); FntSetFont(stdFont); WinDrawTruncChars(line, StrLen(line), 10, y + 28, W - 200); }
+  k = kAdd(60, "|<", W - 184, y + 8, 50, 38); kDrawButton(k, boldFont);
+  k = kAdd(61, playing ? "Pause" : "Play", W - 128, y + 8, 72, 38); k->inv = true; kDrawButton(k, boldFont);
+  k = kAdd(62, ">|", W - 50, y + 8, 44, 38); kDrawButton(k, boldFont);
 }
 
-static UInt16 perPage(void) { return (UInt16)((H - qTop - 50) / qRowH); }
-
-static void drawProgress(void) {   // every 15 s while playing: only the bar and the times
-  char a[16], b[16], line[40];
-  Coord y = progY, bw = W - 80;
-  kFill(40, y, bw, 40, false);
-  kFrame(40, y, bw, 12, 2);
-  if (duration) kFill(42, y + 2, (Coord)((UInt32)(bw - 4) * (elapsed > duration ? duration : elapsed) / duration), 8, true);
-  mmss(elapsed, a); mmss(duration, b);
-  StrPrintF(line, "%s / %s", a, b);
-  centerText(duration ? line : a, y + 18, stdFont);
-  progAt = TimGetSeconds();
-}
-
-static void drawQueue(void) {
-  UInt16 i, pp;
-  Coord y;
-  char t[12], line[100];
-  qTop = KTITLE + 10;
-  pp = perPage();
-  qpages = nq ? (nq + pp - 1) / pp : 1;
-  if (qpage >= qpages) qpage = qpages - 1;
-  y = qTop;
-  if (nq == 0) kText("The queue is empty.", 16, y + 10, stdFont, false);
-  for (i = qpage * pp; i < nq && i < (qpage + 1) * pp; i++) {
-    Boolean cur = (Int16)i == song;
-    Coord x;
-    if (cur) kFill(8, y + 2, 10, qRowH - 6, true);
-    FntSetFont(cur ? boldFont : stdFont);
-    WinDrawTruncChars(queue[i].title, StrLen(queue[i].title), 26, y + 4, W - 110);
-    mmss(queue[i].secs, t);
-    kText(t, W - 16 - kTextW(t, stdFont), y + 4, stdFont, false);
-    StrCopy(line, queue[i].artist);
-    kText(line, 26, y + 24, stdFont, false);
-    for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + qRowH - 2);
-    y += qRowH;
-  }
-  if (qpages > 1) {
-    KButton *b;
-    char pg[12];
-    b = kAdd(201, "<", W - 170, H - 42, 40, 34); kDrawButton(b, boldFont);
-    StrPrintF(pg, "%u/%u", qpage + 1, qpages); kText(pg, W - 122, H - 36, boldFont, false);
-    b = kAdd(202, ">", W - 56, H - 42, 40, 34); kDrawButton(b, boldFont);
+static void drawPopup(void) {   // the source popup under the title
+  UInt8 i;
+  Coord x = W - 170, y = KTITLE, w = 164, h = 40;
+  kFill(x - 2, y - 2, w + 4, S_N * h + 4, true);
+  kFill(x, y, w, S_N * h, false);
+  for (i = 0; i < S_N; i++) {
+    KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);
+    (void)k;
+    if (i == source) kFill(x + 2, y + i * h + 2, w - 4, h - 4, true);
+    kText(srcName[i], x + 14, y + i * h + 10, boldFont, i == source);
   }
 }
 
 static void draw(void) {
-  KButton *b;
+  char t[64];
+  KButton *k;
+  Coord y, by, miniY;
+  UInt16 i;
   kScreen();
+  by = H - 42;
   kFill(0, 0, W, H, false);
   kClear();
-  progY = -1;
-  kTitle(showQueue ? "Queue" : "Music", showQueue ? NULL : (!StrCompare(state, "play") ? "playing" : !StrCompare(state, "pause") ? "paused" : NULL));
-  if (showQueue) drawQueue(); else drawNow();
-  b = kAdd(200, showQueue ? "Now playing" : "Queue", 8, H - 42, showQueue ? 140 : 100, 34);
-  kDrawButton(b, boldFont);
-}
-
-static void tap(Coord x, Coord y) {
-  KButton *b = kHit(x, y);
-  char cmd[24];
-  if (b) {
-    switch (b->id) {
-      case 1: send("previous\n"); break;
-      case 2: send(!StrCompare(state, "play") ? "pause\n" : "play\n"); StrCopy(state, !StrCompare(state, "play") ? "pause" : "play"); draw(); break;
-      case 3: send("next\n"); break;
-      case 4: case 5:
-        volume += b->id == 4 ? -5 : 5;
-        if (volume < 0) volume = 0;
-        if (volume > 100) volume = 100;
-        StrPrintF(cmd, "volume %d\n", volume);
-        send(cmd);
-        draw();
-        break;
-      case 200: showQueue = !showQueue; draw(); break;
-      case 201: if (qpage) qpage--; draw(); break;
-      case 202: if (qpage + 1 < qpages) qpage++; draw(); break;
-    }
+  // title with the source as a popup trigger at the right
+  kTitle("Music", NULL);
+  StrPrintF(t, "\x80 %s", srcName[source]);   // drawn arrow below
+  { Coord tw = kTextW(srcName[source], boldFont) + 34, x = W - tw - 6;
+    kFill(x, 3, tw, 26, true); kFill(x + 2, 5, tw - 4, 22, false);
+    kFill(x + 8, 12, 11, 2, true); kFill(x + 10, 14, 7, 2, true); kFill(x + 12, 16, 3, 2, true);
+    kText(srcName[source], x + 24, 7, boldFont, false);
+    kAdd(50, "", x, 0, tw, KTITLE); }
+  y = KTITLE + 4;
+  miniY = by - 56;
+  if (source == S_MPD) {
+    mDrawAll();
+    if (popup) drawPopup();
     return;
   }
-  if (showQueue && y >= qTop && y < qTop + perPage() * qRowH) {   // play that song
-    UInt16 i = qpage * perPage() + (y - qTop) / qRowH;
-    if (i < nq) { StrPrintF(cmd, "playpos %u\n", i); send(cmd); song = (Int16)i; draw(); }
+  // a header line: where we are, and pages
+  perPg = (UInt16)((miniY - y - 34) / rowH);
+  pages = nrows ? (nrows + perPg - 1) / perPg : 1;
+  if (page >= pages) page = pages - 1;
+  if (source == S_RADIO) StrCopy(t, view ? "Stations found" : "Your stations");
+  else if (path[0]) StrPrintF(t, "< %s", path);
+  else StrCopy(t, source == S_NC ? "Music in Nextcloud" : "Kept on the Kindle");
+  FntSetFont(boldFont); WinDrawTruncChars(t, StrLen(t), 10, y + 6, W - 140);
+  if (source != S_RADIO && path[0]) kAdd(51, "", 0, y, W - 130, 30);   // tap: one folder up
+  if (view && source == S_RADIO) kAdd(52, "", 0, y, W - 130, 30);
+  if (pages > 1) {
+    k = kAdd(53, "<", W - 120, y, 34, 30); kDrawButton(k, boldFont);
+    StrPrintF(t, "%u/%u", page + 1, pages); kText(t, W - 80, y + 6, boldFont, false);
+    k = kAdd(54, ">", W - 40, y, 34, 30); kDrawButton(k, boldFont);
+  } else if (source == S_NC) {
+    kText("= offline", W - 78, y + 6, stdFont, false); savedMark(W - 96, y + 5);
   }
+  y += 34;
+  kFill(0, y - 3, W, 2, true);
+  listTop = y;
+  if (!nrows) {
+    const char *msg = !StrNCompare(aStatus, "busy", 4) ? "Loading\x85" :
+      !StrNCompare(aStatus, "setup", 5) ? aStatus + 7 :
+      !StrNCompare(aStatus, "error", 5) ? aStatus + 7 :
+      source == S_RADIO ? (view ? "Nothing found." : "No stations yet: Find one.") :
+      source == S_LOCAL ? "Nothing kept yet. In Nextcloud, tap the arrow next to an album." : "This folder is empty.";
+    Coord yy = y + 10;
+    UInt16 len = StrLen(msg);
+    FntSetFont(stdFont);
+    while (len) { UInt16 kk = FntWordWrap(msg, W - 28); WinDrawChars(msg, kk, 14, yy); msg += kk; len -= kk; yy += 22; }
+  }
+  for (i = page * perPg; i < nrows && i < (page + 1) * perPg; i++) {
+    Row *r = &rows[i];
+    Coord x = 12;
+    if (r->t == 'd') { folderMark(12, y + 12); x = 40; }
+    FntSetFont(r->t == 'd' ? boldFont : stdFont);
+    WinDrawTruncChars(r->name, StrLen(r->name), x, y + (r->info[0] ? 3 : 12), W - x - 60);
+    if (r->info[0]) { FntSetFont(stdFont); WinDrawTruncChars(r->info, StrLen(r->info), x, y + 23, W - x - 60); }
+    if (source == S_RADIO) {   // the star: in your stations, or add one found
+      Coord sx = W - 40, sy = y + 12;
+      if (!view) { static const char *star[11] = { "    ##    ", "    ##    ", "   ####   ", "##########", " ######## ", "  ######  ", "  ######  ", " ###  ### ", " ##    ## ", "##      ##", "          " };
+                   UInt8 r2, c; for (r2 = 0; r2 < 10; r2++) for (c = 0; c < 10; c++) if (star[r2][c] == '#') kFill(sx + c * 2, sy + r2 * 2, 2, 2, true); }
+      else { kFrame(sx, sy, 22, 22, 2); kFill(sx + 10, sy + 5, 2, 12, true); kFill(sx + 5, sy + 10, 12, 2, true); }
+      kAdd((UInt16)(300 + i), "", W - 54, y, 54, rowH);
+    } else if (source == S_NC) {   // keep offline: the arrow when kept, a small Save otherwise
+      if (r->saved) savedMark(W - 34, y + 14);
+      else { kFrame(W - 48, y + 10, 40, 24, 2); kText("Save", W - 44, y + 13, stdFont, false); }
+      kAdd((UInt16)(300 + i), "", W - 54, y, 54, rowH);
+    } else if (source == S_LOCAL) {
+      kText("Remove", W - 62, y + 12, stdFont, false);
+      kAdd((UInt16)(300 + i), "", W - 70, y, 70, rowH);
+    }
+    kAdd((UInt16)(100 + i), "", 0, y, W - 56, rowH);
+    dotted(y + rowH - 2);
+    y += rowH;
+  }
+  if (saving[0]) { StrPrintF(t, "Saving %s", saving); FntSetFont(stdFont); WinDrawTruncChars(t, StrLen(t), 10, miniY - 22, W - 20); }
+  else if (source != S_RADIO && space[0]) {
+    UInt16 used = (UInt16)StrAToI(space);
+    char *sp = StrChr(space, ' ');
+    StrPrintF(t, "Kept offline: %u MB \x95 %s MB free", used, sp ? sp + 1 : "?");
+    kText(t, 10, miniY - 22, stdFont, false);
+  }
+  drawMini(miniY);
+  // the buttons
+  if (source == S_RADIO) {
+    k = kAdd(80, "Find\x85", 6, by, 80, 34); kDrawButton(k, boldFont);
+    if (view) { k = kAdd(81, "Your stations", 92, by, 130, 34); kDrawButton(k, boldFont); }
+  } else if (source == S_NC || source == S_LOCAL) {
+    k = kAdd(82, "Play all", 6, by, 90, 34); kDrawButton(k, boldFont);
+    k = kAdd(83, "Refresh", 102, by, 84, 34); kDrawButton(k, boldFont);
+  }
+  k = kAdd(84, "-", W - 100, by, 44, 34); kDrawButton(k, largeBoldFont);
+  k = kAdd(85, "+", W - 50, by, 44, 34); kDrawButton(k, largeBoldFont);
+  StrPrintF(t, "%d%%", nVol); kText(t, W - 150, by + 8, stdFont, false);
+  if (popup) drawPopup();
+}
+
+// ------------------------------------------------------------------ taps
+static void openSource(UInt8 s) {
+  source = s; view = 0; page = 0; popup = false; nrows = 0; aSig[0] = 0;
+  if (s == S_NC) request("open nc");
+  if (s == S_LOCAL) request("open local");
+  if (s == S_MPD) { mActive(true); mLoad(); } else mActive(false);
+  loadAll();
+}
+static void tap(Coord x, Coord y) {
+  KButton *b = kHit(x, y);
+  char line[80];
+  if (popup) {   // the popup lies over the list: look at it first
+    Coord px = W - 170;
+    popup = false;
+    if (x >= px && x < px + 164 && y >= KTITLE && y < KTITLE + S_N * 40) openSource((UInt8)((y - KTITLE) / 40));
+    aSig[0] = 0; loadAll(); draw();
+    return;
+  }
+  if (source == S_MPD && b && b->id != 50 && !(b->id >= 70 && b->id < 70 + S_N)) { mTap(x, y); return; }
+  if (!b) { if (source == S_MPD) mTap(x, y); return; }
+  switch (b->id) {
+    case 50: popup = !popup; break;
+    case 51: request("up"); page = 0; break;
+    case 52: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
+    case 53: if (page) page--; break;
+    case 54: if (page + 1 < pages) page++; break;
+    case 60: request("prev"); break;
+    case 61: request(!StrCompare(nState, "play") ? "pause" : "resume"); StrCopy(nState, !StrCompare(nState, "play") ? "pause" : "play"); break;
+    case 62: request("next"); break;
+    case 80: if (askText("Find a station (name):", line, 60)) { char r[80]; StrPrintF(r, "find %s", line); request(r); view = 1; page = 0; nrows = 0; StrCopy(aStatus, "busy"); } break;
+    case 81: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
+    case 82: { UInt16 i; for (i = 0; i < nrows && rows[i].t != 'f'; i++) ; if (i < nrows) { StrPrintF(line, "play %u", i); request(line); } } break;
+    case 83: request(source == S_NC ? "open nc" : "open local"); break;   // back to the top, read again
+    case 84: case 85:
+      nVol += b->id == 84 ? -10 : 10;
+      if (nVol < 0) nVol = 0;
+      if (nVol > 100) nVol = 100;
+      StrPrintF(line, "volume %d", nVol); request(line);
+      break;
+    default:
+      if (b->id >= 70 && b->id < 70 + S_N) { openSource((UInt8)(b->id - 70)); break; }
+      if (b->id >= 100 && b->id < 100 + MAXR) {   // a row
+        UInt16 i = b->id - 100;
+        if (source == S_RADIO) playStation(i);
+        else { StrPrintF(line, rows[i].t == 'd' ? "open %s %u" : "play %u", source == S_NC ? "nc" : "local", i);
+               if (rows[i].t != 'd') StrPrintF(line, "play %u", i); else page = 0;
+               request(line); }
+      } else if (b->id >= 300 && b->id < 300 + MAXR) {   // the right end of a row
+        UInt16 i = b->id - 300;
+        if (source == S_RADIO) { if (view) { editStations(-1, (Int16)i); StrPrintF(line, "Added %s.", rows[i].name); StrCopy(aStatus, "ok"); }
+                                 else if (kCustomAlert(RemoveAlert, rows[i].name, NULL, NULL) == 0) editStations((Int16)i, -1); }
+        else if (source == S_NC && !rows[i].saved) { StrPrintF(line, "save %u", i); request(line); StrCopy(saving, "starting"); }
+        else if (kCustomAlert(UnsaveAlert, rows[i].name, NULL, NULL) == 0) { StrPrintF(line, "unsave %u", i); request(line); }
+      }
+  }
+  aSig[0] = 0;
+  loadAll();
+  draw();
 }
 
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
-  UInt16 prev;
+  UInt16 prev, size = sizeof(source);
   UInt32 it = vfsIteratorStart;
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
-  active(true);
-  load();
+  if (PrefGetAppPreferences('Kmpd', 0, &source, &size, false) == noPreferenceFound || source >= S_N) source = S_RADIO;
+  VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, BASE); VFSFileCreate(vol, BASE "/active");
+  openSource(source);
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
@@ -281,23 +420,28 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
-    if (e.eType == nilEvent) {   // e-ink: a full redraw only when MPD's state changed
-      if (load()) draw();
-      else if (!showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress();
+    if (e.eType == nilEvent) {
+      if (source == S_MPD) { if (mLoad()) draw(); else if (!showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress(); }
+      else if (loadAll()) draw();
       continue;
     }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;
     if (e.eType == menuEvent) {
-      if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
-      if (e.data.menu.itemID == setupCmd) kAlert(SetupAlert);
+      switch (e.data.menu.itemID) {
+        case aboutCmd: kAlert(AboutAlert); break;
+        case setupCmd: kAlert(SetupAlert); break;
+        case stopCmd: request("stop"); break;
+      }
       draw();
       continue;
     }
     FrmDispatchEvent(&e);
   }
-  active(false);
+  VFSFileDelete(vol, BASE "/active");
+  mActive(false);
+  PrefSetAppPreferences('Kmpd', 0, 1, &source, sizeof(source), false);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

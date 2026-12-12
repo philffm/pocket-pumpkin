@@ -52,6 +52,7 @@ if [ -n "$KO" ]; then
   KODIR=$(readlink /proc/$KO/cwd)
   SSHD=$(pgrep dropbear | head -1)
   [ -n "$SSHD" ] && SSHCMD=$(tr '\0' ' ' < /proc/$SSHD/cmdline) && SSHCWD=$(readlink /proc/$SSHD/cwd)
+  [ -n "$SSHCMD" ] && printf '%s\n%s\n' "$SSHCWD" "$SSHCMD" > /tmp/pumpkin-ssh   # System can start it again the same way
   pkill -TERM -f koreader.sh 2>/dev/null    # its launcher first, so it doesn't start KOReader again
   pkill -TERM -f reader.lua 2>/dev/null
   for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f reader.lua >/dev/null || break; sleep 1; done
@@ -210,6 +211,9 @@ while :; do
   # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
   ./mastodon.sh &
   MDPID=$!
+  # sound over Bluetooth: music, radio, system sounds, Bluetooth pairing (PALM/Audio)
+  ./audio.sh &
+  AUPID=$!
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
 
@@ -221,7 +225,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $AUPID $BTPID $SVPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
@@ -229,6 +233,7 @@ while :; do
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
+  pkill -f audio.sh 2>/dev/null; [ -f /tmp/audio-pipe.sh ] && pkill -f "gst-launch fdsrc" 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install

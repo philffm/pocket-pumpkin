@@ -41,6 +41,22 @@ BEGIN
   BUTTONS "Exit" "Cancel"
 END
 
+ALERT ID ForgetAlert
+CONFIRMATION
+BEGIN
+  TITLE "Bluetooth"
+  MESSAGE "Forget ^1? To use it again, pair it again."
+  BUTTONS "Forget" "Cancel"
+END
+
+ALERT ID SshOffAlert
+CONFIRMATION
+BEGIN
+  TITLE "SSH server"
+  MESSAGE "Turn off the SSH server? A session that is open now ends."
+  BUTTONS "Turn off" "Cancel"
+END
+
 ICONFAMILYEX
 BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
