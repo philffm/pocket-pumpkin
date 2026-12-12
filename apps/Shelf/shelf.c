@@ -150,6 +150,62 @@ static State stateOf(const App *a) {
   return stOpen;
 }
 
+// ------------------------------------------------------------------ progress on the app's own button
+static App *busyApp;            // the app being fetched: its button shows a filling circle
+static UInt32 fileBytes(const char *file) {   // what has arrived of one file (.part while it loads)
+  char path[96];
+  FileRef f;
+  UInt32 n = 0;
+  StrPrintF(path, BASE "/dl/%s.part", file);
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) { StrPrintF(path, BASE "/dl/%s", file); if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return 0; }
+  VFSFileSize(f, &n);
+  VFSFileClose(f);
+  return n;
+}
+static UInt16 progressOf(const App *a) {   // 0..100 from the bytes on the card and the size in the index
+  char file[40];
+  const char *p = a->files;
+  UInt32 got = 0, total = (UInt32)StrAToI(a->kb) * 1024UL;
+  UInt16 i;
+  while (*p) {
+    for (i = 0; *p && *p != ',' && i < sizeof(file) - 1; ) file[i++] = *p++;
+    file[i] = 0;
+    if (*p == ',') p++;
+    got += fileBytes(file);
+  }
+  if (!total) return 0;
+  return got >= total ? 100 : (UInt16)(got * 100 / total);
+}
+// a pie from 12 o'clock, clockwise, filled to pct (no trigonometry: a "diamond" angle, monotonic, 0..4)
+static Int32 diamond(Int32 x, Int32 y) {
+  if (y >= 0) return x >= 0 ? y * 1000 / (x + y) : 1000 - x * 1000 / (-x + y);
+  return x < 0 ? 2000 - y * 1000 / (-x - y) : 3000 + x * 1000 / (x - y);
+}
+static void pie(Coord cx, Coord cy, Coord r, UInt16 pct) {
+  Coord dx, dy;
+  Int32 limit = (Int32)pct * 4000 / 100;
+  for (dy = -r; dy <= r; dy++) for (dx = -r; dx <= r; dx++) {
+    Int32 d2 = (Int32)dx * dx + (Int32)dy * dy;
+    if (d2 > (Int32)r * r) continue;
+    if (d2 >= (Int32)(r - 2) * (r - 2)) { WinDrawPixel(cx + dx, cy + dy); continue; }   // the ring
+    if (dx == 0 && dy == 0) continue;
+    { Int32 a = (diamond(dx, dy) + 1000) % 4000; if (a < limit) WinDrawPixel(cx + dx, cy + dy); }
+  }
+}
+static void drawBusyButton(UInt16 pct, Boolean installing) {
+  KButton *b;
+  char t[12];
+  RectangleType r;
+  Coord cy;
+  if (!busyApp || (b = kFind((UInt16)(busyApp - apps))) == NULL) return;
+  r = b->r;
+  WinEraseRectangle(&r, 0);
+  cy = r.topLeft.y + r.extent.y / 2;
+  pie(r.topLeft.x + 16, cy, 13, pct);
+  if (installing) StrCopy(t, "Install"); else StrPrintF(t, "%u%%", pct);
+  kText(t, r.topLeft.x + 34, cy - 9, boldFont, false);
+}
+
 // ------------------------------------------------------------------ talking to shelf.sh
 static Boolean request(const char *req, const char *what) {
   UInt32 t0 = TimGetSeconds();
@@ -160,10 +216,13 @@ static Boolean request(const char *req, const char *what) {
   writeText(BASE "/request", req);
   while (!exists(BASE "/done")) {
     UInt32 s = TimGetSeconds() - t0;
-    StrPrintF(msg, "%s (%lu s)", what, s);
-    kFill(0, H - 40, W, 40, false);
-    kText(msg, 12, H - 34, stdFont, false);
-    if (s > 900) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
+    if (busyApp) drawBusyButton(progressOf(busyApp), false);   // on the app's own button
+    else {   // looking at the shelf: in the title, the list stays usable to look at
+      StrPrintF(msg, "%s", what);
+      kFill(W - 190, 2, 188, KTITLE - 8, false);
+      kText(msg, W - 8 - kTextW(msg, boldFont), 9, boldFont, false);
+    }
+    if (s > (busyApp ? 900UL : 45UL)) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
     SysTaskDelay(SysTicksPerSecond() / 2);
   }
   VFSFileDelete(vol, BASE "/done");
@@ -176,7 +235,7 @@ static Boolean request(const char *req, const char *what) {
 
 static void checkNow(void) {
   DateTimeType dt;
-  if (request("index\n", "Looking at the shelf...")) {
+  if (request("index\n", "checking\x85")) {
     TimSecondsToDateTime(TimGetSeconds(), &dt);
     StrPrintF(checked, "%02u:%02u", dt.hour % 100, dt.minute % 100);
     loadIndex();
@@ -189,7 +248,11 @@ static void getApp(App *a) {
   LocalID db;
   StrPrintF(req, "get %s\n", a->id);
   StrPrintF(what, "Getting %s...", a->name);
-  if (!request(req, what)) return;
+  busyApp = a;
+  drawBusyButton(0, false);
+  if (!request(req, what)) { busyApp = NULL; return; }
+  drawBusyButton(100, true);
+  busyApp = NULL;
   for (p = a->files; *p; ) {   // install each file of the app (an app may bring a database of levels)
     for (i = 0; *p && *p != ',' && i < sizeof(file) - 1; ) file[i++] = *p++;
     file[i] = 0;
@@ -371,7 +434,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == frmOpenEvent) {
       draw();
-      if (napps == 0) { checkNow(); draw(); }   // first visit: fetch the list at once
+      checkNow(); draw();   // every start: the list from last time first, then the shelf as it is now
       continue;
     }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
