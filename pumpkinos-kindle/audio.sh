@@ -167,8 +167,9 @@ start() {  # start <offset seconds>: the queue entry $IDX
   log "play $kind $(printf %s "$TITLE" | head -c 60)"
   now
 }
-# the Kindle's own volume (audiomgrd speakerVolume, 0-100) works at once for everything; without it the decoder scales
-HWVOL=0; lipc-get-prop com.lab126.audiomgrd speakerVolume >/dev/null 2>&1 && HWVOL=1
+# the volume is scaled in the decoder: the Kindle's own (audiomgrd speakerVolume) doesn't change what some Bluetooth
+# headphones play, so it stays at full. A change restarts the song where it was (radio: rejoins the stream).
+HWVOL=0; lipc-set-prop com.lab126.audiomgrd speakerVolume 100 2>/dev/null
 gain() { if [ $HWVOL = 1 ]; then echo 1.00; else awk -v v="$VOL" 'BEGIN { printf "%.2f", v / 100 }'; fi; }
 volume() { VOL=$1; echo "$VOL" > "$D/volume"
   if [ $HWVOL = 1 ]; then lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>>./audio.log
@@ -480,7 +481,6 @@ bt() {
 [ -s "$D/stations" ] || printf 'https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3|Deutschlandfunk|Germany \267 news, talk\nhttps://ice1.somafm.com/groovesalad-128-mp3|SomaFM Groove Salad|USA \267 ambient, downtempo\n' > "$D/stations"
 rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin
 status ok; now
-[ $HWVOL = 1 ] && lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>/dev/null
 sound startup startup
 log "audio started (gst: ${GST:-none})"
 rmdir "$D/.taglock" "$D/.scanning" 2>/dev/null   # left over from a stop mid-scan
