@@ -6,6 +6,10 @@
 #   2. downloads every calendar's events from 30 days ago to 180 days ahead, repeating events expanded,
 #      into in/<calendar>.xml,
 #   3. writes "status" and "done".
+# Unchanged collections are not downloaded again: calendars and address books by their CTag, Notes and Deck by
+# ETag (If-None-Match, HTTP 304). What was last downloaded is kept in state/. The Palm app only imports files
+# that are in in/, so an unchanged collection costs one small request and no import. Once a day everything is
+# downloaded anyway (the calendar window moves on; a missed change can't stay forever).
 # Settings: /mnt/us/nextcloud.conf (shell syntax, outside the pumpkin folder so updates keep it):
 #   NC_URL=https://cloud.example.com     NC_USER=yourname     NC_PASS=app-password-from-nextcloud
 #   NC_DEFAULT_CAL=personal              (optional: calendar for events created on the Kindle)
@@ -33,6 +37,26 @@ dav() {  # dav METHOD URL [curl args...]
 }
 
 progress() { echo "$1" > "$DIR/progress"; }
+
+# ---- what was downloaded last time (state/<key> = "<ctag or etag>")
+ST="$DIR/state"
+state_init() {   # a new day, or another account: forget everything, so this sync downloads all
+  mkdir -p "$ST"
+  id="$(date +%Y%m%d) $NC_URL $NC_USER"
+  [ "$(cat "$ST/.id" 2>/dev/null)" = "$id" ] || { rm -f "$ST"/*; echo "$id" > "$ST/.id"; }
+}
+unchanged() {   # unchanged KEY TAG FILE: same tag as last download, and the file is (or was) imported
+  [ -n "$2" ] && [ "$(cat "$ST/$1" 2>/dev/null)" = "$2" ] && { [ -f "$DIR/in/o_$3" ] || [ -f "$DIR/in/$3" ]; }
+}
+remember() { [ -n "$2" ] && echo "$2" > "$ST/$1" || rm -f "$ST/$1"; }
+tags() {   # one <d:response> per line on stdin -> "name ctag" per collection (ctag may be empty)
+  while read -r r || [ -n "$r" ]; do
+    name=$(echo "$r" | sed -n 's#.*<d:href>[^<]*/\([^/<]*\)/</d:href>.*#\1#p')
+    tag=$(echo "$r" | sed -n 's#.*<[A-Za-z0-9]*:getctag>\([^<]*\)</.*#\1#p')
+    [ -n "$name" ] && echo "$name $tag"
+  done
+}
+etag() { grep -i '^etag:' "$1" 2>/dev/null | head -1 | sed 's/^[^:]*: *//' | tr -d '\r'; }
 
 api() {  # api METHOD /path [curl args...]: Nextcloud app APIs (Notes, Deck), JSON; prints the HTTP code
   m=$1; u=$2; shift 2
@@ -178,20 +202,22 @@ do_sync() {
     return
   fi
 
-  # 2. which calendars
+  # 2. which calendars, and their CTags (one request)
+  state_init
+  same=0
   progress "finding calendars"
+  ctags=""
   if [ "${NC_CAL:-1}" = 0 ]; then
     cals=""
-  elif [ -n "$NC_CALENDARS" ]; then
-    cals=$NC_CALENDARS
   else
     list=$(dav PROPFIND "$BASEURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
-      --data '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:resourcetype/><c:supported-calendar-component-set/></d:prop></d:propfind>')
+      --data '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/"><d:prop><d:resourcetype/><c:supported-calendar-component-set/><cs:getctag/></d:prop></d:propfind>')
     if [ -z "$list" ]; then status "error: no answer from $NC_URL"; return; fi
     case $list in *NotAuthenticated*|*'<s:exception>'*) status "error: Nextcloud refused the user or app password"; return;; esac
     # keep responses that are calendars holding VEVENTs
-    cals=$(echo "$list" | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep 'calendar' | grep 'VEVENT' \
-      | sed -n 's#.*<d:href>[^<]*/calendars/[^/]*/\([^/<]*\)/</d:href>.*#\1#p' | grep -v '^inbox$\|^outbox$\|^trashbin$')
+    ctags=$(echo "$list" | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep 'calendar' | grep 'VEVENT' | tags \
+      | grep -v '^inbox \|^outbox \|^trashbin ')
+    if [ -n "$NC_CALENDARS" ]; then cals=$NC_CALENDARS; else cals=$(echo "$ctags" | cut -d' ' -f1); fi
   fi
 
   # 3. pull (times come back in UTC because of <c:expand>)
@@ -203,35 +229,38 @@ do_sync() {
   fi
   got=0
   for cal in $cals; do
+    tag=$(echo "$ctags" | sed -n "s#^$cal ##p" | head -1)
+    if unchanged "cal_$cal" "$tag" "$cal.xml"; then same=$((same+1)); continue; fi
     progress "downloading calendar $cal"
     out="$DIR/in/$cal.xml"
     code=$(dav REPORT "$BASEURL/$cal/" -H 'Depth: 1' -H 'Content-Type: application/xml; charset=utf-8' --data \
 "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/><c:calendar-data><c:expand start=\"$from\" end=\"$to\"/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range start=\"$from\" end=\"$to\"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>" \
       -o "$out.tmp" -w '%{http_code}')
     case $code in
-      207|200) mv "$out.tmp" "$out"; got=$((got+1));;
+      207|200) mv "$out.tmp" "$out"; got=$((got+1)); remember "cal_$cal" "$tag";;
       *) log "download of calendar $cal failed: HTTP $code"; rm -f "$out.tmp"; fail=$((fail+1));;
     esac
   done
 
   # 4. contacts: whole address books (Nextcloud's ?export gives one .vcf)
   progress "finding address books"
+  abtags=""
   if [ "${NC_CONTACTS:-1}" = 0 ]; then
     books=""
-  elif [ -n "$NC_ADDRESSBOOKS" ]; then
-    books=$NC_ADDRESSBOOKS
   else
-    books=$(dav PROPFIND "$ABURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
-      --data '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' \
-      | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep 'addressbook' \
-      | sed -n 's#.*<d:href>[^<]*/addressbooks/users/[^/]*/\([^/<]*\)/</d:href>.*#\1#p' | grep -v '^z-')
+    abtags=$(dav PROPFIND "$ABURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
+      --data '<d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop><d:resourcetype/><cs:getctag/></d:prop></d:propfind>' \
+      | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep 'addressbook' | tags | grep -v '^z-')
+    if [ -n "$NC_ADDRESSBOOKS" ]; then books=$NC_ADDRESSBOOKS; else books=$(echo "$abtags" | cut -d' ' -f1); fi
   fi
   for book in $books; do
+    tag=$(echo "$abtags" | sed -n "s#^$book ##p" | head -1)
+    if unchanged "ab_$book" "$tag" "ab_$book.vcf"; then same=$((same+1)); continue; fi
     progress "downloading address book $book"
     out="$DIR/in/ab_$book.vcf"
     code=$(dav GET "$ABURL/$book/?export" -o "$out.tmp" -w '%{http_code}')
     case $code in
-      2*) mv "$out.tmp" "$out"; got=$((got+1));;
+      2*) mv "$out.tmp" "$out"; got=$((got+1)); remember "ab_$book" "$tag";;
       *) log "export of address book $book failed: HTTP $code"; rm -f "$out.tmp"; fail=$((fail+1));;
     esac
   done
@@ -239,9 +268,11 @@ do_sync() {
   # 5. Nextcloud Notes (all notes, one JSON array). Not installed: 404, left out quietly.
   if [ "${NC_NOTES:-1}" != 0 ]; then
     progress "downloading notes"
-    code=$(api GET "/index.php/apps/notes/api/v1/notes" -o "$DIR/in/notes.json.tmp")
+    old=""; { [ -f "$DIR/in/o_notes.json" ] || [ -f "$DIR/in/notes.json" ]; } && old=$(cat "$ST/notes" 2>/dev/null)
+    code=$(api GET "/index.php/apps/notes/api/v1/notes" -o "$DIR/in/notes.json.tmp" -D "$DIR/hdr.tmp" ${old:+-H "If-None-Match: $old"})
     case $code in
-      200) mv "$DIR/in/notes.json.tmp" "$DIR/in/notes.json"; got=$((got+1));;
+      200) mv "$DIR/in/notes.json.tmp" "$DIR/in/notes.json"; got=$((got+1)); remember notes "$(etag "$DIR/hdr.tmp")";;
+      304) rm -f "$DIR/in/notes.json.tmp"; same=$((same+1));;
       404|405) rm -f "$DIR/in/notes.json.tmp";;
       *) log "download of notes failed: HTTP $code"; rm -f "$DIR/in/notes.json.tmp"; fail=$((fail+1));;
     esac
@@ -252,14 +283,24 @@ do_sync() {
     progress "downloading Deck boards"
     code=$(api GET "/index.php/apps/deck/api/v1.0/boards" -o "$DIR/in/deck_boards.tmp")
     if [ "$code" = 200 ]; then
-      ok=1
+      ok=1; dchg=0
+      # the app deletes the Deck files once imported, so the last answers are kept in state/ for a 304
       for b in $(board_ids < "$DIR/in/deck_boards.tmp"); do
         progress "downloading Deck board $b"
-        code=$(api GET "/index.php/apps/deck/api/v1.0/boards/$b/stacks" -o "$DIR/in/deck_$b.json")
-        [ "$code" = 200 ] || { ok=0; log "download of Deck board $b failed: HTTP $code"; rm -f "$DIR/in/deck_$b.json"; }
+        old=""; [ -f "$ST/deck_$b.json" ] && old=$(cat "$ST/deck_$b" 2>/dev/null)
+        code=$(api GET "/index.php/apps/deck/api/v1.0/boards/$b/stacks" -o "$DIR/in/deck_$b.tmp" -D "$DIR/hdr.tmp" ${old:+-H "If-None-Match: $old"})
+        case $code in
+          200) mv "$DIR/in/deck_$b.tmp" "$DIR/in/deck_$b.json"; cp "$DIR/in/deck_$b.json" "$ST/deck_$b.json"
+               remember "deck_$b" "$(etag "$DIR/hdr.tmp")"; dchg=1;;
+          304) rm -f "$DIR/in/deck_$b.tmp"; cp "$ST/deck_$b.json" "$DIR/in/deck_$b.json";;
+          *) ok=0; log "download of Deck board $b failed: HTTP $code"; rm -f "$DIR/in/deck_$b.tmp" "$DIR/in/deck_$b.json" "$ST/deck_$b"*;;
+        esac
       done
-      if [ $ok = 1 ]; then mv "$DIR/in/deck_boards.tmp" "$DIR/in/deck_boards.json"; got=$((got+1))
-      else rm -f "$DIR/in/deck_boards.tmp" "$DIR"/in/deck_*.json; fail=$((fail+1)); fi
+      if [ $ok = 1 ] && [ $dchg = 0 ] && cmp -s "$DIR/in/deck_boards.tmp" "$ST/deck_boards.json"; then
+        rm -f "$DIR/in/deck_boards.tmp" "$DIR"/in/deck_*.json; same=$((same+1))   # nothing new: Deck stays as it is
+      elif [ $ok = 1 ]; then
+        mv "$DIR/in/deck_boards.tmp" "$DIR/in/deck_boards.json"; cp "$DIR/in/deck_boards.json" "$ST/deck_boards.json"; got=$((got+1))
+      else rm -f "$DIR/in/deck_boards.tmp" "$DIR"/in/deck_*.json "$ST/deck_boards.json"; fail=$((fail+1)); fi
     else
       rm -f "$DIR/in/deck_boards.tmp"
       case $code in 404|405) ;; *) log "download of Deck boards failed: HTTP $code"; fail=$((fail+1));; esac
@@ -267,11 +308,12 @@ do_sync() {
   fi
 
   push_files
+  rm -f "$DIR/hdr.tmp"
 
   t=$(date '+%H:%M')
   rm -f "$DIR/progress"
   if [ "$fail" -gt 0 ]; then status "error at $t: $fail steps failed (see ncsync.log)"
-  else status "ok $t: $got collections, $up sent"; fi
+  else status "ok $t: $got changed, $same unchanged, $up sent"; fi
 }
 
 # ---- setup: Nextcloud Login Flow v2. The Palm app shows the login link as a QR code; the phone approves;

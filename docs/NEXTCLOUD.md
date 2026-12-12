@@ -35,7 +35,7 @@ There are two halves. They talk through files in `/PALM/Nextcloud` on the Palm c
 A sync runs in this order:
 
 1. The app writes out what changed on the Kindle.
-2. `ncsync.sh` uploads it, then downloads every calendar and address book.
+2. `ncsync.sh` uploads it first, then downloads only the collections that changed in Nextcloud (see Performance).
 3. The app imports what changed in Nextcloud.
 
 Items are matched by UID. A hash of each item makes re-imports cheap: an item that didn't change is skipped.
@@ -150,3 +150,5 @@ Some items are read-only on the Kindle, so nothing gets lost:
 ## Performance
 
 With large address books (1,000+ contacts), everything is looked up through in-memory indexes rather than per-item scans. The originals are kept as one file per collection, not one per item. The app shows each step: sending N of M, downloading, importing contact N of M.
+
+Unchanged collections are not downloaded again. One PROPFIND per kind asks Nextcloud for each calendar's and address book's CTag; when it matches the last download (`PALM/Nextcloud/state/`), that collection is skipped, and since nothing for it lands in `in/`, the app doesn't import it either. Notes and each Deck board are asked with `If-None-Match` and come back as `304 Not Modified` when nothing changed; Deck is only rebuilt when a board changed. Once a day (and after a change of account) everything is downloaded anyway, because the calendar window moves on. The status line says how many collections changed: `ok 09:12: 1 changed, 6 unchanged, 2 sent`.
