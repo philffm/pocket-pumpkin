@@ -67,7 +67,7 @@ setup() {
   case $u in https://*|*:[0-9]*) ;; *) u="$u:8765";; esac   # https (e.g. Tailscale Funnel) keeps port 443
   t=$(printf %s "$2" | tr -cd 'A-Za-z0-9_-')
   load
-  if [ -z "$t" ]; then   # no token typed: the saved one, but only for an address it has worked with before
+  if [ ${#t} -lt 10 ]; then   # "-" typed as the token: the saved one, but only for an address it has worked with before
     case " $CLAUDE_KNOWN $CLAUDE_URL " in
       *" $u "*) t=$CLAUDE_TOKEN;;
       *) status "error: new address, type the token too"; return;;
