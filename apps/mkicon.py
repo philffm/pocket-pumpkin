@@ -36,6 +36,17 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.ellipse(L(4, 15, 9, 19), fill=0); d.ellipse(L(15, 13, 20, 17), fill=0)
         d.line(L(8.5, 17, 8.5, 5), fill=0, width=w); d.line(L(19.5, 15, 19.5, 3), fill=0, width=w)
         d.line(L(8.5, 5, 19.5, 3), fill=0, width=int(w * 1.6))
+    elif kind == 'freecell':   # two cards, the front one with a spade
+        d.rounded_rectangle(L(3, 4, 14, 19), radius=1.5 * k, outline=0, width=w)
+        d.rounded_rectangle(L(10, 2, 22, 18), radius=1.5 * k, outline=0, width=w, fill=255)
+        d.polygon(L(16, 6, 19.5, 11, 16, 13, 12.5, 11), fill=0)
+        d.line(L(16, 12, 16, 15), fill=0, width=w)
+    elif kind == 'nonogram':   # a grid with some squares filled
+        for i in range(4):
+            d.line(L(4 + i * 5.5, 3, 4 + i * 5.5, 19.5), fill=0, width=max(1, w // 2))
+            d.line(L(4, 3 + i * 5.5, 20.5, 3 + i * 5.5), fill=0, width=max(1, w // 2))
+        for (cx, cy) in ((0, 0), (1, 0), (1, 1), (2, 1), (0, 2), (2, 2)):
+            d.rectangle(L(4 + cx * 5.5, 3 + cy * 5.5, 9.5 + cx * 5.5, 8.5 + cy * 5.5), fill=0)
     elif kind == 'system':   # a gear: a ring with eight teeth
         import math
         for i in range(8):

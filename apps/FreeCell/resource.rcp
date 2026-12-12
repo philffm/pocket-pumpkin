@@ -1,0 +1,42 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Game"
+  BEGIN
+    MENUITEM "New Game" newCmd "N"
+    MENUITEM "Start Again" restartCmd "R"
+    MENUITEM "Undo" undoCmd "U"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About FreeCell"
+  MESSAGE "Move every card to the four piles at the top right, from ace to king by suit. Tap a card, then where it goes; tap it twice to send it up. Columns build down in alternating colors; the four cells hold one card each.\n\nThe deals are numbered as in the classic FreeCell. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID WonAlert
+INFORMATION
+BEGIN
+  TITLE "Solved"
+  MESSAGE "Game ^1 solved in ^2 moves."
+  BUTTONS "New Game" "Look"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
