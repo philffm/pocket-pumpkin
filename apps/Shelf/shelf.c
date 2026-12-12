@@ -15,7 +15,7 @@
 #define MAXAPPS 48
 #define NCAT 5
 
-typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[80]; } App;
+typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[80], changed[12]; } App;
 static App apps[MAXAPPS];
 static UInt16 napps, shown[MAXAPPS], nshown, page;
 static char status[64];
@@ -77,6 +77,8 @@ static void loadIndex(void) {
     p = field(p, a->id, sizeof(a->id)); p = field(p, a->name, sizeof(a->name)); p = field(p, a->category, sizeof(a->category));
     p = field(p, a->kb, sizeof(a->kb)); p = field(p, a->files, sizeof(a->files)); p = field(p, a->shas, sizeof(a->shas));
     p = field(p, a->creator, sizeof(a->creator)); p = field(p, a->desc, sizeof(a->desc));
+    a->changed[0] = 0;
+    if (*p && *p != '\n' && *p != '\r') p = field(p, a->changed, sizeof(a->changed));   // newer index: when the files changed
     while (*p && *p != '\n') p++;
     if (*p) p++;
     if (a->id[0] && a->files[0]) napps++;
@@ -95,7 +97,8 @@ static LocalID installedApp(const App *a) {
   return id;
 }
 
-// "id sha" lines of what Shelf installed; an app also in the base package has no line: no update offered
+// "id sha" lines of what Shelf installed; an app that came with the base package has no line: for it, the
+// store's file is newer when it changed (index, Unix time) after the app was put on the Kindle (its database date)
 static Boolean installedSha(const App *a, char *sha, UInt16 max) {
   char *data, *p, line[400];
   UInt16 i;
@@ -137,7 +140,13 @@ typedef enum { stGet, stOpen, stUpdate } State;
 static State stateOf(const App *a) {
   char sha[336];
   if (!installedApp(a)) return stGet;
-  if (installedSha(a, sha, sizeof(sha)) && StrCompare(sha, a->shas)) return stUpdate;
+  if (installedSha(a, sha, sizeof(sha))) return StrCompare(sha, a->shas) ? stUpdate : stOpen;
+  if (a->changed[0]) {
+    UInt32 mod = 0, changed = (UInt32)StrAToI(a->changed) + 2082844800UL;   // Unix time to Palm time (1904)
+    LocalID id = installedApp(a);
+    if (id && DmDatabaseInfo(0, id, NULL, NULL, NULL, NULL, &mod, NULL, NULL, NULL, NULL, NULL, NULL) == errNone &&
+        changed > mod + 2 * 3600UL) return stUpdate;   // two hours of slack for the time zone
+  }
   return stOpen;
 }
 

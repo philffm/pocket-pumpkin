@@ -1,5 +1,5 @@
-version 0.30.2
+version 0.30.3
 file pumpkin-kindle-armhf.tar.gz
-size 2565977
-sha256 1724e1197d45bbbb9d976a086a51f286ebcaa0d4d7f3ed82a7a7da28ba3627d8
-- Deck (in Shelf) shows a board's lists as tabs with their card counts, one list at a time with every card, paged with the arrows or the hard buttons; New adds to the list shown
+size 2566046
+sha256 bf732e04e706fbac75f51b18d0596f27a3ae30a7fb9a91a8157a269f99fbbd48
+- Shelf offers Update also for apps that came with an earlier base package (Deck, for one): it compares when the store's file changed with when the app was put on the Kindle

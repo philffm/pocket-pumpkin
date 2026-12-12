@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.30.3: Shelf finds updates for every app
+- Shelf offers Update also for apps that came with an earlier base package (Deck, for one): it compares when the store's file changed with when the app was put on the Kindle
+
 ## Games in Shelf
 - FreeCell: the classic numbered deals, tap a card and then where it goes, safe cards go up by themselves, undo
 - Mainhattan: jobs on the way (deliver goods to a district by a day; take, haggle or turn down), a reputation of five stars that makes checks rarer and pays better, and tips that are right two times in three. A game started before starts again
