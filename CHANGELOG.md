@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30: the keyboard as designed
+- The keyboard is taller and spans the full width, as in the design: bigger keys, Inter, a black Return key
+- Forms make room for it: Memo keeps its Done and Details buttons above the keyboard
+
 ## 0.29: calmer e-ink, update animation
 - Typing and syncing no longer flash the whole screen: only the parts that really changed are refreshed
 - Software updates show Diskette installing, with a progress bar

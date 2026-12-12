@@ -217,6 +217,7 @@ static int window_render(window_t *window) {
 }
 
 #define DOCK_TEX_H 206   // the DIA texture is 320 x (Graffiti 130 + dock 76): it is drawn inverted
+#define DOCK_TEX_H_KBD 284   // with the keyboard open: alpha 208 (dia.c KBD_ALPHA_HEIGHT 104) + dock 76
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
@@ -226,7 +227,7 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
     // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
-    t->invert = (width == 320 && height == DOCK_TEX_H);
+    t->invert = (width == 320 && (height == DOCK_TEX_H || height == DOCK_TEX_H_KBD));
   }
   return t;
 }
@@ -393,11 +394,28 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     lxmap[px] = lx - x;
   }
 
+  int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
   for (py = py0; py < py1; py++) {
     ly = ((py - f->oy) * 1024) / S;
     if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
     uint16_t *src = &t->b16[(ty + ly - y) * t->width + tx];
     row = f->fbp + (size_t)py * f->stride;
+    // the keyboard (a tall strip) spans the whole panel width, like the design: its rows are stretched from the
+    // strip's 320 columns to the screen's (dia.c maps taps there back the same way)
+    if (t->invert && t->height == DOCK_TEX_H_KBD && t->width == DOCK_W && f->bpp == 8 && ty + ly - y < t->height - DOCK_H) {
+      uint16_t *trow = &t->b16[(ty + ly - y) * t->width];
+      int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
+      if (c1 > f->sw) c1 = f->sw;
+      for (c = c0; c < c1; c++) {
+        uint8_t g = 255 - gray565(trow[(c * DOCK_W) / f->sw]);
+        if (f->dark) g = 255 - g;
+        if (f->inverted) g = 255 - g;
+        row[c] = g;
+      }
+      if (c0 < sx0) sx0 = c0;
+      if (c1 > sx1) sx1 = c1;
+      continue;
+    }
     int dockRow = -1, hy = -1;
     if (t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8) {
       int tr = ty + ly - y, top = t->height - DOCK_H;
@@ -445,6 +463,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     if (tx == 0) px0 = 0;
     if (tx + w == t->width) px1 = f->sw;
   }
+  if (sx1 > sx0) { if (sx0 < px0) px0 = sx0; if (sx1 > px1) px1 = sx1; }
   mark_dirty(f, px0, py0, px1, py1);
   return 0;
 }

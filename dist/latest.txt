@@ -1,6 +1,6 @@
-version 0.29
+version 0.30
 file pumpkin-kindle-armhf.tar.gz
-size 2563493
-sha256 0ba64926b3c8e91d013ff11857a774010ca989342d06a151e43a5d34098c47af
-- Typing and syncing no longer flash the whole screen: only the parts that really changed are refreshed
-- Software updates show Diskette installing, with a progress bar
+size 2565934
+sha256 c029c14186028f6971be1be34aa0f3f4cd5d453d82fc0c60d800faed792cdbf6
+- The keyboard is taller and spans the full width, as in the design: bigger keys, Inter, a black Return key
+- Forms make room for it: Memo keeps its Done and Details buttons above the keyboard
