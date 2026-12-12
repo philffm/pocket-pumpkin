@@ -2,6 +2,7 @@
 
 ## Games in Shelf
 - FreeCell: the classic numbered deals, tap a card and then where it goes, safe cards go up by themselves, undo
+- Mainhattan: jobs on the way (deliver goods to a district by a day; take, haggle or turn down), a reputation of five stars that makes checks rarer and pays better, and tips that are right two times in three. A game started before starts again
 - Nonogram: a new 10 x 10 picture every morning (a year of them, each solvable without guessing), fill and mark, drag across a row, a streak
 
 ## 0.30.2: Deck with tabs

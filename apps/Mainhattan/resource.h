@@ -27,3 +27,4 @@
 #define AskAlert     1002
 #define HelpAlert    1003
 #define QtyLabel2    1106
+#define jobsCmd      1015

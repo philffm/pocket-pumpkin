@@ -6,6 +6,7 @@ BEGIN
   BEGIN
     MENUITEM "New game" newCmd "N"
     MENUITEM "Goods: Frankfurt / Classic" modeCmd "G"
+    MENUITEM "Jobs" jobsCmd "J"
     MENUITEM "High scores" scoresCmd "H"
     MENUITEM SEPARATOR
     MENUITEM "How to play" helpCmd
@@ -80,7 +81,7 @@ ALERT ID HelpAlert
 INFORMATION
 BEGIN
   TITLE "How to play"
-  MESSAGE "Buy low, sell high. Tap a line, then Buy or Sell. Jet takes you to another district (one day).\n\nThe Kredithai (Bahnhofsviertel) takes 10% a day. The Sparkasse (Westend) pays 5%. After day 30 your money counts."
+  MESSAGE "Buy low, sell high. Tap a line, then Buy or Sell. Jet takes you to another district (one day).\n\nThe Kredithai (Bahnhofsviertel) takes 10% a day. The Sparkasse (Westend) pays 5%. After day 30 your money counts.\n\nPeople offer jobs on the way: bring goods to a district by a day. Jobs done make your name; a good name means fewer checks and better pay. Tips cost money and are right about two times in three."
   BUTTONS "OK"
 END
 

@@ -2,6 +2,9 @@
 // 30 days to pay back the Kredithai and get rich, trading between six districts. Two sets of goods:
 // Frankfurt (Ebbelwoi, Grie Soss, Handkaes, Bembel, Messe tickets, Bitcoin ...) or the classic list.
 // Text is Windows-1252 (Palm): umlauts are written as octal escapes.
+// Beyond trading (design "More games"): jobs with a deadline (deliver goods to a district by a day, for a
+// premium; take, haggle or turn them down), a reputation of 0 to 5 stars that grows with jobs done and shrinks
+// with jobs missed (a good name means fewer checks), and tips that may or may not be true.
 #include "resource.h"
 #include "common.h"
 
@@ -27,6 +30,9 @@ static const char *loc[NLOC] = { "Bahnhofsviertel", "Sachsenhausen", "Bornheim",
 #define BANKLOC 3
 #define SHARKLOC 0
 
+#define NJOBS 3
+typedef struct { UInt8 active, good, where, due; UInt16 qty; Int32 pay; const char *who; } Job;
+
 typedef struct {
   UInt8 classic;            // goods set
   UInt8 day, where, over;
@@ -37,6 +43,9 @@ typedef struct {
   Int32 paid[MAXG];         // average price paid, for the profit hint
   Int32 best[5];            // high scores (net worth)
   UInt8 bestDay[5];
+  Job jobs[NJOBS];
+  UInt8 rep;                // reputation, 0..5 stars
+  UInt8 tip, tipTrue;       // a tip about good tip-1 for the next market, and whether it is right
 } Game;
 static Game g;
 static UInt16 sel = 0xffff, top = 0;
@@ -118,6 +127,18 @@ static void newPrices(Boolean events) {
   for (i = 0; i < n; i++) g.price[i] = rnd(goods()[i].lo, goods()[i].hi);
   for (i = 0; i < missing; i++) g.price[rnd(0, n - 1)] = 0;
   if (!events) return;
+  if (g.tip) {   // yesterday's tip
+    UInt16 k = g.tip - 1;
+    g.tip = 0;
+    if (g.tipTrue) {
+      g.price[k] = goods()[k].hi * rnd(3, 5);
+      money(g.price[k], a);
+      StrPrintF(t, "The tip was right: %s sells for %s.", goods()[k].name, a);
+      card("Prices up", t, "OK", NULL, NULL);
+      return;
+    }
+    card("The tip", "The tip was nothing. Prices are as usual.", "OK", NULL, NULL);
+  }
   if (SysRandom(0) % 100 < 14) {   // a run on something: very high
     UInt16 k = (UInt16)rnd(0, n - 1);
     g.price[k] = goods()[k].hi * rnd(3, 5);
@@ -146,10 +167,84 @@ static void loseGoods(UInt16 percent) {
   for (i = 0; i < MAXG; i++) g.have[i] -= (UInt16)((UInt32)g.have[i] * percent / 100);
 }
 
+// ------------------------------------------------------------------ jobs
+static const char *whoFfm[] = { "Tante Gerda from the Apfelwein festival", "A banker in the Westend", "The Eintracht fan club",
+  "A hotel by the Messe", "The Kiosk at the Berger Straße", "A caterer at the Flughafen" };
+static const char *whoClassic[] = { "A club owner", "A guy with a Porsche", "Some students", "A man in a suit", "A DJ", "A bartender" };
+
+static UInt16 activeJobs(void) { UInt16 i, n = 0; for (i = 0; i < NJOBS; i++) if (g.jobs[i].active) n++; return n; }
+
+static void jobText(Job *j, char *t) {
+  char a[20];
+  money(j->pay, a);
+  StrPrintF(t, "%u %s to %s by day %u: %s", j->qty, goods()[j->good].name, loc[j->where], j->due, a);
+}
+
+static void offerJob(void) {
+  UInt16 i, k;
+  Job j;
+  char t[220], a[20];
+  Int16 c;
+  for (i = 0; i < NJOBS && g.jobs[i].active; i++) ;
+  if (i == NJOBS || g.day + 3 > DAYS) return;
+  MemSet(&j, sizeof(j), 0);
+  k = (UInt16)rnd(ngoods() / 3, ngoods() - 1);   // something you can carry enough of
+  j.good = (UInt8)k;
+  j.qty = (UInt16)(goods()[k].hi > 1000 ? rnd(2, 6) : goods()[k].hi > 200 ? rnd(5, 15) : rnd(15, 45));
+  do j.where = (UInt8)rnd(0, NLOC - 1); while (j.where == g.where);
+  j.due = (UInt8)(g.day + rnd(3, 6) > DAYS ? DAYS : g.day + rnd(3, 6));
+  j.pay = (Int32)j.qty * goods()[k].hi * rnd(13, 18) / 10 + g.rep * 50L;
+  j.who = g.classic ? whoClassic[SysRandom(0) % 6] : whoFfm[SysRandom(0) % 6];
+  money(j.pay, a);
+  StrPrintF(t, "%s needs %u %s in %s by day %u and pays %s.\n\nMiss it, and people will talk.", j.who, j.qty, goods()[k].name, loc[j.where], j.due, a);
+  c = card("A job", t, "Take it", "Haggle", "No thanks");
+  if (c == 1) {   // haggle: more money, or they walk away
+    if (SysRandom(0) % 100 < 50 + g.rep * 6) { j.pay += j.pay / 4; money(j.pay, a); StrPrintF(t, "Deal: %s.", a); card("A job", t, "OK", NULL, NULL); c = 0; }
+    else { card("A job", "They found someone cheaper.", "OK", NULL, NULL); return; }
+  }
+  if (c == 0) { j.active = 1; g.jobs[i] = j; }
+}
+
+// arriving somewhere: deliver what is due here; a job past its day is lost
+static void checkJobs(void) {
+  UInt16 i;
+  char t[220], a[20];
+  for (i = 0; i < NJOBS; i++) {
+    Job *j = &g.jobs[i];
+    if (!j->active) continue;
+    if (g.day > j->due) {
+      j->active = 0;
+      if (g.rep) g.rep--;
+      StrPrintF(t, "You missed the delivery of %u %s to %s. Word gets around.", j->qty, goods()[j->good].name, loc[j->where]);
+      card("Job lost", t, "OK", NULL, NULL);
+      continue;
+    }
+    if (j->where == g.where && g.have[j->good] >= j->qty) {
+      money(j->pay, a);
+      StrPrintF(t, "Deliver %u %s here for %s?", j->qty, goods()[j->good].name, a);
+      if (card("Delivery", t, "Deliver", "Not yet", NULL) == 0) {
+        g.have[j->good] -= j->qty;
+        g.cash += j->pay;
+        if (g.rep < 5) g.rep++;
+        j->active = 0;
+      }
+    }
+  }
+}
+
+static void jobsCard(void) {
+  char t[400], l[120];
+  UInt16 i;
+  StrPrintF(t, "Reputation: %u of 5.\n\n", g.rep);
+  for (i = 0; i < NJOBS; i++) if (g.jobs[i].active) { jobText(&g.jobs[i], l); StrCat(t, l); StrCat(t, "\n"); }
+  if (!activeJobs()) StrCat(t, "No jobs. People offer them on the way; a good name pays more.");
+  card("Jobs", t, "OK", NULL, NULL);
+}
+
 static void travelEvents(void) {
   char t[220], a[20];
   UInt16 r = (UInt16)(SysRandom(0) % 100);
-  if (r < 9 && carried() > 0) {   // a check
+  if (r < 3 + 2 * (6 - g.rep) && carried() > 0) {   // a check: rarer with a good name (5 % .. 15 %)
     Int32 fine = g.cash / 10 + 50;
     Int16 c;
     money(fine, a);
@@ -180,6 +275,19 @@ static void travelEvents(void) {
     money(cost, a);
     StrPrintF(t, "A guy at the Kleinmarkthalle sells a bigger Jutebeutel: 20 more space for %s.", a);
     if (g.cash >= cost && card("Offer", t, "Buy", "No", NULL) == 0) { g.cash -= cost; g.bag += 20; }
+  } else if (r < 42) {
+    offerJob();
+  } else if (r < 48 && !g.tip) {   // a tip
+    UInt16 k = (UInt16)rnd(0, ngoods() - 1);
+    Int32 cost = rnd(80, 300);
+    money(cost, a);
+    StrPrintF(t, g.classic ? "A guy at the Konstablerwache says %s will be in short supply tomorrow. The tip costs %s." :
+                             "At the Trinkhalle someone whispers: tomorrow everybody wants %s. The tip costs %s.", goods()[k].name, a);
+    if (g.cash >= cost && card("A tip", t, "Pay", "Ignore", NULL) == 0) {
+      g.cash -= cost;
+      g.tip = (UInt8)(k + 1);
+      g.tipTrue = SysRandom(0) % 100 < 65;
+    }
   }
 }
 
@@ -208,7 +316,7 @@ static void newGame(void) {
   g.classic = c;
   MemMove(g.best, best, sizeof(best));
   MemMove(g.bestDay, bestDay, sizeof(bestDay));
-  g.day = 1; g.where = SHARKLOC; g.cash = START_CASH; g.debt = START_DEBT; g.bag = START_BAG;
+  g.day = 1; g.where = SHARKLOC; g.cash = START_CASH; g.debt = START_DEBT; g.bag = START_BAG; g.rep = 3;
   newPrices(false);
   sel = 0xffff;
 }
@@ -223,6 +331,7 @@ static void jet(UInt16 to) {
   if (g.day > DAYS) { scoreEnd(); return; }
   newPrices(true);
   travelEvents();
+  checkJobs();
 }
 
 // ------------------------------------------------------------------ drawing
@@ -250,9 +359,20 @@ static void draw(void) {
   money(g.bank, a);
   StrPrintF(t, "Bank %s", a); G_Text(t, 2, 25, stdFont, false);
   StrPrintF(t, "%s %u/%u", g.classic ? "Coat" : "Beutel", carried(), g.bag); G_Text(t, gW / 2 + 4, 25, stdFont, false);
-  RctSetRectangle(&box, 2, 37, gW - 4, 1);
+  {   // reputation as five small stars, and the jobs (tap the line for them)
+    UInt16 k;
+    G_Text("Rep", 2, 36, stdFont, false);
+    for (k = 0; k < 5; k++) {
+      Coord x = 22 + k * 9;
+      RctSetRectangle(&box, x, 38, 7, 7);
+      if (k < g.rep) WinDrawRectangle(&box, 2); else WinDrawRectangleFrame(roundFrame, &box);
+    }
+    StrPrintF(t, activeJobs() ? "Jobs: %u \273" : "No jobs", activeJobs());
+    G_Text(t, gW / 2 + 4, 36, activeJobs() ? boldFont : stdFont, false);
+  }
+  RctSetRectangle(&box, 2, 48, gW - 4, 1);
   WinDrawRectangle(&box, 0);
-  listY = 39;
+  listY = 50;
   rowsShown = (gH - 15 - listY) / ROWH;
   nShown = 0;
   { UInt16 avail = 0, skip;
@@ -397,6 +517,7 @@ static Boolean MainHandler(EventType *e) {
       draw();
       return true;
     case penDownEvent:
+      if (e->screenY >= 35 && e->screenY < 48) { jobsCard(); draw(); return true; }
       if (e->screenY >= listY && e->screenY < listY + nShown * ROWH) {
         UInt16 r = (e->screenY - listY) / ROWH;
         sel = shownIdx[r] == sel ? 0xffff : shownIdx[r];
@@ -425,6 +546,7 @@ static Boolean MainHandler(EventType *e) {
           }
           return true;
         case scoresCmd: scores(); return true;
+        case jobsCmd: jobsCard(); draw(); return true;
         case helpCmd: FrmAlert(HelpAlert); return true;
         case aboutCmd: FrmAlert(AboutAlert); return true;
       }
