@@ -32,6 +32,17 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.ellipse(L(5, 16, 8, 19), fill=0)
         d.arc(L(-3, 4, 15, 22), 270, 360, fill=0, width=w)
         d.arc(L(-9, -2, 21, 28), 270, 360, fill=0, width=w)
+    elif kind == 'music':   # two eighth notes
+        d.ellipse(L(4, 15, 9, 19), fill=0); d.ellipse(L(15, 13, 20, 17), fill=0)
+        d.line(L(8.5, 17, 8.5, 5), fill=0, width=w); d.line(L(19.5, 15, 19.5, 3), fill=0, width=w)
+        d.line(L(8.5, 5, 19.5, 3), fill=0, width=int(w * 1.6))
+    elif kind == 'system':   # a gear: a ring with eight teeth
+        import math
+        for i in range(8):
+            a = i * math.pi / 4
+            d.line(L(12.5 + 6 * math.cos(a), 10.5 + 6 * math.sin(a), 12.5 + 9 * math.cos(a), 10.5 + 9 * math.sin(a)), fill=0, width=int(w * 1.7))
+        d.ellipse(L(6, 4, 19, 17), outline=0, width=w)
+        d.ellipse(L(10, 8, 15, 13), outline=0, width=w)
     elif kind == 'shelf':   # a shelf with three boxes standing on it
         d.line(L(3, 19, 22, 19), fill=0, width=w)
         d.rectangle(L(5, 10, 9, 18), outline=0, width=w)

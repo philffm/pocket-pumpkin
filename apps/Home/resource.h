@@ -33,3 +33,4 @@
 #define NameAlert 1009
 #define kbdCmd 11
 #define LayoutList 1202
+#define UpdateAlert 1010

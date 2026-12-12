@@ -169,6 +169,59 @@ static Int16 findCreator(UInt32 c) {
 }
 
 static void drawBattery(void);
+static Boolean readLine(const char *path, char *buf, UInt16 max);
+static void writeLine(const char *dir, const char *path, const char *text);
+static void launchCreator(UInt32 creator);
+
+// Software update (the System app; shelf.sh checks): a card above the page bar while one is available,
+// downloading or ready. PALM/Update/state: "available 0.29", "downloading 45", "ready 0.29", ...
+static char updState[32];
+static Coord cardY = -1;
+static Boolean updCard(void) {
+  if (!readLine("/PALM/Update/state", updState, sizeof(updState))) updState[0] = 0;
+  return !StrNCompare(updState, "available ", 10) || !StrNCompare(updState, "ready ", 6) || !StrNCompare(updState, "downloading ", 12);
+}
+// System's Restart or Exit to Kindle: it leaves PALM/Update/go and returns here; Home returning ends Palm OS
+static void updGo(void) {
+  char buf[4];
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart;
+  if (!readLine("/PALM/Update/go", buf, sizeof(buf))) return;
+  if (VFSVolumeEnumerate(&vol, &it) == errNone) VFSFileDelete(vol, "/PALM/Update/go");
+  { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); }
+}
+static void updTap(void) {
+  if (!StrNCompare(updState, "ready ", 6)) {
+    if (FrmCustomAlert(UpdateAlert, updState + 6, "", "") == 0) {
+      writeLine("/PALM/Kindle", "/PALM/Kindle/launch", "update");
+      { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); }
+    }
+    return;
+  }
+  if (!StrNCompare(updState, "available ", 10)) writeLine("/PALM/Update", "/PALM/Update/request", "install");
+  launchCreator('Ksys');   // System shows the download and offers the restart
+  updGo();
+}
+static void drawUpdCard(Coord y) {   // a rounded box: arrow, text, and a black button on the right
+  RectangleType r;
+  char t[48];
+  const char *btn = !StrNCompare(updState, "ready ", 6) ? "Restart" : !StrNCompare(updState, "available ", 10) ? "Install" : NULL;
+  Coord bw = btn ? G_TextW(btn, boldFont) + 12 : 0, x = 6;
+  RctSetRectangle(&r, 2, y, gW - 4, 19);
+  WinEraseRectangle(&r, 0);
+  WinDrawRectangleFrame(roundFrame, &r);
+  WinDrawLine(x + 4, y + 4, x + 4, y + 12); WinDrawLine(x + 1, y + 9, x + 4, y + 12); WinDrawLine(x + 7, y + 9, x + 4, y + 12);
+  WinDrawLine(x, y + 15, x + 8, y + 15);
+  if (!StrNCompare(updState, "available ", 10)) StrPrintF(t, "Update %s", updState + 10);
+  else if (!StrNCompare(updState, "ready ", 6)) StrPrintF(t, "Update %s is ready", updState + 6);
+  else StrPrintF(t, "Downloading update %s%%", updState + 12);
+  G_Text(t, x + 14, y + 4, boldFont, false);
+  if (btn) {
+    RctSetRectangle(&r, gW - 6 - bw, y + 3, bw, 13);
+    WinDrawRectangle(&r, 4);
+    G_Text(btn, gW - 6 - bw + 6, y + 3, boldFont, true);
+  }
+}
 static Coord batX0 = -1, batX1 = -1;   // battery in the title bar: tap it for brightness
 
 static void setTitle(void) {
@@ -255,7 +308,8 @@ static void draw(void) {
   gridY = 20;
   footY = gH - 24;
   cellW = gW / 4;
-  rows = (footY - gridY) / cellH;
+  cardY = updCard() ? footY - 23 : -1;   // the update card takes a row off the grid
+  rows = ((cardY >= 0 ? cardY : footY) - gridY) / cellH;
   if (rows < 1) rows = 1;
   per = rows * 4;
   pages = (nshown + per - 1) / per;
@@ -264,6 +318,7 @@ static void draw(void) {
     r = i / 4; c = i % 4;
     drawIcon(shown[s.page * per + i], c * cellW + cellW / 2, gridY + r * cellH, true);
   }
+  if (cardY >= 0) drawUpdCard(cardY);
   // status line under a dotted rule
   { Coord x;
     for (x = 4; x < gW - 4; x += 2) WinDrawPixel(x, footY); }
@@ -309,6 +364,7 @@ static void launch(UInt16 i) {
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
   ncPushIfChanged();   // back home: send a new or changed event or contact to Nextcloud now
+  updGo();             // System asked to close Palm OS
 }
 
 static Coord downX = -1, downY = -1;
@@ -327,6 +383,7 @@ static void tap(Coord x, Coord y) {
     if ((dx > 24 || dx < -24) && (dx > dy * 2 || -dx > dy * 2 || dx > -dy * 2 || -dx > -dy * 2)) { turn(dx < 0 ? 1 : -1); return; }
     if (dy > 24 || dy < -24) { turn(dy < 0 ? 1 : -1); return; }
   }
+  if (cardY >= 0 && y >= cardY && y < cardY + 20) { updTap(); return; }
   if (y >= dockY) {   // the footer: the arrows next to the page number, elsewhere next page
     if (x >= gW - 58 && x < gW - 38) turn(-1); else turn(1);
   } else if (y >= gridY) {
@@ -727,6 +784,8 @@ static Boolean MainHandler(EventType *e) {
       DateTimeType dt;
       TimSecondsToDateTime(TimGetSeconds(), &dt);
       if (dt.minute != lastMinute) setTitle();
+      { Boolean was = cardY >= 0; char old[32]; StrCopy(old, updState);   // shelf.sh found an update, or got further
+        if (updCard() != was || StrCompare(old, updState)) draw(); }
       return true;
     }
     case keyDownEvent:

@@ -23,7 +23,7 @@ encrypted() { [ -f "$VAULT" ]; }
 vault_rundir() {
   mkdir -p "$RUN/vfs"
   chmod 700 "$RAM"
-  for f in bin script licenses pumpkin ncsync.sh; do [ -e "$P/$f" ] && ln -sfn "$P/$f" "$RUN/$f"; done
+  for f in bin script licenses pumpkin VERSION "$P"/*.sh; do f=${f##*/}; [ -e "$P/$f" ] && ln -sfn "$P/$f" "$RUN/$f"; done
   ln -sfn "$P/vfs/app_install" "$RUN/vfs/app_install"
 }
 

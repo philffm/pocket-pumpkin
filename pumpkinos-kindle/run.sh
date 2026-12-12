@@ -41,6 +41,8 @@ lipc-set-prop com.lab126.deviced enable_touch 1 2>/dev/null
 # touches, so close it and start it again on exit. Its SSH server should survive that; if it doesn't, start it
 # again the way it ran.
 KO=$(pgrep -f reader.lua | head -1)
+# started again by a software update (see do_update): KOReader was closed by the run before, so remember it
+[ -z "$KO" ] && [ -n "$PUMPKIN_KODIR" ] && { KO=update; KODIR=$PUMPKIN_KODIR; }
 if [ -n "$KO" ]; then
   KODIR=$(readlink /proc/$KO/cwd)
   SSHD=$(pgrep dropbear | head -1)
@@ -88,6 +90,7 @@ battery() {
 
 # Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
 . ./vault.sh
+export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from RAM (shelf.sh: software update)
 
 LAUNCH=
 cleanup() {
@@ -115,6 +118,32 @@ ko_dir() { if [ -n "$KODIR" ] && [ -x "$KODIR/koreader.sh" ]; then echo "$KODIR"
 # KUAL: the launcher of /mnt/us/extensions, a Kindlet in documents/
 kual_installed() { ls /mnt/us/documents/KUAL*.azw2 /mnt/us/documents/kual*.azw2 >/dev/null 2>&1; }
 trap cleanup EXIT INT TERM
+
+# Software update (System app): shelf.sh downloaded and checked the package; Palm OS has closed with launch
+# "update". Unpack it over pumpkin/ (as wget + tar over SSH would) and start the new run.sh in place of this one,
+# with the Kindle UI still paused. The unpacking runs from /tmp, since it replaces this very script.
+UPD="$(dirname "$P")/pumpkin-update.tgz"
+do_update() {
+  [ -f "$UPD" ] && [ -f "$UPD.ok" ] || return 1
+  sum=$( (sha256sum "$UPD" 2>/dev/null || openssl dgst -sha256 "$UPD" 2>/dev/null) | sed 's/.*= //; s/ .*//')
+  if [ "$sum" != "$(cat "$UPD.ok")" ]; then
+    echo "$(date '+%F %T') update: checksum changed, not installed" >> "$P/shelf.log"; rm -f "$UPD" "$UPD.ok"; return 1
+  fi
+  kill $PWPID 2>/dev/null
+  pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
+  rm -f "$FIFO"
+  [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
+  {
+    echo "cd '$(dirname "$P")'"
+    echo "if tar xzf '$UPD'; then echo \"\$(date '+%F %T') update: installed \$(cat '$P/VERSION')\" >> '$P/shelf.log'"
+    echo "else echo \"\$(date '+%F %T') update: unpacking failed\" >> '$P/shelf.log'; fi"
+    echo "rm -f '$UPD' '$UPD.ok'"
+    echo "exec sh '$P/run.sh'"
+  } > /tmp/pumpkin-update.sh
+  trap - EXIT INT TERM
+  export PUMPKIN_KODIR="$KODIR"
+  exec sh /tmp/pumpkin-update.sh
+}
 
 if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
 
@@ -177,6 +206,7 @@ while :; do
   pkill -f mpd.sh 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
+  if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again
   vault_request "$(pwd)/vfs" || break
 done

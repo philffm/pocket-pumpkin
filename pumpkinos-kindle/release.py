@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""release.py STAGING [REPO]: build the Kindle package and the update file for the System app.
+
+STAGING is the folder holding pumpkin/ and extensions/ (see docs/BUILDING.md). The version and the
+"What's new" lines come from the first section of CHANGELOG.md ("## 0.28: title" and its "- " lines).
+Writes pumpkin/VERSION, dist/pumpkin-kindle-armhf.tar.gz and dist/latest.txt:
+
+  version 0.28
+  file pumpkin-kindle-armhf.tar.gz
+  size 2345678
+  sha256 ...
+  - What changed, one line each
+"""
+import hashlib, os, re, subprocess, sys
+
+staging = sys.argv[1]
+repo = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+log = open(os.path.join(repo, 'CHANGELOG.md'), encoding='utf-8').read().splitlines()
+heads = [i for i, l in enumerate(log) if l.startswith('## ')]
+version = re.match(r'## ([0-9][0-9.]*)', log[heads[0]]).group(1)
+section = log[heads[0] + 1:heads[1] if len(heads) > 1 else len(log)]
+
+
+def plain(t):  # markdown to the Palm screen: no stars, backticks or links; Windows-1252 at most
+    t = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', t)
+    t = t.replace('**', '').replace('`', '').replace('▸', '>').replace('→', '->').replace('—', '-').replace('–', '-')
+    t = t.replace('’', "'").replace('“', '"').replace('”', '"')
+    t = t.split('. ')[0].rstrip('.')   # the first sentence is enough on the Kindle
+    return t.encode('cp1252', 'replace').decode('cp1252')
+
+
+notes = [plain(l[2:]) for l in section if l.startswith('- ')][:6]
+open(os.path.join(staging, 'pumpkin', 'VERSION'), 'w').write(version + '\n')
+name = 'pumpkin-kindle-armhf.tar.gz'
+pkg = os.path.join(repo, 'dist', name)
+subprocess.run(['tar', 'czf', pkg, '-C', staging, 'pumpkin', 'extensions'], check=True)
+data = open(pkg, 'rb').read()
+with open(os.path.join(repo, 'dist', 'latest.txt'), 'w', encoding='cp1252') as f:
+    f.write(f'version {version}\nfile {name}\nsize {len(data)}\nsha256 {hashlib.sha256(data).hexdigest()}\n')
+    for n in notes: f.write(f'- {n}\n')
+print(f'{version}: {len(data)} bytes, {len(notes)} notes')

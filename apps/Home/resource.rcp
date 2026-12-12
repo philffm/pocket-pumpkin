@@ -142,3 +142,11 @@ BEGIN
   MESSAGE "The owner of this Palm, shown on the lock screen.\n\nNow: ^1\nType a name:"
   BUTTONS "Save" "Cancel"
 END
+
+ALERT ID UpdateAlert
+CONFIRMATION
+BEGIN
+  TITLE "Software update"
+  MESSAGE "Install ^1 now? Palm OS closes, unpacks the update and starts again, in about a minute. Your data stays as it is."
+  BUTTONS "Restart now" "Later"
+END

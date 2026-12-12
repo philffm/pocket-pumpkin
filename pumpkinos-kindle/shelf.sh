@@ -6,6 +6,15 @@
 #              SHA-256; Shelf then installs them. A file that doesn't match is deleted.
 # Then writes PALM/Shelf/status ("ok ..." or "error ...") and PALM/Shelf/done.
 # SHELF_URL (environment or pumpkin/shelf.conf) points elsewhere, e.g. a fork or a local test server.
+#
+# Software updates (the System app, and Home's update card) go through PALM/Update:
+#   request "check"    read dist/latest.txt (version, size, sha256, what's new) into PALM/Update/latest
+#   request "install"  download the package to /mnt/us/pumpkin-update.tgz, check its SHA-256, write
+#                      pumpkin-update.ok; run.sh unpacks it once Palm OS has closed (launch "update")
+#   request "info"     free storage and Wi-Fi state into PALM/System/info
+#   PALM/Update/state  "current 0.28" | "available 0.29" | "downloading 45" | "ready 0.29" | "error ..."
+#   PALM/Update/auto   "daily" (default), "weekly" or "off": how often to check on its own
+# Nothing is downloaded until "install". UPDATE_URL points at the dist folder (forks, test servers).
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Shelf
 SHELF_URL=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
@@ -15,6 +24,10 @@ status() { echo "$*" > "$D/status"; log "$*"; }
 get() {  # slow Wi-Fi: up to 10 minutes and two retries for a big app (Puzzles is 700 KB); errors go to the log
   curl -fsS -m 600 --retry 2 -o "$2" "$1" 2>>./shelf.log || curl -fsS -k -m 600 --retry 2 -o "$2" "$1" 2>>./shelf.log
 }
+U=./vfs/app_card/PALM/Update
+UPDATE_URL=${UPDATE_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist}
+HOME_P=${PUMPKIN_HOME:-$(pwd)}   # pumpkin/ on the drive (Palm OS may run from RAM when encrypted)
+PKG=$(dirname "$HOME_P")/pumpkin-update.tgz
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 
 fetch_index() {
@@ -43,8 +56,68 @@ fetch_app() {
   status "ok $1"
 }
 
-mkdir -p "$D"
+# ---- software update
+current() { cat "$HOME_P/VERSION" 2>/dev/null || echo 0; }
+newer() {  # newer A B: A is a higher version than B (0.28 > 0.27.2)
+  awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m
+    for (i = 1; i <= k; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 1 }'
+}
+ustate() { echo "$*" > "$U/state.tmp"; mv "$U/state.tmp" "$U/state"; log "update: $*"; }
+check_update() {
+  mkdir -p "$U"
+  date +%s > "$U/checked"
+  if ! get "$UPDATE_URL/latest.txt" "$U/latest.tmp" || ! grep -q '^version ' "$U/latest.tmp"; then
+    rm -f "$U/latest.tmp"; ustate "error: no answer from GitHub (Wi-Fi on?)"; return 1
+  fi
+  mv "$U/latest.tmp" "$U/latest"
+  settle
+}
+settle() {  # state from what is known, without the network
+  v=$(sed -n 's/^version //p' "$U/latest" 2>/dev/null | head -1)
+  [ -n "$v" ] || { ustate "current $(current)"; return; }
+  if [ -f "$PKG.ok" ] && [ "$(cat "$PKG.ok")" = "$(sed -n 's/^sha256 //p' "$U/latest")" ]; then ustate "ready $v"
+  elif newer "$v" "$(current)"; then ustate "available $v"
+  else ustate "current $(current)"; fi
+}
+install_update() {
+  check_update || return
+  case $(cat "$U/state") in available*) ;; *) return;; esac
+  v=$(sed -n 's/^version //p' "$U/latest"); want=$(sed -n 's/^sha256 //p' "$U/latest"); size=$(sed -n 's/^size //p' "$U/latest")
+  file=$(sed -n 's/^file //p' "$U/latest"); file=${file:-pumpkin-kindle-armhf.tar.gz}
+  case $file in */*|..*) ustate "error: bad file name"; return;; esac
+  rm -f "$PKG" "$PKG.ok"
+  ustate "downloading 0"
+  get "$UPDATE_URL/$file" "$PKG.part" &
+  dl=$!
+  while kill -0 $dl 2>/dev/null; do   # progress for the System app, every 2 seconds
+    sleep 2
+    have=$(wc -c < "$PKG.part" 2>/dev/null || echo 0)
+    [ "${size:-0}" -gt 0 ] && ustate "downloading $((have * 100 / size))"
+  done
+  if ! wait $dl; then rm -f "$PKG.part"; ustate "error: download failed (see shelf.log)"; return; fi
+  if [ "$(sha "$PKG.part")" != "$want" ]; then rm -f "$PKG.part"; ustate "error: the download didn't match its checksum, try again"; return; fi
+  mv "$PKG.part" "$PKG"; echo "$want" > "$PKG.ok"
+  ustate "ready $v"
+}
+auto_check() {  # on its own: daily or weekly, as PALM/Update/auto says
+  every=86400
+  case $(cat "$U/auto" 2>/dev/null) in off) return;; weekly) every=604800;; esac
+  last=$(cat "$U/checked" 2>/dev/null || echo 0)
+  [ $(( $(date +%s) - last )) -ge $every ] && check_update
+}
+system_info() {
+  mkdir -p ./vfs/app_card/PALM/System
+  free=$(df -k "$HOME_P" 2>/dev/null | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
+  wifi=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
+  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; } > ./vfs/app_card/PALM/System/info
+}
+
+mkdir -p "$D" "$U"
+# after a start: an installed package, or a download that was cut off, shows as it is now
+settle
+system_info
 log "shelf started"
+n=0
 while :; do
   if [ -f "$D/request" ]; then
     req=$(head -1 "$D/request"); rm -f "$D/request"
@@ -55,5 +128,17 @@ while :; do
     esac
     touch "$D/done"
   fi
+  if [ -f "$U/request" ]; then   # Home and System may both have added a line
+    reqs=$(cat "$U/request"); rm -f "$U/request"
+    for req in $reqs; do
+      case $req in
+        check) check_update;;
+        install) install_update;;
+        info) system_info;;
+      esac
+    done
+  fi
+  n=$((n + 1))
+  [ $((n % 300)) = 30 ] && auto_check   # a minute after start, then every 10 minutes it looks whether a check is due
   sleep 2
 done

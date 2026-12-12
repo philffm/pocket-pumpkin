@@ -1,0 +1,48 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "System"
+  BEGIN
+    MENUITEM "Look for updates now" checkCmd "U"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About System"
+  MESSAGE "Palm OS for Kindle: PumpkinOS with Kindle drivers and apps, from github.com/philffm/kindle-palmos.\n\nUpdates come from there too, checked with SHA-256. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID RestartAlert
+CONFIRMATION
+BEGIN
+  TITLE "Software update"
+  MESSAGE "Install ^1 now? Palm OS closes, unpacks the update and starts again, in about a minute. Your data stays as it is."
+  BUTTONS "Restart now" "Later"
+END
+
+ALERT ID ExitAlert2
+CONFIRMATION
+BEGIN
+  TITLE "Exit to Kindle"
+  MESSAGE "Close Palm OS and go back to the Kindle?"
+  BUTTONS "Exit" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28: updates from the Kindle
+- Software updates without SSH. The new System app shows your version, looks for updates daily (or weekly, or never) and installs one with a tap: Palm OS closes, unpacks the package and starts again. Home shows a card when one is out.
+- System also shows free storage, battery and Wi-Fi, and has Exit to Kindle.
+- With encryption on, Weather, Shelf, Home Control, News and Music now run too (their helper scripts were missing from the RAM copy).
+
 ## 0.27.2: Notes download
 - Notes get 5 minutes instead of 1 to download (all notes come in one answer) and are fetched gzip-compressed when the Kindle's curl can unpack it. When a download fails, curl's own reason is now in `ncsync.log`.
 

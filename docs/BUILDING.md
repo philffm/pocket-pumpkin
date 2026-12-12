@@ -59,7 +59,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today" \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System" \
   EXTRA_MODULES="libkindle linux"
 ```
 
@@ -111,8 +111,10 @@ extensions/palmos/   config.xml menu.json   (KUAL)
 ```
 
 ```sh
-tar czf dist/pumpkin-kindle-armhf.tar.gz -C <staging> pumpkin extensions
+python3 pumpkinos-kindle/release.py <staging>
 ```
+
+`release.py` takes the version and the "What's new" lines from the first section of `CHANGELOG.md`, writes `pumpkin/VERSION`, builds `dist/pumpkin-kindle-armhf.tar.gz` and writes `dist/latest.txt` (version, size, SHA-256, notes). The System app on the Kindle reads `latest.txt` to offer the update (see [UPDATES.md](UPDATES.md)), so start a release with a new CHANGELOG section.
 
 PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` there updates the app.
 
