@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
-enum { WFM_AUTO = 0, WFM_DU, WFM_GC16, WFM_GC4, WFM_A2 };
+enum { WFM_AUTO = 0, WFM_DU, WFM_GC16, WFM_GC4, WFM_A2, WFM_GL16 };
+#define LAST_MARKER 0U
+static int fbink_wait_for_complete(int fd, unsigned marker) { (void)fd; (void)marker; return 0; }
 typedef struct { bool is_quiet, is_flashing; int wfm_mode; } FBInkConfig;
 typedef struct { uint32_t screen_width, screen_height, scanline_stride, bpp; bool inverted_grayscale, is_mtk; char device_name[32], device_codename[32]; } FBInkState;
 static uint8_t sim_fb[1072 * 1448];

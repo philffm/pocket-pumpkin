@@ -1,5 +1,6 @@
-version 0.31
+version 0.31.1
 file pumpkin-kindle-armhf.tar.gz
-size 2567056
-sha256 da9bfb756d81b5e550dddbfb90e64a0022cf82b9ade0cfd980e160f4679bd3b6
-- Put .prc and .pdb files in the new palm folder on the Kindle's USB drive and tap USB in Shelf: they are installed at once, no restart
+size 2567990
+sha256 60278801c6895d88c4d55613d3ade4d89a1b3dd572f050151a40a212521eb445
+- A small change (a status line, a counter, a sync message) is refreshed in the text waveform, without flashing the line each time
+- A refresh over one that is still running waits for it, so the old text no longer shows through the new one

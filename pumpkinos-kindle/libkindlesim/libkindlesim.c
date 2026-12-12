@@ -264,6 +264,20 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
   }
 }
 
+// One refresh on top of another that is still running (e-ink takes about half a second) can leave both
+// pictures on the panel, the old one ghosting through the new. A refresh that overlaps one sent less than
+// 600 ms ago waits for that one to finish first.
+static int lastX0, lastY0, lastX1, lastY1;
+static int64_t lastAt;
+static int64_t now_ms(void);
+static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
+  int full = w == 0 && h == 0, x1 = full ? f->sw : x + w, y1 = full ? f->sh : y + h, x0 = full ? 0 : x, y0 = full ? 0 : y;
+  if (lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
+    fbink_wait_for_complete(f->fbfd, LAST_MARKER);
+  fbink_refresh(f->fbfd, y, x, w, h, cfg);
+  lastX0 = x0; lastY0 = y0; lastX1 = x1; lastY1 = y1; lastAt = now_ms();
+}
+
 #define MAXBANDS 6
 typedef struct { int x0, y0, x1, y1; } band_t;
 
@@ -326,7 +340,9 @@ static void flush(kfb_t *f) {
   // sentence or a sync counting up doesn't flash the panel.
   {
     int big = !f->fast && !f->down && area > screen * 4 / 10;
-    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && area < screen / 12) ? WFM_DU : WFM_GC16;
+    // a small change with the pen up (a status line counting, a clock, a sync message) in GL16, made for text
+    // on white: no flashing of the line each time; the periodic flash cleans up what it leaves
+    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && area < screen / 12) ? WFM_DU : area < screen / 8 ? WFM_GL16 : WFM_GC16;
     if (f->cfg.wfm_mode == WFM_DU) {
       if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
       else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
@@ -337,11 +353,11 @@ static void flush(kfb_t *f) {
     if (f->fast) f->nframes++;
     if (f->first) {
       // first frame: full-screen flash so nothing from the previous app is left
-      fbink_refresh(f->fbfd, 0, 0, 0, 0, &f->cfg);
+      refresh(f, 0, 0, 0, 0, &f->cfg);
     } else if (f->cfg.is_flashing) {   // one flash over everything that changed
-      fbink_refresh(f->fbfd, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
+      refresh(f, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
     } else {
-      for (i = 0; i < n; i++) fbink_refresh(f->fbfd, b[i].y0, b[i].x0, b[i].x1 - b[i].x0, b[i].y1 - b[i].y0, &f->cfg);
+      for (i = 0; i < n; i++) refresh(f, b[i].y0, b[i].x0, b[i].x1 - b[i].x0, b[i].y1 - b[i].y0, &f->cfg);
     }
   }
   f->dirty = 0;
@@ -663,14 +679,14 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     FBInkConfig cfg = f->cfg;
     cfg.wfm_mode = WFM_AUTO;
     cfg.is_flashing = false;
-    fbink_refresh(f->fbfd, f->uy0, f->ux0, f->ux1 - f->ux0, f->uy1 - f->uy0, &cfg);
+    refresh(f, f->uy0, f->ux0, f->ux1 - f->ux0, f->uy1 - f->uy0, &cfg);
     f->du = 0;
   }
   if (f->flash_at && now_ms() >= f->flash_at) {
     // the lock screen (or the app after waking) is drawn: one full flash, so e-ink shows it without ghosting
     FBInkConfig cfg = f->cfg;
     cfg.is_flashing = true;
-    fbink_refresh(f->fbfd, 0, 0, 0, 0, &cfg);
+    refresh(f, 0, 0, 0, 0, &cfg);
     f->flash_at = 0;
   }
 

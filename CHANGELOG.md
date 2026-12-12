@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.1: less flicker on a changing line
+- A small change (a status line, a counter, a sync message) is refreshed in the text waveform, without flashing the line each time
+- A refresh over one that is still running waits for it, so the old text no longer shows through the new one
+
 ## 0.31: your own Palm apps
 - Put .prc and .pdb files in the new palm folder on the Kindle's USB drive and tap USB in Shelf: they are installed at once, no restart. See docs/APPS.md
 
