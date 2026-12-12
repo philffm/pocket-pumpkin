@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.1: Expense note fix
+- Expense no longer crashes when you tap Note: its note dialog had the same id as a Palm OS system resource. Get the new version in Shelf.
+- Dialogs with a text field keep the keyboard open until they close, so tapping OK doesn't make the dialog jump away under your finger, and the screen behind a dialog no longer shows black leftovers when the keyboard opens.
+
 ## 0.27: faster Nextcloud sync
 - Sync downloads only what changed in Nextcloud: calendars and address books by CTag, Notes and Deck boards by ETag. An unchanged collection costs one small request and no import. Local changes still go up first. Once a day everything is fetched in full.
 

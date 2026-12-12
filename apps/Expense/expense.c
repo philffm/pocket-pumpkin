@@ -318,21 +318,23 @@ static Int32 cents(void) {
   return v * 100 + f;
 }
 
+static void drawAll(void);
 static Boolean dialogText(UInt16 formId, UInt16 fieldId, char *text, UInt16 max) {   // a small form with one field
-  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
-  FormType *frm = FrmInitForm(formId);
+  UInt16 prev, area = PINGetInputAreaState(), r;
+  FormType *frm;
+  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  frm = FrmInitForm(formId);
   FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, fieldId));
   MemHandle h = MemHandleNew(max + 1);
   StrCopy(MemHandleLock(h), text); MemHandleUnlock(h);
   FldSetTextHandle(fld, h);
-  PINSetInputAreaState(pinInputAreaOpen);   // Graffiti, to write the text
   FrmSetFocus(frm, FrmGetObjectIndex(frm, fieldId));
   r = FrmDoDialog(frm);
-  if (r == NoteOK || r == PeopleOK) { char *t = FldGetTextPtr(fld); StrNCopy(text, t ? t : "", max); text[max] = 0; }
+  if (r == ExpNoteOK || r == PeopleOK) { char *t = FldGetTextPtr(fld); StrNCopy(text, t ? t : "", max); text[max] = 0; }
   FrmDeleteForm(frm);
-  PINSetInputAreaState(area);
   WinSetCoordinateSystem(prev);
-  return r == NoteOK || r == PeopleOK;
+  PINSetInputAreaState(area);
+  return r == ExpNoteOK || r == PeopleOK;
 }
 
 static void editPeople(void) {
@@ -399,7 +401,7 @@ static void tap(Coord x, Coord y) {
   if (mode == M_MAIN) {
     if (b->id >= B_KEY && b->id < B_KEY + 12) { b->inv = true; kDrawButton(b, largeBoldFont); b->inv = false; typeKey(b->label); drawAll(); return; }
     if (b->id >= B_CAT && b->id < B_CAT + NCAT) { cat = b->id - B_CAT; drawAll(); return; }
-    if (b->id == B_NOTE) { dialogText(NoteForm, NoteField, note, 39); drawAll(); return; }
+    if (b->id == B_NOTE) { dialogText(ExpNoteForm, ExpNoteField, note, 39); drawAll(); return; }
     if (b->id == B_SPLIT) { mode = M_SPLIT; drawAll(); return; }
     if (b->id == B_SAVE) { saveEntry(); drawAll(); return; }
     if (b->id == B_LIST) { mode = M_LIST; listTop = 0; drawAll(); return; }

@@ -4,10 +4,10 @@
 #define DeleteAlert  1001
 #define SavedAlert   1002
 #define SettleAlert  1003
-#define NoteForm     1100
-#define NoteField    1101
-#define NoteOK       1102
-#define NoteCancel   1103
+#define ExpNoteForm     1100
+#define ExpNoteField    1101
+#define ExpNoteOK       1102
+#define ExpNoteCancel   1103
 #define PeopleForm   1200
 #define PeopleField  1201
 #define PeopleOK     1202

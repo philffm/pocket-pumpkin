@@ -480,10 +480,10 @@ index 12c7fd8..f67fd36 100644
       if (err) *err = errNone;
    }
 diff --git a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
-index 97df8fc..4444200 100644
+index 97df8fc..7f631ba 100644
 --- a/src/libpumpkin/Form.c
 +++ b/src/libpumpkin/Form.c
-@@ -115,6 +115,38 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
+@@ -115,6 +115,49 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
    }
  }
  
@@ -503,6 +503,17 @@ index 97df8fc..4444200 100644
 +  f = FldGetActiveField();
 +  frm = FrmGetActiveForm();
 +  want = f && f->attr.editable && f->attr.usable && !(frm && frm->diaPolicy == frmDIAPolicyCustom);
++  if (!want && frm && frm->magic == FORM_MAGIC && WinGetFlag(&frm->window, WindowFlagModal)) {
++    // a dialog with a text field keeps the area open until it closes: tapping its OK button takes the focus
++    // from the field, and the dialog would move away under the pen
++    UInt16 i;
++    for (i = 0; i < frm->numObjects && !want; i++) {
++      if (frm->objects[i].objectType == frmFieldObj) {
++        FieldType *g = frm->objects[i].object.field;
++        if (g && g->attr.editable && g->attr.usable && opened) want = true;
++      }
++    }
++  }
 +  state = pumpkin_dia_get_state();
 +  if (opened && state == 0) { opened = false; declined = f; }   // closed by the user
 +  if (f != declined) declined = NULL;
@@ -522,7 +533,7 @@ index 97df8fc..4444200 100644
  static const char *FrmObjectTypeName(UInt16 type) {
    return (type >= frmFieldObj && type <= frmScrollBarObj) ? frmObjType[type] : "unknown";
  }
-@@ -353,10 +385,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -353,10 +396,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
      }
  
      if (formP->diaPolicy == frmDIAPolicyStayOpen && eventP && eventP->eType == frmOpenEvent) {
@@ -537,7 +548,7 @@ index 97df8fc..4444200 100644
          PINSetInputTriggerState(pinInputTriggerDisabled);
        }
      }
-@@ -365,16 +399,154 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -365,16 +410,171 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
    return r;
  }
  
@@ -675,6 +686,23 @@ index 97df8fc..4444200 100644
 +        if (p->formP != formP && !WinGetFlag(&p->formP->window, WindowFlagModal)) FrmFitToDisplay(p->formP);
 +      }
 +      FrmFitToDisplay(formP);
++      if (WinGetFlag(&formP->window, WindowFlagModal)) {
++        // a dialog is up while the Graffiti area opens or closes: the dialog moves, and what was under it
++        // would stay as stale or black pixels until it closes. Clear the forms below (redraw the plain ones);
++        // the dialog is redrawn on top right after.
++        for (p = module->list; p; p = p->next) {
++          FormType *f = p->formP;
++          if (f == formP || WinGetFlag(&f->window, WindowFlagModal)) continue;
++          debug(DEBUG_INFO, "Form", "dialog %u: clearing form %u below", formP->formId, f->formId);
++          {
++            WinHandle old = WinSetDrawWindow(FrmGetWindowHandle(f));
++            WinEraseWindow();
++            WinSetDrawWindow(old);
++          }
++          if (f->attr.visible && f->diaPolicy != frmDIAPolicyCustom) FrmDrawForm(f);
++        }
++        FrmUpdateForm(formP->formId, frmRedrawUpdateCode);
++      }
 +      if (formP->attr.visible && !WinGetFlag(&formP->window, WindowFlagModal)) {
 +        WinHandle old = WinSetDrawWindow(FrmGetWindowHandle(formP));
 +        WinEraseWindow();
@@ -692,7 +720,7 @@ index 97df8fc..4444200 100644
    }
  
    return r;
-@@ -1316,6 +1488,7 @@ void FrmDrawForm(FormType *formP) {
+@@ -1316,6 +1516,7 @@ void FrmDrawForm(FormType *formP) {
  
    if (formP && formP->magic == FORM_MAGIC) {
      debug(DEBUG_TRACE, "Form", "FrmDrawForm %d", formP->formId);
@@ -700,7 +728,7 @@ index 97df8fc..4444200 100644
      pumpkin_dirty_region_mode(dirtyRegionBegin);
  
      // if this is not done, SimCity draws scrollbars in white
-@@ -1848,11 +2021,9 @@ static UInt16 FrmShowAlert(UInt16 id, AlertTemplateType *alert, char *msg, char
+@@ -1848,11 +2049,9 @@ static UInt16 FrmShowAlert(UInt16 id, AlertTemplateType *alert, char *msg, char
            }
          }
  
