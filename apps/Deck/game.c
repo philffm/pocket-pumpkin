@@ -1,6 +1,10 @@
-// Deck: Nextcloud Deck on the Kindle, in the style of Palm's To Do list (design "Deck, again" A).
-// A board's stacks as tabs with their card counts; one stack at a time, every card, paged (◀ 1/2 ▶ or the
-// hard buttons): a check box (done), the title and the due date. The board is picked in the title.
+// Deck: Nextcloud Deck on the Kindle (design "Deck, again" B and C). Two views, switched with the button
+// in the bottom row:
+//   Columns (B): the board's lists side by side, two at a time, cards as boxes with their whole title (three
+//                lines) and due date; ‹ › or the hard buttons page across. "+ n more" opens that list in
+//   List (C):    every list under its heading with the count; a tap on a heading folds it; cards with a check
+//                box (done), the title and the due date; paged.
+// A card: tap to pick it, tap again for its details. The board is picked in the title.
 // The data is NCDeckDB, which the Nextcloud app rebuilds from the server on every sync. Changes made here go
 // into that database at once and, as Deck API calls, into /PALM/Nextcloud/out/deck_*.api for the next sync:
 //   deck_a<id>_mv.api  move to another stack     deck_c<id>.api  title, description, done
@@ -19,7 +23,7 @@
 #define MAXB     32
 #define MAXS     32
 
-typedef struct { UInt32 board, stack; } Prefs;   // the board and the stack (tab) shown last
+typedef struct { UInt32 board, stack; UInt8 list, pad[3]; } Prefs;   // board, list (column) and view shown last
 static Prefs prefs;
 
 static DmOpenRef db;
@@ -28,10 +32,12 @@ static char boardNames[MAXB][48];
 static char *boardPtrs[MAXB];
 static UInt16 nBoards, curBoard;
 
-// rows of the current board: stack headers and cards (record indexes)
-typedef struct { UInt16 rec; UInt8 type; } Row;
-static Row rows[MAXROWS];
-static UInt16 nRows, top, sel = 0xffff;
+// the current board: its cards grouped by list (record indexes), and the rows of the list view
+typedef struct { UInt16 rec; UInt8 type, stack; } Row;
+static UInt16 cards[MAXROWS], cstart[MAXS];
+static Row rows[MAXROWS + MAXS];
+static UInt16 nCards, nRows, top, sel = 0xffff;   // sel: a record index
+static UInt32 folded;                              // list view: folded lists (bit per list)
 static UInt32 stackIds[MAXS];
 static char stackNames[MAXS][40];
 static char *stackPtrs[MAXS];
@@ -104,13 +110,23 @@ static void loadBoards(void) {
   for (i = 0; i < nBoards; i++) if (boardIds[i] == prefs.board) curBoard = i;
 }
 
+static void buildRows(void) {   // list view: headings, and the cards of lists that are open
+  UInt16 st, k;
+  nRows = 0;
+  for (st = 0; st < nStacks; st++) {
+    rows[nRows].type = DECK_STACK; rows[nRows].stack = (UInt8)st; rows[nRows].rec = 0; nRows++;
+    if (folded & (1UL << st)) continue;
+    for (k = 0; k < stackCount[st]; k++) { rows[nRows].type = DECK_CARD; rows[nRows].stack = (UInt8)st; rows[nRows].rec = cards[cstart[st] + k]; nRows++; }
+  }
+}
+
 static void loadRows(void) {
-  UInt16 i, n = DmNumRecords(db), s;
+  UInt16 i, n = DmNumRecords(db), st;
   MemHandle h;
   DeckHdr *d;
   UInt32 b = nBoards ? boardIds[curBoard] : 0;
-  nRows = nStacks = 0;
-  for (i = 0; i < n && nStacks < MAXS; i++) {   // the board's stacks in their order: the tabs
+  nCards = nStacks = 0;
+  for (i = 0; i < n && nStacks < MAXS; i++) {   // the board's lists in their order
     if ((d = rec(i, &h)) == NULL) continue;
     if (d->type == DECK_STACK && d->board == b) {
       stackIds[nStacks] = d->id;
@@ -123,17 +139,17 @@ static void loadRows(void) {
     MemHandleUnlock(h);
   }
   curStack = 0;
-  for (s = 0; s < nStacks; s++) if (stackIds[s] == prefs.stack) curStack = s;
-  // the cards of every stack counted, those of the shown stack listed (a card moved here sits in another
-  // stack's run of records, so look at all of them)
-  for (i = 0; i < n; i++) {
-    if ((d = rec(i, &h)) == NULL) continue;
-    if (d->type == DECK_CARD && d->board == b) {
-      for (s = 0; s < nStacks; s++) if (stackIds[s] == d->stack) { stackCount[s]++; break; }
-      if (nStacks && d->stack == stackIds[curStack] && nRows < MAXROWS) { rows[nRows].rec = i; rows[nRows].type = DECK_CARD; nRows++; }
+  for (st = 0; st < nStacks; st++) if (stackIds[st] == prefs.stack) curStack = st;
+  // the cards, list by list (a card moved here sits in another list's run of records, so look at all of them)
+  for (st = 0; st < nStacks; st++) {
+    cstart[st] = nCards;
+    for (i = 0; i < n && nCards < MAXROWS; i++) {
+      if ((d = rec(i, &h)) == NULL) continue;
+      if (d->type == DECK_CARD && d->board == b && d->stack == stackIds[st]) { cards[nCards++] = i; stackCount[st]++; }
+      MemHandleUnlock(h);
     }
-    MemHandleUnlock(h);
   }
+  buildRows();
 }
 
 // replace a record's header and texts
@@ -280,108 +296,171 @@ static void shortDate(const char *iso, char *out) {   // "2026-12-14T..." -> 12/
   else StrPrintF(out, "%u/%u", m, d);
 }
 
+static void check(Coord x, Coord y) {   // a check mark in a 9 x 9 box at x, y
+  WinDrawLine(x + 1, y + 4, x + 3, y + 7); WinDrawLine(x + 3, y + 7, x + 8, y);
+  WinDrawLine(x + 1, y + 5, x + 3, y + 8); WinDrawLine(x + 3, y + 8, x + 8, y + 1);
+}
+
+static void fitText(char *t, Coord w, FontID f) {   // cut to the width, with an ellipsis
+  Int16 len = StrLen(t), ww = w;
+  Boolean fits;
+  FntSetFont(f);
+  if (FntCharsWidth(t, len) <= w) return;
+  ww = w - FntCharWidth('\x85');
+  FntCharsInWidth(t, &ww, &len, &fits);
+  t[len] = '\x85'; t[len + 1] = 0;
+}
+
+// ---- list view (C)
 static void drawRow(UInt16 r, Coord y) {
   MemHandle h;
-  DeckHdr *d = rec(rows[r].rec, &h);
+  DeckHdr *d;
   RectangleType box;
-  char date[12], t[64];
+  char date[12], t[72];
   Coord x;
-  if (!d) return;
   if (rows[r].type == DECK_STACK) {
-    G_Text(recTitle(d), 2, y + 1, boldFont, false);
-    RctSetRectangle(&box, 2, y + ROWH - 1, gW - 4, 1);
+    UInt16 st = rows[r].stack;
+    Boolean shut = (folded & (1UL << st)) != 0;
+    StrPrintF(t, "%u", stackCount[st]);
+    G_Text(t, gW - 3 - G_TextW(t, stdFont), y + 2, stdFont, false);
+    { Coord i;   // a small triangle: pointing right when folded, down when open
+      for (i = 0; i < 4; i++) {
+        if (shut) WinDrawLine(3 + i, y + 3 + i, 3 + i, y + 9 - i);
+        else WinDrawLine(2 + i, y + 4 + i, 8 - i, y + 4 + i);
+      } }
+    StrNCopy(t, stackNames[st], 60); t[60] = 0;
+    fitText(t, gW - 34, boldFont);
+    G_Text(t, 12, y + 2, boldFont, false);
+    RctSetRectangle(&box, 2, y + ROWH - 2, gW - 4, 2);
     WinDrawRectangle(&box, 0);
-  } else {
-    RctSetRectangle(&box, 4, y + 2, 9, 9);
-    WinDrawRectangleFrame(simpleFrame, &box);
-    if (d->done[0]) {   // check mark
-      WinDrawLine(5, y + 6, 7, y + 9); WinDrawLine(7, y + 9, 12, y + 2);
-      WinDrawLine(5, y + 7, 7, y + 10); WinDrawLine(7, y + 10, 12, y + 3);
-    }
-    shortDate(d->due, date);
-    StrNCopy(t, recTitle(d), 63);
-    t[63] = 0;
-    { Int16 w = gW - 20 - (date[0] ? G_TextW(date, stdFont) + 6 : 0);
-      Int16 len = StrLen(t);
-      Boolean fits;
-      FntSetFont(stdFont);
-      FntCharsInWidth(t, &w, &len, &fits);
-      t[len] = 0; }
-    G_Text(t, 18, y + 1, stdFont, false);
-    if (date[0]) G_Text(date, gW - 3 - G_TextW(date, stdFont), y + 1, stdFont, false);
-    for (x = 18; x < gW - 3; x += 2) WinDrawPixel(x, y + ROWH - 1);
-    if (r == sel) { RctSetRectangle(&box, 16, y, gW - 18, ROWH - 1); WinInvertRectangle(&box, 0); }
+    return;
   }
+  if ((d = rec(rows[r].rec, &h)) == NULL) return;
+  RctSetRectangle(&box, 4, y + 2, 9, 9);
+  WinDrawRectangleFrame(simpleFrame, &box);
+  if (d->done[0]) check(4, y + 2);
+  shortDate(d->due, date);
+  StrNCopy(t, recTitle(d), 63); t[63] = 0;
+  fitText(t, gW - 22 - (date[0] ? G_TextW(date, stdFont) + 6 : 0), stdFont);
+  G_Text(t, 18, y + 1, stdFont, false);
+  if (date[0]) G_Text(date, gW - 3 - G_TextW(date, stdFont), y + 1, stdFont, false);
+  for (x = 18; x < gW - 3; x += 2) WinDrawPixel(x, y + ROWH - 1);
+  if (rows[r].rec == sel) { RctSetRectangle(&box, 16, y, gW - 18, ROWH - 1); WinInvertRectangle(&box, 0); }
   MemHandleUnlock(h);
 }
 
-// the stacks as tabs: at most five at a time, the shown one black; with more, the window follows it
-static UInt16 tabFirst, tabN;
-static Coord tabW;
-static void drawTabs(void) {
-  RectangleType r;
-  UInt16 i;
-  char t[48];
-  tabN = nStacks < 5 ? nStacks : 5;
-  if (curStack < tabFirst) tabFirst = curStack;
-  if (curStack >= tabFirst + tabN) tabFirst = curStack - tabN + 1;
-  if (tabFirst + tabN > nStacks) tabFirst = nStacks - tabN;
-  tabW = tabN ? (gW - 4) / tabN : gW;
-  for (i = 0; i < tabN; i++) {
-    UInt16 s = tabFirst + i;
-    Coord x = 2 + i * tabW, w;
-    Boolean on = s == curStack;
-    FontID f = on ? boldFont : stdFont;
-    Int16 len, room = tabW - 4;
-    Boolean fits;
-    StrPrintF(t, "%s %u", stackNames[s], stackCount[s]);
-    if (G_TextW(t, f) > room) {   // a long name: shorten the name, keep the count
-      char c[8];
-      StrPrintF(c, " %u", stackCount[s]);
-      StrCopy(t, stackNames[s]);
-      len = StrLen(t);
-      room -= G_TextW(c, f) + G_TextW("\x85", f);
-      FntSetFont(f);
-      FntCharsInWidth(t, &room, &len, &fits);
-      t[len] = 0;
-      StrCat(t, "\x85");
-      StrCat(t, c);
-    }
-    w = G_TextW(t, f);
-    if (on) { RctSetRectangle(&r, x, 15, tabW - 1, TABH); WinDrawRectangle(&r, 3); RctSetRectangle(&r, x, 15 + TABH - 4, tabW - 1, 4); WinDrawRectangle(&r, 0); }
-    G_Text(t, x + (tabW - w) / 2, 16, f, on);
+// ---- columns (B)
+#define COLS 2
+static Coord colW, colY;
+static UInt16 colFirst;                  // the first list shown
+static UInt16 hitRec[40], nHit;          // what was drawn where, for taps
+static RectangleType hitBox[40];
+static UInt16 moreStack[COLS];
+static Coord moreY[COLS];
+
+static UInt16 wrapLines(const char *t, Coord w, UInt16 maxLines, UInt16 *starts, UInt16 *lens) {
+  UInt16 n = 0, off = 0, len = StrLen(t);
+  FntSetFont(stdFont);
+  while (off < len && n < maxLines) {
+    UInt16 k = FntWordWrap(t + off, w);
+    if (!k) break;
+    starts[n] = off; lens[n] = k;
+    while (lens[n] && (t[off + lens[n] - 1] == ' ' || t[off + lens[n] - 1] == '\n')) lens[n]--;
+    off += k; n++;
   }
-  if (tabFirst > 0) G_Text("\x8b", 0, 16, boldFont, false);                            // more to the left
-  if (tabFirst + tabN < nStacks) G_Text("\x9b", gW - 4, 16, boldFont, false);          // more to the right
-  RctSetRectangle(&r, 0, 15 + TABH, gW, 2);
-  WinDrawRectangle(&r, 0);
+  if (off < len && n) lens[n - 1] = 0xffff;   // more: the last line ends with an ellipsis
+  return n;
 }
 
-static UInt16 pages(void) { return nRows ? (nRows + perPage - 1) / perPage : 1; }
+static void drawColumn(UInt16 col, UInt16 st) {
+  Coord x = 2 + col * (colW + 4), y = colY, bottom = gH - 16;
+  RectangleType box;
+  char t[48];
+  UInt16 k;
+  StrPrintF(t, "%u", stackCount[st]);
+  G_Text(t, x + colW - G_TextW(t, stdFont), 15, stdFont, false);
+  StrNCopy(t, stackNames[st], 40); t[40] = 0;
+  fitText(t, colW - G_TextW("000", stdFont), boldFont);
+  G_Text(t, x, 15, boldFont, false);
+  RctSetRectangle(&box, x, 27, colW, 2);
+  WinDrawRectangle(&box, 0);
+  moreStack[col] = 0xffff;
+  for (k = 0; k < stackCount[st]; k++) {
+    MemHandle h;
+    DeckHdr *d = rec(cards[cstart[st] + k], &h);
+    UInt16 starts[3], lens[3], n, i;
+    char date[12];
+    Coord hgt;
+    if (!d) continue;
+    n = wrapLines(recTitle(d), colW - 8 - (d->done[0] ? 11 : 0), 3, starts, lens);
+    shortDate(d->due, date);
+    hgt = 4 + (n ? n : 1) * 11 + (date[0] ? 10 : 0);
+    if (y + hgt > bottom - (k + 1 < stackCount[st] ? 12 : 0)) {   // no room: say how many are left
+      MemHandleUnlock(h);
+      StrPrintF(t, "+ %u more \xbb", stackCount[st] - k);
+      G_Text(t, x + 2, y, boldFont, false);
+      moreStack[col] = st; moreY[col] = y;
+      break;
+    }
+    RctSetRectangle(&box, x, y, colW, hgt);
+    WinDrawRectangleFrame(roundFrame, &box);
+    if (d->done[0]) { RctSetRectangle(&box, x + colW - 12, y + 3, 9, 9); WinDrawRectangleFrame(simpleFrame, &box); check(x + colW - 12, y + 3); }
+    for (i = 0; i < n; i++) {
+      char line[80];
+      UInt16 L = lens[i] == 0xffff ? StrLen(recTitle(d)) - starts[i] : lens[i];
+      if (L > 78) L = 78;
+      MemMove(line, recTitle(d) + starts[i], L); line[L] = 0;
+      if (lens[i] == 0xffff) fitText(line, colW - 8 - (d->done[0] ? 11 : 0), stdFont);
+      G_Text(line, x + 3, y + 2 + i * 11, stdFont, false);
+    }
+    if (date[0]) { StrPrintF(t, "bis %s", date); G_Text(t, x + 3, y + 2 + n * 11, stdFont, false); }
+    if (cards[cstart[st] + k] == sel) { RctSetRectangle(&box, x + 1, y + 1, colW - 2, hgt - 2); WinInvertRectangle(&box, 3); }
+    if (nHit < 40) { hitRec[nHit] = cards[cstart[st] + k]; RctSetRectangle(&hitBox[nHit], x, y, colW, hgt); nHit++; }
+    MemHandleUnlock(h);
+    y += hgt + 3;
+  }
+  if (!stackCount[st]) G_Text("No cards", x + 2, y, stdFont, false);
+}
+
+static UInt16 pages(void) {
+  if (!prefs.list) return nStacks ? (nStacks + COLS - 1) / COLS : 1;
+  return nRows ? (nRows + perPage - 1) / perPage : 1;
+}
+static UInt16 pageNow(void) { return prefs.list ? top / perPage : colFirst / COLS; }
 
 static void draw(void) {
   UInt16 r;
   char pg[16];
+  FormType *frm = FrmGetActiveForm();
   G_FitForm();
   setTrigger();
   placeButtons();
+  CtlSetLabel(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, DetailsButton)), prefs.list ? "Columns" : "List");
   G_Clear();
-  listY = 15 + TABH + 3;
-  listH = gH - 15 - listY;
-  perPage = listH / ROWH;
-  if (perPage < 1) perPage = 1;
-  if (top >= nRows) top = 0;
   if (!nBoards) {
     G_Text("No Deck boards yet.", 6, 30, boldFont, false);
     G_Text("Sync in the Nextcloud app first", 6, 44, stdFont, false);
     G_Text("(menu: Sync with Nextcloud).", 6, 56, stdFont, false);
     return;
   }
-  drawTabs();
-  if (!nRows) G_Text(nStacks ? "No cards here. New adds one." : "This board has no lists yet.", 6, listY + 6, stdFont, false);
-  for (r = top; r < nRows && r < top + perPage; r++) drawRow(r, listY + (r - top) * ROWH);
-  // the pager in the button row: arrows either side of the page number
-  StrPrintF(pg, "%u/%u", top / perPage + 1, pages());
+  if (!nStacks) { G_Text("This board has no lists yet.", 6, 30, stdFont, false); return; }
+  if (prefs.list) {
+    listY = 15;
+    listH = gH - 15 - listY;
+    perPage = listH / ROWH;
+    if (perPage < 1) perPage = 1;
+    if (top >= nRows) top = 0;
+    for (r = top; r < nRows && r < top + perPage; r++) drawRow(r, listY + (r - top) * ROWH);
+  } else {
+    colW = (gW - 4 - (COLS - 1) * 4) / COLS;
+    colY = 31;
+    if (colFirst >= nStacks) colFirst = 0;
+    nHit = 0;
+    for (r = 0; r < COLS && colFirst + r < nStacks; r++) drawColumn(r, colFirst + r);
+    for (; r < COLS; r++) moreStack[r] = 0xffff;
+  }
+  // the pager in the button row
+  StrPrintF(pg, "%u/%u", pageNow() + 1, pages());
   { Coord w = G_TextW(pg, boldFont), x = gW - 14 - w;
     G_Text("\x8b", x - 10, gH - 12, boldFont, false);
     G_Text(pg, x, gH - 12, boldFont, false);
@@ -389,9 +468,9 @@ static void draw(void) {
 }
 
 // ------------------------------------------------------------------ actions
-static void toggleDone(UInt16 r) {
+static void toggleDone(UInt16 r) {   // r: record index
   MemHandle h;
-  DeckHdr *d = rec(rows[r].rec, &h), hd;
+  DeckHdr *d = rec(r, &h), hd;
   char *title, *desc;
   if (!d) return;
   hd = *d;
@@ -400,7 +479,7 @@ static void toggleDone(UInt16 r) {
   MemHandleUnlock(h);
   if (hd.flags & DECK_LOCAL) { MemPtrFree(title); MemPtrFree(desc); return; }   // not on the server yet
   if (hd.done[0]) hd.done[0] = 0; else nowIso(hd.done);
-  recWrite(rows[r].rec, &hd, title, desc);
+  recWrite(r, &hd, title, desc);
   sendCard(&hd, title, desc);
   MemPtrFree(title); MemPtrFree(desc);
 }
@@ -424,9 +503,9 @@ static UInt16 stackIndex(UInt32 id) {
   return 0;
 }
 
-static void moveCard(UInt16 r) {
+static void moveCard(UInt16 r) {   // r: record index
   MemHandle h;
-  DeckHdr *d = rec(rows[r].rec, &h), hd;
+  DeckHdr *d = rec(r, &h), hd;
   char *title, *desc;
   UInt16 s;
   if (!d) return;
@@ -437,7 +516,7 @@ static void moveCard(UInt16 r) {
   s = pickStack(stackIndex(hd.stack));
   if (s != 0xffff && stackIds[s] != hd.stack) {
     hd.stack = stackIds[s];
-    recWrite(rows[r].rec, &hd, title, desc);
+    recWrite(r, &hd, title, desc);
     if (hd.flags & DECK_LOCAL) sendCard(&hd, title, desc);
     else sendMove(&hd);
   }
@@ -510,6 +589,29 @@ static void saveCard(FormType *frm) {
   }
 }
 
+// the card form over the whole screen: title and description as wide as it, the description down to the
+// buttons, which sit on the bottom edge
+static void fitCard(FormType *frm) {
+  RectangleType r;
+  FieldType *f;
+  UInt16 i;
+  Coord bottom = gH - 16;
+  f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, CardTitle));
+  FldGetBounds(f, &r); r.extent.x = gW - r.topLeft.x - 2; FldSetBounds(f, &r);
+  f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, CardDesc));
+  FldGetBounds(f, &r); r.extent.x = gW - r.topLeft.x - 11;
+  if (bottom - r.topLeft.y > 40) r.extent.y = (bottom - r.topLeft.y) / 11 * 11;
+  FldSetBounds(f, &r);
+  i = FrmGetObjectIndex(frm, CardDescBar);
+  r.topLeft.x = gW - 8; r.extent.x = 7;
+  FrmSetObjectBounds(frm, i, &r);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, CardOK), 1, gH - 13);
+  FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, CardOK), &r);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, CardCancel), r.topLeft.x + r.extent.x + 5, gH - 13);
+  FrmGetObjectBounds(frm, FrmGetObjectIndex(frm, CardCancel), &r);
+  FrmSetObjectPosition(frm, FrmGetObjectIndex(frm, CardDelete), r.topLeft.x + r.extent.x + 5, gH - 13);
+}
+
 static Boolean CardHandler(EventType *e) {
   FormType *frm = FrmGetActiveForm();
   switch (e->eType) {
@@ -540,11 +642,18 @@ static Boolean CardHandler(EventType *e) {
       if (editRec < 0) setField(frm, CardTitle, "Kindle video");
 #endif
       G_FitForm();
+      fitCard(frm);
       G_Clear();
       FrmSetFocus(frm, FrmGetObjectIndex(frm, CardTitle));
       updateBar(frm);
       return true;
     }
+    case winDisplayChangedEvent:   // Graffiti or the keyboard opened or closed
+      G_FitForm();
+      fitCard(frm);
+      G_Clear();
+      updateBar(frm);
+      return true;
     case popSelectEvent:
       if (e->data.popSelect.controlID == CardStackTrig) {
         editStack = e->data.popSelect.selection;
@@ -585,27 +694,47 @@ static Boolean CardHandler(EventType *e) {
 static void openCard(Int16 recIdx) {
   editRec = recIdx;
   editStack = 0;
-  if (recIdx < 0) editStack = curStack;   // a new card goes into the stack shown
+  if (recIdx < 0) {   // a new card goes into the picked card's list, or the first one shown
+    MemHandle h;
+    DeckHdr *d = sel != 0xffff ? rec(sel, &h) : NULL;
+    if (d) { editStack = stackIndex(d->stack); MemHandleUnlock(h); }
+    else editStack = prefs.list ? (top < nRows ? rows[top].stack : 0) : colFirst;
+  }
   FrmGotoForm(CardForm);
 }
 
 // ------------------------------------------------------------------ main form
-static void showStack(UInt16 s) {
-  if (s >= nStacks) return;
-  prefs.stack = stackIds[s];
-  top = 0; sel = 0xffff;
-  loadRows();
+static void page(Int16 dir) {
+  if (prefs.list) {
+    if (dir > 0 && top + perPage < nRows) top += perPage;
+    else if (dir < 0 && top) top = top > perPage ? top - perPage : 0;
+    else return;
+  } else {
+    if (dir > 0 && colFirst + COLS < nStacks) colFirst += COLS;
+    else if (dir < 0 && colFirst) colFirst = colFirst > COLS ? colFirst - COLS : 0;
+    else return;
+    prefs.stack = stackIds[colFirst];
+  }
   draw();
 }
 
-static void page(Int16 dir) {   // dir -1 back, 1 on; past the last page comes the next stack
-  if (dir > 0) {
-    if (top + perPage < nRows) { top += perPage; draw(); }
-    else if (curStack + 1 < nStacks) showStack(curStack + 1);
-  } else {
-    if (top) { top = top > perPage ? top - perPage : 0; draw(); }
-    else if (curStack > 0) { showStack(curStack - 1); while (top + perPage < nRows) top += perPage; draw(); }
-  }
+static void setView(Boolean list, UInt16 openStack) {   // openStack: in the list, that list alone open and on top
+  prefs.list = list;
+  if (list && openStack != 0xffff) {
+    UInt16 r;
+    folded = 0xffffffffUL & ~(1UL << openStack);
+    buildRows();
+    for (r = 0, top = 0; r < nRows; r++) if (rows[r].type == DECK_STACK && rows[r].stack == openStack) { top = r; break; }
+  } else if (list) { buildRows(); top = 0; }
+  else { if (openStack != 0xffff) colFirst = openStack - openStack % COLS; }
+  draw();
+}
+
+static void pick(UInt16 recIdx, Coord x, Boolean boxHit) {
+  if (boxHit) { toggleDone(recIdx); loadRows(); sel = recIdx; draw(); return; }
+  if (sel == recIdx) { openCard(recIdx); return; }   // second tap opens it
+  sel = recIdx;
+  draw();
 }
 
 static void tap(Coord x, Coord y) {
@@ -614,19 +743,28 @@ static void tap(Coord x, Coord y) {
     if (x > gW - 44) page(x < gW - 24 ? -1 : 1);
     return;
   }
-  if (y >= 15 && y < 15 + TABH + 2) {   // a tab; the edges scroll when there are more stacks
-    if (tabFirst > 0 && x < 5) { showStack(tabFirst - 1); return; }
-    if (tabFirst + tabN < nStacks && x >= gW - 5) { showStack(tabFirst + tabN); return; }
-    if (tabW > 0) showStack(tabFirst + (x - 2) / tabW);
+  if (!prefs.list) {
+    for (r = 0; r < COLS; r++)   // "+ n more": that list in the list view
+      if (moreStack[r] != 0xffff && x >= 2 + r * (colW + 4) && x < 2 + r * (colW + 4) + colW && y >= moreY[r] && y < moreY[r] + 12) { setView(true, moreStack[r]); return; }
+    if (y < 29) {   // a column heading: that list in the list view
+      r = (x - 2) / (colW + 4);
+      if (colFirst + r < nStacks) setView(true, colFirst + r);
+      return;
+    }
+    for (r = 0; r < nHit; r++) if (RctPtInRectangle(x, y, &hitBox[r])) { pick(hitRec[r], x, false); return; }
     return;
   }
   if (y < listY || y >= listY + perPage * ROWH) return;
   r = top + (y - listY) / ROWH;
   if (r >= nRows) return;
-  if (x < 16) { toggleDone(r); sel = r; draw(); return; }
-  if (sel == r) { openCard(rows[r].rec); return; }   // second tap opens it
-  sel = r;
-  draw();
+  if (rows[r].type == DECK_STACK) {   // a heading folds or opens its list
+    folded ^= 1UL << rows[r].stack;
+    buildRows();
+    if (top >= nRows) top = 0;
+    draw();
+    return;
+  }
+  pick(rows[r].rec, x, x < 16);
 }
 
 static Boolean MainHandler(EventType *e) {
@@ -650,6 +788,7 @@ static Boolean MainHandler(EventType *e) {
         curBoard = e->data.popSelect.selection;
         prefs.board = boardIds[curBoard];
         prefs.stack = 0;   // the board's first list
+        colFirst = 0; folded = 0;
         top = 0; sel = 0xffff;
         loadRows();
         draw();
@@ -668,8 +807,11 @@ static Boolean MainHandler(EventType *e) {
     case ctlSelectEvent:
       switch (e->data.ctlSelect.controlID) {
         case NewButton: if (nBoards && nStacks) openCard(-1); return true;
-        case DetailsButton: if (sel < nRows) openCard(rows[sel].rec); else FrmAlert(NoCardAlert); return true;
-        case MoveButton: if (sel < nRows) { moveCard(sel); loadRows(); draw(); } else FrmAlert(NoCardAlert); return true;
+        case DetailsButton:   // the view toggle: the list with everything open, or the columns where the list was
+          if (!prefs.list) folded = 0;
+          setView(!prefs.list, prefs.list ? (top < nRows ? rows[top].stack : 0xffff) : 0xffff);
+          return true;
+        case MoveButton: if (sel != 0xffff) { moveCard(sel); loadRows(); draw(); } else FrmAlert(NoCardAlert); return true;
       }
       break;
     case keyDownEvent:
@@ -706,7 +848,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   Err err;
   UInt16 size = sizeof(prefs);
   if (cmd == sysAppLaunchCmdNormalLaunch) {
-    if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs)) { prefs.board = 0; prefs.stack = 0; }
+    if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs)) MemSet(&prefs, sizeof(prefs), 0);
     if (!openDB()) return 0;
     FrmGotoForm(MainForm);
     do {

@@ -3,6 +3,11 @@
 ## 0.30.3: Shelf finds updates for every app
 - Shelf offers Update also for apps that came with an earlier base package (Deck, for one): it compares when the store's file changed with when the app was put on the Kindle
 
+## Deck: columns and a list
+- Deck shows the lists as columns, two at a time, cards as boxes with their whole title and due date; ‹ › pages across. "+ n more" or a column heading opens that list in the list view
+- The list view (button List / Columns) shows every list under its heading with the count; tap a heading to fold it
+- The card form uses the whole width and height
+
 ## Games in Shelf
 - FreeCell: the classic numbered deals, tap a card and then where it goes, safe cards go up by themselves, undo
 - Mainhattan: jobs on the way (deliver goods to a district by a day; take, haggle or turn down), a reputation of five stars that makes checks rarer and pays better, and tips that are right two times in three. A game started before starts again
