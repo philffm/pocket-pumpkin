@@ -1,6 +1,5 @@
-version 0.30
+version 0.30.1
 file pumpkin-kindle-armhf.tar.gz
-size 2565934
-sha256 c029c14186028f6971be1be34aa0f3f4cd5d453d82fc0c60d800faed792cdbf6
-- The keyboard is taller and spans the full width, as in the design: bigger keys, Inter, a black Return key
-- Forms make room for it: Memo keeps its Done and Details buttons above the keyboard
+size 2565976
+sha256 dca7bae915d45c5eb32ca04a8c008e44e2591141ca725bd970a263bfb3305be5
+- Home and the lock screen say "synced" when at least nine in ten sync steps worked; the few that failed are retried next time and named in the Nextcloud app and ncsync.log

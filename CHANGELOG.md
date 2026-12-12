@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.30.1: calmer sync status
+- Home and the lock screen say "synced" when at least nine in ten sync steps worked; the few that failed are retried next time and named in the Nextcloud app and ncsync.log
+
 ## 0.30: the keyboard as designed
 - The keyboard is taller and spans the full width, as in the design: bigger keys, Inter, a black Return key
 - Forms make room for it: Memo keeps its Done and Details buttons above the keyboard

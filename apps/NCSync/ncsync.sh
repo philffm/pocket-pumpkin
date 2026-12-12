@@ -37,6 +37,7 @@ dav() {  # dav METHOD URL [curl args...]
 }
 
 progress() { echo "$1" > "$DIR/progress"; }
+mostly() { [ $((fail * 10)) -le $(($1 + fail)) ]; }   # mostly GOOD: fail is at most a tenth of all steps
 
 # ---- what was downloaded last time (state/<key> = "<ctag or etag>")
 ST="$DIR/state"
@@ -204,7 +205,9 @@ do_sync() {
   if [ "$1" = push ]; then   # Home's background push: send only, keep the last full sync's status
     rm -f "$DIR/progress"
     t=$(date '+%H:%M')
-    if [ "$fail" -gt 0 ]; then status "error at $t: $fail changes not sent (see ncsync.log)"; else log "push: $up sent"; fi
+    # a few that failed stay queued in out/ and go with the next sync: an error only when most didn't go
+    if [ "$fail" -gt 0 ] && ! mostly "$up"; then status "error at $t: $fail changes not sent (see ncsync.log)"
+    else log "push: $up sent${fail:+, $fail kept for the next sync}"; fi
     return
   fi
 
@@ -321,7 +324,10 @@ do_sync() {
 
   t=$(date '+%H:%M')
   rm -f "$DIR/progress"
-  if [ "$fail" -gt 0 ]; then status "error at $t: $fail steps failed (see ncsync.log)"
+  # Home and the lock screen say "synced" as long as nine in ten steps worked; the rest is retried next time
+  # and listed in the status and in ncsync.log
+  if [ "$fail" -gt 0 ] && ! mostly $((got + same + up)); then status "error at $t: $fail steps failed (see ncsync.log)"
+  elif [ "$fail" -gt 0 ]; then status "ok $t: $got changed, $same unchanged, $up sent, $fail failed (see ncsync.log)"
   else status "ok $t: $got changed, $same unchanged, $up sent"; fi
 }
 
