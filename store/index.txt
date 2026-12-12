@@ -11,7 +11,7 @@ calc|Calculator|Tools|17|Calc.prc|e4fb1a290f3c2e07c5c420baafef86b4e6f006c2559482
 clock|Clock|Tools|17|Clock.prc|ed2a5ecec95a8ef2ad98077be128d417d5a474f737c9d7ab47078c50be7b0a58|Kclk|Clock, timer and stopwatch
 expense|Expense|Tools|26|Expense.prc|0ba1dbf311caf494ce046e974a199c49407246e76540e44b4a4070b1276d69ff|Kexp|Spend, split, settle up, CSV
 notepad|Note Pad|Tools|18|NotePad.prc|47cef47a1235a180d7e11bea7ec97999e0115b8775f9ee27dfb93463579f269f|Knpd|Sketches, saved as SVG
-deck|Deck|Cloud|22|Deck.prc|8df4b416e62e4abe20690da80968e96b4bc02dcf9d5d6dfa1d3a0fc21683d90e|NCdk|Nextcloud Deck boards
+deck|Deck|Cloud|26|Deck.prc|a56a7c8773fd6bbdf538d97b17f3a084213e920d30f493854d1d7a6d3f80facf|NCdk|Nextcloud Deck boards
 claude|Claude|Cloud|18|Claude.prc|a5616350e57d9ba1cb63ae0d30db099787b47b9e50871958e5f7a1c715587ab6|KClu|Your Claude sessions at a glance
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors
 news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux

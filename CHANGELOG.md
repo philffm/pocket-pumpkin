@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.30.2: Deck with tabs
+- Deck (in Shelf) shows a board's lists as tabs with their card counts, one list at a time with every card, paged with the arrows or the hard buttons; New adds to the list shown
+
 ## 0.30.1: calmer sync status
 - Home and the lock screen say "synced" when at least nine in ten sync steps worked; the few that failed are retried next time and named in the Nextcloud app and ncsync.log
 

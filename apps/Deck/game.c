@@ -1,5 +1,6 @@
-// Deck: Nextcloud Deck on the Kindle, in the style of Palm's To Do list.
-// A board's stacks one under the other, each with its cards: a check box (done), the title and the due date.
+// Deck: Nextcloud Deck on the Kindle, in the style of Palm's To Do list (design "Deck, again" A).
+// A board's stacks as tabs with their card counts; one stack at a time, every card, paged (◀ 1/2 ▶ or the
+// hard buttons): a check box (done), the title and the due date. The board is picked in the title.
 // The data is NCDeckDB, which the Nextcloud app rebuilds from the server on every sync. Changes made here go
 // into that database at once and, as Deck API calls, into /PALM/Nextcloud/out/deck_*.api for the next sync:
 //   deck_a<id>_mv.api  move to another stack     deck_c<id>.api  title, description, done
@@ -12,12 +13,13 @@
 #define CREATOR  'NCdk'
 #define API      "/index.php/apps/deck/api/v1.0"
 #define OUTDIR      "/PALM/Nextcloud/out/"
-#define ROWH     13
+#define ROWH     14
+#define TABH     14
 #define MAXROWS  400
 #define MAXB     32
 #define MAXS     32
 
-typedef struct { UInt32 board; } Prefs;
+typedef struct { UInt32 board, stack; } Prefs;   // the board and the stack (tab) shown last
 static Prefs prefs;
 
 static DmOpenRef db;
@@ -33,7 +35,7 @@ static UInt16 nRows, top, sel = 0xffff;
 static UInt32 stackIds[MAXS];
 static char stackNames[MAXS][40];
 static char *stackPtrs[MAXS];
-static UInt16 nStacks;
+static UInt16 nStacks, curStack, stackCount[MAXS];
 static Coord listY, listH, perPage;
 
 // ------------------------------------------------------------------ text helpers
@@ -108,29 +110,29 @@ static void loadRows(void) {
   DeckHdr *d;
   UInt32 b = nBoards ? boardIds[curBoard] : 0;
   nRows = nStacks = 0;
-  // stacks in their order, each with its cards (cards moved here sit in another stack's run of records)
-  for (i = 0; i < n && nStacks < MAXS; i++) {
+  for (i = 0; i < n && nStacks < MAXS; i++) {   // the board's stacks in their order: the tabs
     if ((d = rec(i, &h)) == NULL) continue;
     if (d->type == DECK_STACK && d->board == b) {
       stackIds[nStacks] = d->id;
       StrNCopy(stackNames[nStacks], recTitle(d), 39);
       stackNames[nStacks][39] = 0;
       stackPtrs[nStacks] = stackNames[nStacks];
+      stackCount[nStacks] = 0;
       nStacks++;
     }
     MemHandleUnlock(h);
   }
-  for (s = 0; s < nStacks; s++) {
-    for (i = 0; i < n && nRows < MAXROWS; i++) {
-      if ((d = rec(i, &h)) == NULL) continue;
-      if (d->type == DECK_STACK && d->id == stackIds[s] && d->board == b) { rows[nRows].rec = i; rows[nRows].type = DECK_STACK; nRows++; }
-      MemHandleUnlock(h);
+  curStack = 0;
+  for (s = 0; s < nStacks; s++) if (stackIds[s] == prefs.stack) curStack = s;
+  // the cards of every stack counted, those of the shown stack listed (a card moved here sits in another
+  // stack's run of records, so look at all of them)
+  for (i = 0; i < n; i++) {
+    if ((d = rec(i, &h)) == NULL) continue;
+    if (d->type == DECK_CARD && d->board == b) {
+      for (s = 0; s < nStacks; s++) if (stackIds[s] == d->stack) { stackCount[s]++; break; }
+      if (nStacks && d->stack == stackIds[curStack] && nRows < MAXROWS) { rows[nRows].rec = i; rows[nRows].type = DECK_CARD; nRows++; }
     }
-    for (i = 0; i < n && nRows < MAXROWS; i++) {
-      if ((d = rec(i, &h)) == NULL) continue;
-      if (d->type == DECK_CARD && d->board == b && d->stack == stackIds[s]) { rows[nRows].rec = i; rows[nRows].type = DECK_CARD; nRows++; }
-      MemHandleUnlock(h);
-    }
+    MemHandleUnlock(h);
   }
 }
 
@@ -313,15 +315,59 @@ static void drawRow(UInt16 r, Coord y) {
   MemHandleUnlock(h);
 }
 
+// the stacks as tabs: at most five at a time, the shown one black; with more, the window follows it
+static UInt16 tabFirst, tabN;
+static Coord tabW;
+static void drawTabs(void) {
+  RectangleType r;
+  UInt16 i;
+  char t[48];
+  tabN = nStacks < 5 ? nStacks : 5;
+  if (curStack < tabFirst) tabFirst = curStack;
+  if (curStack >= tabFirst + tabN) tabFirst = curStack - tabN + 1;
+  if (tabFirst + tabN > nStacks) tabFirst = nStacks - tabN;
+  tabW = tabN ? (gW - 4) / tabN : gW;
+  for (i = 0; i < tabN; i++) {
+    UInt16 s = tabFirst + i;
+    Coord x = 2 + i * tabW, w;
+    Boolean on = s == curStack;
+    FontID f = on ? boldFont : stdFont;
+    Int16 len, room = tabW - 4;
+    Boolean fits;
+    StrPrintF(t, "%s %u", stackNames[s], stackCount[s]);
+    if (G_TextW(t, f) > room) {   // a long name: shorten the name, keep the count
+      char c[8];
+      StrPrintF(c, " %u", stackCount[s]);
+      StrCopy(t, stackNames[s]);
+      len = StrLen(t);
+      room -= G_TextW(c, f) + G_TextW("\x85", f);
+      FntSetFont(f);
+      FntCharsInWidth(t, &room, &len, &fits);
+      t[len] = 0;
+      StrCat(t, "\x85");
+      StrCat(t, c);
+    }
+    w = G_TextW(t, f);
+    if (on) { RctSetRectangle(&r, x, 15, tabW - 1, TABH); WinDrawRectangle(&r, 3); RctSetRectangle(&r, x, 15 + TABH - 4, tabW - 1, 4); WinDrawRectangle(&r, 0); }
+    G_Text(t, x + (tabW - w) / 2, 16, f, on);
+  }
+  if (tabFirst > 0) G_Text("\x8b", 0, 16, boldFont, false);                            // more to the left
+  if (tabFirst + tabN < nStacks) G_Text("\x9b", gW - 4, 16, boldFont, false);          // more to the right
+  RctSetRectangle(&r, 0, 15 + TABH, gW, 2);
+  WinDrawRectangle(&r, 0);
+}
+
+static UInt16 pages(void) { return nRows ? (nRows + perPage - 1) / perPage : 1; }
+
 static void draw(void) {
   UInt16 r;
-  char pg[12];
+  char pg[16];
   G_FitForm();
   setTrigger();
   placeButtons();
   G_Clear();
-  listY = 16;
-  listH = gH - 16 - listY;
+  listY = 15 + TABH + 3;
+  listH = gH - 15 - listY;
   perPage = listH / ROWH;
   if (perPage < 1) perPage = 1;
   if (top >= nRows) top = 0;
@@ -331,11 +377,15 @@ static void draw(void) {
     G_Text("(menu: Sync with Nextcloud).", 6, 56, stdFont, false);
     return;
   }
+  drawTabs();
+  if (!nRows) G_Text(nStacks ? "No cards here. New adds one." : "This board has no lists yet.", 6, listY + 6, stdFont, false);
   for (r = top; r < nRows && r < top + perPage; r++) drawRow(r, listY + (r - top) * ROWH);
-  if (nRows > perPage) {
-    StrPrintF(pg, "%u/%u", top / perPage + 1, (nRows + perPage - 1) / perPage);
-    G_Text(pg, gW - 3 - G_TextW(pg, boldFont), gH - 12, boldFont, false);
-  }
+  // the pager in the button row: arrows either side of the page number
+  StrPrintF(pg, "%u/%u", top / perPage + 1, pages());
+  { Coord w = G_TextW(pg, boldFont), x = gW - 14 - w;
+    G_Text("\x8b", x - 10, gH - 12, boldFont, false);
+    G_Text(pg, x, gH - 12, boldFont, false);
+    G_Text("\x9b", gW - 8, gH - 12, boldFont, false); }
 }
 
 // ------------------------------------------------------------------ actions
@@ -535,24 +585,44 @@ static Boolean CardHandler(EventType *e) {
 static void openCard(Int16 recIdx) {
   editRec = recIdx;
   editStack = 0;
-  if (recIdx < 0 && sel != 0xffff && sel < nRows) {   // a new card goes into the selected card's stack
-    MemHandle h;
-    DeckHdr *d = rec(rows[sel].rec, &h);
-    if (d) { editStack = stackIndex(d->stack); MemHandleUnlock(h); }
-  }
+  if (recIdx < 0) editStack = curStack;   // a new card goes into the stack shown
   FrmGotoForm(CardForm);
 }
 
 // ------------------------------------------------------------------ main form
+static void showStack(UInt16 s) {
+  if (s >= nStacks) return;
+  prefs.stack = stackIds[s];
+  top = 0; sel = 0xffff;
+  loadRows();
+  draw();
+}
+
+static void page(Int16 dir) {   // dir -1 back, 1 on; past the last page comes the next stack
+  if (dir > 0) {
+    if (top + perPage < nRows) { top += perPage; draw(); }
+    else if (curStack + 1 < nStacks) showStack(curStack + 1);
+  } else {
+    if (top) { top = top > perPage ? top - perPage : 0; draw(); }
+    else if (curStack > 0) { showStack(curStack - 1); while (top + perPage < nRows) top += perPage; draw(); }
+  }
+}
+
 static void tap(Coord x, Coord y) {
   UInt16 r;
-  if (y >= gH - 14) {   // page indicator corner
-    if (x > gW - 30 && nRows > perPage) { top += perPage; if (top >= nRows) top = 0; draw(); }
+  if (y >= gH - 14) {   // the pager: left half back, right half on
+    if (x > gW - 44) page(x < gW - 24 ? -1 : 1);
+    return;
+  }
+  if (y >= 15 && y < 15 + TABH + 2) {   // a tab; the edges scroll when there are more stacks
+    if (tabFirst > 0 && x < 5) { showStack(tabFirst - 1); return; }
+    if (tabFirst + tabN < nStacks && x >= gW - 5) { showStack(tabFirst + tabN); return; }
+    if (tabW > 0) showStack(tabFirst + (x - 2) / tabW);
     return;
   }
   if (y < listY || y >= listY + perPage * ROWH) return;
   r = top + (y - listY) / ROWH;
-  if (r >= nRows || rows[r].type != DECK_CARD) return;
+  if (r >= nRows) return;
   if (x < 16) { toggleDone(r); sel = r; draw(); return; }
   if (sel == r) { openCard(rows[r].rec); return; }   // second tap opens it
   sel = r;
@@ -579,6 +649,7 @@ static Boolean MainHandler(EventType *e) {
       if (e->data.popSelect.listID == BoardList) {
         curBoard = e->data.popSelect.selection;
         prefs.board = boardIds[curBoard];
+        prefs.stack = 0;   // the board's first list
         top = 0; sel = 0xffff;
         loadRows();
         draw();
@@ -602,14 +673,8 @@ static Boolean MainHandler(EventType *e) {
       }
       break;
     case keyDownEvent:
-      if (e->data.keyDown.chr == vchrPageDown || e->data.keyDown.chr == vchrNextField) {
-        if (top + perPage < nRows) { top += perPage; draw(); }
-        return true;
-      }
-      if (e->data.keyDown.chr == vchrPageUp || e->data.keyDown.chr == vchrPrevField) {
-        if (top) { top = top > perPage ? top - perPage : 0; draw(); }
-        return true;
-      }
+      if (e->data.keyDown.chr == vchrPageDown || e->data.keyDown.chr == vchrNextField) { page(1); return true; }
+      if (e->data.keyDown.chr == vchrPageUp || e->data.keyDown.chr == vchrPrevField) { page(-1); return true; }
       break;
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) { FrmAlert(AboutAlert); return true; }
@@ -641,7 +706,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   Err err;
   UInt16 size = sizeof(prefs);
   if (cmd == sysAppLaunchCmdNormalLaunch) {
-    if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound) prefs.board = 0;
+    if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs)) { prefs.board = 0; prefs.stack = 0; }
     if (!openDB()) return 0;
     FrmGotoForm(MainForm);
     do {
