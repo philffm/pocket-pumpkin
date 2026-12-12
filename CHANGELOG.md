@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.34.1: volume that works
+- Music and System > Sounds set the Kindle's own volume now: it changes at once, without restarting the song, for everything that plays over Bluetooth
+
 ## 0.34: music folders and playlists
 - Music: choose your music folders in Nextcloud (Folders…), play and keep playlists (.m3u) offline, Sync now fetches what is new in what you keep. Update Music in Shelf
 - Nextcloud is a Shelf app now (Cloud): the package is smaller, and Home's setup list gets it for you. Kindles that have it keep it

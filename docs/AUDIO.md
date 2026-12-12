@@ -38,7 +38,7 @@ MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3
 
 ## Behind the scenes
 
-`audio.sh` (started by `run.sh`) does all of it; the apps only write lines to `PALM/Audio/request` and read `now`, `list`, `found`, `bt` and `status` there (the header of `audio.sh` lists them). The firmware's GStreamer is a stripped-down 0.10 with only a few elements (no `wavparse`, `audioconvert` or `audiotestsrc`), so FFmpeg turns every file or stream into raw 16-bit stereo at 44.1 kHz and pipes it straight into `mixersink`:
+The volume is the Kindle's own (`lipc com.lab126.audiomgrd speakerVolume`, 0 to 100), so it changes at once for everything. `audio.sh` (started by `run.sh`) does all of it; the apps only write lines to `PALM/Audio/request` and read `now`, `list`, `found`, `bt` and `status` there (the header of `audio.sh` lists them). The firmware's GStreamer is a stripped-down 0.10 with only a few elements (no `wavparse`, `audioconvert` or `audiotestsrc`), so FFmpeg turns every file or stream into raw 16-bit stereo at 44.1 kHz and pipes it straight into `mixersink`:
 
 ```
 curl … | ffmpeg -i pipe:0 -af volume=0.6 -ac 2 -ar 44100 -f s16le pipe:1 \

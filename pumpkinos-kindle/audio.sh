@@ -98,7 +98,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   kind=${line%%|*}; rest=${line#*|}; ref=${rest%%|*}; rest=${rest#*|}; TITLE=${rest%%|*}; ARTIST=${rest#*|}
   [ -x "$CACHE/ffmpeg" ] || tool ffmpeg || { STATE=stop; now; return; }
   [ -n "$GST" ] || { status "error: this Kindle has no gst-launch"; STATE=stop; now; return; }
-  vf=$(awk -v v="$VOL" 'BEGIN { printf "%.2f", v / 100 }')
+  vf=$(gain)
   ff="$CACHE/ffmpeg -v error -nostdin"
   dec="-af volume=$vf -ac 2 -ar 44100 -f s16le pipe:1"
   DUR=0
@@ -112,14 +112,18 @@ start() {  # start <offset seconds>: the queue entry $IDX
         else src="curl -sS -k -K /tmp/audio-curl.cfg $(q "$(davurl "$ref")") | $ff -ss $off -i pipe:0 $dec"; fi;;
   esac
   printf '%s | %s %s\n' "$src" "$GST -q" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')" > /tmp/audio-pipe.sh
-  setsid sh /tmp/audio-pipe.sh >/dev/null 2>>./audio.log &
+  setsid sh /tmp/audio-pipe.sh >/dev/null 2>>/tmp/audio-gst.log &
   PID=$!
   STATE=play; T0=$(( $(date +%s) - off ))
   log "play $kind $(printf %s "$TITLE" | head -c 60)"
   now
 }
+# the Kindle's own volume (audiomgrd speakerVolume, 0-100) works at once for everything; without it the decoder scales
+HWVOL=0; lipc-get-prop com.lab126.audiomgrd speakerVolume >/dev/null 2>&1 && HWVOL=1
+gain() { if [ $HWVOL = 1 ]; then echo 1.00; else awk -v v="$VOL" 'BEGIN { printf "%.2f", v / 100 }'; fi; }
 volume() { VOL=$1; echo "$VOL" > "$D/volume"
-  if [ "$STATE" = play ] && [ "$SRC" != radio ]; then start $(( $(date +%s) - T0 )); elif [ "$STATE" = play ]; then start 0; fi; now; }
+  if [ $HWVOL = 1 ]; then lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>>./audio.log
+  elif [ "$STATE" = play ] && [ "$SRC" != radio ]; then start $(( $(date +%s) - T0 )); elif [ "$STATE" = play ]; then start 0; fi; now; }
 
 # ------------------------------------------------------------------ lists: Nextcloud music and the offline copies
 # Paths are relative to your Nextcloud Files (and to $MUSIC for the copies): "Music/Bon Iver/01 Perth.mp3".
@@ -340,8 +344,8 @@ sound() {  # sound NAME [EVENT]
     fi
   fi
   [ -x "$CACHE/ffmpeg" ] || return   # fetched with the first song or station
-  vf=$(awk -v v="$VOL" 'BEGIN { printf "%.2f", v / 100 }')
-  ( "$CACHE/ffmpeg" -v error -nostdin -i "$f" -af "volume=$vf" -ac 2 -ar 44100 -f s16le pipe:1 | $GST -q $SINK ) >/dev/null 2>>./audio.log &
+  vf=$(gain)
+  ( "$CACHE/ffmpeg" -v error -nostdin -i "$f" -af "volume=$vf" -ac 2 -ar 44100 -f s16le pipe:1 | $GST -q $SINK ) >/dev/null 2>>/tmp/audio-gst.log &
 }
 
 # ------------------------------------------------------------------ Bluetooth, through the Kindle's own stack (lipc com.lab126.btfd)
@@ -388,6 +392,7 @@ bt() {
 [ -s "$D/stations" ] || printf 'https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3|Deutschlandfunk|Germany \267 news, talk\nhttps://ice1.somafm.com/groovesalad-128-mp3|SomaFM Groove Salad|USA \267 ambient, downtempo\n' > "$D/stations"
 rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin
 status ok; now
+[ $HWVOL = 1 ] && lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>/dev/null
 sound startup startup
 log "audio started (gst: ${GST:-none})"
 tick=0
