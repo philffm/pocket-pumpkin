@@ -1,5 +1,5 @@
 version 0.30.3
 file pumpkin-kindle-armhf.tar.gz
-size 2566046
-sha256 bf732e04e706fbac75f51b18d0596f27a3ae30a7fb9a91a8157a269f99fbbd48
+size 2566205
+sha256 15c28b22ae84c7a0e2b8a14cfa3e4c0baa949c54ee27b30ecc518e27fa4e42a5
 - Shelf offers Update also for apps that came with an earlier base package (Deck, for one): it compares when the store's file changed with when the app was put on the Kindle

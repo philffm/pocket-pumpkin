@@ -363,6 +363,7 @@ static void draw(void) {
 static void launch(UInt16 i) {
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
+  scanApps();          // the app may have installed, updated or removed apps (Shelf): their databases are new
   ncPushIfChanged();   // back home: send a new or changed event or contact to Nextcloud now
   updGo();             // System asked to close Palm OS
 }
@@ -640,6 +641,7 @@ static void launchCreator(UInt32 creator) {
   LocalID id = 0;
   if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, creator, true, &card, &id) == errNone && id)
     SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL);   // runs nested, comes back here
+  scanApps();
 }
 
 static Boolean setupRow(UInt16 i, char *name, char *sub, char *state) {   // true: done
