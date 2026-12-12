@@ -6,7 +6,7 @@
 # The apps write lines to PALM/Audio/request:
 #   radio <url> <name>         play an internet radio station (the name may have spaces)
 #   find <words>               look for stations on radio-browser.info -> PALM/Audio/found (url|name|info)
-#   open nc|local [<i>]        list your Nextcloud music folders, or the offline copies, or open entry <i> of the list
+#   open nc|local [<i>]        (songs are named by their tags: see "tags" below) list your Nextcloud music folders, or the offline copies, or open entry <i> of the list
 #   up                         one folder up
 #   play <i>                   play entry <i> of the list and the songs after it, or a playlist (.m3u)
 #   save <i> | unsave <i>      keep entry <i> (folder, song, playlist) offline in /mnt/us/palm/Music, or remove it
@@ -70,6 +70,45 @@ GST=$(command -v gst-launch || command -v gst-launch-0.10)
 # the firmware's GStreamer has no wavparse or audioconvert: raw 16-bit stereo goes straight into mixersink, at 48 kHz (what it plays; 44.1 kHz came out too fast and high)
 SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
 
+# ------------------------------------------------------------------ tags (ID3, Vorbis comments, MP4)
+# $D/tags caches "path<TAB>title<TAB>artist<TAB>album<TAB>track" (UTF-8, path from the Files root); a line with
+# empty tags means "looked, found none". Songs not kept offline are read from their first 256 KB on Nextcloud.
+TAB=$(printf '\t')
+probe() { "$CACHE/ffmpeg" -nostdin -hide_banner -i "$1" > "$2" 2>&1; }   # probe FILE OUT
+probedur() { sed -n 's/.*Duration: \([0-9]*\):\([0-9]*\):\([0-9]*\).*/\1 \2 \3/p' "$1" | awk 'NR == 1 { print $1 * 3600 + $2 * 60 + $3 }'; }
+probetags() {  # probetags OUT: "title<TAB>artist<TAB>album<TAB>track", the file's own tags first, then the stream's
+  awk 'BEGIN { OFS = "\t" }
+    /^ +[A-Za-z_]+ *: / { k = tolower($1); v = $0; sub(/^ *[^:]*: /, "", v); gsub(/\t/, " ", v); sub(/ +$/, "", v); if (!(k in m)) m[k] = v }
+    END { a = m["artist"]; if (a == "") a = m["album_artist"]; t = m["track"]; sub(/\/.*/, "", t); print m["title"], a, m["album"], t }' "$1"
+}
+tagget() { awk -F'\t' -v p="$1" '$1 == p { print; exit }' "$D/tags" 2>/dev/null; }
+tagput() {  # tagput PATH OUT
+  tg=$(probetags "$2")
+  n=0; while ! mkdir "$D/.taglock" 2>/dev/null; do n=$((n + 1)); [ $n -gt 20 ] && rmdir "$D/.taglock" 2>/dev/null; sleep 1; done
+  { awk -F'\t' -v p="$1" '$1 != p' "$D/tags" 2>/dev/null; printf '%s\t%s\n' "$1" "$tg"; } > "$D/tags.new"; mv "$D/tags.new" "$D/tags"
+  rmdir "$D/.taglock" 2>/dev/null
+}
+headprobe() {  # headprobe PATH OUT: the start of a Nextcloud song, probed (enough for ID3v2, Vorbis, most MP4)
+  curl -sS -k -f -m 30 -r 0-262143 -K /tmp/audio-curl.cfg -o "$2.head" "$(davurl "$1")" 2>>./audio.log || { rm -f "$2.head"; return 1; }
+  probe "$2.head" "$2"; rm -f "$2.head"
+}
+tagscan() {  # in the background: tags for the songs of the list you look at that aren't cached yet
+  mkdir "$D/.scanning" 2>/dev/null || return
+  where; here="$WSRC|$WPATH"; found=0
+  [ -x "$CACHE/ffmpeg" ] && { [ "$WSRC" = nc ] || [ "$WSRC" = local ]; } && {
+    [ "$WSRC" = nc ] && ncload
+    grep '^f|' "$D/.names" | while IFS='|' read -r t nm; do
+      [ "$(cat "$D/.where" 2>/dev/null)" = "$here" ] || break   # you moved on
+      ref=${WPATH:+$WPATH/}$nm
+      [ -n "$(tagget "$ref")" ] && continue
+      if [ -f "$MUSIC/$ref" ]; then probe "$MUSIC/$ref" /tmp/audio-probe.t; elif [ "$WSRC" = nc ]; then headprobe "$ref" /tmp/audio-probe.t || continue; else continue; fi
+      tagput "$ref" /tmp/audio-probe.t
+      found=$((found + 1)); [ $((found % 8)) = 0 ] && touch "$D/.retag"
+    done
+  }
+  rm -f /tmp/audio-probe.t; touch "$D/.retag"; rmdir "$D/.scanning"
+}
+
 # ------------------------------------------------------------------ playback
 STATE=stop PID= T0=0 PAUSED=0 IDX=0 COUNT=0 TITLE= ARTIST= SRC= DUR=0 VOL=$(cat "$D/volume" 2>/dev/null || echo 60)
 now() {
@@ -105,12 +144,21 @@ start() {  # start <offset seconds>: the queue entry $IDX
   case $kind in
     radio) SRC=radio; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -i pipe:0 $dec";;
     local) SRC=offline; f="$MUSIC/$ref"
-           DUR=$($CACHE/ffmpeg -i "$f" 2>&1 | sed -n 's/.*Duration: \([0-9]*\):\([0-9]*\):\([0-9]*\).*/\1 \2 \3/p' | awk '{ print $1 * 3600 + $2 * 60 + $3 }')
+           probe "$f" /tmp/audio-probe; DUR=$(probedur /tmp/audio-probe); [ -n "$(tagget "$ref")" ] || tagput "$ref" /tmp/audio-probe
            src="$ff -ss $off -i $(q "$f") $dec";;
     nc) SRC=nextcloud; ncload
         if [ -f "$MUSIC/$ref" ]; then src="$ff -ss $off -i $(q "$MUSIC/$ref") $dec"; SRC=offline
-        else src="curl -sS -k -K /tmp/audio-curl.cfg $(q "$(davurl "$ref")") | $ff -ss $off -i pipe:0 $dec"; fi;;
+             probe "$MUSIC/$ref" /tmp/audio-probe; DUR=$(probedur /tmp/audio-probe); [ -n "$(tagget "$ref")" ] || tagput "$ref" /tmp/audio-probe
+        else src="curl -sS -k -K /tmp/audio-curl.cfg $(q "$(davurl "$ref")") | $ff -ss $off -i pipe:0 $dec"
+             [ -n "$(tagget "$ref")" ] || { headprobe "$ref" /tmp/audio-probe && tagput "$ref" /tmp/audio-probe; }; fi;;
   esac
+  DUR=${DUR:-0}
+  if [ "$kind" != radio ]; then   # the song's own title and artist, when it has them
+    tg=$(tagget "$ref")
+    tt=$(printf %s "$tg" | cut -f2); ta=$(printf %s "$tg" | cut -f3); tal=$(printf %s "$tg" | cut -f4)   # (read would merge empty fields)
+    [ -n "$tt" ] && TITLE=$(printf %s "$tt" | latin)
+    if [ -n "$ta" ]; then ARTIST=$(printf %s "$ta" | latin); elif [ -n "$tal" ]; then ARTIST=$(printf %s "$tal" | latin); fi
+  fi
   printf '%s | %s %s\n' "$src" "$GST -q" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')" > /tmp/audio-pipe.sh
   setsid sh /tmp/audio-pipe.sh >/dev/null 2>>/tmp/audio-gst.log &
   PID=$!
@@ -133,6 +181,13 @@ volume() { VOL=$1; echo "$VOL" > "$D/volume"
 isaudio() { case $(printf %s "$1" | tr 'A-Z' 'a-z') in *.mp3|*.m4a|*.m4b|*.aac|*.ogg|*.oga|*.opus|*.flac|*.wav) return 0;; esac; return 1; }
 isplaylist() { case $(printf %s "$1" | tr 'A-Z' 'a-z') in *.m3u|*.m3u8) return 0;; esac; return 1; }
 folders() { if [ -s "$D/folders" ]; then grep -v '^$' "$D/folders"; else echo Music; fi; }
+tagnames() {  # "t|name|saved|path" -> "t|name|saved", a song named by its tags; the artist only when the list mixes artists
+  awk -v tf="$D/tags" 'BEGIN { while ((getline l < tf) > 0) { split(l, a, "\t"); if (a[2] != "") { ti[a[1]] = a[2]; ar[a[1]] = a[3] } }; FS = "|"; OFS = "|" }
+    { t[NR] = $1; n[NR] = $2; s[NR] = $3; p[NR] = $4; if ($1 == "f" && ($4 in ti) && ar[$4] != "" && !(ar[$4] in seen)) { seen[ar[$4]] = 1; arts++ } }
+    END { for (i = 1; i <= NR; i++) { m = n[i]
+            if (t[i] == "f" && (p[i] in ti)) { m = ti[p[i]]; if (arts > 1 && ar[p[i]] != "") m = m " - " ar[p[i]] }
+            print t[i], m, s[i] } }'
+}
 show() {  # show SRC PATH: write list/.names from "t|name" lines on stdin
   src=$1; path=$2
   if [ "$src" = folders ] || { [ "$src" = nc ] && [ -z "$path" ]; }; then cat > "$D/.names.new"; else sort -t'|' -k1,1 -k2,2 > "$D/.names.new"; fi
@@ -140,8 +195,8 @@ show() {  # show SRC PATH: write list/.names from "t|name" lines on stdin
     while IFS='|' read -r t n; do
       p=${path:+$path/}$n; s=0
       if [ "$src" != pick ] && [ "$src" != folders ] && [ -e "$MUSIC/$p" ]; then s=1; fi
-      printf '%s|%s|%s\n' "$t" "$n" "$s"
-    done < "$D/.names.new" | latin; } > "$D/list.new"
+      printf '%s|%s|%s|%s\n' "$t" "$n" "$s" "$p"
+    done < "$D/.names.new" | tagnames | latin; } > "$D/list.new"
   mv "$D/.names.new" "$D/.names"; mv "$D/list.new" "$D/list"
   printf '%s|%s\n' "$src" "$path" > "$D/.where"
   free=$(df -k /mnt/us 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1024 }'); used=$(du -sk "$MUSIC" 2>/dev/null | awk '{ printf "%d", $1 / 1024 }')
@@ -196,7 +251,7 @@ loclist() {  # loclist PATH
 showfolders() { folders | sed 's/^/d|/' | show folders ""; status ok; }
 entry() { sed -n "$(( $1 + 1 ))p" "$D/.names"; }   # entry I: "t|name" in UTF-8
 where() { W=$(cat "$D/.where" 2>/dev/null); WSRC=${W%%|*}; WPATH=${W#*|}; }
-relist() { case $WSRC in nc) nclist "$1";; local) loclist "$1";; pick) picklist "$1";; folders) showfolders;; esac; }
+relist() { case $WSRC in nc) nclist "$1" && { tagscan & } ;; local) loclist "$1"; tagscan & ;; pick) picklist "$1";; folders) showfolders;; esac; }
 openlist() {  # openlist SRC [I]
   where
   if [ -z "$2" ]; then WSRC=$1; relist ""; return; fi
@@ -274,7 +329,8 @@ saver() {  # in the background: download what $D/.savequeue lists, one at a time
       [ -f "$MUSIC/$f" ] && continue
       mkdir -p "$(dirname "$MUSIC/$f")"
       curl -sS -k -f -m 1800 -K /tmp/audio-curl.cfg -o "$MUSIC/$f.part" "$(davurl "$f")" 2>>./audio.log \
-        && mv "$MUSIC/$f.part" "$MUSIC/$f" || { rm -f "${MUSIC:?}/${f:?}.part"; log "save failed: $f"; }
+        && mv "$MUSIC/$f.part" "$MUSIC/$f" && { probe "$MUSIC/$f" /tmp/audio-probe.s; tagput "$f" /tmp/audio-probe.s; } \
+        || { rm -f "${MUSIC:?}/${f:?}.part"; log "save failed: $f"; }
     done < /tmp/audio-files.u
   done
   rm -f "$D/saving"
@@ -395,6 +451,7 @@ status ok; now
 [ $HWVOL = 1 ] && lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>/dev/null
 sound startup startup
 log "audio started (gst: ${GST:-none})"
+rmdir "$D/.taglock" "$D/.scanning" 2>/dev/null   # left over from a stop mid-scan
 tick=0
 while :; do
   if [ -s "$D/request" ]; then
@@ -428,6 +485,7 @@ while :; do
     done < "$D/request.run"
     rm -f "$D/request.run"
   fi
+  if [ -f "$D/.retag" ]; then rm -f "$D/.retag"; where; { [ "$WSRC" = nc ] || [ "$WSRC" = local ]; } && show "$WSRC" "$WPATH" < "$D/.names"; fi   # tags came in
   if [ -f "$D/.relist" ]; then rm -f "$D/.relist"; where; [ "$WSRC" = nc ] || [ "$WSRC" = local ] && relist "$WPATH"; fi
   if [ "$STATE" = play ] && [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then   # it ended
     PID=

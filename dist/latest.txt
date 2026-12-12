@@ -1,5 +1,7 @@
-version 0.35.3
+version 0.35.4
 file pumpkin-kindle-armhf.tar.gz
-size 2701654
-sha256 8a8f00c58886077d4465d7305aa317e2a24718f998b053beea29fdd45038002f
-- Phone shows "ready" once the SIP server accepted the sign-in (it stayed at "connecting..." although linphone.org had said yes, over TLS)
+size 2702288
+sha256 e83426fe5b2744642ebb1b18d5e9bd9ae7245d10662dde36e48069424d5bb8c6
+- Songs show their title and artist from their tags (ID3, Vorbis comments, MP4) instead of the file name, in the lists and in the player line
+- Tags are read in the background when you open a folder, and remembered; Nextcloud songs need only their first 256 KB for it
+- Offline songs show their length

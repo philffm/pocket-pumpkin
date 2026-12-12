@@ -20,6 +20,8 @@ Get **Music** in Shelf (Cloud). The popup at the top right picks the source:
 
 The line at the bottom shows what plays, with previous, play/pause and next; − and + set the volume. Music plays on while you use other Palm apps. It stops when Palm OS closes.
 
+**Tags:** songs show their title from the file's tags (ID3 in MP3, Vorbis comments in Ogg, Opus and FLAC, MP4 tags in M4A), with the artist when a folder mixes artists; the player line shows title and artist. A folder's tags are read in the background when you open it: offline songs from the file, Nextcloud songs from their first 256 KB (a song with its tags at the end, as some M4A files have, shows them once it is kept offline). They are remembered in `PALM/Audio/tags`. Songs without tags keep their file name.
+
 MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3 MB, LGPL) that is downloaded once, with the first song or station, and checked with SHA-256 ([store/bin](../store/bin/README.md)).
 
 ## System sounds
