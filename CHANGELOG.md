@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.30.4: updates from Shelf work at once
+- An app updated in Shelf keeps its icon in Home and starts right away, the new version, without restarting Palm OS (Home looks at the apps again when you come back; each version of an app's library is loaded under its own name)
+
 ## 0.30.3: Shelf finds updates for every app
 - Shelf offers Update also for apps that came with an earlier base package (Deck, for one): it compares when the store's file changed with when the app was put on the Kindle
 

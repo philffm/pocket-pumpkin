@@ -1,5 +1,5 @@
-version 0.30.3
+version 0.30.4
 file pumpkin-kindle-armhf.tar.gz
-size 2566205
-sha256 15c28b22ae84c7a0e2b8a14cfa3e4c0baa949c54ee27b30ecc518e27fa4e42a5
-- Shelf offers Update also for apps that came with an earlier base package (Deck, for one): it compares when the store's file changed with when the app was put on the Kindle
+size 2566208
+sha256 9c21fe6ffcf66752f2de2ac150fd3a7ae9e6c9d36053475f97b0752c248d3211
+- An app updated in Shelf keeps its icon in Home and starts right away, the new version, without restarting Palm OS (Home looks at the apps again when you come back; each version of an app's library is loaded under its own name)
