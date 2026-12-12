@@ -207,6 +207,9 @@ while :; do
   RSPID=$!
   ./mpd.sh &
   MPPID=$!
+  # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
+  ./mastodon.sh &
+  MDPID=$!
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
 
@@ -218,13 +221,14 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $BTPID $SVPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
+  pkill -f mastodon.sh 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install

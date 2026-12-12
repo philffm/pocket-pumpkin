@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.32: Mastodon
+- New in Shelf (Cloud): Mastodon. Home timeline and mentions, a post in full, fav, boost, reply and short posts. Sign in with a QR code on your phone; the token stays in mastodon.conf, outside Palm OS. See docs/MASTODON.md
+
 ## 0.31.1: less flicker on a changing line
 - A small change (a status line, a counter, a sync message) is refreshed in the text waveform, without flashing the line each time
 - A refresh over one that is still running waits for it, so the old text no longer shows through the new one

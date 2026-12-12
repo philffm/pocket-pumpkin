@@ -126,6 +126,7 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.
+- [docs/MASTODON.md](docs/MASTODON.md): Mastodon, signing in with a QR code.
 - [docs/MUSIC.md](docs/MUSIC.md): Music, a remote for MPD.
 - [docs/UPDATES.md](docs/UPDATES.md): software updates from the Kindle (System app).
 - [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.

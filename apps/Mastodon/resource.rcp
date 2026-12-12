@@ -1,0 +1,64 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Mastodon"
+  BEGIN
+    MENUITEM "Refresh" refreshCmd "R"
+    MENUITEM "Write a Post" writeCmd "W"
+    MENUITEM SEPARATOR
+    MENUITEM "Sign Out" signOutCmd
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Mastodon"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 120 FONT 0
+  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+FORM ID PostForm AT (2 18 156 104)
+MODAL
+USABLE
+BEGIN
+  TITLE "New post"
+  FIELD ID PostField AT (4 16 148 66) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 500 FONT 0
+  BUTTON "Post" ID PostOK AT (4 88 40 12)
+  BUTTON "Cancel" ID PostCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+  LABEL "500 left  " ID PostCount AT (110 89) FONT 0
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Mastodon"
+  MESSAGE "Your Mastodon home timeline and mentions, and short posts written with the keyboard or Graffiti. Any server with the Mastodon API.\n\nThe sign-in token stays in /mnt/us/mastodon.conf, not in Palm OS. QR codes: qrcodegen by Project Nayuki (MIT). GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID SignOutAlert
+CONFIRMATION
+BEGIN
+  TITLE "Sign out"
+  MESSAGE "Forget the account on this Kindle? You can sign in again any time."
+  BUTTONS "Sign Out" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
