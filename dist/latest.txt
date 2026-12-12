@@ -1,7 +1,6 @@
-version 0.33
+version 0.34
 file pumpkin-kindle-armhf.tar.gz
-size 2743991
-sha256 d5fcb3d1feba0cf065bf3dd16c96bf483a7492bc504b0c288a7e42a3af9171aa
-- Music plays internet radio, your music from Nextcloud and copies kept on the Kindle, over Bluetooth headphones or a speaker (get the new Music in Shelf)
-- System: Bluetooth (connect, add and pair, forget), Sounds (volume, which events, quiet hours) and KOReader's SSH server on and off
-- System sounds: a chime, the Clock timer, the start of Palm OS, a pop after a Nextcloud sync that brought changes
+size 2696981
+sha256 c8f6893318b9207659008da4bb4eb487e900ecd930c921933c47825aa6307fac
+- Music: choose your music folders in Nextcloud (Folders…), play and keep playlists (.m3u) offline, Sync now fetches what is new in what you keep
+- Nextcloud is a Shelf app now (Cloud): the package is smaller, and Home's setup list gets it for you

@@ -13,8 +13,9 @@ Pairing from Palm OS uses the Kindle's own Bluetooth service (`lipc com.lab126.b
 Get **Music** in Shelf (Cloud). The popup at the top right picks the source:
 
 - **Radio**: your stations, with a star. **Find…** looks for stations by name on [radio-browser.info](https://www.radio-browser.info) (about 30,000, free); tap the plus to keep one. Deutschlandfunk and SomaFM Groove Salad are there to start with.
-- **Nextcloud**: the folder `Music` in your Nextcloud Files (the Nextcloud app's sign-in is used; set `NC_MUSIC=OtherFolder` in `nextcloud.conf` for another). Tap a folder to open it, a song to play it and the ones after it. **Save** next to a folder or song keeps a copy on the Kindle; the arrow shows what is kept.
-- **Offline**: what is kept, in `/mnt/us/palm/Music` on the Kindle's USB drive. It plays without Wi-Fi. You can also copy music there over USB. **Remove** deletes the copy only.
+- **Nextcloud**: your music folders in Nextcloud Files (the Nextcloud app's sign-in is used). It starts with `Music`; **Folders…** shows the folders in use, **Add folder…** lets you walk through your Files and **Use this folder**, and **Remove** stops using one (nothing is deleted). With several folders, Nextcloud first lists them. Tap a folder to open it, a song to play it and the ones after it, a playlist to play its songs. **Save** next to a folder, song or playlist keeps it on the Kindle; the arrow shows what is kept.
+- **Playlists**: `.m3u` and `.m3u8` files in your music folders (one song a line, relative to the playlist; the Nextcloud Music app can export them). A kept playlist keeps its songs too.
+- **Offline**: what is kept, in `/mnt/us/palm/Music` on the Kindle's USB drive, in the same folders as in Nextcloud. It plays without Wi-Fi. You can also copy music there over USB. **Sync now** fetches what is new in the folders and playlists you keep (a song added to a playlist, say); this also happens by itself a minute and a half after Palm OS starts. **Remove** deletes the copy only, and leaves songs that another kept folder or playlist still has.
 - **Speakers**: the remote for an MPD player at home, as before ([MUSIC.md](MUSIC.md)).
 
 The line at the bottom shows what plays, with previous, play/pause and next; − and + set the volume. Music plays on while you use other Palm apps. It stops when Palm OS closes.

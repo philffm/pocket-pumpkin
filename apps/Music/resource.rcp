@@ -61,6 +61,14 @@ BEGIN
   BUTTONS "Remove" "Cancel"
 END
 
+ALERT ID FolderAlert
+CONFIRMATION
+BEGIN
+  TITLE "Music folders"
+  MESSAGE "Stop using ^1 as a music folder? Nothing is deleted."
+  BUTTONS "Stop using" "Cancel"
+END
+
 ICONFAMILYEX
 BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0

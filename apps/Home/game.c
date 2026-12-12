@@ -723,7 +723,11 @@ static void setupAction(UInt16 i) {
     case 1: weatherDialog(); break;
     case 2: pinMenu(); break;
     case 3: encMenu(); break;
-    case 4: launchCreator('NCsy'); break;
+    case 4: {   // Nextcloud is a Shelf app now: when it isn't there yet, Shelf gets it
+      DmSearchStateType st; UInt16 card; LocalID id = 0;
+      if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'NCsy', true, &card, &id) == errNone && id) launchCreator('NCsy');
+      else { writeLine("/PALM/Shelf", "/PALM/Shelf/request", "get nextcloud"); launchCreator('Kshf'); }
+      break; }
     case 5: writeLine(NULL, "/PALM/intro_seen", "1"); launchCreator('Kint'); break;
   }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34: music folders and playlists
+- Music: choose your music folders in Nextcloud (Folders…), play and keep playlists (.m3u) offline, Sync now fetches what is new in what you keep. Update Music in Shelf
+- Nextcloud is a Shelf app now (Cloud): the package is smaller, and Home's setup list gets it for you. Kindles that have it keep it
+
 ## 0.33: sound over Bluetooth
 - Music plays internet radio, your music from Nextcloud and copies kept on the Kindle, over Bluetooth headphones or a speaker (get the new Music in Shelf). See docs/AUDIO.md
 - System: Bluetooth (connect, add and pair, forget), Sounds (volume, which events, quiet hours) and KOReader's SSH server on and off

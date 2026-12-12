@@ -17,7 +17,7 @@ static const char *srcName[S_N] = { "Radio", "Nextcloud", "Offline", "Speakers" 
 typedef struct { char t; char name[48]; char info[56]; Boolean saved; } Row;
 static Row rows[MAXR];
 static UInt16 nrows, page, pages, perPg;
-static UInt8 source, view;                     // view: 0 the list, 1 the stations found
+static UInt8 source, view;                     // view: 0 the list, 1 the stations found (Radio) / your music folders (Nextcloud), 2 choosing a folder
 static Boolean popup;
 static char path[64], aStatus[64], saving[48], space[24], aSig[200];
 static char nState[8], nTitle[48], nArtist[40];
@@ -83,14 +83,15 @@ static void loadRows(void) {
   else b = readAll(BASE "/list");
   if (!b) return;
   if (source != S_RADIO) {   // only when the list is the one asked for
-    char want[12];
-    StrPrintF(want, "#src %s", source == S_NC ? "nc" : "local");
+    char want[16];
+    StrPrintF(want, "#src %s ", source == S_LOCAL ? "local" : view == 1 ? "folders" : view == 2 ? "pick" : "nc");
+    want[StrLen(want) - 1] = '\n';
     if (StrNCompare(b, want, StrLen(want))) { MemPtrFree(b); return; }
   }
   for (p = b; *p && nrows < MAXR; ) {
     Row *r = &rows[nrows];
     if (*p == '#') {
-      if (!StrNCompare(p, "#path ", 6)) { p += 6; copyField(&p, path, sizeof(path), '\n'); }
+      if (!StrNCompare(p, "#path ", 6)) { p += 6; copyField(&p, path, sizeof(path), '\n'); continue; }
       while (*p && *p != '\n') p++;
       if (*p) p++;
       continue;
@@ -264,16 +265,18 @@ static void draw(void) {
   pages = nrows ? (nrows + perPg - 1) / perPg : 1;
   if (page >= pages) page = pages - 1;
   if (source == S_RADIO) StrCopy(t, view ? "Stations found" : "Your stations");
+  else if (source == S_NC && view == 1) StrCopy(t, "Your music folders");
+  else if (source == S_NC && view == 2) { if (path[0]) StrPrintF(t, "< %s", path); else StrCopy(t, "Choose a folder"); }
   else if (path[0]) StrPrintF(t, "< %s", path);
-  else StrCopy(t, source == S_NC ? "Music in Nextcloud" : "Kept on the Kindle");
+  else StrCopy(t, source == S_NC ? "Your music folders" : "Kept on the Kindle");
   FntSetFont(boldFont); WinDrawTruncChars(t, StrLen(t), 10, y + 6, W - 140);
-  if (source != S_RADIO && path[0]) kAdd(51, "", 0, y, W - 130, 30);   // tap: one folder up
+  if (source != S_RADIO && path[0] && view != 1) kAdd(51, "", 0, y, W - 130, 30);   // tap: one folder up
   if (view && source == S_RADIO) kAdd(52, "", 0, y, W - 130, 30);
   if (pages > 1) {
     k = kAdd(53, "<", W - 120, y, 34, 30); kDrawButton(k, boldFont);
     StrPrintF(t, "%u/%u", page + 1, pages); kText(t, W - 80, y + 6, boldFont, false);
     k = kAdd(54, ">", W - 40, y, 34, 30); kDrawButton(k, boldFont);
-  } else if (source == S_NC) {
+  } else if (source == S_NC && !view) {
     kText("= offline", W - 78, y + 6, stdFont, false); savedMark(W - 96, y + 5);
   }
   y += 34;
@@ -294,8 +297,11 @@ static void draw(void) {
     Row *r = &rows[i];
     Coord x = 12;
     if (r->t == 'd') { folderMark(12, y + 12); x = 40; }
+    if (r->t == 'p') { kFill(12, y + 13, 16, 2, true); kFill(12, y + 19, 16, 2, true); kFill(12, y + 25, 10, 2, true); kFill(24, y + 22, 2, 10, true); kFill(20, y + 29, 6, 4, true); x = 40; }
     FntSetFont(r->t == 'd' ? boldFont : stdFont);
-    WinDrawTruncChars(r->name, StrLen(r->name), x, y + (r->info[0] ? 3 : 12), W - x - 60);
+    { UInt16 n = StrLen(r->name);   // a playlist without its .m3u
+      if (r->t == 'p') { if (n > 5 && !StrCaselessCompare(r->name + n - 5, ".m3u8")) n -= 5; else if (n > 4 && !StrCaselessCompare(r->name + n - 4, ".m3u")) n -= 4; }
+      WinDrawTruncChars(r->name, n, x, y + (r->info[0] ? 3 : 12), W - x - 64); }
     if (r->info[0]) { FntSetFont(stdFont); WinDrawTruncChars(r->info, StrLen(r->info), x, y + 23, W - x - 60); }
     if (source == S_RADIO) {   // the star: in your stations, or add one found
       Coord sx = W - 40, sy = y + 12;
@@ -303,9 +309,13 @@ static void draw(void) {
                    UInt8 r2, c; for (r2 = 0; r2 < 10; r2++) for (c = 0; c < 10; c++) if (star[r2][c] == '#') kFill(sx + c * 2, sy + r2 * 2, 2, 2, true); }
       else { kFrame(sx, sy, 22, 22, 2); kFill(sx + 10, sy + 5, 2, 12, true); kFill(sx + 5, sy + 10, 12, 2, true); }
       kAdd((UInt16)(300 + i), "", W - 54, y, 54, rowH);
+    } else if (source == S_NC && view == 1) {
+      kText("Remove", W - 62, y + 12, stdFont, false);
+      kAdd((UInt16)(300 + i), "", W - 70, y, 70, rowH);
+    } else if (source == S_NC && view == 2) {
     } else if (source == S_NC) {   // keep offline: the arrow when kept, a small Save otherwise
       if (r->saved) savedMark(W - 34, y + 14);
-      else { kFrame(W - 48, y + 10, 40, 24, 2); kText("Save", W - 44, y + 13, stdFont, false); }
+      else { kFrame(W - 54, y + 10, 48, 24, 2); kText("Save", W - 30 - kTextW("Save", stdFont) / 2, y + 13, stdFont, false); }
       kAdd((UInt16)(300 + i), "", W - 54, y, 54, rowH);
     } else if (source == S_LOCAL) {
       kText("Remove", W - 62, y + 12, stdFont, false);
@@ -319,7 +329,10 @@ static void draw(void) {
   else if (source != S_RADIO && space[0]) {
     UInt16 used = (UInt16)StrAToI(space);
     char *sp = StrChr(space, ' ');
-    StrPrintF(t, "Kept offline: %u MB \x95 %s MB free", used, sp ? sp + 1 : "?");
+    char fr[12], kp[8]; UInt16 k = 0;
+    if (sp) { sp++; while (*sp && *sp != ' ' && k < 11) fr[k++] = *sp++; } fr[k] = 0;
+    StrCopy(kp, sp && *sp ? sp + 1 : "0");
+    StrPrintF(t, "Offline: %u MB, %s kept \x95 %s MB free", used, kp, fr);
     kText(t, 10, miniY - 22, stdFont, false);
   }
   drawMini(miniY);
@@ -327,9 +340,16 @@ static void draw(void) {
   if (source == S_RADIO) {
     k = kAdd(80, "Find\x85", 6, by, 80, 34); kDrawButton(k, boldFont);
     if (view) { k = kAdd(81, "Your stations", 92, by, 130, 34); kDrawButton(k, boldFont); }
+  } else if (source == S_NC && view == 1) {
+    k = kAdd(86, "Add folder\x85", 6, by, 120, 34); k->inv = true; kDrawButton(k, boldFont);
+    k = kAdd(87, "Done", 132, by, 70, 34); kDrawButton(k, boldFont);
+  } else if (source == S_NC && view == 2) {
+    k = kAdd(88, "Use this folder", 6, by, 150, 34); k->inv = path[0] != 0; kDrawButton(k, boldFont);
+    k = kAdd(89, "Cancel", 162, by, 80, 34); kDrawButton(k, boldFont);
   } else if (source == S_NC || source == S_LOCAL) {
     k = kAdd(82, "Play all", 6, by, 90, 34); kDrawButton(k, boldFont);
-    k = kAdd(83, "Refresh", 102, by, 84, 34); kDrawButton(k, boldFont);
+    if (source == S_NC) { k = kAdd(83, "Folders\x85", 102, by, 96, 34); kDrawButton(k, boldFont); }
+    else { k = kAdd(90, "Sync now", 102, by, 100, 34); kDrawButton(k, boldFont); }
   }
   k = kAdd(84, "-", W - 100, by, 44, 34); kDrawButton(k, largeBoldFont);
   k = kAdd(85, "+", W - 50, by, 44, 34); kDrawButton(k, largeBoldFont);
@@ -359,7 +379,7 @@ static void tap(Coord x, Coord y) {
   if (!b) { if (source == S_MPD) mTap(x, y); return; }
   switch (b->id) {
     case 50: popup = !popup; break;
-    case 51: request("up"); page = 0; break;
+    case 51: request("up"); page = 0; break;   // also while choosing a folder
     case 52: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
     case 53: if (page) page--; break;
     case 54: if (page + 1 < pages) page++; break;
@@ -369,7 +389,12 @@ static void tap(Coord x, Coord y) {
     case 80: if (askText("Find a station (name):", line, 60)) { char r[80]; StrPrintF(r, "find %s", line); request(r); view = 1; page = 0; nrows = 0; StrCopy(aStatus, "busy"); } break;
     case 81: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
     case 82: { UInt16 i; for (i = 0; i < nrows && rows[i].t != 'f'; i++) ; if (i < nrows) { StrPrintF(line, "play %u", i); request(line); } } break;
-    case 83: request(source == S_NC ? "open nc" : "open local"); break;   // back to the top, read again
+    case 83: view = 1; page = 0; nrows = 0; request("folders"); break;
+    case 86: view = 2; page = 0; nrows = 0; request("pick"); break;
+    case 87: view = 0; page = 0; nrows = 0; request("open nc"); break;
+    case 88: if (path[0]) { view = 1; page = 0; nrows = 0; request("use"); } break;
+    case 89: view = 1; page = 0; nrows = 0; request("folders"); break;
+    case 90: request("sync"); StrCopy(saving, "starting"); break;
     case 84: case 85:
       nVol += b->id == 84 ? -10 : 10;
       if (nVol < 0) nVol = 0;
@@ -381,6 +406,8 @@ static void tap(Coord x, Coord y) {
       if (b->id >= 100 && b->id < 100 + MAXR) {   // a row
         UInt16 i = b->id - 100;
         if (source == S_RADIO) playStation(i);
+        else if (source == S_NC && view == 1) { }
+        else if (source == S_NC && view == 2) { StrPrintF(line, "pick %u", i); page = 0; request(line); }
         else { StrPrintF(line, rows[i].t == 'd' ? "open %s %u" : "play %u", source == S_NC ? "nc" : "local", i);
                if (rows[i].t != 'd') StrPrintF(line, "play %u", i); else page = 0;
                request(line); }
@@ -388,6 +415,8 @@ static void tap(Coord x, Coord y) {
         UInt16 i = b->id - 300;
         if (source == S_RADIO) { if (view) { editStations(-1, (Int16)i); StrPrintF(line, "Added %s.", rows[i].name); StrCopy(aStatus, "ok"); }
                                  else if (kCustomAlert(RemoveAlert, rows[i].name, NULL, NULL) == 0) editStations((Int16)i, -1); }
+        else if (source == S_NC && view == 1) { if (kCustomAlert(FolderAlert, rows[i].name, NULL, NULL) == 0) { StrPrintF(line, "rmfolder %u", i); request(line); } }
+        else if (source == S_NC && view == 2) { }
         else if (source == S_NC && !rows[i].saved) { StrPrintF(line, "save %u", i); request(line); StrCopy(saving, "starting"); }
         else if (kCustomAlert(UnsaveAlert, rows[i].name, NULL, NULL) == 0) { StrPrintF(line, "unsave %u", i); request(line); }
       }

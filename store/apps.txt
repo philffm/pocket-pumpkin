@@ -16,6 +16,7 @@ calc|Calculator|Tools|Calc.prc|Kclc|Big keys and a tape
 clock|Clock|Tools|Clock.prc|Kclk|Clock, timer and stopwatch
 expense|Expense|Tools|Expense.prc|Kexp|Spend, split, settle up, CSV
 notepad|Note Pad|Tools|NotePad.prc|Knpd|Sketches, saved as SVG
+nextcloud|Nextcloud|Cloud|Nextcloud.prc|NCsy|Sync calendars, contacts, notes and Deck; set up with a QR code
 deck|Deck|Cloud|Deck.prc|NCdk|Nextcloud Deck boards
 claude|Claude|Cloud|Claude.prc|KClu|Your Claude sessions at a glance
 mastodon|Mastodon|Cloud|Mastodon.prc|Kmst|Home timeline and mentions, fav, boost, short posts

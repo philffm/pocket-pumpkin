@@ -6,10 +6,13 @@
 # The apps write lines to PALM/Audio/request:
 #   radio <url> <name>         play an internet radio station (the name may have spaces)
 #   find <words>               look for stations on radio-browser.info -> PALM/Audio/found (url|name|info)
-#   open nc|local [<i>]        list the Nextcloud music folder, or the offline copies, or entry <i> of the list shown
+#   open nc|local [<i>]        list your Nextcloud music folders, or the offline copies, or open entry <i> of the list
 #   up                         one folder up
-#   play <i>                   play entry <i> of the list and the files after it
-#   save <i> | unsave <i>      keep entry <i> (a folder or a file) offline in /mnt/us/palm/Music, or remove the copy
+#   play <i>                   play entry <i> of the list and the songs after it, or a playlist (.m3u)
+#   save <i> | unsave <i>      keep entry <i> (folder, song, playlist) offline in /mnt/us/palm/Music, or remove it
+#   sync                       fetch what is new in what you keep offline (also done after each start)
+#   pick [<i>] | use           choose a music folder: browse your Nextcloud Files, then use the folder shown
+#   folders | rmfolder <i>     list your music folders, or stop using one
 #   pause | resume | toggle | next | prev | stop | volume <0-100>
 #   sound <name> [<event>]     a system sound (chime, beep, startup, click, pop); <event> is checked against Sounds
 #   bt on|off|scan|pair <mac>|confirm|connect <mac>|disconnect <mac>|forget <mac>|refresh
@@ -82,9 +85,9 @@ halt() {  # stop what plays
   PID=
 }
 ncload() {
-  NC_URL= NC_USER= NC_PASS= NC_MUSIC=
+  NC_URL= NC_USER= NC_PASS=
   [ -f "$NCCONF" ] && . "$NCCONF"
-  NC_URL=${NC_URL%/}; NC_MUSIC=${NC_MUSIC:-Music}
+  NC_URL=${NC_URL%/}
   umask 077; printf 'user = "%s:%s"\n' "$NC_USER" "$NC_PASS" > /tmp/audio-curl.cfg; umask 022
 }
 start() {  # start <offset seconds>: the queue entry $IDX
@@ -106,7 +109,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
            src="$ff -ss $off -i $(q "$f") $dec";;
     nc) SRC=nextcloud; ncload
         if [ -f "$MUSIC/$ref" ]; then src="$ff -ss $off -i $(q "$MUSIC/$ref") $dec"; SRC=offline
-        else src="curl -sS -k -K /tmp/audio-curl.cfg $(q "$NC_URL/remote.php/dav/files/$NC_USER/$(printf %s "$NC_MUSIC/$ref" | urlenc)") | $ff -ss $off -i pipe:0 $dec"; fi;;
+        else src="curl -sS -k -K /tmp/audio-curl.cfg $(q "$(davurl "$ref")") | $ff -ss $off -i pipe:0 $dec"; fi;;
   esac
   printf '%s | %s %s\n' "$src" "$GST -q" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')" > /tmp/audio-pipe.sh
   setsid sh /tmp/audio-pipe.sh >/dev/null 2>>./audio.log &
@@ -119,27 +122,33 @@ volume() { VOL=$1; echo "$VOL" > "$D/volume"
   if [ "$STATE" = play ] && [ "$SRC" != radio ]; then start $(( $(date +%s) - T0 )); elif [ "$STATE" = play ]; then start 0; fi; now; }
 
 # ------------------------------------------------------------------ lists: Nextcloud music and the offline copies
-# $D/list is what the app shows; $D/.names holds the same entries in UTF-8, $D/.where the folder: "nc|path"
+# Paths are relative to your Nextcloud Files (and to $MUSIC for the copies): "Music/Bon Iver/01 Perth.mp3".
+# $D/folders lists the music folders you chose (default: Music). $D/list is what the app shows; $D/.names holds
+# the same entries in UTF-8 ("d|name" folder, "f|name" song, "p|name" playlist .m3u), $D/.where the place:
+# "nc|path", "local|path", "pick|path" (choosing a folder) or "folders|".
 isaudio() { case $(printf %s "$1" | tr 'A-Z' 'a-z') in *.mp3|*.m4a|*.m4b|*.aac|*.ogg|*.oga|*.opus|*.flac|*.wav) return 0;; esac; return 1; }
-show() {  # show SRC PATH: write list/.names from "d|name" / "f|name" lines on stdin
+isplaylist() { case $(printf %s "$1" | tr 'A-Z' 'a-z') in *.m3u|*.m3u8) return 0;; esac; return 1; }
+folders() { if [ -s "$D/folders" ]; then grep -v '^$' "$D/folders"; else echo Music; fi; }
+show() {  # show SRC PATH: write list/.names from "t|name" lines on stdin
   src=$1; path=$2
-  sort -t'|' -k1,1 -k2,2 > "$D/.names.new"
+  if [ "$src" = folders ] || { [ "$src" = nc ] && [ -z "$path" ]; }; then cat > "$D/.names.new"; else sort -t'|' -k1,1 -k2,2 > "$D/.names.new"; fi
   { echo "#src $src"; printf '#path %s\n' "$path" | latin
     while IFS='|' read -r t n; do
       p=${path:+$path/}$n; s=0
-      if [ -e "$MUSIC/$p" ]; then s=1; fi
+      if [ "$src" != pick ] && [ "$src" != folders ] && [ -e "$MUSIC/$p" ]; then s=1; fi
       printf '%s|%s|%s\n' "$t" "$n" "$s"
     done < "$D/.names.new" | latin; } > "$D/list.new"
   mv "$D/.names.new" "$D/.names"; mv "$D/list.new" "$D/list"
   printf '%s|%s\n' "$src" "$path" > "$D/.where"
   free=$(df -k /mnt/us 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1024 }'); used=$(du -sk "$MUSIC" 2>/dev/null | awk '{ printf "%d", $1 / 1024 }')
-  echo "${used:-0} ${free:-0}" > "$D/space"
+  kept=$(grep -c . "$D/kept" 2>/dev/null)
+  echo "${used:-0} ${free:-0} ${kept:-0}" > "$D/space"
 }
-ncls() {  # ncls PATH: "d|name" and "f|name" lines of a Nextcloud music folder (1 when it isn't there)
-  base="/remote.php/dav/files/$NC_USER/$NC_MUSIC"
-  u="$NC_URL$base/$(printf %s "$1" | urlenc)"
+davurl() { printf '%s/remote.php/dav/files/%s/%s' "$NC_URL" "$NC_USER" "$(printf %s "$1" | urlenc)"; }
+ncls() {  # ncls PATH [dirs]: the entries of a Nextcloud folder (1 when it isn't there)
+  base="/remote.php/dav/files/$NC_USER"
   curl -sS -k -m 60 -K /tmp/audio-curl.cfg -X PROPFIND -H 'Depth: 1' -H 'Content-Type: text/xml' \
-    --data '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' "${u%/}/" > /tmp/audio-dav.$$ 2>>./audio.log
+    --data '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' "$(davurl "$1" | sed 's#/*$##')/" > /tmp/audio-dav.$$ 2>>./audio.log
   grep -q 'multistatus' /tmp/audio-dav.$$ || { rm -f /tmp/audio-dav.$$; return 1; }
   self=$(printf %s "$base/$1" | sed 's#/*$##')
   tr -d '\n' < /tmp/audio-dav.$$ | sed 's/<[a-zA-Z]*:response>/\n/g' | sed -n '2,$p' | while read -r r; do
@@ -147,74 +156,152 @@ ncls() {  # ncls PATH: "d|name" and "f|name" lines of a Nextcloud music folder (
     case $h in *"$self") continue;; esac   # the folder itself
     t=f; case $r in *collection*) t=d;; esac
     n=${h##*/}
-    if [ $t = d ] || isaudio "$n"; then printf '%s|%s\n' "$t" "$n"; fi
+    case $n in .*) continue;; esac
+    if [ $t = d ]; then printf 'd|%s\n' "$n"
+    elif [ "$2" = dirs ]; then :
+    elif isaudio "$n"; then printf 'f|%s\n' "$n"
+    elif isplaylist "$n"; then printf 'p|%s\n' "$n"; fi
   done
   rm -f /tmp/audio-dav.$$
 }
-nclist() {  # nclist PATH: show a Nextcloud music folder
-  ncload
-  [ -n "$NC_URL" ] || { status "setup: Nextcloud isn't set up (the Nextcloud app does it)"; return 1; }
+ncready() { ncload; [ -n "$NC_URL" ] || { status "setup: Nextcloud isn't set up (get the Nextcloud app in Shelf)"; return 1; }; }
+nclist() {  # nclist PATH: a Nextcloud folder; "" = your music folders
+  ncready || return 1
+  if [ -z "$1" ]; then
+    if [ "$(folders | wc -l)" = 1 ]; then nclist "$(folders)"; return; fi
+    folders | sed 's/^/d|/' | show nc ""; status ok; return
+  fi
   status "busy loading"
-  ncls "$1" > /tmp/audio-ls || { status "error: no music folder \"$NC_MUSIC\" in Nextcloud"; return 1; }
+  ncls "$1" > /tmp/audio-ls || { status "error: no folder \"$1\" in Nextcloud"; return 1; }
   show nc "$1" < /tmp/audio-ls
+  status ok
+}
+picklist() {  # picklist PATH: folders only, to choose a music folder
+  ncready || return 1
+  status "busy loading"
+  ncls "$1" dirs > /tmp/audio-ls || { status "error: couldn't read \"$1\""; return 1; }
+  show pick "$1" < /tmp/audio-ls
   status ok
 }
 loclist() {  # loclist PATH
   mkdir -p "$MUSIC"
   ( cd "$MUSIC/$1" 2>/dev/null && for n in *; do [ -e "$n" ] || continue
-      if [ -d "$n" ]; then printf 'd|%s\n' "$n"; elif isaudio "$n"; then printf 'f|%s\n' "$n"; fi; done ) | show local "$1"
+      if [ -d "$n" ]; then printf 'd|%s\n' "$n"; elif isaudio "$n"; then printf 'f|%s\n' "$n"; elif isplaylist "$n"; then printf 'p|%s\n' "$n"; fi; done ) | show local "$1"
   status ok
 }
+showfolders() { folders | sed 's/^/d|/' | show folders ""; status ok; }
 entry() { sed -n "$(( $1 + 1 ))p" "$D/.names"; }   # entry I: "t|name" in UTF-8
 where() { W=$(cat "$D/.where" 2>/dev/null); WSRC=${W%%|*}; WPATH=${W#*|}; }
+relist() { case $WSRC in nc) nclist "$1";; local) loclist "$1";; pick) picklist "$1";; folders) showfolders;; esac; }
 openlist() {  # openlist SRC [I]
   where
-  if [ -z "$2" ]; then p=; else e=$(entry "$2"); [ "${e%%|*}" = d ] || return; p=${WPATH:+$WPATH/}${e#*|}; fi
-  if [ "$1" = nc ]; then nclist "$p"; else loclist "$p"; fi
+  if [ -z "$2" ]; then WSRC=$1; relist ""; return; fi
+  e=$(entry "$2"); [ "${e%%|*}" = d ] || return
+  WSRC=$1; relist "${WPATH:+$WPATH/}${e#*|}"
 }
-up() { where; p=$(dirname "/$WPATH" | sed 's#^/##; s#^\.$##'); [ "$WPATH" = "" ] && return; if [ "$WSRC" = nc ]; then nclist "$p"; else loclist "$p"; fi; }
-playat() {  # play I: entry I and the files after it, in this folder
-  where; i=0; k=0; IDX=0
+up() {
+  where; [ -z "$WPATH" ] && return
+  if [ "$WSRC" = nc ] && folders | grep -qxF "$WPATH"; then p=; else p=$(dirname "/$WPATH" | sed 's#^/##; s#^\.$##'); fi
+  relist "$p"
+}
+addfolder() { where; [ "$WSRC" = pick ] && [ -n "$WPATH" ] || return
+  { folders; printf '%s\n' "$WPATH"; } | grep -v '^$' | awk '!seen[$0]++' > "$D/folders.new"; mv "$D/folders.new" "$D/folders"; showfolders; }
+rmfolder() { e=$(entry "$1"); [ -n "$e" ] || return; folders | grep -vxF "${e#*|}" > "$D/folders.new"; mv "$D/folders.new" "$D/folders"; showfolders; }
+
+# playlists (.m3u, .m3u8): one path a line, relative to the playlist's folder; "#" lines and web addresses are skipped
+plpaths() {  # plpaths PLAYLIST-PATH M3U-FILE: the songs as paths from the Files root
+  dir=$(dirname "/$1" | sed 's#^/##; s#^\.$##')
+  tr -d '\r' < "$2" | grep -v '^#' | grep -v '^$' | grep -v '^[a-z]*://' | while read -r l; do
+    case $l in /*) printf '%s\n' "${l#/}";; *) printf '%s\n' "${dir:+$dir/}$l";; esac
+  done | awk -F/ '{ n = 0; for (i = 1; i <= NF; i++) { if ($i == "..") { if (n) n--; } else if ($i != "." && $i != "") p[++n] = $i }
+    o = ""; for (i = 1; i <= n; i++) o = o (i > 1 ? "/" : "") p[i]; if (o != "") print o }'
+}
+getm3u() {  # getm3u SRC PATH: the playlist into /tmp/audio-pl.m3u
+  if [ -f "$MUSIC/$2" ]; then cp "$MUSIC/$2" /tmp/audio-pl.m3u
+  elif [ "$1" = nc ]; then ncload; curl -sS -k -f -m 60 -K /tmp/audio-curl.cfg -o /tmp/audio-pl.m3u "$(davurl "$2")" 2>>./audio.log || return 1
+  else return 1; fi
+}
+playat() {  # play I: entry I and the songs after it in this folder; a playlist: its songs
+  where; IDX=0
   : > "$D/.queue"
-  while IFS='|' read -r t n; do
-    if [ "$t" = f ]; then
-      [ $i -ge "$1" ] || { i=$((i + 1)); continue; }
-      tt=$(printf %s "$n" | sed 's/\.[^.]*$//' | latin); al=$(printf %s "${WPATH##*/}" | latin)
-      printf '%s|%s|%s|%s\n' "$WSRC" "${WPATH:+$WPATH/}$n" "$tt" "$al" >> "$D/.queue"; k=$((k + 1))
-    fi
-    i=$((i + 1))
-  done < "$D/.names"
-  COUNT=$k; [ $k -gt 0 ] && start 0
+  e=$(entry "$1")
+  if [ "${e%%|*}" = p ]; then
+    pl=${WPATH:+$WPATH/}${e#*|}
+    getm3u "$WSRC" "$pl" || { status "error: couldn't read the playlist"; return; }
+    plname=$(printf %s "${e#*|}" | sed 's/\.[^.]*$//' | latin)
+    plpaths "$pl" /tmp/audio-pl.m3u | while read -r f; do
+      tt=$(printf %s "${f##*/}" | sed 's/\.[^.]*$//' | latin)
+      printf '%s|%s|%s|%s\n' "$WSRC" "$f" "$tt" "$plname"
+    done > "$D/.queue"
+  else
+    i=0
+    while IFS='|' read -r t n; do
+      if [ "$t" = f ] && [ $i -ge "$1" ]; then
+        tt=$(printf %s "$n" | sed 's/\.[^.]*$//' | latin); al=$(printf %s "${WPATH##*/}" | latin)
+        printf '%s|%s|%s|%s\n' "$WSRC" "${WPATH:+$WPATH/}$n" "$tt" "$al" >> "$D/.queue"
+      fi
+      i=$((i + 1))
+    done < "$D/.names"
+  fi
+  COUNT=$(grep -c . "$D/.queue"); [ "$COUNT" -gt 0 ] && start 0
 }
-saver() {  # in the background: download what $D/.savequeue lists ("path" lines, files or folders), one at a time
+
+# keeping music offline: $D/kept lists what you kept ("path/" a folder, "path" a song or a playlist); Sync
+# fetches what is new in them (a song added to a kept playlist or folder) and runs after each start too
+saver() {  # in the background: download what $D/.savequeue lists, one at a time
   ncload
   while [ -s "$D/.savequeue" ]; do
     p=$(head -n 1 "$D/.savequeue"); sed -i '1d' "$D/.savequeue"
     : > /tmp/audio-files
-    if printf %s "$p" | grep -q '/$'; then   # a folder: its audio files
+    if printf %s "$p" | grep -q '/$'; then   # a folder: its songs and playlists
       p=${p%/}
-      ncls "$p" | while IFS='|' read -r t n; do [ "$t" = f ] && printf '%s\n' "$p/$n"; done >> /tmp/audio-files
+      ncls "$p" | while IFS='|' read -r t n; do [ "$t" != d ] && printf '%s\n' "$p/$n"; done >> /tmp/audio-files
     else printf '%s\n' "$p" >> /tmp/audio-files; fi
-    tot=$(wc -l < /tmp/audio-files); k=0
+    grep -i '\.m3u8*$' /tmp/audio-files > /tmp/audio-pls
+    while read -r pl; do   # a playlist: fetched again each time, then its songs
+      mkdir -p "$(dirname "$MUSIC/$pl")"
+      curl -sS -k -f -m 120 -K /tmp/audio-curl.cfg -o "$MUSIC/$pl" "$(davurl "$pl")" 2>>./audio.log && plpaths "$pl" "$MUSIC/$pl" >> /tmp/audio-files
+    done < /tmp/audio-pls
+    grep -v -i '\.m3u8*$' /tmp/audio-files | awk '!seen[$0]++' > /tmp/audio-files.u
+    tot=$(grep -c . /tmp/audio-files.u); k=0
     while read -r f; do
-      k=$((k + 1)); printf '%s %d/%d\n' "$(printf %s "${p##*/}" | latin)" $k "$tot" > "$D/saving"
+      [ -n "$f" ] || continue
+      k=$((k + 1)); printf '%s %d/%d\n' "$(printf %s "${p##*/}" | sed 's/\.[^.]*$//' | latin)" $k "$tot" > "$D/saving"
       [ -f "$MUSIC/$f" ] && continue
       mkdir -p "$(dirname "$MUSIC/$f")"
-      curl -sS -k -f -m 1800 -K /tmp/audio-curl.cfg -o "$MUSIC/$f.part" "$NC_URL/remote.php/dav/files/$NC_USER/$(printf %s "$NC_MUSIC/$f" | urlenc)" 2>>./audio.log \
-        && mv "$MUSIC/$f.part" "$MUSIC/$f" || { rm -f "$MUSIC/$f.part"; log "save failed: $f"; }
-    done < /tmp/audio-files
+      curl -sS -k -f -m 1800 -K /tmp/audio-curl.cfg -o "$MUSIC/$f.part" "$(davurl "$f")" 2>>./audio.log \
+        && mv "$MUSIC/$f.part" "$MUSIC/$f" || { rm -f "${MUSIC:?}/${f:?}.part"; log "save failed: $f"; }
+    done < /tmp/audio-files.u
   done
   rm -f "$D/saving"
   touch "$D/.relist"   # the loop shows the saved marks
 }
+savequeue() { printf '%s\n' "$1" >> "$D/.savequeue"; if [ ! -f "$D/saving" ]; then echo "starting" > "$D/saving"; saver & fi; }
 save() {
   where; e=$(entry "$1"); [ -n "$e" ] && [ "$WSRC" = nc ] || return
   p=${WPATH:+$WPATH/}${e#*|}; [ "${e%%|*}" = d ] && p="$p/"
-  printf '%s\n' "$p" >> "$D/.savequeue"
-  if [ ! -f "$D/saving" ]; then echo "starting" > "$D/saving"; saver & fi
+  grep -qxF "$p" "$D/kept" 2>/dev/null || printf '%s\n' "$p" >> "$D/kept"
+  savequeue "$p"
 }
-unsave() { where; e=$(entry "$1"); [ -n "$e" ] || return; rm -rf "$MUSIC/${WPATH:+$WPATH/}${e#*|}"
-  if [ "$WSRC" = nc ]; then nclist "$WPATH"; else loclist "$WPATH"; fi; }
+sync() { [ -s "$D/kept" ] || return; ncready || return; while read -r p; do savequeue "$p"; done < "$D/kept"; }
+unsave() {
+  where; e=$(entry "$1"); [ -n "$e" ] || return
+  p=${WPATH:+$WPATH/}${e#*|}
+  [ -n "${e#*|}" ] || return
+  if [ "${e%%|*}" = p ] && [ -f "$MUSIC/$p" ]; then   # its songs, unless something else you keep has them too
+    : > /tmp/audio-keep
+    grep -vxF "$p" "$D/kept" 2>/dev/null | grep -i '\.m3u8*$' | while read -r o; do [ -f "$MUSIC/$o" ] && plpaths "$o" "$MUSIC/$o"; done >> /tmp/audio-keep
+    plpaths "$p" "$MUSIC/$p" | while read -r f; do
+      [ -n "$f" ] || continue
+      grep -qxF "$f" /tmp/audio-keep && continue
+      grep '/$' "$D/kept" 2>/dev/null | while read -r k; do case $f in "$k"*) echo kept;; esac; done | grep -q kept && continue
+      rm -f "${MUSIC:?}/${f:?}"
+    done
+  fi
+  rm -rf "${MUSIC:?}/${p:?}"
+  if [ -f "$D/kept" ]; then grep -vxF "$p" "$D/kept" | grep -vxF "$p/" > "$D/kept.new"; mv "$D/kept.new" "$D/kept"; fi
+  relist "$WPATH"
+}
 
 # ------------------------------------------------------------------ radio-browser.info
 findradio() {
@@ -311,8 +398,13 @@ while :; do
       case $verb in
         radio) printf 'radio|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
         find) findradio "$a" "$b";;
-        open) openlist "$a" "$b";;
+        open) case $a in nc|local) openlist "$a" "$b";; esac;;
         up) up;;
+        pick) openlist pick "$a";;
+        use) addfolder;;
+        folders) showfolders;;
+        rmfolder) case $a in *[!0-9]*|'') ;; *) rmfolder "$a";; esac;;
+        sync) sync;;
         play) case $a in *[!0-9]*|'') ;; *) playat "$a";; esac;;
         save) case $a in *[!0-9]*|'') ;; *) save "$a";; esac;;
         unsave) case $a in *[!0-9]*|'') ;; *) unsave "$a";; esac;;
@@ -331,7 +423,7 @@ while :; do
     done < "$D/request.run"
     rm -f "$D/request.run"
   fi
-  if [ -f "$D/.relist" ]; then rm -f "$D/.relist"; where; if [ "$WSRC" = nc ]; then nclist "$WPATH"; elif [ "$WSRC" = local ]; then loclist "$WPATH"; fi; fi
+  if [ -f "$D/.relist" ]; then rm -f "$D/.relist"; where; [ "$WSRC" = nc ] || [ "$WSRC" = local ] && relist "$WPATH"; fi
   if [ "$STATE" = play ] && [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then   # it ended
     PID=
     if [ "$SRC" = radio ]; then STATE=stop; status "error: the station stopped sending"; now
@@ -339,6 +431,7 @@ while :; do
     else STATE=stop; now; fi
   fi
   tick=$((tick + 1))
+  [ $tick = 90 ] && sync   # what you keep offline: fetch what is new, once after each start
   if [ $((tick % 5)) = 0 ]; then
     [ "$STATE" = play ] && now
     [ -f "$D/active" ] && [ $((tick % 10)) = 0 ] && btstate
