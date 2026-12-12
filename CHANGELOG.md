@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.35.3: Phone sees the sign-in
+- Phone shows "ready" once the SIP server accepted the sign-in (it stayed at "connecting..." although linphone.org had said yes, over TLS)
+
 ## 0.35.2: no more smudged fields while typing
 - While a key is held down, only the keyboard and Graffiti area use the fast black-and-white refresh; the text you type appears in clean quality, without bars or smudges
 - The cursor no longer blinks: it hides while you type and comes back, steady, after a short pause (less refreshing, less ghosting, less battery)

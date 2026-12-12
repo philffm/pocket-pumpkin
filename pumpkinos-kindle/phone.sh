@@ -106,7 +106,7 @@ watch() {  # read what baresip said since last time, and follow the call
   SEEN=$n
   while read -r l; do
     case $l in
-      *"200 OK"*) [ "$STATE" = idle ] && status "ready $SIP_USER@$SIP_DOMAIN";;
+      *"registered successfully"*|*"} 200 "*|*"200 OK"*) status "ready $SIP_USER@$SIP_DOMAIN";;   # baresip: "{0/TLS/v4} 200 Registration successful"
       *" 401 "*|*" 403 "*|*"Unauthorized"*|*"Forbidden"*) status "error: the server refused the login (check sip.conf)"; log "$l";;
       *"Incoming call from:"*) STATE=incoming; DIR=in; PEER=$(printf %s "$l" | sed 's/.*Incoming call from: *//; s/ - audio.*//; s/.*<sip:\([^@>]*\).*/\1/; s/sip:\([^@]*\)@.*/\1/'); SINCE=0
                                touch /tmp/phone-ringing; ring; echo "wake" > ./vfs/app_card/PALM/wake 2>/dev/null; log "incoming $PEER";;
