@@ -1,5 +1,5 @@
-version 0.30.4
+version 0.31
 file pumpkin-kindle-armhf.tar.gz
-size 2566208
-sha256 9c21fe6ffcf66752f2de2ac150fd3a7ae9e6c9d36053475f97b0752c248d3211
-- An app updated in Shelf keeps its icon in Home and starts right away, the new version, without restarting Palm OS (Home looks at the apps again when you come back; each version of an app's library is loaded under its own name)
+size 2567056
+sha256 da9bfb756d81b5e550dddbfb90e64a0022cf82b9ade0cfd980e160f4679bd3b6
+- Put .prc and .pdb files in the new palm folder on the Kindle's USB drive and tap USB in Shelf: they are installed at once, no restart

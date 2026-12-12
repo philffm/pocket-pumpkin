@@ -202,6 +202,35 @@ static void getApp(App *a) {
   else { StrPrintF(status, "%s is installed.", a->name); rememberSha(a); }
 }
 
+// your own Palm files from /mnt/us/palm (shelf.sh copies them to dl/usb and lists them in usb.txt)
+static void installUsb(void) {
+  char *list, *p, name[48], path[96], done[60];
+  UInt16 i, n = 0, fails = 0, card;
+  LocalID db;
+  if (!request("usb\n", "Looking in the palm folder...")) return;
+  if ((list = readAll(BASE "/usb.txt", NULL)) == NULL) { StrCopy(status, "Nothing to install."); return; }
+  done[0] = 0;
+  for (p = list; *p; ) {
+    for (i = 0; *p && *p != '\n' && i < sizeof(name) - 1; ) name[i++] = *p++;
+    name[i] = 0;
+    if (*p) p++;
+    if (!name[0]) continue;
+    StrPrintF(path, BASE "/dl/usb/%s", name);
+    if (VFSImportDatabaseFromFile(vol, path, &card, &db) == errNone) {
+      n++;
+      if (StrLen(done) + StrLen(name) < sizeof(done) - 4) { if (done[0]) StrCat(done, ", "); StrCat(done, name); }
+    } else fails++;
+    VFSFileDelete(vol, path);
+  }
+  MemPtrFree(list);
+  if (fails) StrPrintF(status, "%u installed, %u could not be", n, fails);
+  else StrPrintF(status, "%u installed", n);
+  { char head[48];   // say which, in full: the footer is too narrow
+    StrPrintF(head, "From the palm folder: %u installed%s", n, fails ? "" : ".");
+    kCustomAlert(UsbAlert, head, done, fails ? "Some files were not Palm apps or databases." : "They are in Home now.");
+    status[0] = 0; }
+}
+
 // like Palm's own Delete: the app and every database with its creator (its data, level packs)
 static void removeApp(App *a) {
   DmSearchStateType st;
@@ -277,7 +306,8 @@ static void draw(void) {
     y += rowH;
   }
   // footer: status, Check, pages
-  textFit(status, 12, H - 34, W - 250);
+  { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }   // your own files
+  textFit(status, 80, H - 34, W - 318);
   { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
   if (pages > 1) {
     KButton *b;
@@ -303,6 +333,7 @@ static void pen(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   if (b && b->id >= 100 && b->id < 100 + NCAT) { cat = b->id - 100; page = 0; draw(); return; }
   if (b && b->id == 200) { checkNow(); draw(); return; }
+  if (b && b->id == 203) { installUsb(); draw(); return; }
   if (b && b->id == 201) { if (page) page--; draw(); return; }
   if (b && b->id == 202) { page++; draw(); return; }
   if (b && b->id < MAXAPPS) {   // the Get / Open / Update button

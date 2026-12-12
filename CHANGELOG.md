@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.31: your own Palm apps
+- Put .prc and .pdb files in the new palm folder on the Kindle's USB drive and tap USB in Shelf: they are installed at once, no restart. See docs/APPS.md
+
 ## 0.30.4: updates from Shelf work at once
 - An app updated in Shelf keeps its icon in Home and starts right away, the new version, without restarting Palm OS (Home looks at the apps again when you come back; each version of an app's library is loaded under its own name)
 

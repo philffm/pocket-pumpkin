@@ -21,7 +21,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Shelf"
-  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; Shelf downloads one when you tap Get, checks it and installs it. Remove takes it off again.\n\nGPL-3.0."
+  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; Shelf downloads one when you tap Get, checks it and installs it. Remove takes it off again.\n\nYour own Palm apps: put .prc files in the palm folder of the Kindle's USB drive and tap USB.\n\nGPL-3.0."
   BUTTONS "OK"
 END
 
@@ -53,4 +53,12 @@ ICONFAMILYEX
 BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
   BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
+
+ALERT ID UsbAlert
+INFORMATION
+BEGIN
+  TITLE "Your own apps"
+  MESSAGE "^1\n\n^2\n\n^3"
+  BUTTONS "OK"
 END

@@ -4,6 +4,9 @@
 #   index      fetch store/index.txt into PALM/Shelf/index.txt
 #   get <id>   fetch that app's files (index columns 5 and 6) into PALM/Shelf/dl/, each checked against its
 #              SHA-256; Shelf then installs them. A file that doesn't match is deleted.
+#   usb        your own Palm files: the .prc and .pdb in /mnt/us/palm (put there over USB) are copied into
+#              PALM/Shelf/dl/usb/ and listed in PALM/Shelf/usb.txt; Shelf installs them. The originals move to
+#              /mnt/us/palm/installed/, so the folder shows what is still to come.
 # Then writes PALM/Shelf/status ("ok ..." or "error ...") and PALM/Shelf/done.
 # SHELF_URL (environment or pumpkin/shelf.conf) points elsewhere, e.g. a fork or a local test server.
 #
@@ -54,6 +57,24 @@ fetch_app() {
     mv "$D/dl/$f.part" "$D/dl/$f"
   done
   status "ok $1"
+}
+
+# ---- your own files
+fetch_usb() {
+  src=$(dirname "$HOME_P")/palm
+  mkdir -p "$src" "$D/dl/usb"
+  rm -f "$D/usb.txt" "$D/dl/usb/"*
+  n=0
+  for f in "$src"/*; do
+    [ -f "$f" ] || continue
+    case $f in *.prc|*.PRC|*.pdb|*.PDB|*.pqa|*.PQA) ;; *) continue;; esac
+    b=$(basename "$f")
+    if cp "$f" "$D/dl/usb/$b"; then
+      echo "$b" >> "$D/usb.txt"; n=$((n + 1))
+      mkdir -p "$src/installed"; mv "$f" "$src/installed/$b"
+    fi
+  done
+  if [ $n = 0 ]; then status "error: no .prc or .pdb files in $src"; else status "ok usb $n"; fi
 }
 
 # ---- software update
@@ -124,6 +145,7 @@ while :; do
     case $req in
       index) fetch_index;;
       get\ *) fetch_app "$(echo "${req#get }" | tr -cd 'A-Za-z0-9_-')";;
+      usb) fetch_usb;;
       *) status "error: unknown request";;
     esac
     touch "$D/done"

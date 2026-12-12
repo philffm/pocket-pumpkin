@@ -128,6 +128,7 @@ Right after a push, GitHub's `main` link may serve the old file for a few minute
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.
 - [docs/MUSIC.md](docs/MUSIC.md): Music, a remote for MPD.
 - [docs/UPDATES.md](docs/UPDATES.md): software updates from the Kindle (System app).
+- [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.
 - [docs/INTERNALS.md](docs/INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
 - [CHANGELOG.md](CHANGELOG.md)
 
