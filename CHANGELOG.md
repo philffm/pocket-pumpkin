@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29: calmer e-ink, update animation
+- Typing and syncing no longer flash the whole screen: only the parts that really changed are refreshed
+- Software updates show Diskette installing, with a progress bar
+
 ## 0.28.1: test update
 - A test release for the new updater: System should say 0.28.1 after the restart
 - Nothing else changed

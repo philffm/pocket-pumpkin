@@ -18,11 +18,11 @@ PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA)
 
 - **Scaling:** RGB565 is converted to 8-bit gray and scaled uniformly by 1072/402 (fixed point, 1/1024 steps).
 - **DIA colors:** the DIA artwork is dark, so libkindle draws it inverted. Its edge colors are extended to the screen edges.
-- **Refresh:** only the changed rectangle is refreshed. Big changes (over 40 % of the panel) flash; otherwise GC16, DU for small pen-down updates, and a cleaning flash every 20 refreshes.
+- **Refresh:** libkindle keeps a copy of what the panel shows and compares each drawn area with it, so only pixels that really changed are refreshed, as up to six bands of changed rows (typing changes a key at the bottom and a letter at the top: two small refreshes, not one over the whole screen; a form redrawn the same refreshes nothing). Big changes (over 40 % of the panel really changed) flash; otherwise GC16, DU for small pen-down updates. A cleaning flash comes after about five screens' worth of small refreshes (two in dark mode).
 - **Touch:** read from the auto-detected multitouch device. PumpkinOS expects a motion to the press position before button-down, so libkindle sends one.
 - **Power button:** reads `KINDLE_POWER_FIFO` (see Lock screen below).
 
-- **Dark mode:** when the file `vfs/app_card/PALM/dark` exists (Home's menu creates or deletes it), every pixel is drawn inverted and a full flash comes every 10 refreshes instead of 30. libkindle checks for the file once a second. When it changes, libkindle inverts what is on screen and flashes, so nothing needs redrawing.
+- **Dark mode:** when the file `vfs/app_card/PALM/dark` exists (Home's menu creates or deletes it), every pixel is drawn inverted and the cleaning flash comes after two screens' worth of refreshes instead of five. libkindle checks for the file once a second. When it changes, libkindle inverts what is on screen and flashes, so nothing needs redrawing.
 
 `libkindlesim` is the same code with a fake FBInk, for the desktop simulator (see BUILDING.md).
 

@@ -5,6 +5,9 @@
 // SIGTERM, bootui fills the bar, greets by the local time (GOOD MORNING. ... HELLO, NIGHT OWL.) and exits.
 //
 //   bootui [-t] [-d] [-v VERSION]      -t touch test, -d dark mode (white on black)
+//   bootui [-d] -u VERSION [FILE]      software update: Diskette installs VERSION. The bar follows the percent
+//                                      in FILE until it reads 100 (run.sh's unpacking writes it); without FILE
+//                                      it fills by itself (the update is already unpacked). Then it exits.
 //
 // Built with -DSIM for the desktop: refreshes are saved as PGM in $BOOTUI_SIM, taps come from $SIM_TAPS.
 #include <stdio.h>
@@ -225,6 +228,75 @@ static long readNum(const char *path, const char *key) {   // a number from a /p
   return v;
 }
 
+// ------------------------------------------------------------------ software update: Diskette at work
+// Diskette, the floppy from Intro, 16x16 pixels: . white, # black, + gray (the metal shutter)
+static const char *disk[16] = {
+  "##############..",
+  "#..+++++++++#.#.",
+  "#..++##+++++#..#",
+  "#..++##+++++#..#",
+  "#..+++++++++#..#",
+  "#..#########...#",
+  "#..............#",
+  "#..............#",
+  "#.############.#",
+  "#.#..........#.#",
+  "#.#.########.#.#",
+  "#.#..........#.#",
+  "#.#.######...#.#",
+  "#.#..........#.#",
+  "#.############.#",
+  "################",
+};
+static void floppy(int x, int y, int px) {
+  int i, j;
+  for (j = 0; j < 16; j++)
+    for (i = 0; i < 16; i++) {
+      char c = disk[j][i];
+      if (c != '.') fillr(x + i * px, y + j * px, x + (i + 1) * px, y + (j + 1) * px, c == '#' ? 0 : 150);
+    }
+}
+static void centered(const char *t, int y) {
+  int x = (W - (int)strlen(t) * CW) / 2;
+  fillr(0, y, W, y + 16 * S, 255);
+  text(t, x, y);
+  refresh(0, y, W, y + 16 * S, 0);
+}
+static int readPct(const char *path) {
+  FILE *f = fopen(path, "r");
+  int p = -1;
+  if (f) { if (fscanf(f, "%d", &p) != 1) p = -1; fclose(f); }
+  return p;
+}
+static void updateScreen(const char *version, const char *file) {
+  char s[48];
+  int px = 14, fy = H / 2 - 16 * px - 40, by = H / 2 + 60, bx0 = W / 2 - 300, bx1 = W / 2 + 300, pct = 0, shown = -1, i;
+  fillr(0, 0, W, H, 255);
+  refresh(0, 0, W, H, 1);
+  floppy(W / 2 - 8 * px, fy, px);
+  refresh(0, fy, W, fy + 16 * px, 0);
+  snprintf(s, sizeof(s), "INSTALLING %s", version);
+  centered(s, by - 90);
+  fillr(bx0, by, bx1, by + 6, 0); fillr(bx0, by + 42, bx1, by + 48, 0);   // the bar's frame
+  fillr(bx0, by, bx0 + 6, by + 48, 0); fillr(bx1 - 6, by, bx1, by + 48, 0);
+  refresh(bx0, by, bx1, by + 48, 0);
+  centered("YOUR DATA STAYS PUT.", by + 90);
+  for (i = 0; i < 1500 && pct < 100; i++) {   // at most 10 minutes
+    if (file) { int p = readPct(file); if (p > pct) pct = p > 100 ? 100 : p; }
+    else pct += 7;
+    if (pct > 100) pct = 100;
+    if (pct != shown) {
+      int x = bx0 + 12 + (bx1 - bx0 - 24) * pct / 100;
+      fillr(bx0 + 12, by + 12, x, by + 36, 0);
+      refresh(bx0, by, bx1, by + 48, 0);
+      shown = pct;
+    }
+    usleep(file ? 400000 : 90000);
+  }
+  centered("DONE. STARTING AGAIN.", by + 90);
+  usleep(900000);
+}
+
 int main(int argc, char **argv) {
   char s[64];
   const char *version = "0.13";
@@ -233,6 +305,12 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[i], "-t")) test = 1;
     else if (!strcmp(argv[i], "-d")) dark = 1;
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) version = argv[++i];
+    else if (!strcmp(argv[i], "-u") && i + 1 < argc) {
+      const char *v = argv[++i], *file = i + 1 < argc ? argv[i + 1] : NULL;
+      if (open_screen() < 0) return 1;
+      updateScreen(v, file);
+      return 0;
+    }
   }
   if (open_screen() < 0) return 1;
   fillr(0, 0, W, H, 255);

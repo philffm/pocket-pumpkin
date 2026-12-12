@@ -43,6 +43,11 @@ lipc-set-prop com.lab126.deviced enable_touch 1 2>/dev/null
 KO=$(pgrep -f reader.lua | head -1)
 # started again by a software update (see do_update): KOReader was closed by the run before, so remember it
 [ -z "$KO" ] && [ -n "$PUMPKIN_KODIR" ] && { KO=update; KODIR=$PUMPKIN_KODIR; }
+# installed by an older run.sh, which unpacked without a picture: Diskette shows it was done
+if [ -n "${PUMPKIN_KODIR+x}" ] && [ -z "$PUMPKIN_UPDATED" ] && [ -x ./bin/bootui ]; then
+  ./bin/bootui $([ -e vfs/app_card/PALM/dark ] && echo -d) -u "$(cat ./VERSION 2>/dev/null)"
+fi
+unset PUMPKIN_UPDATED
 if [ -n "$KO" ]; then
   KODIR=$(readlink /proc/$KO/cwd)
   SSHD=$(pgrep dropbear | head -1)
@@ -135,10 +140,20 @@ do_update() {
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
   {
     echo "cd '$(dirname "$P")'"
-    echo "if tar xzf '$UPD'; then echo \"\$(date '+%F %T') update: installed \$(cat '$P/VERSION')\" >> '$P/shelf.log'"
+    # Diskette installs, with the bootui of the new package (the old one may not know -u); the bar follows
+    # the files unpacked, counted against the list
+    echo "D=; [ -e '$P/vfs/app_card/PALM/dark' ] && D=-d"
+    echo "rm -f /tmp/pumpkin-update.pct; echo 0 > /tmp/pumpkin-update.pct"
+    echo "if tar xzf '$UPD' -O pumpkin/bin/bootui > /tmp/bootui-update 2>/dev/null && [ -s /tmp/bootui-update ]; then"
+    echo "  chmod +x /tmp/bootui-update; /tmp/bootui-update \$D -u \"\$(tar xzf '$UPD' -O pumpkin/VERSION 2>/dev/null)\" /tmp/pumpkin-update.pct & UI=\$!"
+    echo "fi"
+    echo "total=\$(tar tzf '$UPD' | wc -l)"
+    echo "if tar xzvf '$UPD' | awk -v t=\"\$total\" '{ if (++n % 20 == 0 && t > 0) { print int(n * 99 / t) > \"/tmp/pumpkin-update.pct\"; close(\"/tmp/pumpkin-update.pct\") } }'; then"
+    echo "  echo \"\$(date '+%F %T') update: installed \$(cat '$P/VERSION')\" >> '$P/shelf.log'"
     echo "else echo \"\$(date '+%F %T') update: unpacking failed\" >> '$P/shelf.log'; fi"
-    echo "rm -f '$UPD' '$UPD.ok'"
-    echo "exec sh '$P/run.sh'"
+    echo "echo 100 > /tmp/pumpkin-update.pct; [ -n \"\$UI\" ] && wait \$UI"
+    echo "rm -f '$UPD' '$UPD.ok' /tmp/bootui-update /tmp/pumpkin-update.pct"
+    echo "PUMPKIN_UPDATED=1 exec sh '$P/run.sh'"
   } > /tmp/pumpkin-update.sh
   trap - EXIT INT TERM
   export PUMPKIN_KODIR="$KODIR"

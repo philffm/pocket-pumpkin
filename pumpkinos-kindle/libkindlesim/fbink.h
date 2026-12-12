@@ -17,6 +17,8 @@ static void fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 static unsigned char *fbink_get_fb_pointer(int fd, size_t *len) { *len = sizeof(sim_fb); return sim_fb; }
 static int fbink_refresh(int fd, uint32_t t, uint32_t l, uint32_t w, uint32_t h, const FBInkConfig *c) {
   char name[64]; FILE *fp;
+  { FILE *lg = fopen("/tmp/sim/refresh.log", "a");   // what a real panel would do: area, mode, flash
+    if (lg) { fprintf(lg, "%d %u %u %u %u %d %d\n", sim_frame, l, t, w, h, c->wfm_mode, c->is_flashing); fclose(lg); } }
   snprintf(name, sizeof(name), "/tmp/sim/frame_%04d.pgm", sim_frame++);
   if ((fp = fopen(name, "wb"))) { fprintf(fp, "P5\n1072 1448\n255\n"); fwrite(sim_fb, 1, sizeof(sim_fb), fp); fclose(fp); }
   return 0;

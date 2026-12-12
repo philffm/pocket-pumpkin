@@ -17,7 +17,7 @@ Apps from Shelf update in Shelf, as before.
 | Check | `shelf.sh` | reads `dist/latest.txt` from GitHub (daily, weekly or on request) into `PALM/Update/latest`, compares its version with `pumpkin/VERSION`, writes `PALM/Update/state` |
 | Install | `shelf.sh` | downloads the package to `/mnt/us/pumpkin-update.tgz`, checks its SHA-256 against `latest.txt`, writes `pumpkin-update.tgz.ok` |
 | Restart | System or Home | writes `PALM/Kindle/launch` = `update` and closes Palm OS |
-| Unpack | `run.sh` | checks the SHA-256 again, writes a short script to `/tmp` (it replaces `run.sh` itself), unpacks the package into `/mnt/us`, deletes it and starts the new `run.sh`; the Kindle UI stays paused |
+| Unpack | `run.sh` | checks the SHA-256 again, writes a short script to `/tmp` (it replaces `run.sh` itself), unpacks the package into `/mnt/us`, deletes it and starts the new `run.sh`; the Kindle UI stays paused. Meanwhile `bootui -u` from the new package shows Diskette installing, its bar following the files unpacked |
 
 Nothing downloads before you tap Install. A failed download or a wrong checksum changes nothing, and the old version keeps running. `shelf.log` has each step (`update: ...`).
 

@@ -44,6 +44,8 @@ typedef struct {
   int64_t fps_t;
   int light;            // front light level last seen in vfs/app_card/PALM/light (set from Home), -1 none
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
+  uint8_t *shadow;      // the screen as last sent to the panel (8 bpp): what really changed is refreshed, no more
+  long acc;             // area refreshed since the last flash: the next periodic flash is due by area, not by count
   FBInkConfig cfg;
 } kfb_t;
 
@@ -261,24 +263,85 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
   }
 }
 
+#define MAXBANDS 6
+typedef struct { int x0, y0, x1, y1; } band_t;
+
+// What changed since the last refresh, as horizontal bands of changed rows (a gap of BANDGAP unchanged rows
+// starts a new band). Typing changes a key at the bottom and a line at the top: two small bands, not one box over
+// the whole screen. Copies the changed pixels into the shadow. Returns the number of bands (0: nothing changed).
+#define BANDGAP 24
+static int changed_bands(kfb_t *f, band_t *b) {
+  int y, n = 0, gap = 0, x0 = f->dx0, x1 = f->dx1;
+  if (x0 < 0) x0 = 0;
+  if (x1 > f->sw) x1 = f->sw;
+  for (y = f->dy0 < 0 ? 0 : f->dy0; y < f->dy1 && y < f->sh; y++) {
+    uint8_t *r = f->fbp + (size_t)y * f->stride, *s = f->shadow + (size_t)y * f->sw;
+    int a = x0, z = x1;
+    while (a < z && r[a] == s[a]) a++;
+    if (a == z) { gap++; continue; }
+    while (z > a && r[z - 1] == s[z - 1]) z--;
+    xmemcpy(s + a, r + a, z - a);
+    if (n == 0 || gap >= BANDGAP) {
+      if (n == MAXBANDS) n--;   // too many: the last one grows
+      else { b[n].x0 = a; b[n].x1 = z; b[n].y0 = y; }
+      n++;
+    }
+    if (a < b[n - 1].x0) b[n - 1].x0 = a;
+    if (z > b[n - 1].x1) b[n - 1].x1 = z;
+    b[n - 1].y1 = y + 1;
+    gap = 0;
+  }
+  return n;
+}
+
 static void flush(kfb_t *f) {
+  band_t b[MAXBANDS];
+  int n = 1, i;
+  long area = 0, screen = (long)f->sw * f->sh;
   if (!f->dirty) return;
-  // dark mode ghosts more on e-ink: flash more often
-  // A2 for animation. DU (fast, black and white) only for small updates while the pen is down, such as
-  // Graffiti ink and pressed keys: a whole new screen drawn in DU leaves gray ghosts of the old one.
-  f->cfg.wfm_mode = f->fast ? WFM_A2 :
-    (f->down && (long)(f->dx1 - f->dx0) * (f->dy1 - f->dy0) < (long)f->sw * f->sh / 12) ? WFM_DU : WFM_AUTO;
-  if (f->cfg.wfm_mode == WFM_DU) {
-    if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
-    else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
-  }   // A2 for animation, DU while the pen is down (Graffiti ink, taps)
-  f->cfg.is_flashing = !f->fast && (f->first || (++f->nrefresh % (f->dark ? 10 : 30)) == 0);
-  if (f->fast) f->nframes++;
-  if (f->first) {
-    // first frame: full-screen flash so nothing from the previous app is left
-    fbink_refresh(f->fbfd, 0, 0, 0, 0, &f->cfg);
+  if (f->bpp == 8 && !f->shadow) {   // the first time: from now on only real changes go to the panel
+    f->shadow = xcalloc(1, (size_t)f->sw * f->sh);
+    if (f->shadow) { int y; for (y = 0; y < f->sh; y++) xmemcpy(f->shadow + (size_t)y * f->sw, f->fbp + (size_t)y * f->stride, f->sw); }
+    b[0].x0 = f->dx0; b[0].y0 = f->dy0; b[0].x1 = f->dx1; b[0].y1 = f->dy1;
+  } else if (f->shadow) {
+    n = changed_bands(f, b);
+    if (n == 0) { f->dirty = 0; return; }   // redrawn the same: the panel needn't move
   } else {
-    fbink_refresh(f->fbfd, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
+    b[0].x0 = f->dx0; b[0].y0 = f->dy0; b[0].x1 = f->dx1; b[0].y1 = f->dy1;
+  }
+  f->dx0 = b[0].x0; f->dy0 = b[0].y0; f->dx1 = b[0].x1; f->dy1 = b[0].y1;
+  for (i = 0; i < n; i++) {
+    area += (long)(b[i].x1 - b[i].x0) * (b[i].y1 - b[i].y0);
+    if (b[i].x0 < f->dx0) f->dx0 = b[i].x0;
+    if (b[i].x1 > f->dx1) f->dx1 = b[i].x1;
+    if (b[i].y1 > f->dy1) f->dy1 = b[i].y1;
+  }
+  // dark mode ghosts more on e-ink: flash more often. Fast mode (animation): black and white A2, never flash.
+  // DU (fast, black and white) only for small updates while the pen is down, such as Graffiti ink and pressed
+  // keys: a whole new screen drawn in DU leaves gray ghosts of the old one. Against ghosting: a big change (a new
+  // screen, a page of a list, another app: over 40 % of the panel really changed) is drawn with a flash, the way
+  // the Kindle turns pages; everything else in GC16 (any gray to any gray, the mode that leaves least behind).
+  // A periodic flash comes after about five screens' worth of small changes (two in dark mode), so typing a
+  // sentence or a sync counting up doesn't flash the panel.
+  {
+    int big = !f->fast && !f->down && area > screen * 4 / 10;
+    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && area < screen / 12) ? WFM_DU : WFM_GC16;
+    if (f->cfg.wfm_mode == WFM_DU) {
+      if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
+      else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
+    }
+    if (!f->fast && f->cfg.wfm_mode != WFM_DU) f->acc += area;
+    f->cfg.is_flashing = !f->fast && (f->first || big || f->acc > screen * (f->dark ? 2 : 5));
+    if (f->cfg.is_flashing) f->acc = 0;
+    if (f->fast) f->nframes++;
+    if (f->first) {
+      // first frame: full-screen flash so nothing from the previous app is left
+      fbink_refresh(f->fbfd, 0, 0, 0, 0, &f->cfg);
+    } else if (f->cfg.is_flashing) {   // one flash over everything that changed
+      fbink_refresh(f->fbfd, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
+    } else {
+      for (i = 0; i < n; i++) fbink_refresh(f->fbfd, b[i].y0, b[i].x0, b[i].x1 - b[i].x0, b[i].y1 - b[i].y0, &f->cfg);
+    }
   }
   f->dirty = 0;
   f->first = 0;
@@ -567,6 +630,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
       for (y = 0; y < f->sh; y++) {
         uint8_t *row = f->fbp + (size_t)y * f->stride;
         for (x = 0; x < f->sw; x++) row[x] = 255 - row[x];
+        if (f->shadow) xmemcpy(f->shadow + (size_t)y * f->sw, row, f->sw);   // the flash below sends it all
       }
       f->dark = dark;
       f->flash_at = now_ms() + 600;
