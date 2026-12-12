@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.27.2: Notes download
+- Notes get 5 minutes instead of 1 to download (all notes come in one answer) and are fetched gzip-compressed when the Kindle's curl can unpack it. When a download fails, curl's own reason is now in `ncsync.log`.
+
 ## 0.27.1: Expense note fix
 - Expense no longer crashes when you tap Note: its note dialog had the same id as a Palm OS system resource. Get the new version in Shelf.
 - Dialogs with a text field keep the keyboard open until they close, so tapping OK doesn't make the dialog jump away under your finger, and the screen behind a dialog no longer shows black leftovers when the keyboard opens.

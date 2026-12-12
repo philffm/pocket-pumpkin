@@ -58,10 +58,16 @@ tags() {   # one <d:response> per line on stdin -> "name ctag" per collection (c
 }
 etag() { grep -i '^etag:' "$1" 2>/dev/null | head -1 | sed 's/^[^:]*: *//' | tr -d '\r'; }
 
+# gzip when this curl can unpack it: a notes or Deck answer shrinks to a fraction on the Kindle's slow Wi-Fi
+ZIP=""; curl -V 2>/dev/null | grep -qi 'libz' && ZIP=--compressed
+
 api() {  # api METHOD /path [curl args...]: Nextcloud app APIs (Notes, Deck), JSON; prints the HTTP code
+  # API_TIMEOUT: seconds for the whole answer (default 60). curl's own error goes to the log (HTTP 000 = no answer).
   m=$1; u=$2; shift 2
-  curl -sS -m 60 -k -u "$NC_USER:$NC_PASS" -X "$m" "$NC_URL$u" -H 'OCS-APIRequest: true' \
-    -H 'Accept: application/json' -H 'Content-Type: application/json' -w '%{http_code}' "$@"
+  curl -sS -m "${API_TIMEOUT:-60}" -k $ZIP -u "$NC_USER:$NC_PASS" -X "$m" "$NC_URL$u" -H 'OCS-APIRequest: true' \
+    -H 'Accept: application/json' -H 'Content-Type: application/json' -w '%{http_code}' "$@" 2>"$DIR/curl.err"
+  [ -s "$DIR/curl.err" ] && log "$m $u: $(head -c 200 "$DIR/curl.err" | tr '\n' ' ')"
+  rm -f "$DIR/curl.err"
 }
 
 board_ids() {  # ids of the boards in GET /boards that are neither archived nor deleted (top-level keys only)
@@ -269,12 +275,15 @@ do_sync() {
   if [ "${NC_NOTES:-1}" != 0 ]; then
     progress "downloading notes"
     old=""; { [ -f "$DIR/in/o_notes.json" ] || [ -f "$DIR/in/notes.json" ]; } && old=$(cat "$ST/notes" 2>/dev/null)
+    # all notes with their text in one answer: give it time (many or long notes take minutes on the Kindle)
+    API_TIMEOUT=300
     code=$(api GET "/index.php/apps/notes/api/v1/notes" -o "$DIR/in/notes.json.tmp" -D "$DIR/hdr.tmp" ${old:+-H "If-None-Match: $old"})
+    API_TIMEOUT=60
     case $code in
       200) mv "$DIR/in/notes.json.tmp" "$DIR/in/notes.json"; got=$((got+1)); remember notes "$(etag "$DIR/hdr.tmp")";;
       304) rm -f "$DIR/in/notes.json.tmp"; same=$((same+1));;
       404|405) rm -f "$DIR/in/notes.json.tmp";;
-      *) log "download of notes failed: HTTP $code"; rm -f "$DIR/in/notes.json.tmp"; fail=$((fail+1));;
+      *) log "download of notes failed: HTTP $code ($(wc -c < "$DIR/in/notes.json.tmp" 2>/dev/null || echo 0) bytes arrived)"; rm -f "$DIR/in/notes.json.tmp"; fail=$((fail+1));;
     esac
   fi
 
