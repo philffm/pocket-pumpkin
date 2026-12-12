@@ -67,8 +67,8 @@ tool() {  # tool NAME: a helper from the store (bin/NAME-armhf.gz, checked again
   status ok
 }
 GST=$(command -v gst-launch || command -v gst-launch-0.10)
-# the firmware's GStreamer has no wavparse or audioconvert: raw 16-bit stereo 44.1 kHz goes straight into mixersink
-SINK="fdsrc fd=0 ! audio/x-raw-int,rate=44100,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
+# the firmware's GStreamer has no wavparse or audioconvert: raw 16-bit stereo goes straight into mixersink, at 48 kHz (what it plays; 44.1 kHz came out too fast and high)
+SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
 
 # ------------------------------------------------------------------ playback
 STATE=stop PID= T0=0 PAUSED=0 IDX=0 COUNT=0 TITLE= ARTIST= SRC= DUR=0 VOL=$(cat "$D/volume" 2>/dev/null || echo 60)
@@ -100,7 +100,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   [ -n "$GST" ] || { status "error: this Kindle has no gst-launch"; STATE=stop; now; return; }
   vf=$(gain)
   ff="$CACHE/ffmpeg -v error -nostdin"
-  dec="-af volume=$vf -ac 2 -ar 44100 -f s16le pipe:1"
+  dec="-af volume=$vf -ac 2 -ar 48000 -f s16le pipe:1"
   DUR=0
   case $kind in
     radio) SRC=radio; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -i pipe:0 $dec";;
@@ -345,7 +345,7 @@ sound() {  # sound NAME [EVENT]
   fi
   [ -x "$CACHE/ffmpeg" ] || return   # fetched with the first song or station
   vf=$(gain)
-  ( "$CACHE/ffmpeg" -v error -nostdin -i "$f" -af "volume=$vf" -ac 2 -ar 44100 -f s16le pipe:1 | $GST -q $SINK ) >/dev/null 2>>/tmp/audio-gst.log &
+  ( "$CACHE/ffmpeg" -v error -nostdin -i "$f" -af "volume=$vf" -ac 2 -ar 48000 -f s16le pipe:1 | $GST -q $SINK ) >/dev/null 2>>/tmp/audio-gst.log &
 }
 
 # ------------------------------------------------------------------ Bluetooth, through the Kindle's own stack (lipc com.lab126.btfd)

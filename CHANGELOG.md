@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.34.2: natural sound
+- Music and sounds play at 48 kHz, the rate the Kindle's Bluetooth audio uses: before, everything came out a little too fast and too high
+
 ## 0.34.1: volume that works
 - Music and System > Sounds set the Kindle's own volume now: it changes at once, without restarting the song, for everything that plays over Bluetooth
 

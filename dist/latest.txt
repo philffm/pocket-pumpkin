@@ -1,5 +1,5 @@
-version 0.34.1
+version 0.34.2
 file pumpkin-kindle-armhf.tar.gz
-size 2697645
-sha256 b3e2c9422e6f9535b692c47174c502349b82eaa7cacaea03ddd5f12aa7ef0014
-- Music and System > Sounds set the Kindle's own volume now: it changes at once, without restarting the song, for everything that plays over Bluetooth
+size 2697761
+sha256 ef7c126f45206d62a8d16308c750d404b82474e78b9d227b7380657b01655597
+- Music and sounds play at 48 kHz, the rate the Kindle's Bluetooth audio uses: before, everything came out a little too fast and too high
