@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1: test update
+- A test release for the new updater: System should say 0.28.1 after the restart
+- Nothing else changed
+
 ## 0.28: updates from the Kindle
 - Software updates without SSH. The new System app shows your version, looks for updates daily (or weekly, or never) and installs one with a tap: Palm OS closes, unpacks the package and starts again. Home shows a card when one is out.
 - System also shows free storage, battery and Wi-Fi, and has Exit to Kindle.

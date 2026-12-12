@@ -1,7 +1,6 @@
-version 0.28
+version 0.28.1
 file pumpkin-kindle-armhf.tar.gz
 size 2562698
-sha256 60e6dcd2b14057ed589529cc3300cc12b47a71be808d314e2b17e36fbb9f0239
-- Software updates without SSH
-- System also shows free storage, battery and Wi-Fi, and has Exit to Kindle
-- With encryption on, Weather, Shelf, Home Control, News and Music now run too (their helper scripts were missing from the RAM copy)
+sha256 5d8753acfe0ef8e4b97d7ed15fdb087a73286f7c5cd3474c9ee53b76ed41aad2
+- A test release for the new updater: System should say 0.28.1 after the restart
+- Nothing else changed
