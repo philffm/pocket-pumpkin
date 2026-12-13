@@ -25,3 +25,5 @@ homectl|Home Control|Cloud|HomeCtl.prc|Khct|Home Assistant room by room: lights,
 news|News|Cloud|News.prc|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux
 departures|Departures|Cloud|Departures.prc|Kdep|Trains and buses to your places and calendar, map, offline
 music|Music|Cloud|Music.prc|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth
+emergency|Emergency|Tools|Emergency.prc|Kemg|Your emergency pass, opened from the lock screen
+travel|Travel|Tools|Travel.prc|Ktrv|A country on one page: numbers, plugs, phrases

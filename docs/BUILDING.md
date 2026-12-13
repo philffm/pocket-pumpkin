@@ -39,6 +39,8 @@ This produces `Release/libfbink.so.1`, which ships in `pumpkin/bin/`. The libkin
 
 Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders.
 
+**Lock** and **Emergency** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into both folders, and `apps/emergency.h` next to them in `src/`.
+
 **Nextcloud**, **Lock**, **Today** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
 
 - From `src/DateBook`: `DateDB.c`, `Date*.h`, `Datebook.h`, `DatebookRsc.h`, `sections.h`, `ToDo.h`
@@ -49,7 +51,7 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/com
 
 Lock and Today share `apps/wxquote.h` (weather and quote; icons in `apps/wx_icons.h` from `gen_wxicons.py`) and `apps/agenda.h` (next events, open To Dos); copy them next to the app folders in `src/`.
 
-Calculator, Note Pad, Expense, Clock, Shelf and Today share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons.
+Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency and Travel share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons.
 
 ## Cross-build
 
@@ -59,7 +61,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System" \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel" \
   EXTRA_MODULES="libkindle linux"
 ```
 

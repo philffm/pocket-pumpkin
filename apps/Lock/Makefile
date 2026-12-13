@@ -1,5 +1,5 @@
 PROGRAM=Lock
-SOURCE=lock.c DateDB.c
+SOURCE=lock.c DateDB.c qrcodegen.c
 RCP=resource.rcp
 APPNAME=Lock
 APPID=Klck

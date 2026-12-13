@@ -11,6 +11,8 @@
 #include "../wxquote.h"
 #include "../agenda.h"
 #include "../depline.h"
+#include "qrcodegen.h"
+#include "../emergency.h"
 
 
 static const char *dayName[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
@@ -69,6 +71,38 @@ static UInt16 wrong;
 static UInt32 waitUntil, lastTouch;
 static char padMsg[48];
 
+// ------------------------------------------------------------------ the emergency pass (../emergency.h)
+// Shown over the lock screen or the PIN pad; nothing on it leads anywhere but back there.
+static Boolean showPass;
+static Boolean emHas;          // there is one
+static char emText[EM_MAX];
+static void emButton(const char *s, Coord x, Coord y, Coord bw, Coord bh) {   // white on black, in the caller's coordinates
+  RectangleType b;
+  FontID old = FntSetFont(boldFont);
+  RctSetRectangle(&b, x, y, bw, bh);
+  WinDrawRectangle(&b, 6);
+  WinDrawInvertedChars(s, StrLen(s), x + (bw - FntCharsWidth(s, StrLen(s))) / 2, y + (bh - FntCharHeight()) / 2);
+  FntSetFont(old);
+}
+static void drawPass(void) {   // the whole screen, with Done at the bottom
+  RectangleType r;
+  Coord w, h;
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  WinGetDisplayExtent(&w, &h);
+  RctSetRectangle(&r, 0, 0, w, h);
+  WinSetBounds(FrmGetWindowHandle(FrmGetActiveForm()), &r);
+  WinScreenLock(winLockCopy);
+  emDraw(emText, w, h);
+  RctSetRectangle(&r, 12, h - 46, 108, 40);
+  WinDrawRectangleFrame(roundFrame, &r);
+  RctInsetRectangle(&r, -1);
+  WinDrawRectangleFrame(roundFrame, &r);
+  FntSetFont(largeBoldFont);
+  WinDrawChars("Done", 4, 66 - FntCharsWidth("Done", 4) / 2, h - 26 - FntCharHeight() / 2);
+  WinScreenUnlock();
+  WinSetCoordinateSystem(prev);
+}
+
 static void drawPad(void) {
   RectangleType r;
   Coord w, h;
@@ -86,6 +120,7 @@ static void drawPad(void) {
   pad.y = 14;
   if (waitUntil > TimGetSeconds()) StrPrintF(padMsg, "Too many tries. Wait %lu s.", waitUntil - TimGetSeconds());
   padDraw(&pad, "Enter PIN", padMsg);
+  if (emHas) emButton("Emergency", w / 2 - 48, h - 30, 96, 22);
 }
 
 static Boolean padInput(Coord x, Coord y) {   // true when the right PIN was entered
@@ -228,6 +263,13 @@ static void drawNight(Coord w, Coord h) {
     FntSetFont(stdFont);
     WinDrawTruncChars(next[0].title, StrLen(next[0].title), (lw - (FntCharsWidth(next[0].title, StrLen(next[0].title)) < lw - 40 ? FntCharsWidth(next[0].title, StrLen(next[0].title)) : lw - 40)) / 2, y, lw - 40);
   }
+  { char on[4], who[100], line[130];   // one line here: the number is what counts
+    if (emGet(emText, 'O', 0, on, sizeof(on)) && emGet(emText, 'P', 0, who, sizeof(who))) {
+      char *tab = StrChr(who, '\t');
+      StrPrintF(line, "In an emergency call %s", tab && tab[1] ? tab + 1 : who);
+      center(line, boldFont, lw, lh - 96);
+    } }
+  if ((awake || touchWake) && emHas) nightButton("SOS", lw / 2 - 262, lh - 66, 96);
   if (awake || touchWake) { nightButton("Unlock", lw / 2 - 150, lh - 66, 200); nightButton("Turn", lw / 2 + 70, lh - 66, 100); }
   else center("Press the power button to wake.", stdFont, lw, lh - 30);
   WinSetDrawWindow(screen);
@@ -251,6 +293,7 @@ static void drawNight(Coord w, Coord h) {
 static UInt16 nightTap(Coord px, Coord py, Coord w, Coord h) {
   Coord lx = night == 1 ? py : h - 1 - py, ly = night == 1 ? w - 1 - px : px;
   if (ly < w - 76 || ly > w - 4) return 0;
+  if (emHas && lx >= h / 2 - 270 && lx < h / 2 - 162) return 3;
   if (lx >= h / 2 - 158 && lx < h / 2 + 58) return 1;
   if (lx >= h / 2 + 62 && lx < h / 2 + 182) return 2;
   return 0;
@@ -321,8 +364,18 @@ static void draw(void) {   // with power saving the picture is made once and sta
 
   // the footer, then the quote above it: the events get what is left between
   footY = h - 2 * FntLineHeight() - (!powerSave && (awake || touchWake) ? 88 : 14);
-  FntSetFont(stdFont);
-  quoteY = drawQuote(w, footY - 10, TimGetSeconds() / 86400);   // a new one every day
+  { char on[4], who[100];   // Emergency > "On the picture": readable asleep, even with an empty battery
+    Coord top = footY - 8;
+    if (emGet(emText, 'O', 0, on, sizeof(on)) && emGet(emText, 'P', 0, who, sizeof(who))) {
+      char line[130], *tab = StrChr(who, '\t');
+      if (tab) *tab = ' ';
+      StrPrintF(line, "In an emergency call %s", who);
+      top -= 2 * FntLineHeight() + 14;
+      emBox(14, top, w - 28, 2 * FntLineHeight() + 8, false);
+      emWrap(line, 22, top + 4, w - 44, boldFont, 2, false);
+    }
+    FntSetFont(stdFont);
+    quoteY = drawQuote(w, top - 2, TimGetSeconds() / 86400); }   // a new one every day
   for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, footY - 8);
   // next events
   for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, y);   // dotted rule, as in the launcher footer
@@ -389,12 +442,13 @@ static void draw(void) {   // with power saving the picture is made once and sta
     center("Locked. Press the power button.", stdFont, w, h - FntLineHeight() - 8);
   } else if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
     RectangleType b;
-    RctSetRectangle(&b, (w - 260) / 2, h - 78, 260, 56);
+    RctSetRectangle(&b, (w - 170) / 2, h - 78, 170, 56);
     WinDrawRectangleFrame(roundFrame, &b);
     RctInsetRectangle(&b, -1);
     WinDrawRectangleFrame(roundFrame, &b);
     FntSetFont(largeBoldFont);
     WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, h - 78 + (56 - FntCharHeight()) / 2);
+    if (emHas) emButton("SOS", 8, h - 74, 72, 48);
     FntSetFont(boldFont);   // Turn: lay it on its side
     RctSetRectangle(&b, w - 62, h - 74, 56, 48);
     WinDrawRectangleFrame(roundFrame, &b);
@@ -408,8 +462,8 @@ static void draw(void) {   // with power saving the picture is made once and sta
 // ------------------------------------------------------------------ app
 static Boolean handler(EventType *e) {
   switch (e->eType) {
-    case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); if (entering) drawPad(); else draw(); return true;
-    case frmUpdateEvent: case winDisplayChangedEvent: if (entering) drawPad(); else draw(); return true;
+    case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); if (showPass) drawPass(); else if (entering) drawPad(); else draw(); return true;
+    case frmUpdateEvent: case winDisplayChangedEvent: if (showPass) drawPass(); else if (entering) drawPad(); else draw(); return true;
     default: return false;
   }
 }
@@ -422,6 +476,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   // custom launch: Home at the start of Palm OS, when a PIN is set: ask for it at once
   entering = cmd == sysAppLaunchCmdCustomBase && pinIsSet();
   awake = false; swipeY = -1; openApp = -1;
+  showPass = false;
+  emHas = emRead(emText);
   powerSave = fileExists("/PALM/powersave");
   touchWake = !powerSave && fileExists("/PALM/touchwake");
   lockedAt = TimGetSeconds();
@@ -432,7 +488,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   area = PINGetInputAreaState();
   FrmGotoForm(LockForm);
   for (;;) {
-    EvtGetEvent(&e, entering ? 5 * SysTicksPerSecond() : powerSave ? evtWaitForever : 60 * SysTicksPerSecond());
+    EvtGetEvent(&e, entering || showPass ? 5 * SysTicksPerSecond() : powerSave ? evtWaitForever : 60 * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
       if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again): wait for the swipe
@@ -446,12 +502,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         awake = true; entering = false; swipeY = -1; lastTouch = TimGetSeconds();
         draw();
       } else if (e.data.keyDown.chr == vchrHard7) {   // back to sleep
+        showPass = false; emHas = emRead(emText);
         awake = false; entering = false; pad.entered[0] = 0; swipeY = -1; openApp = -1;
         touchWake = !powerSave && fileExists("/PALM/touchwake");
         lockedAt = TimGetSeconds();
         setAsleep(true);
         draw();
-      } else if (e.data.keyDown.chr >= vchrHard1 && e.data.keyDown.chr <= vchrHard4 && !powerSave && (awake || touchWake) && !entering) {
+      } else if (e.data.keyDown.chr >= vchrHard1 && e.data.keyDown.chr <= vchrHard4 && !powerSave && (awake || touchWake) && !entering && !showPass) {
         // pen down on a dock button: a swipe up from it opens that app. The pen moves outside the app, so
         // follow it with EvtGetPen until the button is let go (key up; libpumpkin dia.c releases it on pen up).
         Int16 n = e.data.keyDown.chr - vchrHard1;
@@ -481,21 +538,46 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;                                     // every other key is ignored while locked
     }
     if (e.eType == nilEvent) {                      // keep the clock right until the Kindle sleeps
+      if (showPass) {
+        if (TimGetSeconds() - lastTouch <= 120) continue;
+        showPass = false; lastTouch = TimGetSeconds();   // left open: back to where it was opened
+        if (entering) drawPad(); else draw();
+        continue;
+      }
       if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN typed: back to the clock
       if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); } else draw();   // power saving: only after an unused keypad
       continue;
     }
     if (e.eType == penDownEvent) {
-      if (entering) {
+      if (showPass) {                               // only Done does anything
+        Coord w, h;
+        WinGetDisplayExtent(&w, &h);
         lastTouch = TimGetSeconds();
+        if (e.screenY >= h - 24 && e.screenX < 64) {
+          swallowPenUp();
+          showPass = false; swipeY = -1;
+          if (entering) drawPad(); else draw();
+        }
+        continue;
+      }
+      if (entering) {
+        Coord w, h;
+        WinGetDisplayExtent(&w, &h);
+        lastTouch = TimGetSeconds();
+        if (emHas && e.screenY >= h - 32 && e.screenX >= w / 2 - 50 && e.screenX <= w / 2 + 50) {   // Emergency, below the keypad
+          swallowPenUp();
+          showPass = true; drawPass();
+          continue;
+        }
         if (padInput(e.screenX, e.screenY)) { swallowPenUp(); if (openApp < 0) break; launchOpenApp(); entering = false; continue; }   // right PIN: unlocked
         continue;
       }
       if (!powerSave && (awake || touchWake)) {     // a tap on Unlock, or a swipe starting in the lower third
         Coord w, h;
         WinGetDisplayExtent(&w, &h);
-        if (night || (!powerSave && e.screenY >= h - 40 && e.screenX > w / 2 + 70)) {   // sideways buttons, or Turn
-          UInt16 hit = 2;
+        Boolean sos = emHas && !powerSave && e.screenY >= h - 40 && e.screenX < w / 2 - 45;   // Emergency, left of Unlock
+        if (night || (!powerSave && e.screenY >= h - 40 && (e.screenX > w / 2 + 70 || sos))) {   // sideways buttons, Turn, or Emergency
+          UInt16 hit = sos ? 3 : 2;
           swipeY = -1;
           if (night) {
             Coord dwid, dhei;
@@ -507,6 +589,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
           if (!hit) continue;
           if (!awake) { requestWake(); awake = true; }
           swallowPenUp();
+          if (hit == 3) { showPass = true; lastTouch = TimGetSeconds(); drawPass(); continue; }
           if (hit == 2) { turnNight(); draw(); continue; }
           openApp = -1;
           if (!pinIsSet()) break;
@@ -515,7 +598,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
           continue;
         }
         swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
-        if (e.screenY >= h - 42 && e.screenX >= w / 2 - 70 && e.screenX <= w / 2 + 70) {   // the Unlock button (standard coordinates)
+        if (e.screenY >= h - 42 && e.screenX >= w / 2 - 45 && e.screenX <= w / 2 + 45) {   // the Unlock button (standard coordinates)
           openApp = -1;
           swipeY = -1;
           if (!awake) { requestWake(); awake = true; }
@@ -527,7 +610,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       continue;
     }
-    if ((e.eType == penMoveEvent || e.eType == penUpEvent) && swipeY >= 0 && (awake || touchWake) && !entering) {
+    if ((e.eType == penMoveEvent || e.eType == penUpEvent) && swipeY >= 0 && (awake || touchWake) && !entering && !showPass) {
       Coord w, h;
       WinGetDisplayExtent(&w, &h);
       if (swipeY - e.screenY >= h / 5) {             // swiped far enough up from the handle

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Emergency pass** (Shelf): opened from the lock screen or the PIN pad, with QR codes to call; you tick what shows
+- **Travel** (Shelf): emergency number, plug, voltage, money, phrases and your own notes for 37 countries, offline
 - Music: favorites (heart), and "Up next" (tap the title of what plays)
 - Keyboard: a number row on top; hold a letter for its variants (u: ü ù ú û), hold space to change the layout
 - System > Settings collects what was in Home's menu; **Bluetooth sound** there chooses between the own stack and the Kindle's
