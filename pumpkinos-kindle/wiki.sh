@@ -12,7 +12,7 @@ status() { echo "$*" > "$D/status"; }
 api() {  # api OUTFILE SITE LANG name=value...
   o=$1; u=https://$3.$2.org/w/api.php; shift 3
   gn=$#; while [ $gn -gt 0 ]; do set -- "$@" --data-urlencode "$1"; shift; gn=$((gn - 1)); done
-  curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1" --data format=json --data action=query "$@" -o "$o" "$u" 2>>./wiki.log
+  curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1 (+https://github.com/philffm/kindle-palmos)" --data format=json --data action=query "$@" -o "$o" "$u" 2>>./wiki.log
 }
 utf8() { printf '%s' "$1" | lua ./wiki.lua utf8; }   # what Palm types is Windows-1252
 drop() {  # drop N: forget one article

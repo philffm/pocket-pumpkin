@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.1: Phone hangs up
+- **Phone**: hanging up works. The sound is read from the start, so the phone no longer stands still when a call is answered
+- Departures and Wiki name the project's address in their requests, as the services ask
+
 ## 0.38: Departures, emergency pass, travel card and Wiki
 - **Emergency pass** (Shelf): opened from the lock screen or the PIN pad, with QR codes to call; you tick what shows
 - **Travel** (Shelf): emergency number, plug, voltage, money, phrases and your own notes for 37 countries, offline

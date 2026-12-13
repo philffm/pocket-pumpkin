@@ -1,10 +1,6 @@
-version 0.38
+version 0.38.1
 file pumpkin-kindle-armhf.tar.gz
-size 2813391
-sha256 3915f3dab1ad830fadfbf9772b5d81e6fe2a980649f19f381dac91006bea187e
-- Emergency pass (Shelf): opened from the lock screen or the PIN pad, with QR codes to call; you tick what shows
-- Travel (Shelf): emergency number, plug, voltage, money, phrases and your own notes for 37 countries, offline
-- Wiki (Shelf): Wikipedia and the Wikivoyage travel guide, kept for reading offline
-- Departures (Shelf): trains and buses from where you are, places with labels, calendar, map, offline
-- System > Settings collects what was in Home's menu, with the choice of the Bluetooth the sound goes over
-- Music: favorites, "Up next", and sound over our own Bluetooth stack when built (tools/btmic)
+size 2813619
+sha256 3a1e49e1ffdd24ceec9652da78f96466a537f74ce5bd4c37a32a6df427cbd8dc
+- Phone: hanging up works
+- Departures and Wiki name the project's address in their requests, as the services ask

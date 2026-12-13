@@ -32,7 +32,7 @@ status() { echo "$*" > "$D/status"; }
 get() {  # get OUTFILE PATH [name=value ...]: the values are URL-encoded
   o=$1; u=$API$2; shift 2
   gn=$#; while [ $gn -gt 0 ]; do set -- "$@" --data-urlencode "$1"; shift; gn=$((gn - 1)); done   # not n: callers count with it
-  curl -fsS -G -m 60 --compressed -A "palmos-departures/0.1" "$@" -o "$o" "$u" 2>>./departures.log
+  curl -fsS -G -m 60 --compressed -A "palmos-departures/0.1 (+https://github.com/philffm/kindle-palmos)" "$@" -o "$o" "$u" 2>>./departures.log
 }
 parse() { m=$1; shift; lua ./departures.lua $m 0 "$@" 2>>./departures.log; }   # JSON on stdin
 TAB=$(printf '\t')

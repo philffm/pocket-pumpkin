@@ -77,6 +77,9 @@ ring() {  # the ring tone over Bluetooth, every 3 seconds while it rings
 }
 hear() {  # what the other side says: baresip's FIFO -> Bluetooth
   [ -n "$BT" ] && return   # the headset gets the call directly
+  # started before baresip is told to dial or answer: it stands still until somebody reads the FIFO, and
+  # would neither report the call as established nor obey "hang up"
+  touch /tmp/phone-incall
   [ -n "$EARPID" ] && kill -0 "$EARPID" 2>/dev/null && return
   setsid sh -c "while [ -f /tmp/phone-incall ]; do $CACHE/ffmpeg -v error -nostdin -f wav -i /tmp/phone-out.wav -ac 2 -ar 48000 -f s16le pipe:1 | $GST -q $SINK; done" >/dev/null 2>>/tmp/phone-gst.log &
   EARPID=$!
@@ -127,6 +130,13 @@ EOF
 say() { [ -n "$BPID" ] && printf '%s\n' "$1" >&3; }
 stop_baresip() { headset_off; say "/quit"; sleep 1; [ -n "$BPID" ] && kill "$BPID" 2>/dev/null; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
 
+ended() {  # the call is over: list it, stop sound and ringing, back to idle (safe to call twice)
+  rm -f /tmp/phone-ringing
+  [ "$STATE" = idle ] && return
+  if [ "$STATE" = incoming ]; then recent missed; elif [ -n "$DIR" ]; then recent "$DIR"; fi
+  quiet; headset_off; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=
+}
+
 watch() {  # read what baresip said since last time, and follow the call
   [ -f /tmp/phone-out.log ] || return
   n=$(wc -l < /tmp/phone-out.log); [ "$n" -gt "${SEEN:-0}" ] || return
@@ -141,10 +151,8 @@ watch() {  # read what baresip said since last time, and follow the call
       *"call: connecting to"*) STATE=calling; DIR=out; SINCE=0;;
       *"180 Ringing"*|*"183 Session"*) [ "$STATE" = calling ] && STATE=ringing;;
       *"Call established"*) STATE=talking; SINCE=$(date +%s); rm -f /tmp/phone-ringing; touch /tmp/phone-incall; hear; log "talking $PEER";;
-      *"session closed"*|*"Call terminated"*)
-        rm -f /tmp/phone-ringing
-        if [ "$STATE" = incoming ]; then recent missed; elif [ -n "$DIR" ]; then recent "$DIR"; fi
-        quiet; headset_off; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=; log "closed: $l";;
+      *"session closed"*|*"Call terminated"*|*"terminated (duration"*|*"ua_connect failed"*)
+        ended; log "closed: $l";;
     esac
   done < /tmp/phone-new
   callfile
@@ -166,9 +174,9 @@ while :; do
                  [ -n "$c" ] && [ "$c" != - ] && printf 'SIP_SERVER=%s\n' "$c"; [ -n "$d" ] && printf "SIP_NAME='%s'\n" "$(printf %s "$d" | utf8 | sed "s/'//g")"; } > "$CONF"
                chmod 600 "$CONF"; umask 022
                stop_baresip; start_baresip;;
-        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; callfile; headset_on; say "/dial $n"; callfile; };;
-        accept) rm -f /tmp/phone-ringing; headset_on; say "/accept"; callfile;;
-        hangup) say "/hangup"; rm -f /tmp/phone-ringing; headset_off; callfile;;
+        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; callfile; headset_on; hear; say "/dial $n"; callfile; };;
+        accept) rm -f /tmp/phone-ringing; headset_on; hear; say "/accept"; callfile;;
+        hangup) say "/hangup"; ended; log "hung up"; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
         dtmf) printf %s "$a" | tr -cd '0-9*#' | fold -w1 | while read -r k; do say "$k"; sleep 0.2; done;;
         signout) stop_baresip; rm -f "$CONF"; status setup;;
