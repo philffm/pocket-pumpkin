@@ -6,6 +6,12 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 *The Intro app: a floppy disk travels from 1996 to 2026 and finds the same system on an e-reader, with before and after and how to use it. Nine 1-bit pixel pictures, 37 KB.*
 
+## In real life
+
+![Photos: Palm OS on a Kindle in a teal case, running Claude, FreeCell, MineHunt, Phone, Shelf and a software update](docs/photos/collage.jpg)
+
+<p><img src="docs/photos/lock.jpg" alt="The lock screen on a café table" width="640"></p>
+
 ## Watch the video
 
 [![Watch the kindle-palmos video (46 s, with sound)](docs/intro-video.jpg)](docs/kindle-palmos-intro.mp4)
