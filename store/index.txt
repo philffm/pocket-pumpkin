@@ -21,4 +21,5 @@ mastodon|Mastodon|Cloud|38|Mastodon.prc|cf393e7f921c068aadc1233f751527ebe65fb7eb
 phone|Phone|Cloud|22|Phone.prc|7c19c6e21513a390e84acbef7ef4ca467f9091ee9f368199cebc24c6030011c5|Kphn|Experimental: SIP calls, hear over Bluetooth, speak with a USB-C headset|1797083912
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors|1797029839
 news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux|1797032036
-music|Music|Cloud|34|Music.prc|a1a075b4729d6c49c854bd2541b57efb1563e805576e722ebe69bafcc6f67134|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth|1797106255
+departures|Departures|Cloud|22|Departures.prc|bbafa25307bfb58e536c45c05fc7e9f40ffa6491272f37a0eb7a3adf23b22580|Kdep|Trains and buses to work and to bed, offline too|1797127318
+music|Music|Cloud|34|Music.prc|a1a075b4729d6c49c854bd2541b57efb1563e805576e722ebe69bafcc6f67134|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth|1797106257

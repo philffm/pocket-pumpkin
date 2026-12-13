@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Departures: trains and buses to work and to bed, your places by category, where you sleep tonight, saved timetables; the next connection on Home and the lock screen
 - Own Bluetooth stack: the headset's play, pause and skip buttons work, and the stream pauses when nothing plays
 - Nextcloud: the app lists what the last sync could not fetch; the address book folder is no longer asked for as an address book (HTTP 404)
 - Sound: music, radio and the alarm go over our own Bluetooth stack, the Kindle's own as the fallback

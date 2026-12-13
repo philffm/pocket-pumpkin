@@ -23,4 +23,5 @@ mastodon|Mastodon|Cloud|Mastodon.prc|Kmst|Home timeline and mentions, fav, boost
 phone|Phone|Cloud|Phone.prc|Kphn|Experimental: SIP calls, hear over Bluetooth, speak with a USB-C headset
 homectl|Home Control|Cloud|HomeCtl.prc|Khct|Home Assistant room by room: lights, scenes, sensors
 news|News|Cloud|News.prc|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux
+departures|Departures|Cloud|Departures.prc|Kdep|Trains and buses to work and to bed, offline too
 music|Music|Cloud|Music.prc|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth

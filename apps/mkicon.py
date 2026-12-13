@@ -70,6 +70,12 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.rectangle(L(5, 10, 9, 18), outline=0, width=w)
         d.rectangle(L(11, 6, 15, 18), outline=0, width=w)
         d.rectangle(L(17, 12, 20, 18), outline=0, width=w)
+    elif kind == 'departures':   # the front of a tram
+        d.rounded_rectangle(L(5, 3, 20, 17), radius=3 * k, outline=0, width=w)
+        d.rectangle(L(8, 6, 17, 10.5), outline=0, width=w)
+        d.ellipse(L(7.5, 12.5, 10, 15), fill=0); d.ellipse(L(15, 12.5, 17.5, 15), fill=0)
+        d.line(L(8, 17, 6, 21), fill=0, width=w); d.line(L(17, 17, 19, 21), fill=0, width=w)
+        d.line(L(12.5, 1, 12.5, 3), fill=0, width=w)
     elif kind == 'clock':
         d.ellipse(L(4, 2, 21, 19), outline=0, width=w)
         d.line(L(12.5, 10.5, 12.5, 5.5), fill=0, width=w); d.line(L(12.5, 10.5, 16, 12.5), fill=0, width=w)

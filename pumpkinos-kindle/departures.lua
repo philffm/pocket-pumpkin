@@ -1,0 +1,137 @@
+-- departures.lua: a Transitous answer (JSON on stdin) -> lines for the Departures app (Windows-1252).
+-- usage: lua departures.lua find|board|plan <seconds east of UTC>
+--   find:  "id<TAB>name": stops, and addresses or places as "@lat,lon"           (up to 6)
+--   near:  (arg 3, 4: lat lon) a reverse-geocode answer -> the nearest stops, "id<TAB>name (230 m)"
+--   utf8:  Windows-1252 text on stdin (what Palm types) -> UTF-8
+--   board and plan: "leaves<TAB>delay<TAB>line<TAB>to<TAB>arrives<TAB>changes<TAB>flag"
+--     leaves, arrives: Unix seconds, UTC (arrives 0 on a board); delay in minutes;
+--     flag: L live, C cancelled, - timetable
+-- Lua 5.1 (the Kindle's).
+local mode, offset = arg[1], tonumber(arg[2]) or 0
+local s = io.read("*a")
+local pos = 1
+
+local function utf8char(u)
+  if u < 128 then return string.char(u) end
+  if u < 2048 then return string.char(192 + math.floor(u / 64), 128 + u % 64) end
+  return string.char(224 + math.floor(u / 4096), 128 + math.floor(u / 64) % 64, 128 + u % 64)
+end
+local esc = { n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" }
+local function str()   -- at the opening quote
+  local out = {}
+  pos = pos + 1
+  while true do
+    local i = s:find('["\\]', pos)
+    if not i then error("bad JSON") end
+    out[#out + 1] = s:sub(pos, i - 1)
+    if s:sub(i, i) == '"' then pos = i + 1; return table.concat(out) end
+    local c = s:sub(i + 1, i + 1)
+    if c == "u" then out[#out + 1] = utf8char(tonumber(s:sub(i + 2, i + 5), 16) or 63); pos = i + 6
+    else out[#out + 1] = esc[c] or c; pos = i + 2 end
+  end
+end
+-- only what is needed is kept: route shapes and stop lists are most of an answer
+local skip = { legGeometry = true, intermediateStops = true, steps = true, tokens = true, alerts = true, alternatives = true }
+local function value()
+  pos = s:find("[^ \t\r\n]", pos)
+  local c = s:sub(pos, pos)
+  if c == '"' then return str() end
+  if c == "{" or c == "[" then
+    local t, close, n = {}, c == "{" and "}" or "]", 0
+    pos = s:find("[^ \t\r\n]", pos + 1)
+    if s:sub(pos, pos) == close then pos = pos + 1; return t end
+    while true do
+      local k
+      if c == "{" then pos = s:find('"', pos); k = str(); pos = s:find(":", pos, true) + 1
+      else n = n + 1; k = n end
+      local v = value()
+      if not skip[k] then t[k] = v end
+      local i = s:find("[,%]}]", pos)
+      pos = i + 1
+      if s:sub(i, i) ~= "," then return t end
+    end
+  end
+  local a, b = s:find("^[-+%.%w]+", pos)
+  local w = s:sub(a, b); pos = b + 1
+  if w == "true" then return true elseif w == "false" then return false elseif w == "null" then return nil end
+  return tonumber(w)
+end
+
+local win = { [8364] = 128, [8218] = 130, [8222] = 132, [8230] = 133, [352] = 138, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146,
+  [8220] = 147, [8221] = 148, [8226] = 149, [8211] = 150, [8212] = 151, [353] = 154, [339] = 156, [382] = 158, [376] = 159 }
+local function palm(t)   -- UTF-8 -> Windows-1252, no tabs or newlines
+  t = tostring(t or ""):gsub("[\t\r\n]", " ")
+  return (t:gsub("[\192-\255][\128-\191]*", function(ch)
+    local b = { ch:byte(1, -1) }
+    local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
+    for i = 2, #b do u = u * 64 + b[i] % 64 end
+    if u >= 160 and u < 256 then return string.char(u) end
+    return win[u] and string.char(win[u]) or "?"
+  end))
+end
+local function epoch(t)   -- "2026-12-13T01:53:00Z" -> Unix seconds
+  if not t then return nil end
+  local y, m, d, H, M, S = t:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):?(%d*)")
+  if not y then return nil end
+  y, m, d = tonumber(y), tonumber(m), tonumber(d)
+  if m <= 2 then y = y - 1 end
+  local era = math.floor(y / 400)
+  local yoe = y - era * 400
+  local doy = math.floor((153 * (m > 2 and m - 3 or m + 9) + 2) / 5) + d - 1
+  local days = era * 146097 + yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy - 719468
+  return days * 86400 + H * 3600 + M * 60 + (tonumber(S) or 0)
+end
+local function line(leaves, sched, name, to, arrives, changes, live, gone)
+  local delay = sched and math.floor((leaves - sched) / 60 + 0.5) or 0
+  io.write(string.format("%d\t%d\t%s\t%s\t%d\t%d\t%s\n", leaves + offset, delay, palm(name):sub(1, 7), palm(to):sub(1, 40),
+    arrives and arrives + offset or 0, changes, gone and "C" or live and "L" or "-"))
+end
+
+if mode == "utf8" then
+  local high = {}
+  for u, b in pairs(win) do high[b] = u end
+  io.write((s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(high[b] or b) end)))
+  os.exit(0)
+end
+local j = value()
+if mode == "find" then
+  for i = 1, math.min(#j, 6) do
+    local x, area = j[i], nil
+    for _, a in ipairs(x.areas or {}) do if a.default then area = a.name end end
+    local name = x.name
+    if area and not name:find(area, 1, true) then name = name .. ", " .. area end
+    local id = x.type == "STOP" and x.id or string.format("@%.6f,%.6f", x.lat, x.lon)
+    io.write(id, "\t", palm(name):sub(1, 40), "\n")
+  end
+elseif mode == "near" then
+  local lat, lon, list = tonumber(arg[3]), tonumber(arg[4]), {}
+  for _, x in ipairs(j) do
+    local dy, dx = (x.lat - lat) * 111200, (x.lon - lon) * 111200 * math.cos(math.rad(lat))
+    list[#list + 1] = { d = math.sqrt(dx * dx + dy * dy), id = x.id, name = x.name }
+  end
+  table.sort(list, function(a, b) return a.d < b.d end)
+  local seen, n = {}, 0
+  for _, x in ipairs(list) do
+    if not seen[x.name] and n < 6 then
+      seen[x.name] = true; n = n + 1
+      io.write(x.id, "\t", palm(x.name):sub(1, 40), " (", math.floor(x.d / 10 + 0.5) * 10, " m)\n")
+    end
+  end
+elseif mode == "board" then
+  for _, x in ipairs(j.stopTimes or {}) do
+    local p = x.place or {}
+    local t = epoch(p.departure or p.scheduledDeparture)
+    if t then line(t, epoch(p.scheduledDeparture), x.routeShortName, x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled) end
+  end
+else
+  for _, it in ipairs(j.itineraries or {}) do
+    for _, leg in ipairs(it.legs or {}) do
+      if leg.mode ~= "WALK" then
+        local f = leg.from or {}
+        local t = epoch(f.departure or leg.startTime)
+        if t then line(t, epoch(f.scheduledDeparture or leg.scheduledStartTime), leg.routeShortName, leg.headsign, epoch(it.endTime), it.transfers or 0, leg.realTime, leg.cancelled) end
+        break
+      end
+    end
+  end
+end

@@ -10,6 +10,7 @@
 #include "pin.h"
 #include "../wxquote.h"
 #include "../agenda.h"
+#include "../depline.h"
 
 
 static const char *dayName[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
@@ -209,6 +210,8 @@ static void draw(void) {   // with power saving the picture is made once and sta
 
   // today's weather (when a place is set in Home > Menu > Weather...)
   y += drawWeather(w, y, fmt);
+  { char dep[96];   // the next train to work, or home (Departures)
+    if (depLine(dep)) { center(dep, boldFont, w, y); y += 30; } }
 
   // the footer, then the quote above it: the events get what is left between
   footY = h - 2 * FntLineHeight() - (!powerSave && (awake || touchWake) ? 88 : 14);

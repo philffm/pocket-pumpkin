@@ -6,6 +6,7 @@
 #include <VFSMgr.h>
 #include "pin.h"
 #include "../ncpush.h"
+#include "../depline.h"
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -470,7 +471,7 @@ static void placeTrigger(void) {
 }
 
 static void draw(void) {
-  Coord i, r, c, per, pages, footY;
+  Coord i, r, c, per, pages, footY, dep = 0;
   char buf[12];
   G_FitForm();
   setTitle();
@@ -482,9 +483,10 @@ static void draw(void) {
   filter();
   gridY = 20;
   footY = gH - 24;
+  { char t[96]; dep = depLine(t) ? 15 : 0; }   // a line for the next connection above the status
   cellW = gW / 4;
-  cardY = updCard() ? footY - 23 : -1;   // the update card takes a row off the grid
-  rows = ((cardY >= 0 ? cardY : footY) - gridY) / cellH;
+  cardY = updCard() ? footY - dep - 23 : -1;   // the update card takes a row off the grid
+  rows = ((cardY >= 0 ? cardY : footY - dep) - gridY) / cellH;
   if (rows < 1) rows = 1;
   per = rows * 4;
   pages = (nshown + per - 1) / per;
@@ -497,6 +499,12 @@ static void draw(void) {
   // status line under a dotted rule
   { Coord x;
     for (x = 4; x < gW - 4; x += 2) WinDrawPixel(x, footY); }
+  if (dep) {
+    char t[96];
+    FontID old = FntSetFont(stdFont);
+    if (depLine(t)) WinDrawTruncChars(t, StrLen(t), 4, footY - 14, gW - 8);
+    FntSetFont(old);
+  }
   { // sync state written by ncsync.sh: "ok 12:05: ..." or "error ..."
     char line[64], *p;
     UInt16 vol;

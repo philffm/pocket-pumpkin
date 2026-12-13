@@ -132,7 +132,7 @@ export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from 
 
 LAUNCH=
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -212,7 +212,7 @@ while :; do
   # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
   # them again at every start (apps already installed stay; Shelf can remove them)
   for f in T2048.prc FourRow.prc LightsOut.prc MineHunt.prc puzzles.prc vexed-hires.prc Mainhattan.prc Synergy.prc \
-           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
+           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc Departures.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
            "Childrens Pack.pdb" "Variety Pack.pdb"; do rm -f "vfs/app_install/$f"; done
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch
@@ -260,6 +260,9 @@ while :; do
   # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
   ./mastodon.sh &
   MDPID=$!
+  # Departures: next trains to work and to bed (PALM/Departures)
+  ./departures.sh &
+  DPPID=$!
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
   ./claude.sh &
   CLPID=$!
@@ -285,7 +288,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -295,6 +298,7 @@ while :; do
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
+  pkill -f departures.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
   pkill -f audio.sh 2>/dev/null; [ -f /tmp/audio-pipe.sh ] && pkill -f "gst-launch fdsrc" 2>/dev/null
