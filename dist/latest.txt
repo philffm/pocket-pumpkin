@@ -1,6 +1,9 @@
-version 0.38.5
+version 0.38.6
 file pumpkin-kindle-armhf.tar.gz
-size 2814528
-sha256 41d2218eeda130d056a1f9ebb68c7fd4e350513c281e8864717faf97bcb758b4
-- Phone: put tls or tls:server:port in the Proxy field for an encrypted login and encrypted audio (SRTP)
-- Phone: if the server can't be reached or its certificate is refused, the screen says so instead of staying on "registering"
+size 2814891
+sha256 1f8aecc7b70177fec386f891138a39384f6d07471c74724ddeae1100d651ea1d
+- Phone: a call that doesn't get through shows the reason on the main screen for a minute, such as "number not found (404)"
+- Phone: "connecting" says what's wrong after 45 seconds at the latest
+- Phone: for a provider with TLS but no encrypted audio, end the Proxy with ;srtp
+- Phone: less stuttering in longer calls (Wi-Fi stays awake during a call, more incoming audio is held)
+- Phone: "Calling" no longer goes on for ever: it gives up after 40 seconds without ringing, 90 when nobody answers
