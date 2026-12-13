@@ -47,6 +47,11 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
             d.line(L(4, 3 + i * 5.5, 20.5, 3 + i * 5.5), fill=0, width=max(1, w // 2))
         for (cx, cy) in ((0, 0), (1, 0), (1, 1), (2, 1), (0, 2), (2, 2)):
             d.rectangle(L(4 + cx * 5.5, 3 + cy * 5.5, 9.5 + cx * 5.5, 8.5 + cy * 5.5), fill=0)
+    elif kind == 'body':   # a standing person
+        d.ellipse(L(10, 1, 15, 6), outline=0, width=w)
+        d.line(L(6, 10, 12.5, 8.5, 19, 10), fill=0, width=w, joint='curve')
+        d.line(L(12.5, 8.5, 12.5, 14), fill=0, width=int(w * 1.6))
+        d.line(L(8.5, 21, 12.5, 14, 16.5, 21), fill=0, width=w, joint='curve')
     elif kind == 'phone':   # a handset
         d.line(L(6, 4, 9, 4, 11, 8.5, 9, 10, 10.5, 13, 14, 16.5, 16, 15, 20.5, 17, 20.5, 20, 17, 20.5, 11, 18, 6, 12, 4.5, 7, 6, 4), fill=0, width=w, joint='curve')
     elif kind == 'mahjong':   # two tiles, the front one with a dot circle
