@@ -446,10 +446,13 @@ btlist() {  # btlist PROP KIND: devices of a hash property as "KIND|mac|name"; t
   out=$(echo '{}' | lipc-hash-prop -n $BTS "$1" 2>&1 || lipc-hash-prop $BTS "$1" 2>&1)
   [ -f /tmp/audio-bt-$1.logged ] || { log "bt $1: $(printf %s "$out" | tr '\n' ' ' | head -c 600)"; touch /tmp/audio-bt-$1.logged; }
   printf '%s\n' "$out" | tr '{},' '\n\n\n' | awk -v k="$2" '
-    /[0-9A-Fa-f][0-9A-Fa-f](:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])/ {
-      match($0, /[0-9A-Fa-f][0-9A-Fa-f](:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])/); m = substr($0, RSTART, RLENGTH); if (!(m in seen)) { seen[m] = 1; order[++n] = m } }
-    /[Nn]ame/ { s = $0; sub(/.*[Nn]ame[^=:]*[=:] *"?/, "", s); sub(/".*/, "", s); if (n) nm[order[n]] = s }
-    END { for (i = 1; i <= n; i++) print k "|" order[i] "|" (nm[order[i]] != "" ? nm[order[i]] : order[i]) }'
+    # one device is a name and an address, in either order; "Hash Index", or a second name or address, ends it
+    function flush() { if (m != "" && !(m in seen)) { seen[m] = 1; print k "|" m "|" (nm != "" ? nm : m) } m = ""; nm = "" }
+    /Hash Index/ { flush() }
+    /[Nn]ame/ { s = $0; sub(/.*[Nn]ame[^=:]*[=:] *"?/, "", s); sub(/".*/, "", s); if (nm != "") flush(); nm = s }
+    match($0, /[0-9A-Fa-f][0-9A-Fa-f](:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])(:[0-9A-Fa-f][0-9A-Fa-f])/) {
+      a = substr($0, RSTART, RLENGTH); if (m != "") flush(); m = a }
+    END { flush() }'
 }
 btstate() {
   st=$(lipc-get-prop $BTS BTstate 2>/dev/null); dev=$(lipc-get-prop $BTS BTconnectedDevName 2>/dev/null)
