@@ -44,6 +44,83 @@ post() {  # post PATH [curl args]: the HTTP code
   curl -sS -m 20 -o /dev/null -w '%{http_code}' -H "X-Token: $CLAUDE_TOKEN" "$CLAUDE_URL$p" "$@" 2>>./claude.log
 }
 
+beep() {  # 0.3 s quiet, a 0.3 s tone, 8 kHz 16-bit mono (without zero bytes, which awk can't all print)
+  LC_ALL=C awk 'BEGIN { for (i = 0; i < 2400; i++) printf "\001\001"
+    for (i = 0; i < 2400; i++) if (int(i / 9) % 2) printf "\020\020"; else printf "\360\357" }'
+}
+voice() {  # the Mic button (or "mic" typed): 9 s from the Bluetooth headset, turned into text on the computer
+  ./btvoice.sh can || { status "error: no headset microphone on this Kindle"; return; }
+  touch /tmp/claude-voice   # the poller leaves the status alone meanwhile
+  status "busy connecting the headset..."
+  beep > /tmp/claude-beep.raw
+  rm -f /tmp/btvoice.log
+  ./btvoice.sh record /tmp/claude-mic.raw /tmp/claude-beep.raw 9 < /dev/null & R=$!
+  while kill -0 $R 2>/dev/null; do
+    if grep -q "audio up" /tmp/btvoice.log 2>/dev/null; then
+      l=$(cat /tmp/btvoice.level 2>/dev/null)
+      status "busy speak now  $(printf '%.*s' "${l:-0}" '||||||||||')"
+    fi
+    sleep 1
+  done
+  if ! wait $R; then rm -f /tmp/claude-voice; status "error: couldn't hear the headset"; return; fi
+  status "busy turning it into text"
+  c=$(post /voice -m 120 -H "Content-Type: application/octet-stream" --data-binary @/tmp/claude-mic.raw); log "voice: $c"
+  rm -f /tmp/claude-mic.raw /tmp/claude-beep.raw /tmp/claude-voice
+  case $c in 200) status ok;; 422) status "error: I heard no words";; *) status "error: couldn't send your voice ($c)";; esac
+}
+
+tone() {  # tone SAMPLES_PER_HALF_WAVE...: a short beep for each, 8 kHz 16-bit mono (no zero bytes, see beep)
+  LC_ALL=C awk -v list="$*" 'BEGIN { n = split(list, h, " ")
+    for (k = 1; k <= n; k++) { for (i = 0; i < 1200; i++) if (int(i / h[k]) % 2) printf "\020\020"; else printf "\360\357"
+                               for (i = 0; i < 500; i++) printf "\001\001" } }'
+}
+bars() { l=$(cat /tmp/btvoice.level 2>/dev/null); printf '%.*s' "${l:-0}" '||||||||||'; }
+hung() { [ -f /tmp/claude-hangup ] || [ ! -f "$D/active" ]; }   # Hang up, or the app was closed
+talk() {  # the Call button: a conversation by voice until Hang up
+  ./btvoice.sh can || { status "error: no headset microphone on this Kindle"; return; }
+  touch /tmp/claude-voice
+  rm -f /tmp/claude-spk /tmp/claude-utt /tmp/btvoice.log; mkfifo /tmp/claude-spk
+  status "call connecting..."
+  ./btvoice.sh talk /tmp/claude-spk /tmp/claude-utt < /dev/null & R=$!
+  i=0
+  while ! grep -q "audio up" /tmp/btvoice.log 2>/dev/null; do
+    if ! kill -0 $R 2>/dev/null || [ $i -ge 25 ] || hung; then
+      kill $R 2>/dev/null; wait $R 2>/dev/null; rm -f /tmp/claude-voice /tmp/claude-spk; status "error: couldn't reach the headset"; return
+    fi
+    i=$((i + 1)); sleep 1
+  done
+  exec 4<>/tmp/claude-spk
+  sleep 1; tone 9 6 >&4   # connected: two rising beeps
+  quiet=0
+  while kill -0 $R 2>/dev/null && ! hung && [ $quiet -lt 120 ]; do
+    if [ -s /tmp/claude-utt ]; then
+      quiet=0; status "call Claude is thinking..."; tone 7 >&4
+      load
+      c=$(curl -sS -m 200 -o /tmp/claude-reply -w '%{http_code}' -H "X-Token: $CLAUDE_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @/tmp/claude-utt "$CLAUDE_URL/talk" 2>>./claude.log)
+      log "talk: $c"
+      case $c in
+        200) status "call Claude is speaking..."
+             cat /tmp/claude-reply >&4 & C=$!
+             while kill -0 $C 2>/dev/null && ! hung; do sleep 1; done
+             kill $C 2>/dev/null; wait $C 2>/dev/null
+             sleep 4;;   # what is still in the pipe
+        422) tone 14 >&4;;   # no words
+        *) tone 14 14 >&4; log "talk failed: $c"; sleep 2;;
+      esac
+      rm -f /tmp/claude-utt /tmp/claude-reply   # listening again
+    else
+      quiet=$((quiet + 1)); status "call listening  $(bars)"
+    fi
+    sleep 1
+  done
+  kill -0 $R 2>/dev/null && { tone 6 9 >&4; sleep 1; }   # hanging up: two falling beeps
+  kill $R 2>/dev/null; wait $R 2>/dev/null
+  exec 4>&-
+  rm -f /tmp/claude-voice /tmp/claude-spk /tmp/claude-utt /tmp/claude-reply /tmp/claude-hangup
+  status ok
+}
+
 poller() {  # in the background: keeps feed.txt current
   v=0
   while :; do
@@ -54,7 +131,7 @@ poller() {  # in the background: keeps feed.txt current
     case $code in
       200) nv=$(sed -n '1s/^v|//p' "$D/.feed")
            if [ "$nv" != "$v" ] || [ ! -s "$D/feed.txt" ]; then latin < "$D/.feed" > "$D/feed.tmp" && mv "$D/feed.tmp" "$D/feed.txt"; fi
-           v=${nv:-0}; [ "$(cat "$D/status" 2>/dev/null)" = ok ] || status ok;;
+           v=${nv:-0}; [ -f /tmp/claude-voice ] || [ "$(cat "$D/status" 2>/dev/null)" = ok ] || status ok;;
       403) status "error: the bridge refused the token"; sleep 30;;
       *) status "error: can't reach the bridge at $CLAUDE_URL"; sleep 20;;
     esac
@@ -98,8 +175,12 @@ while :; do
       load
       case $verb in
         setup) setup "$a" "$b";;
-        say) if [ -s "$D/say.txt" ]; then utf8 < "$D/say.txt" > "$D/.say"
+        say) if [ "$(tr -d ' \r\n' < "$D/say.txt" 2>/dev/null | tr A-Z a-z)" = mic ]; then rm -f "$D/say.txt"; voice
+             elif [ -s "$D/say.txt" ]; then utf8 < "$D/say.txt" > "$D/.say"
                c=$(post /say --data-binary @"$D/.say"); [ "$c" = 200 ] || status "error: couldn't send ($c)"; rm -f "$D/say.txt" "$D/.say"; fi;;
+        mic) voice;;
+        call) rm -f /tmp/claude-hangup; { [ -n "$TALK" ] && kill -0 $TALK 2>/dev/null; } || { talk & TALK=$!; };;
+        hangup) touch /tmp/claude-hangup;;
         new) post /new -d x >/dev/null;;
         away) case $a in 0|1) [ "$(post /away -d "$a")" = 409 ] && status "error: Away can only be switched on in your own network";; esac;;
       esac

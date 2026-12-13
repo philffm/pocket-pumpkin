@@ -67,6 +67,8 @@ make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODU
 
 Run it twice: the parallel link steps race the first time. To rebuild one module, use `make -C src/<module>` with the same variables. The Makefiles don't track header changes, so `touch` the `.c` files after changing a header.
 
+**One app, without building all of PumpkinOS** (also works on an arm64 host with `arm-linux-gnueabihf-gcc`): build `src/pilrc` and `src/prcbuild` (`make HOSTCC=gcc`), generate the two headers (`make -C src/libpumpkin launch_serde.c notif_serde.c`), copy `libpumpkin.so` and `libpit.so` from the Kindle's `pumpkin/bin/`, and run `make` in the app's folder with the variables above plus `OSNAME=GNU/Linux LIBS="-Wl,--no-as-needed -L<folder of the two> -lpumpkin -lpit -lc"`. `run.sh` deletes `vfs/app_install/Claude.prc` (and other store apps) at start, so copy a rebuilt one there under another name.
+
 ## Simulator
 
 `libkindlesim` is libkindle with a fake FBInk. It writes every e-ink refresh as a PGM frame to `/tmp/sim` and replays scripted input, so you can test without a Kindle. Build natively, with the same module list but `EXTRA_MODULES="libkindlesim linux"`, then:

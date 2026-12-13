@@ -1,6 +1,6 @@
 // Phone (experimental, design "Phone A"): SIP calls. phone.sh (started by run.sh) runs baresip; this app writes
-// PALM/Phone/request and reads status, call and recent there. You hear the call over Bluetooth; you speak only with a
-// USB-C headset (the Kindle has no microphone, and Bluetooth headsets can't send theirs to it).
+// PALM/Phone/request and reads status, call and recent there. You hear the call over Bluetooth; you speak with a
+// USB-C headset or (experimental, "mic bt") with the Bluetooth headset, then with a level meter during the call.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -12,6 +12,8 @@ static UInt16 vol = 0xffff;
 static char status[80], state[12], peer[48], micS[8], number[40], sig[200];
 static UInt32 since, talkStart;
 static Boolean muted, showRecent, showPad;
+static UInt16 level;
+static Coord meterY;   // 0: no meter on the screen
 typedef struct { UInt32 when; char kind[8], peer[40], label[16]; UInt16 secs; } Rec;
 static Rec rec[MAXR];
 static UInt16 nrec;
@@ -67,6 +69,7 @@ static Boolean load(void) {
   keyValue(c, "mic", micS, sizeof(micS));
   keyValue(c, "since", v, sizeof(v)); since = (UInt32)StrAToI(v);
   keyValue(c, "muted", v, sizeof(v)); muted = v[0] == '1';
+  keyValue(c, "level", v, sizeof(v)); level = (UInt16)StrAToI(v);   // not part of sig: only the meter is redrawn
   if (!state[0]) StrCopy(state, "idle");
   nrec = 0;
   { char *p = r;   // "unix time|kind|peer|seconds"
@@ -122,9 +125,18 @@ static void wrap(const char *t, Coord x, Coord *y, Coord w, FontID f) {
 }
 static void routeLine(Coord y) {
   char t[80];
-  StrPrintF(t, "Hear: Bluetooth \x95 Speak: %s", !StrCompare(micS, "usb") ? "USB headset" : "no microphone");
+  StrPrintF(t, "Hear: Bluetooth \x95 Speak: %s", !StrCompare(micS, "usb") ? "USB headset" : !StrCompare(micS, "bt") ? "Bluetooth headset" : "no microphone");
   kText(t, 10, y, stdFont, false);
   { Coord x; for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + 20); }
+}
+static void drawMeter(void) {   // ten boxes, filled up to the level
+  UInt16 i;
+  if (!meterY) return;
+  for (i = 0; i < 10; i++) {
+    Coord x = (W - 10 * 24) / 2 + i * 24;
+    kFill(x, meterY, 18, 16, false);
+    if (i < level && !muted) kFill(x, meterY, 18, 16, true); else kFrame(x, meterY, 18, 16, 1);
+  }
 }
 static void bigButton(UInt16 id, const char *t, Coord x, Coord y, Coord w, Boolean inv) { KButton *b = kAdd(id, t, x, y, w, 50); b->inv = inv; kDrawButton(b, largeBoldFont); }
 
@@ -134,7 +146,7 @@ static void drawSetup(void) {
   kTitle("Phone", "experimental");
   wrap("Calls go through a SIP account: your Fritz!Box at home, sipgate, easybell or a company phone system.", 12, &y, W - 24, stdFont);
   y += 8;
-  wrap("You hear the call over Bluetooth. To speak you need a USB-C headset or USB-C audio dongle: the Kindle has no microphone, and Bluetooth headsets can't send theirs to it. Without one you can still listen.", 12, &y, W - 24, stdFont);
+  wrap("You hear the call over Bluetooth. To speak, use a USB-C headset, or (experimental) your Bluetooth headset's microphone. Without either you can still listen.", 12, &y, W - 24, stdFont);
   y += 8;
   wrap("The password goes to /mnt/us/sip.conf on the Kindle and stays out of Palm OS.", 12, &y, W - 24, stdFont);
   if (!StrNCompare(status, "error", 5)) { y += 8; wrap(status, 12, &y, W - 24, boldFont); }
@@ -150,12 +162,13 @@ static void drawCall(void) {
   kTitle("Phone", t);
   routeLine(y); y += 40;
   kText(peer[0] ? peer : "Unknown", (W - kTextW(peer[0] ? peer : "Unknown", largeBoldFont)) / 2, y + 30, largeBoldFont, false);
+  if (!StrCompare(micS, "bt") && !in) { meterY = y + 66; drawMeter(); }
   y += 90;
-  if (talking && StrCompare(micS, "usb")) {
+  if (talking && !StrCompare(micS, "none")) {
     Coord yy = y;
     kFrame(10, y, W - 20, 100, 2);
     yy += 10;
-    wrap("Listening only: no microphone, the other side hears silence. A USB-C headset makes you heard.", 20, &yy, W - 40, stdFont);
+    wrap("Listening only: no microphone, the other side hears silence. A USB-C or Bluetooth headset makes you heard.", 20, &yy, W - 40, stdFont);
     y += 110;
   }
   if (in) {
@@ -218,6 +231,7 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
+  meterY = 0;
   if (!StrCompare(state, "idle") && (!StrCompare(status, "setup") || !status[0] || (!StrNCompare(status, "busy", 4)))) { drawSetup(); return; }
   if (StrCompare(state, "idle")) { if (showPad && !StrCompare(state, "talking")) { kTitle("Phone", "Keypad"); drawPad(KTITLE + 20); { KButton *b = kAdd(45, "Back", 6, H - 42, 80, 34); kDrawButton(b, boldFont); } } else drawCall(); return; }
   drawMain();
@@ -287,7 +301,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
       static UInt32 lastTick;
-      if (load()) draw();
+      static UInt16 shown;
+      if (load()) { draw(); shown = level; }
+      else if (level != shown && meterY) { kScreen(); drawMeter(); shown = level; }
       else if (!StrCompare(state, "talking") && TimGetSeconds() - lastTick >= 10 && !showPad) { lastTick = TimGetSeconds(); draw(); }   // the call's time, now and then
       continue;
     }

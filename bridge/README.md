@@ -39,6 +39,9 @@ Every request needs the token. It lives in `~/.palm-claude/config.json` on the c
 | `listen` | `0.0.0.0` | an address to listen on |
 | `hold` | 600 | seconds a permission request waits for the Kindle while you are away |
 | `claude` | found on PATH | the `claude` command |
+| `voice` | `Anna` for German text | the macOS voice for spoken answers |
+| `language` | `auto` | the language you speak, e.g. `de` |
+| `whisper_model` | `~/.palm-claude/ggml-small.bin` | |
 | `chat_tools` | `["WebSearch", "WebFetch"]` | tools the chat may use without asking |
 
 The chat's history and the step counts are kept in `~/.palm-claude/state.json`; the log in `~/.palm-claude/bridge.log`.
@@ -49,6 +52,8 @@ The chat's history and the step counts are kept in `~/.palm-claude/state.json`; 
 |---|---|
 | `GET /feed?v=N&wait=25` | the feed (docs/CLAUDE-APP.md) plus `away`, `busy` and `m|you|...` / `m|claude|...` chat lines; waits up to `wait` seconds for a version newer than `N` |
 | `POST /say` | a chat message (UTF-8) |
+| `POST /voice` | 8 kHz 16-bit mono: turned into text (whisper.cpp) and sent to the chat |
+| `POST /talk` | one turn of a call: like `/voice`, then answers with Claude's reply as audio (macOS `say`) |
 | `POST /new` | a new chat |
 | `POST /away` | `1` away, `0` at the desk |
 | `POST /answer` | `<id> allow` or `<id> deny` |

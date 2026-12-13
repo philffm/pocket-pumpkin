@@ -262,8 +262,19 @@ static void drawChat(Coord top) {
   }
   if (scroll > 0) kText("more below: page down", W / 2 - kTextW("more below: page down", stdFont) / 2, bottom - lh, stdFont, true);
   // the line to write on
-  b = kAdd(30, busy ? "Claude is writing..." : sending ? "Sending..." : "Write to Claude...", 6, TABY - 46, W - 12, 38);
+  if (!StrNCompare(status, "call ", 5)) {   // on the phone with Claude: what is going on, and hang up
+    b = kAdd(0, status + 5, 6, TABY - 46, W - 134, 38); b->on = true; kDrawButton(b, boldFont); nkb--;
+    b = kAdd(33, "Hang up", W - 122, TABY - 46, 116, 38); b->inv = true; kDrawButton(b, boldFont);
+    return;
+  }
+  if (!StrNCompare(status, "busy ", 5)) {   // recording: claude.sh says what is going on, with a level
+    b = kAdd(0, status + 5, 6, TABY - 46, W - 12, 38); b->on = true; kDrawButton(b, boldFont); nkb--;
+    return;
+  }
+  b = kAdd(30, busy ? "Claude is writing..." : sending ? "Sending..." : "Write to Claude...", 6, TABY - 46, W - 184, 38);
   kDrawButton(b, busy || sending ? boldFont : stdFont);
+  b = kAdd(31, "Mic", W - 172, TABY - 46, 76, 38); kDrawButton(b, boldFont);
+  b = kAdd(32, "Call", W - 90, TABY - 46, 84, 38); b->inv = true; kDrawButton(b, boldFont);
 }
 
 static void drawSessions(Coord y) {
@@ -376,6 +387,9 @@ static void tap(Coord x, Coord y) {
   else switch (b->id) {
     case 20: connect(); break;
     case 30: compose(); break;
+    case 31: if (!busy && !sending) { request("mic"); StrCopy(status, "busy connecting the headset..."); } break;
+    case 32: if (!busy && !sending) { request("call"); StrCopy(status, "call connecting..."); } break;
+    case 33: request("hangup"); StrCopy(status, "call hanging up..."); break;
     case 40: request(away ? "away 0" : "away 1"); away = !away; break;
     case 60: answer(true); break;
     case 61: answer(false); break;

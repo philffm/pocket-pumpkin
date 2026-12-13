@@ -5,7 +5,7 @@ Phone makes and takes calls over a SIP account: your Fritz!Box at home, sipgate,
 | | |
 |---|---|
 | **You hear** | over Bluetooth, the same way as Music. |
-| **You speak** | only with a USB-C headset or USB-C audio adapter with a microphone. The Kindle has no microphone of its own, and its Bluetooth only plays to headphones: their microphone can't reach it (the Kindle's stack has hands-free parts, but nothing to switch them on). The kernel has USB host and USB audio; whether the port turns into a host with an OTG adapter, and powers the headset, still has to be tried on each Kindle. |
+| **You speak** | with a USB-C headset or audio adapter with a microphone, or (experimental) with your Bluetooth headset: see below. |
 | **Without a microphone** | calls still connect and you listen; the screen says so, and the other side hears silence. |
 
 ## Setting up
@@ -30,6 +30,8 @@ The title shows **ready** once the server has accepted the login. **Menu ▸ Sig
 - In a call: **Mute**, **Keypad**, **Hang up**, and the time.
 
 ## Behind the scenes
+
+**Bluetooth headset microphone** (experimental, **not yet tried end to end in a call**; the voice link itself was tried on an 11th gen Kindle with 5.17.1.0.3): needs `btphone`, `btcvsd_raw.ko` and `snd-aloop.ko` from `tools/btmic` in `pumpkin/audio/`. `run.sh` loads the modules (`btvoice.sh load`). When you dial or answer, `btvoice.sh` stops Amazon's Bluetooth, opens a hands-free link to the paired headset and offers it as the ALSA card `Loopback`, which any app can use; after the call Bluetooth is started again. That takes a few seconds, and there is no music meanwhile. If the link doesn't come up, the call goes on as before. The screen then says "Speak: Bluetooth headset", with a level meter during the call that moves about once a second (needs the Phone app built from this source; the store still has the older one).
 
 `phone.sh` (started by `run.sh`) runs baresip, a SIP phone downloaded once from the store (2.3 MB, checked with SHA-256; licenses in [store/bin](../store/bin/README.md)). It writes baresip's account from `sip.conf` to a RAM-only folder, talks to it through a pipe (`/dial`, `/accept`, `/hangup`, `/mute`) and follows its messages. The call's sound comes out of baresip into a FIFO, and ffmpeg turns it into what `mixersink` plays over Bluetooth, like Music. The microphone is ALSA: a USB audio card when one shows up in `/proc/asound/cards`, otherwise silence. G.711 (PCMA/PCMU) is the codec, which every provider supports; calls without TLS for now.
 

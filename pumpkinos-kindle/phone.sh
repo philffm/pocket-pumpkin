@@ -3,12 +3,13 @@
 # first use like ffmpeg. Started by run.sh; does nothing until /mnt/us/sip.conf exists:
 #   SIP_USER=phil  SIP_DOMAIN=sipgate.de  SIP_PASS=...  [SIP_SERVER=sipconnect.sipgate.de]  [SIP_NAME=Phil]
 # You hear the call over Bluetooth (baresip writes the call's sound to a FIFO, ffmpeg turns it into what mixersink
-# plays). You speak only with a USB-C headset or audio dongle (ALSA); without one the other side hears silence.
+# plays). You speak with a USB-C headset or audio dongle (ALSA), or with a Bluetooth headset through btvoice.sh
+# (experimental, "mic bt"); without either the other side hears silence.
 # The app writes lines to PALM/Phone/request:
 #   setup <user@domain> <password> [server] [name]   write sip.conf (the line is deleted at once)
 #   dial <number or sip address> | accept | hangup | mute | dtmf <digits> | signout
 # and reads PALM/Phone/status ("off", "setup", "registering", "ready <user@domain>", "error ..."), call
-# ("state idle|incoming|calling|ringing|talking", "peer <number or name>", "since <unix time>", "mic usb|none",
+# ("state idle|incoming|calling|ringing|talking", "peer <number or name>", "since <unix time>", "mic usb|bt|none",
 # "muted 0|1") and recent ("<unix time>|in|out|missed|<peer>|<seconds>|<local dd.mm. HH:MM>" lines, newest first).
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Phone
@@ -39,8 +40,34 @@ utf8() { LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) ord[sprintf("%c", i)] =
 
 # ------------------------------------------------------------------ call state for the app
 STATE=idle PEER= SINCE=0 MUTED=0 DIR=
-mic() { if grep -qi usb /proc/asound/cards 2>/dev/null; then echo usb; else echo none; fi; }
-callfile() { { echo "state $STATE"; echo "peer $PEER"; echo "since $SINCE"; echo "mic $(mic)"; echo "muted $MUTED"; } > "$D/call.tmp"; mv "$D/call.tmp" "$D/call"; }
+usbmic() { grep -qi usb /proc/asound/cards 2>/dev/null; }
+mic() {  # before a call: what it would use; during one: what it does use
+  if usbmic; then echo usb; elif [ -n "$BT" ] || { [ "$STATE" = idle ] && ./btvoice.sh can; }; then echo bt; else echo none; fi
+}
+BT=
+headset_on() {  # Bluetooth headset for this call: both directions over its voice link, if it comes up in time
+  [ -n "$BT" ] && return
+  usbmic && return 0
+  ./btvoice.sh can || return 0
+  rm -f /tmp/btvoice.log
+  ./btvoice.sh call & BT=$!
+  callfile
+  i=0
+  while [ $i -lt 20 ]; do
+    grep -q "audio up" /tmp/btvoice.log 2>/dev/null && { say "/auplay alsa,plughw:Loopback,0,1"; say "/ausrc alsa,plughw:Loopback,1,0"; log "headset microphone on"; return; }
+    kill -0 $BT 2>/dev/null || break
+    i=$((i + 1)); sleep 1
+  done
+  log "no headset microphone: $(tail -n 1 /tmp/btvoice.log 2>/dev/null)"
+  headset_off
+}
+headset_off() {
+  [ -n "$BT" ] || return 0
+  say "/auplay aufile,/tmp/phone-out.wav"; say "/ausrc alsa,null"
+  sleep 1
+  kill $BT 2>/dev/null; wait $BT 2>/dev/null; BT= LEVEL=
+}
+callfile() { { echo "state $STATE"; echo "peer $PEER"; echo "since $SINCE"; echo "mic $(mic)"; echo "muted $MUTED"; echo "level ${LEVEL:-0}"; } > "$D/call.tmp"; mv "$D/call.tmp" "$D/call"; }
 recent() {  # recent KIND: a line on top of the list, 50 kept
   secs=0; [ "$SINCE" -gt 0 ] 2>/dev/null && secs=$(( $(date +%s) - SINCE ))
   { echo "$(date +%s)|$1|$PEER|$secs|$(date '+%d.%m. %H:%M')"; head -n 49 "$D/recent" 2>/dev/null; } > "$D/recent.tmp"; mv "$D/recent.tmp" "$D/recent"
@@ -49,6 +76,7 @@ ring() {  # the ring tone over Bluetooth, every 3 seconds while it rings
   ( while [ -f /tmp/phone-ringing ]; do echo "sound chime alarm" >> "$AD/request"; sleep 3; done ) &
 }
 hear() {  # what the other side says: baresip's FIFO -> Bluetooth
+  [ -n "$BT" ] && return   # the headset gets the call directly
   [ -n "$EARPID" ] && kill -0 "$EARPID" 2>/dev/null && return
   setsid sh -c "while [ -f /tmp/phone-incall ]; do $CACHE/ffmpeg -v error -nostdin -f wav -i /tmp/phone-out.wav -ac 2 -ar 48000 -f s16le pipe:1 | $GST -q $SINK; done" >/dev/null 2>>/tmp/phone-gst.log &
   EARPID=$!
@@ -97,7 +125,7 @@ EOF
   log "baresip started (mic $(mic))"
 }
 say() { [ -n "$BPID" ] && printf '%s\n' "$1" >&3; }
-stop_baresip() { say "/quit"; sleep 1; [ -n "$BPID" ] && kill "$BPID" 2>/dev/null; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
+stop_baresip() { headset_off; say "/quit"; sleep 1; [ -n "$BPID" ] && kill "$BPID" 2>/dev/null; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
 
 watch() {  # read what baresip said since last time, and follow the call
   [ -f /tmp/phone-out.log ] || return
@@ -116,7 +144,7 @@ watch() {  # read what baresip said since last time, and follow the call
       *"session closed"*|*"Call terminated"*)
         rm -f /tmp/phone-ringing
         if [ "$STATE" = incoming ]; then recent missed; elif [ -n "$DIR" ]; then recent "$DIR"; fi
-        quiet; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=; log "closed: $l";;
+        quiet; headset_off; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=; log "closed: $l";;
     esac
   done < /tmp/phone-new
   callfile
@@ -126,6 +154,7 @@ watch() {  # read what baresip said since last time, and follow the call
 callfile
 [ -f "$CONF" ] && start_baresip || status setup
 log "phone started"
+trap 'headset_off; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
 while :; do
   if [ -s "$D/request" ]; then
     mv "$D/request" "$D/request.run"
@@ -137,9 +166,9 @@ while :; do
                  [ -n "$c" ] && [ "$c" != - ] && printf 'SIP_SERVER=%s\n' "$c"; [ -n "$d" ] && printf "SIP_NAME='%s'\n" "$(printf %s "$d" | utf8 | sed "s/'//g")"; } > "$CONF"
                chmod 600 "$CONF"; umask 022
                stop_baresip; start_baresip;;
-        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; say "/dial $n"; STATE=calling; DIR=out; callfile; };;
-        accept) say "/accept";;
-        hangup) say "/hangup"; rm -f /tmp/phone-ringing;;
+        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; callfile; headset_on; say "/dial $n"; callfile; };;
+        accept) rm -f /tmp/phone-ringing; headset_on; say "/accept"; callfile;;
+        hangup) say "/hangup"; rm -f /tmp/phone-ringing; headset_off; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
         dtmf) printf %s "$a" | tr -cd '0-9*#' | fold -w1 | while read -r k; do say "$k"; sleep 0.2; done;;
         signout) stop_baresip; rm -f "$CONF"; status setup;;
@@ -149,5 +178,8 @@ while :; do
   fi
   [ -n "$BPID" ] && ! kill -0 "$BPID" 2>/dev/null && { log "baresip ended"; BPID=; status "error: the phone stopped (see phone.log)"; quiet; STATE=idle; callfile; }
   [ -n "$BPID" ] && watch
+  if [ -n "$BT" ]; then   # the app's level meter
+    l=$(cat /tmp/btvoice.level 2>/dev/null); [ "${l:-0}" = "${LEVEL:-0}" ] || { LEVEL=$l; callfile; }
+  fi
   sleep 1
 done

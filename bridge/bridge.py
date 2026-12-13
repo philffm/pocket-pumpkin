@@ -14,7 +14,7 @@ Runs on the computer where Claude Code is signed in (Python 3, standard library 
 Nothing leaves your network but what Claude Code itself sends. Listen on your Tailscale address (or 0.0.0.0
 for the home network); the token (in ~/.palm-claude/config.json) guards every request.
 """
-import json, os, re, secrets, shutil, subprocess, sys, threading, time
+import array, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -293,6 +293,14 @@ class State:
             self.save()
             self.bump()
 
+    def answer_text(self, secs=180):
+        """wait for the chat's answer to what was just said"""
+        with self.lock:
+            end = time.time() + secs
+            while self.busy and time.time() < end:
+                self.lock.wait(timeout=1)
+            return "I'm still working on it. Look at the screen later." if self.busy else self.chat[-1][1]
+
     def new_chat(self):
         with self.lock:
             if self.busy:
@@ -311,6 +319,42 @@ class State:
 
 ST = State()
 
+
+def tool(name):
+    return shutil.which(name) or "/opt/homebrew/bin/" + name   # a LaunchAgent has a short PATH
+
+def speech(pcm):
+    """anything louder than the headset's hiss, in quarter seconds?"""
+    s = array.array("h", pcm[:len(pcm) & ~1])
+    return any(sum(v * v for v in s[i:i + 2000]) > 2000 * 300 ** 2 for i in range(0, len(s), 2000))
+
+def speak(text):
+    """text -> 8 kHz 16-bit mono with the Mac's voice; long answers are cut at a sentence (the chat has it all)"""
+    text = re.sub(r"https?://\S+", "a link", re.sub(r"[*_`#>|]+", " ", text))
+    text = " ".join(text.split())
+    if len(text) > 700:
+        cut = max(text.rfind(c, 0, 700) for c in ".!?")
+        text = text[:cut + 1 if cut > 100 else 700] + " ..."
+    voice = CFG.get("voice") or ("Anna" if re.search(r"[äöüß]|\b(der|die|das|und|ist|nicht|ich|du)\b", text) else "")
+    with tempfile.TemporaryDirectory() as d:
+        aiff = os.path.join(d, "say.aiff")
+        subprocess.run(["/usr/bin/say", "-o", aiff, "-f", "-"] + (["-v", voice] if voice else []),
+                       input=text, text=True, check=True, timeout=120)
+        return subprocess.run([tool("ffmpeg"), "-v", "error", "-i", aiff, "-ar", "8000", "-ac", "1", "-f", "s16le", "-"],
+                              capture_output=True, check=True, timeout=60).stdout
+
+def transcribe(pcm, skip=1):
+    if not speech(pcm[16000 * skip:]):
+        return ""                # whisper makes up words when given silence
+    model = CFG.get("whisper_model") or os.path.expanduser("~/.palm-claude/ggml-small.bin")
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, "voice.wav")
+        # the first second holds the link's click and the beep
+        subprocess.run([tool("ffmpeg"), "-v", "error", "-f", "s16le", "-ar", "8000", "-ac", "1", "-i", "-", "-ss", str(skip),
+                        "-ar", "16000", wav], input=pcm, check=True, timeout=30)
+        out = subprocess.run([tool("whisper-cli"), "-m", model, "-l", CFG.get("language", "auto"), "-nt", "-np", "-f", wav],
+                             capture_output=True, text=True, check=True, timeout=90).stdout
+    return re.sub(r"\[[^\]]*\]|\([^)]*\)", "", " ".join(out.split())).strip()   # drop [BLANK_AUDIO], (music)
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
@@ -336,6 +380,37 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def voice(self):
+        """8 kHz 16-bit mono from the Kindle's headset -> text (whisper.cpp on this computer) -> the chat"""
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 2_000_000:
+            return self.reply(413, "too long\n")
+        try:
+            text = transcribe(self.rfile.read(n))
+        except (OSError, subprocess.SubprocessError) as e:
+            print("voice: %s" % e, flush=True)
+            return self.reply(500, "no speech recognition\n")
+        if not text:
+            return self.reply(422, "no words\n")
+        return self.reply(200, text + "\n") if ST.say(text) else self.reply(409, "busy\n")
+
+    def talk(self):
+        """one turn of a call: what was said -> the chat -> the answer, spoken (8 kHz 16-bit mono back)"""
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 2_000_000:
+            return self.reply(413, "too long\n")
+        try:
+            text = transcribe(self.rfile.read(n), skip=0)
+            if not text:
+                return self.reply(422, "no words\n")
+            if not ST.say(text):
+                return self.reply(409, "busy\n")
+            answer = ST.answer_text()
+            return self.reply(200, speak(answer), "application/octet-stream")
+        except (OSError, subprocess.SubprocessError) as e:
+            print("talk: %s" % e, flush=True)
+            return self.reply(500, "no speech on this computer\n")
+
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(min(n, 200000)).decode("utf-8", "replace") if n else ""
@@ -356,6 +431,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path); q = parse_qs(u.query)
         if not self.authed(q):
             return self.reply(403, "token\n")
+        if u.path == "/voice":
+            return self.voice()
+        if u.path == "/talk":
+            return self.talk()
         data = self.body()
         if self.proxied() and (u.path == "/hook" or (u.path == "/away" and data.strip() == "1")
                                or (u.path == "/answer" and data.split()[1:] != ["deny"])):

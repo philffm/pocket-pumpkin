@@ -3,6 +3,8 @@
 Claude on the Kindle, through the **Claude bridge** on your computer ([bridge/](../bridge/README.md)): `python3 bridge/install.py` there, then **Claude ▸ Connect...** on the Kindle with the address and token it shows. Four views, tabs at the bottom:
 
 - **Chat**: talk with Claude. Tap **Write to Claude...**, write, **Send**. The answer comes from Claude Code on your computer, with your sign-in, and grows a sentence at a time. The page keys scroll. **Menu ▸ New Chat** starts over.
+- **Speaking** (experimental, not yet tried end to end): tap **Mic** (or send the single word `mic`). After the beep in your Bluetooth headset you have about 8 seconds; the computer turns it into text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`brew install whisper-cpp ffmpeg`, and `ggml-small.bin` in `~/.palm-claude/`; nothing leaves the computer for this) and sends that to the chat. Music stops meanwhile. Needs the files of `tools/btmic` on the Kindle.
+- **Call** (experimental, not yet tried end to end): a conversation by voice. Two rising beeps: connected. Speak and pause; a beep, and Claude's answer is read into your headset by the computer's voice (macOS `say`; set `"voice"` in the bridge's config). Then speak again. **Hang up** ends it, as does closing the app or two minutes of silence. Music stops meanwhile.
 - **Sessions**: your Claude Code sessions: what runs, what needs you, what is done. **At the desk / Away from the desk**: away, permission requests come to the Kindle.
 - **Activity**: a pending permission request with **Allow** and **Deny**, and the recent steps of one session.
 - **Usage**: steps per day, the last 7 days (and meters, if a feed brings them).

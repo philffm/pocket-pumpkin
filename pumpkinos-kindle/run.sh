@@ -250,6 +250,8 @@ while :; do
   # sound over Bluetooth: music, radio, system sounds, Bluetooth pairing (PALM/Audio)
   ./audio.sh &
   AUPID=$!
+  # Bluetooth headset microphone (experimental): kernel modules, only if tools/btmic's files are in ./audio
+  ./btvoice.sh load
   # Phone (experimental): SIP calls with baresip, only once /mnt/us/sip.conf exists
   ./phone.sh &
   PHPID=$!
@@ -273,7 +275,7 @@ while :; do
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
-  pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null
+  pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
   pkill -f audio.sh 2>/dev/null; [ -f /tmp/audio-pipe.sh ] && pkill -f "gst-launch fdsrc" 2>/dev/null
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal

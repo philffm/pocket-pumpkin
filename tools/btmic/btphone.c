@@ -1,7 +1,9 @@
 // btphone: a Bluetooth headset's microphone and earpiece on the Kindle. Acts as a hands-free "phone" with
 // BTstack on /dev/stpbt (Amazon's Bluetooth services must be stopped) for a headset already paired on the
 // Kindle; the voice itself goes through the kernel module kmod/btcvsd_raw (/dev/btcvsd, CVSD).
-// usage: btphone <bt_config.conf> <mic.raw> <speaker.raw> [seconds]
+// usage: btphone <bt_config.conf> <mic.raw> <speaker.raw> [seconds] [utterance.raw]
+// With utterance.raw (for talking with a program): whenever someone has said something and paused, that file
+// appears (same format); while it exists, or while there is speaker audio, the microphone is not listened to.
 // mic.raw is written, speaker.raw read, both 8 kHz 16-bit mono (files or FIFOs). Runs until SIGTERM, the
 // headset hangs up, or [seconds] have passed. Prints "audio up" once you can talk. The pairing key is never printed.
 #include <errno.h>
@@ -11,6 +13,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "btstack.h"
@@ -186,13 +190,67 @@ static hfp_ag_indicator_t indicators[] = {
 };
 static const char * hold[] = { "1", "1x", "2", "2x", "3" };
 static hci_con_handle_t sco = HCI_CON_HANDLE_INVALID;
-static int seconds, mic_fd = -1, spk_fd = -1, voice_fd = -1;
+static int seconds, spk_is_pipe, mic_fd = -1, spk_fd = -1, voice_fd = -1;
 static unsigned long received, played;
 static volatile sig_atomic_t stop;
 static btstack_timer_source_t timer, tick;
 static btstack_data_source_t voice;
 static btstack_packet_callback_registration_t hci_callback;
 static cvsd_t dec, enc;
+static int peak;
+
+// how loud the microphone was, 0..10 (-40 dB and below is 0), for a level meter: /tmp/btvoice.level
+static void write_level(void){
+    int level = peak ? (int) ((20 * log10f(peak / 32768.0f) + 40) / 3.6f + 0.5f) : 0;
+    peak = 0;
+    FILE * f = fopen("/tmp/btvoice.level.new", "w");
+    if (!f) return;
+    fprintf(f, "%d\n", level < 0 ? 0 : level > 10 ? 10 : level);
+    fclose(f);
+    rename("/tmp/btvoice.level.new", "/tmp/btvoice.level");
+}
+
+// ---- cut the microphone into utterances ----
+
+#define RATE 8000
+static const char * utt_path;
+static int16_t utt[20 * RATE];                      // the longest utterance; also holds the lead-in
+static int16_t block[160];                          // 20 ms
+static int utt_len, utt_loud, utt_quiet, block_len, talking, since_up, spk_quiet = RATE;
+
+static void take_block(void){
+    int max = 0;
+    for (int i = 0; i < 160; i++) if (abs(block[i]) > max) max = abs(block[i]);
+    int loud = max > 1200;                          // about -29 dB; the headset sends pure silence between words
+    if (!talking){                                  // keep the last 300 ms, so the first sound isn't cut off
+        int keep = 3 * RATE / 10;
+        if (utt_len >= keep){ memmove(utt, utt + 160, (utt_len - 160) * 2); utt_len -= 160; }
+    }
+    memcpy(utt + utt_len, block, sizeof(block));
+    utt_len += 160;
+    if (loud){ talking = 1; utt_loud += 160; utt_quiet = 0; }
+    else if (talking) utt_quiet += 160;
+    if (!talking || (utt_quiet < 12 * RATE / 10 && utt_len + 160 <= 20 * RATE)) return;
+    if (utt_loud >= RATE / 4){                      // shorter than that is a click or a cough
+        char tmp[200];
+        snprintf(tmp, sizeof(tmp), "%s.new", utt_path);
+        FILE * f = fopen(tmp, "w");
+        if (f){ fwrite(utt, 2, utt_len, f); fclose(f); rename(tmp, utt_path); printf("heard %d ms\n", utt_len / 8); }
+    }
+    talking = utt_len = utt_loud = utt_quiet = 0;
+}
+
+static void listen_for_utterance(const int16_t * pcm, int samples){
+    since_up += samples;
+    if (since_up < 3 * RATE / 2 || spk_quiet < 4 * RATE / 10 || access(utt_path, F_OK) == 0){   // click, our own voice, busy
+        talking = utt_len = utt_loud = utt_quiet = block_len = 0;
+        return;
+    }
+    for (int i = 0; i < samples; i++){
+        block[block_len++] = pcm[i];
+        if (block_len == 160){ take_block(); block_len = 0; }
+    }
+}
 
 static void finish(const char * why, int code){
     printf("%s; %lu bytes from the headset, %lu of speaker audio used\n", why, received, played);
@@ -211,10 +269,19 @@ static void on_voice(btstack_data_source_t * ds, btstack_data_source_callback_ty
     received += n;
     int samples = cvsd_decode(&dec, in, n, pcm);
     if (mic_fd >= 0 && samples && write(mic_fd, pcm, samples * 2) < 0 && errno != EAGAIN) mic_fd = -1;
+    for (int i = 0; i < samples; i++) if (abs(pcm[i]) > peak) peak = abs(pcm[i]);
+    int16_t mic_pcm[480];
+    memcpy(mic_pcm, pcm, samples * 2);
+    if (utt_path) listen_for_utterance(mic_pcm, samples);
     // n bytes of CVSD carry n samples of 8 kHz audio
+    // a live source may run a little faster than the headset: never let more than 100 ms pile up
+    int waiting = 0;
+    while (spk_is_pipe && !utt_path && ioctl(spk_fd, FIONREAD, &waiting) == 0 && waiting > 1600)
+        if (read(spk_fd, pcm, sizeof(pcm)) <= 0) break;
     memset(pcm, 0, n * 2);
     int got = spk_fd >= 0 ? read(spk_fd, pcm, n * 2) : 0;
-    if (got > 0) played += got;
+    if (got > 0){ played += got; spk_quiet = 0; }
+    else if (spk_quiet < RATE) spk_quiet += n;
     cvsd_encode(&enc, pcm, n, out);
     if (write(voice_fd, out, n) < 0 && errno != EAGAIN) printf("voice write: %s\n", strerror(errno));
 }
@@ -233,7 +300,9 @@ static void set_timer(int ms){
 }
 
 static void on_tick(btstack_timer_source_t * t){
+    static int ticks;
     if (stop) finish("stopped", 0);
+    if (received && ++ticks % 8 == 0) write_level();
     btstack_run_loop_set_timer(t, 100);
     btstack_run_loop_add_timer(t);
 }
@@ -244,8 +313,12 @@ static void on_packet(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size
     UNUSED(channel); UNUSED(size);
     if (type != HCI_EVENT_PACKET) return;
     switch (hci_event_packet_get_type(p)){
+        case HCI_EVENT_CONNECTION_COMPLETE:
+            printf("headset %s (status 0x%02x)\n", hci_event_connection_complete_get_status(p) ? "did not answer" : "answered", hci_event_connection_complete_get_status(p));
+            break;
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(p) != HCI_STATE_WORKING) break;
+            printf("Bluetooth chip up, calling the headset\n");
             gap_store_link_key_for_bd_addr(headset, key, (link_key_type_t) key_type);
             hfp_ag_establish_service_level_connection(headset);
             break;
@@ -253,6 +326,7 @@ static void on_packet(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size
             switch (hci_event_hfp_meta_get_subevent_code(p)){
                 case HFP_SUBEVENT_SERVICE_LEVEL_CONNECTION_ESTABLISHED:
                     if (hfp_subevent_service_level_connection_established_get_status(p)) finish("hands-free link refused", 1);
+                    printf("hands-free link up, asking for voice\n");
                     hfp_ag_establish_audio_connection(hfp_subevent_service_level_connection_established_get_acl_handle(p));
                     break;
                 case HFP_SUBEVENT_AUDIO_CONNECTION_ESTABLISHED:
@@ -276,6 +350,7 @@ int main(int argc, char ** argv){
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc < 4){ printf("usage: %s <bt_config.conf> <mic.raw> <speaker.raw> [seconds]\n", argv[0]); return 2; }
     if (argc > 4) seconds = atoi(argv[4]);
+    if (argc > 5) utt_path = argv[5];
     if (read_config(argv[1])){ printf("no paired hands-free headset found\n"); return 2; }
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
@@ -283,6 +358,9 @@ int main(int argc, char ** argv){
     // O_RDWR: opening a FIFO never blocks, whether or not the other side is there
     mic_fd = open(argv[2], O_RDWR | O_NONBLOCK | O_CREAT | O_TRUNC, 0600);
     spk_fd = open(argv[3], O_RDWR | O_NONBLOCK);
+    struct stat st;
+    spk_is_pipe = spk_fd >= 0 && fstat(spk_fd, &st) == 0 && S_ISFIFO(st.st_mode);
+    if (mic_fd >= 0 && fstat(mic_fd, &st) == 0 && S_ISFIFO(st.st_mode)) fcntl(mic_fd, 1031 /* F_SETPIPE_SZ */, 4096);
     voice_fd = open("/dev/btcvsd", O_RDWR | O_NONBLOCK);     // before the link: this turns the interrupt on
     if (voice_fd < 0){ printf("/dev/btcvsd: %s (is btcvsd_raw loaded?)\n", strerror(errno)); return 2; }
     cvsd_init(&dec);
@@ -321,7 +399,7 @@ int main(int argc, char ** argv){
     btstack_run_loop_set_timer(&tick, 100);
     btstack_run_loop_add_timer(&tick);
 
-    set_timer(12000);
+    set_timer(18000);
     hci_power_control(HCI_POWER_ON);
     btstack_run_loop_execute();
     return 0;
