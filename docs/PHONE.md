@@ -8,6 +8,8 @@ Phone makes and takes calls over a SIP account: your Fritz!Box at home, sipgate,
 | **You speak** | with a USB-C headset or audio adapter with a microphone, or (experimental) with your Bluetooth headset: see below. |
 | **Without a microphone** | calls still connect and you listen; the screen says so, and the other side hears silence. |
 
+![The Phone app in a call, with the headset level meter](phone-headset.png)
+
 ## Setting up
 
 Phone ▸ **Set up…** asks for your SIP address (`name@server`), the password and, if your provider needs one, a proxy server. The Kindle writes them to `/mnt/us/sip.conf` (mode 600) and deletes the request at once; Palm OS keeps nothing. Or write the file yourself over SSH:

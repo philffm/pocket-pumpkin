@@ -21,6 +21,14 @@ Sessions that already run don't have the hooks yet: restart them. `python3 insta
 
 On Linux, run `python3 bridge.py` yourself (or as a systemd user service); `install.py` still sets up the hooks.
 
+## Looking things up, and handing work over
+
+The chat (typed, Mic and Call) may also **read**: your Nextcloud's Deck, calendar and tasks (if Claude Code has the Nextcloud connector), and the project folders you name in the config, e.g. `"projects": {"kindle": "~/dev/kindle-palmos"}`. Ask "what's open on my board?" or "what is left to do in kindle?".
+
+"Run the tests in kindle" hands the work to a separate Claude in that folder. Whatever needs permission is asked **on the Kindle** (Activity), at the desk or away; ask later "is it done?". Handing over works only in your own network unless `delegate_from_outside` is true. The project's own Claude Code permission rules apply.
+
+Note that anyone who has the token can ask these things too, from anywhere if Funnel is on.
+
 ## The network
 
 The Kindle needs to reach the computer. At home, the computer's address on the Wi-Fi works. From anywhere: **Tailscale** on both (`install.py` shows the Tailscale address when Tailscale runs). The bridge listens on all addresses by default; to listen only on Tailscale, set `"listen"` in `~/.palm-claude/config.json` to the Mac's Tailscale address.
@@ -39,6 +47,12 @@ Every request needs the token. It lives in `~/.palm-claude/config.json` on the c
 | `listen` | `0.0.0.0` | an address to listen on |
 | `hold` | 600 | seconds a permission request waits for the Kindle while you are away |
 | `claude` | found on PATH | the `claude` command |
+| `chat_model` | `sonnet` | the model for typed and Mic messages (an alias means the latest one) |
+| `call_model` | `haiku` | the model for calls, where a quick answer matters |
+| `projects` | `{}` | name → folder the chat may read and hand work to |
+| `read_tools` | Deck, calendar, tasks (read) | connector tools the chat may use without asking |
+| `task_model` | `sonnet` | the model for handed-over work |
+| `delegate_from_outside` | `false` | |
 | `voice` | `Anna` for German text | the macOS voice for spoken answers |
 | `language` | `auto` | the language you speak, e.g. `de` |
 | `whisper_model` | `~/.palm-claude/ggml-small.bin` | |

@@ -4,7 +4,13 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ![Intro, as it plays on the Kindle](docs/intro.gif)
 
-*The Intro app: a floppy disk travels from 1996 to 2026 and finds the same system on an e-reader, with before and after and how to use it. Nine 1-bit pixel pictures, 37 KB. The earlier promo video, with sound: [docs/kindle-palmos-intro.mp4](docs/kindle-palmos-intro.mp4) (46 s, 2.4 MB).*
+*The Intro app: a floppy disk travels from 1996 to 2026 and finds the same system on an e-reader, with before and after and how to use it. Nine 1-bit pixel pictures, 37 KB.*
+
+## Watch the video
+
+[![Watch the kindle-palmos video (46 s, with sound)](docs/intro-video.jpg)](docs/kindle-palmos-intro.mp4)
+
+▶ **[Watch it](docs/kindle-palmos-intro.mp4)** (46 s, with sound, 2.4 MB).
 
 ![Home launcher](docs/home-launcher.png)
 
@@ -12,23 +18,67 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 
 ## What's in it
 
+The package holds the core; everything marked *Shelf* is one tap away in **Shelf**, the built-in app store.
+
+### The organizer
+
 - **Home**: a classic Palm launcher with the time, the Wi-Fi signal and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
-- **Shelf**: more apps on demand, from this repository: the games and tools below are one tap away (Games, Tools, Cloud), checked and installed without a restart. The package itself stays small.
-- **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
-- **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
+- **Today** (*Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
+- **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
+- **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
+- **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
+- **System**: the installed version, updates over Wi-Fi ([docs/UPDATES.md](docs/UPDATES.md)), Bluetooth devices, storage and battery.
+- **Your own Palm apps**: copy `.prc` files over USB and install them from Shelf ([docs/APPS.md](docs/APPS.md)).
+
+### Sound over Bluetooth
+
+The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([docs/AUDIO.md](docs/AUDIO.md)). Pair them in **System ▸ Bluetooth**.
+
+- **Music** (*Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), and a remote for an MPD player at home ([docs/MUSIC.md](docs/MUSIC.md)). It keeps playing while you use other apps.
+- **System sounds**: short chimes, and a dial-up handshake in the Connection panel.
+
+### Your services
+
 - **Nextcloud** (in Shelf): two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
+- **News** (*Shelf*): RSS and Atom feeds without any server, or your FreshRSS or Miniflux; articles open as pages to turn ([docs/NEWS.md](docs/NEWS.md)).
+- **Mastodon** (*Shelf*): home timeline and mentions, favourite, boost, reply and write; sign in by QR code ([docs/MASTODON.md](docs/MASTODON.md)).
+- **Home Control** (*Shelf*): Home Assistant room by room: lights, switches, covers, sensors, scenes ([docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md)).
+- **Phone** (*Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with a USB-C headset ([docs/PHONE.md](docs/PHONE.md)).
+
+### Claude
+
+- **Claude** (*Shelf*): chat with Claude, and follow your Claude Code sessions: what runs and what needs you, each session's steps, and, away from the desk, their permission requests to allow or deny. It talks to the Claude bridge on your computer, which uses your Claude Code sign-in ([bridge/](bridge/README.md), [docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)).
+- **It can look things up** in your Nextcloud (Deck, calendar, tasks) and in project folders you name, and **hand work** to a separate Claude in a project, with permission requests on the Kindle.
+- **From anywhere**: through Tailscale Funnel, without Tailscale on the Kindle. From outside, nothing can be approved.
+
+| Chat, with Mic and Call | On a call with Claude | Phone with a Bluetooth headset |
+|---|---|---|
+| ![Claude chat with Mic and Call](docs/claude-voice.png) | ![Call with Claude](docs/claude-call.png) | ![Phone with level meter](docs/phone-headset.png) |
+
+*Screenshots from the simulator, with sample data.*
+
+### Your voice (experimental)
+
+The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. A small kernel module and a hands-free program get the earbuds' microphone working anyway, without a custom kernel ([docs/BLUETOOTH.md](docs/BLUETOOTH.md)).
+
+- **Mic** in the Claude app: speak, your computer turns it into text. Works.
+- **Call** in the Claude app: a spoken conversation with Claude. Built, not yet tried end to end.
+- **Phone** with the Bluetooth headset and a level meter. Built, not yet tried in a real call.
+
+Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the pieces yourself: they are not in the package or the store yet.
+
+### Games and tools (*Shelf*)
+
+- **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
+- **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
 - **Calculator**: big keys and a tape of the last steps above the result. Menu ▸ Copy result puts the number on the clipboard.
 - **Note Pad**: draw and write with your finger on a full page (Pen, Thick, Eraser, Clear, pages back and forth, New). Pages stay on the Kindle and are saved as pictures in `PALM/Sketches` (SVG); with Nextcloud set up they also go to Files, folder *Palm Sketches*.
 - **Expense**: the month at a glance (your total, the biggest categories, who owes whom) and quick entry with a keypad. **Split** shares a cost with the people under Menu ▸ People; **Settle up** clears the balances. `PALM/Expense/expenses.csv` is kept up to date (and goes to Files, folder *Palm Expense*, with Nextcloud).
-- **Clock**: a big clock and a meeting timer (5 to 45 minutes, +5 min, Pause). No speaker on the Kindle, so the timer shows itself: the screen turns black for the last 5 minutes and the front light blinks at 0.
-- **Claude**: chat with Claude, and follow your Claude Code sessions: what runs and what needs you, each session's steps, and, away from the desk, their permission requests to allow or deny. It talks to the Claude bridge on your computer, which uses your Claude Code sign-in ([bridge/](bridge/README.md), [docs/CLAUDE-APP.md](docs/CLAUDE-APP.md)).
-- **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
-- **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
-- **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
+- **Clock**: a big clock, a stopwatch and a meeting timer (5 to 45 minutes, +5 min, Pause). No speaker on the Kindle, so the timer shows itself: the screen turns black for the last 5 minutes and the front light blinks at 0.
 
 | Dock | Lock screen | Nextcloud setup |
 |---|---|---|
@@ -274,5 +324,7 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 - qrcodegen by Nayuki: MIT
 - FBInk: GPL-3.0
 - DejaVu Sans (the font of the encryption screens): Bitstream Vera license
+
+The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0; `btphone` and `btmusic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here.
 
 The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Intro and Lock are GPL-3.0. The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.

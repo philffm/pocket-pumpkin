@@ -14,7 +14,7 @@ Runs on the computer where Claude Code is signed in (Python 3, standard library 
 Nothing leaves your network but what Claude Code itself sends. Listen on your Tailscale address (or 0.0.0.0
 for the home network); the token (in ~/.palm-claude/config.json) guards every request.
 """
-import array, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
+import array, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -23,6 +23,10 @@ HOME = os.path.expanduser(os.environ.get("PALM_CLAUDE_HOME", "~/.palm-claude"))
 CONF = os.path.join(HOME, "config.json")
 CHATDIR = os.path.join(HOME, "chat")
 STATE = os.path.join(HOME, "state.json")
+# ways of reaching other sessions or starting work, which need no permission: the chat and handed-over work don't
+# get them, or anyone with the token could use them around the rules here
+OTHERS = ["SendMessage", "ListAgents", "Agent", "Task", "Workflow", "CronCreate", "CronDelete", "ScheduleWakeup",
+          "RemoteTrigger", "SendToProject", "SendToProjectContext", "PushNotification"]
 CHAT_PROMPT = ("You are talking with the user through a Palm OS app on a Kindle e-ink screen, about 50 characters "
                "wide. Answer briefly and in plain text: no Markdown tables, no code blocks unless asked, short paragraphs.")
 
@@ -36,7 +40,12 @@ def load_conf():
     changed = False
     if not c.get("token"):
         c["token"] = secrets.token_urlsafe(18); changed = True
-    c.setdefault("port", 8765); c.setdefault("listen", "0.0.0.0"); c.setdefault("hold", 600)
+    c.setdefault("port", 8765); c.setdefault("chat_model", "sonnet"); c.setdefault("call_model", "haiku");
+    c.setdefault("task_model", "sonnet"); c.setdefault("projects", {}); c.setdefault("delegate_from_outside", False)
+    c.setdefault("read_tools", ["mcp__claude_ai_NC__" + t for t in (          # Nextcloud: look, never change
+        "deck_list_boards", "deck_list_stacks", "deck_list_cards", "deck_read_card", "calendar_list_calendars",
+        "calendar_list_events", "tasks_list_calendars", "tasks_list_tasks", "tasks_read_task", "mcp_guide")])
+    c.setdefault("listen", "0.0.0.0"); c.setdefault("hold", 600)
     c.setdefault("claude", shutil.which("claude") or "claude")
     c.setdefault("chat_tools", ["WebSearch", "WebFetch"])   # the chat may look things up; anything else asks
     if changed or not os.path.exists(CONF):
@@ -79,6 +88,7 @@ class State:
         self.chat = []              # [role, text]
         self.chat_session = None
         self.busy = False
+        self.tasks = []             # work handed to a project: {sid, project, task, state, result}
         self.days = {}              # "2026-12-12" -> tool calls
         self.load()
 
@@ -90,11 +100,15 @@ class State:
             self.chat_session = d.get("chat_session")
             self.days = d.get("days", {})
             self.away = d.get("away", False)
+            self.tasks = d.get("tasks", [])
+            for t in self.tasks:            # a restart ends whatever was running
+                if t["state"] == "running":
+                    t["state"] = "interrupted"
         except (OSError, ValueError):
             pass
 
     def save(self):
-        d = {"chat": self.chat[-40:], "chat_session": self.chat_session, "days": self.days, "away": self.away}
+        d = {"chat": self.chat[-40:], "chat_session": self.chat_session, "days": self.days, "away": self.away, "tasks": self.tasks[-10:]}
         tmp = STATE + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f)
@@ -162,14 +176,15 @@ class State:
             s = self.session(h)
             s["state"], s["text"] = "needs", clean(q, 60)
             self.event(s, "Asks", q)
-            if not self.away:
+            handed = any(t["sid"] == h.get("session_id") and t["state"] == "running" for t in self.tasks)
+            if not self.away and not handed:
                 self.bump()
                 return {}
             aid = "p%d" % int(time.time() * 1000 % 100000000)
             a = self.asks[aid] = {"session": s["name"], "sid": h.get("session_id"), "text": q, "decision": None}
             self.bump()
             deadline = time.time() + CFG["hold"]
-            while a["decision"] is None and time.time() < deadline and self.away:
+            while a["decision"] is None and time.time() < deadline and (self.away or handed):
                 self.lock.wait(timeout=5)
             del self.asks[aid]
             s["state"] = "running" if a["decision"] == "allow" else s["state"]
@@ -232,7 +247,7 @@ class State:
                 self.lock.wait(timeout=end - time.time())
 
     # ---------------------------------------------------------------- chat
-    def say(self, text):
+    def say(self, text, model=None, home=True):
         text = text.strip()
         if not text:
             return False
@@ -243,13 +258,19 @@ class State:
             self.chat.append(["you", text])
             self.chat.append(["claude", ""])
             self.bump()
-        threading.Thread(target=self.run_chat, args=(text,), daemon=True).start()
+        threading.Thread(target=self.run_chat, args=(text, model or CFG["chat_model"], home), daemon=True).start()
         return True
 
-    def run_chat(self, text):
+    def run_chat(self, text, model, home):
         os.makedirs(CHATDIR, exist_ok=True)
         cmd = [CFG["claude"], "-p", text, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-               "--append-system-prompt", CHAT_PROMPT, "--allowedTools", *CFG["chat_tools"]]
+               "--append-system-prompt", CHAT_PROMPT + self.abilities(home), "--allowedTools", *CFG["chat_tools"], *CFG["read_tools"],
+               "--disallowedTools", *OTHERS]
+        dirs = [d for d in (os.path.expanduser(x) for x in CFG["projects"].values()) if os.path.isdir(d)]
+        if dirs:                                   # reading only: changing a file would need permission
+            cmd += ["--add-dir", *dirs]
+        if model:                                  # "" in the config: Claude Code's own default
+            cmd += ["--model", model]
         if self.chat_session:
             cmd += ["--resume", self.chat_session]
         reply, last = "", 0.0
@@ -287,6 +308,7 @@ class State:
                 reply = "(no answer%s)" % (": " + clean(err, 200) if err.strip() else "")
         except OSError as e:
             reply = "(couldn't start claude: %s)" % e
+        reply = self.hand_over(reply, home)
         with self.lock:
             self.chat[-1][1] = reply
             self.busy = False
@@ -300,6 +322,61 @@ class State:
             while self.busy and time.time() < end:
                 self.lock.wait(timeout=1)
             return "I'm still working on it. Look at the screen later." if self.busy else self.chat[-1][1]
+
+    def abilities(self, home):
+        """what the chat is told it can do here"""
+        a = ("\nYou can look into the user's Nextcloud (Deck boards, calendar, tasks), reading only.")
+        if not CFG["projects"]:
+            return a
+        a += " You can read these project folders: " + ", ".join("%s (%s)" % kv for kv in CFG["projects"].items()) + "."
+        if home or CFG["delegate_from_outside"]:
+            a += ("\nTo have work done in a project (run or change something), end your answer with one line "
+                  "'DELEGATE <project>: <the task, complete in itself>'. Only when the user asks for it. A separate "
+                  "Claude does it and asks the user on the Kindle before anything that needs permission. That line is the "
+                  "only way to hand work over: you have no tool for it, and messaging other sessions is switched off.")
+        else:
+            a += "\nStarting work in a project is only possible in the user's own network, which this is not."
+        with self.lock:
+            done = ["%s: %s [%s] %s" % (t["project"], t["task"], t["state"], clean(t["result"], 400)) for t in self.tasks[-5:]]
+        return a + ("\nWork handed over so far:\n" + "\n".join(done) if done else "")
+
+    def hand_over(self, reply, home):
+        """carry out the DELEGATE line of an answer, if it may"""
+        m = re.search(r"^DELEGATE ([\w.-]+):[ \t]*(.+)$", reply, re.M)
+        if not m:
+            return reply
+        name, task = m.group(1), m.group(2).strip()
+        folder = os.path.expanduser(CFG["projects"].get(name, ""))
+        with self.lock:
+            running = sum(t["state"] == "running" for t in self.tasks)
+        if not (home or CFG["delegate_from_outside"]):
+            note = "(Not started: only in your own network.)"
+        elif not folder or not os.path.isdir(folder):
+            note = "(Not started: I don't know the project %s.)" % name
+        elif running >= 2:
+            note = "(Not started: two tasks are running already.)"
+        else:
+            t = {"sid": str(uuid.uuid4()), "project": name, "task": task, "state": "running", "result": ""}
+            with self.lock:
+                self.tasks.append(t)
+            threading.Thread(target=self.run_task, args=(t, folder), daemon=True).start()
+            note = "Started in %s: %s" % (name, task)
+        return (reply[:m.start()] + note + reply[m.end():]).strip()
+
+    def run_task(self, t, folder):
+        cmd = [CFG["claude"], "-p", t["task"], "--session-id", t["sid"], "--output-format", "json", "--disallowedTools", *OTHERS]
+        if CFG["task_model"]:
+            cmd += ["--model", CFG["task_model"]]
+        try:
+            p = subprocess.run(cmd, cwd=folder, capture_output=True, text=True, timeout=3600)
+            r = json.loads(p.stdout)
+            state, result = "failed" if r.get("is_error") else "done", r.get("result") or r.get("subtype", "")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            state, result = "failed", str(e)
+        with self.lock:
+            t["state"], t["result"] = state, clean(result, 1500)
+            self.save()
+            self.bump()
 
     def new_chat(self):
         with self.lock:
@@ -392,7 +469,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(500, "no speech recognition\n")
         if not text:
             return self.reply(422, "no words\n")
-        return self.reply(200, text + "\n") if ST.say(text) else self.reply(409, "busy\n")
+        return self.reply(200, text + "\n") if ST.say(text, home=not self.proxied()) else self.reply(409, "busy\n")
 
     def talk(self):
         """one turn of a call: what was said -> the chat -> the answer, spoken (8 kHz 16-bit mono back)"""
@@ -403,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
             text = transcribe(self.rfile.read(n), skip=0)
             if not text:
                 return self.reply(422, "no words\n")
-            if not ST.say(text):
+            if not ST.say(text, CFG["call_model"], home=not self.proxied()):
                 return self.reply(409, "busy\n")
             answer = ST.answer_text()
             return self.reply(200, speak(answer), "application/octet-stream")
@@ -451,7 +528,7 @@ class Handler(BaseHTTPRequestHandler):
             ok = len(parts) == 2 and ST.answer(parts[0], parts[1])
             return self.reply(200 if ok else 404, "ok\n" if ok else "gone\n")
         if u.path == "/say":
-            return self.reply(200, "ok\n") if ST.say(data) else self.reply(409, "busy\n")
+            return self.reply(200, "ok\n") if ST.say(data, home=not self.proxied()) else self.reply(409, "busy\n")
         if u.path == "/new":
             return self.reply(200, "ok\n") if ST.new_chat() else self.reply(409, "busy\n")
         if u.path == "/away":

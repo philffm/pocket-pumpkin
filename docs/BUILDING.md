@@ -71,6 +71,8 @@ Run it twice: the parallel link steps race the first time. To rebuild one module
 
 ## Simulator
 
+On an arm64 Linux host build with `MACHINE=aarch64 BITS=64 OSNAME=GNU/Linux`, from `src/`, without `HOSTCC`, with `WARN_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0"` (the 64-bit build otherwise stops with "buffer overflow detected"). Copy `dock_hi.h` from `libkindle` into `libkindlesim`, and `mkdir /tmp/sim` before starting.
+
 `libkindlesim` is libkindle with a fake FBInk. It writes every e-ink refresh as a PGM frame to `/tmp/sim` and replays scripted input, so you can test without a Kindle. Build natively, with the same module list but `EXTRA_MODULES="libkindlesim linux"`, then:
 
 ```sh
