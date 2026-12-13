@@ -174,9 +174,25 @@ now() {
   if [ "$STATE" = play ]; then el=$(( $(date +%s) - T0 )); elif [ "$STATE" = pause ]; then el=$(( PAUSED - T0 )); fi
   [ $el -lt 0 ] && el=0
   { echo "state: $STATE"; echo "title: $TITLE"; echo "artist: $ARTIST"; echo "source: $SRC"; echo "elapsed: $el"; echo "duration: $DUR"
-    echo "index: $IDX"; echo "count: $COUNT"; echo "volume: $VOL"; } > "$D/now.tmp"
+    echo "index: $IDX"; echo "count: $COUNT"; echo "volume: $VOL"; isfav && echo "fav: 1"; } > "$D/now.tmp"
   mv "$D/now.tmp" "$D/now"
 }
+# favourites: $D/favorites holds queue lines (kind|ref|title|artist): songs and radio stations alike
+favkey() { sed -n "$((IDX + 1))p" "$D/.queue" 2>/dev/null | awk -F'|' 'NF > 1 { print $1 "|" $2 "|" }'; }
+isfav() { [ -s "$D/favorites" ] && K=$(favkey) && [ -n "$K" ] && K="$K" awk 'index($0, ENVIRON["K"]) == 1 { f = 1 } END { exit !f }' "$D/favorites"; }
+fav() {  # the heart: the current song or station in or out
+  K=$(favkey); [ -n "$K" ] || return
+  if isfav; then K="$K" awk 'index($0, ENVIRON["K"]) != 1' "$D/favorites" > "$D/favorites.new"
+  else { cat "$D/favorites" 2>/dev/null; sed -n "$((IDX + 1))p" "$D/.queue"; } > "$D/favorites.new"; fi
+  mv "$D/favorites.new" "$D/favorites"; now
+  where; [ "$WSRC" = fav ] && favlist
+}
+favlist() {
+  { echo "#src fav"; echo "#path "
+    awk -F'|' '{ a = $4; printf "f|%s%s|0\n", $3, (a == "" || a == "Radio" ? "" : " - " a) }' "$D/favorites" 2>/dev/null; } > "$D/list.new"
+  mv "$D/list.new" "$D/list"; printf 'fav|\n' > "$D/.where"; status ok
+}
+unfav() { [ -s "$D/favorites" ] || return; sed "$(( $1 + 1 ))d" "$D/favorites" > "$D/favorites.new"; mv "$D/favorites.new" "$D/favorites"; favlist; now; }
 halt() {  # stop what plays
   [ -n "$PID" ] && { kill -CONT -"$PID" 2>/dev/null; kill -TERM -"$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; }
   PID=
@@ -342,6 +358,9 @@ getm3u() {  # getm3u SRC PATH: the playlist into /tmp/audio-pl.m3u
 }
 playat() {  # play I: entry I and the songs after it in this folder; a playlist: its songs
   where; IDX=0
+  if [ "$WSRC" = fav ]; then   # all favourites, from this one on
+    cp "$D/favorites" "$D/.queue"; IDX=$1; COUNT=$(grep -c . "$D/.queue"); [ "$IDX" -lt "$COUNT" ] && start 0; return
+  fi
   : > "$D/.queue"
   e=$(entry "$1")
   if [ "${e%%|*}" = p ]; then
@@ -573,7 +592,9 @@ while :; do
       case $verb in
         radio) printf 'radio|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
         find) findradio "$a" "$b";;
-        open) case $a in nc|local) openlist "$a" "$b";; esac;;
+        open) case $a in nc|local) openlist "$a" "$b";; fav) favlist;; esac;;
+        fav) fav;;
+        unfav) case $a in *[!0-9]*|'') ;; *) unfav "$a";; esac;;
         up) up;;
         pick) openlist pick "$a";;
         use) addfolder;;
