@@ -193,6 +193,11 @@ favlist() {
   mv "$D/list.new" "$D/list"; printf 'fav|\n' > "$D/.where"; status ok
 }
 unfav() { [ -s "$D/favorites" ] || return; sed "$(( $1 + 1 ))d" "$D/favorites" > "$D/favorites.new"; mv "$D/favorites.new" "$D/favorites"; favlist; now; }
+queuelist() {  # "Up next": what plays and what follows it
+  { echo "#src queue"; echo "#path "
+    awk -F'|' -v from="$IDX" 'NR > from && NR <= from + 60 { a = $4; printf "f|%s%s|0\n", $3, (a == "" || a == "Radio" ? "" : " - " a) }' "$D/.queue" 2>/dev/null; } > "$D/list.new"
+  mv "$D/list.new" "$D/list"; printf 'queue|\n' > "$D/.where"; status ok
+}
 halt() {  # stop what plays
   [ -n "$PID" ] && { kill -CONT -"$PID" 2>/dev/null; kill -TERM -"$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; }
   PID=
@@ -239,6 +244,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   STATE=play; T0=$(( $(date +%s) - off ))
   log "play $kind $(printf %s "$TITLE" | head -c 60)"
   now
+  case $(cat "$D/.where" 2>/dev/null) in queue*) queuelist;; esac   # it is on the screen: move it on
 }
 # the volume is scaled in the decoder: the Kindle's own (audiomgrd speakerVolume) doesn't change what some Bluetooth
 # headphones play, so it stays at full. A change restarts the song where it was (radio: rejoins the stream).
@@ -357,7 +363,11 @@ getm3u() {  # getm3u SRC PATH: the playlist into /tmp/audio-pl.m3u
   else return 1; fi
 }
 playat() {  # play I: entry I and the songs after it in this folder; a playlist: its songs
-  where; IDX=0
+  where
+  if [ "$WSRC" = queue ]; then   # jump ahead in it
+    [ $((IDX + $1)) -lt "$COUNT" ] && { IDX=$((IDX + $1)); start 0; }; return
+  fi
+  IDX=0
   if [ "$WSRC" = fav ]; then   # all favourites, from this one on
     cp "$D/favorites" "$D/.queue"; IDX=$1; COUNT=$(grep -c . "$D/.queue"); [ "$IDX" -lt "$COUNT" ] && start 0; return
   fi
@@ -593,7 +603,7 @@ while :; do
       case $verb in
         radio) printf 'radio|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
         find) findradio "$a" "$b";;
-        open) case $a in nc|local) openlist "$a" "$b";; fav) favlist;; esac;;
+        open) case $a in nc|local) openlist "$a" "$b";; fav) favlist;; queue) queuelist;; esac;;
         fav) fav;;
         unfav) case $a in *[!0-9]*|'') ;; *) unfav "$a";; esac;;
         up) up;;

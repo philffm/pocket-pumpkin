@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Music: favorites (heart), and "Up next" (tap the title of what plays)
 - Keyboard: a number row on top; hold a letter for its variants (u: ü ù ú û), hold space to change the layout
 - System > Settings collects what was in Home's menu
 - Night stand: the lock screen sideways (Settings, or the Turn button next to Unlock)

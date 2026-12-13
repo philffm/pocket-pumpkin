@@ -12,8 +12,8 @@
 static UInt16 vol = 0xffff;
 #include "mpdview.h"
 
-enum { S_RADIO, S_NC, S_LOCAL, S_MPD, S_FAV, S_N };   // the number is saved: add new ones at the end
-static const char *srcName[S_N] = { "Radio", "Nextcloud", "Offline", "Speakers", "Favorites" };
+enum { S_RADIO, S_NC, S_LOCAL, S_MPD, S_FAV, S_QUEUE, S_N };   // the number is saved: add new ones at the end
+static const char *srcName[S_N] = { "Radio", "Nextcloud", "Offline", "Speakers", "Favorites", "Up next" };
 typedef struct { char t; char name[48]; char info[56]; Boolean saved; } Row;
 static Row rows[MAXR];
 static UInt16 nrows, page, pages, perPg;
@@ -85,7 +85,7 @@ static void loadRows(void) {
   if (!b) return;
   if (source != S_RADIO) {   // only when the list is the one asked for
     char want[16];
-    StrPrintF(want, "#src %s ", source == S_LOCAL ? "local" : source == S_FAV ? "fav" : view == 1 ? "folders" : view == 2 ? "pick" : "nc");
+    StrPrintF(want, "#src %s ", source == S_LOCAL ? "local" : source == S_FAV ? "fav" : source == S_QUEUE ? "queue" : view == 1 ? "folders" : view == 2 ? "pick" : "nc");
     want[StrLen(want) - 1] = '\n';
     if (StrNCompare(b, want, StrLen(want))) { MemPtrFree(b); return; }
   }
@@ -231,6 +231,7 @@ static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   if (nDur) { char a[12], b2[12]; mmss(nElapsed, a); mmss(nDur, b2); StrPrintF(t, "%s / %s", a, b2); }
   else { mmss(nElapsed, t); }
   { char line[80]; StrPrintF(line, "%s \x95 %s", nArtist, t); FntSetFont(stdFont); WinDrawTruncChars(line, StrLen(line), 10, y + 28, W - 240); }
+  kAdd(64, "", 0, y + 4, W - 232, 46);   // the title: what comes next
   heart(W - 218, y + 18, nFav);
   kAdd(63, "", W - 228, y + 4, 40, 46);
   k = kAdd(60, "|<", W - 184, y + 8, 50, 38); kDrawButton(k, boldFont);
@@ -283,7 +284,7 @@ static void draw(void) {
   else if (source == S_NC && view == 1) StrCopy(t, "Your music folders");
   else if (source == S_NC && view == 2) { if (path[0]) StrPrintF(t, "< %s", path); else StrCopy(t, "Choose a folder"); }
   else if (path[0]) StrPrintF(t, "< %s", path);
-  else StrCopy(t, source == S_FAV ? "Your favorites" : source == S_NC ? "Your music folders" : "Kept on the Kindle");
+  else StrCopy(t, source == S_QUEUE ? "Up next" : source == S_FAV ? "Your favorites" : source == S_NC ? "Your music folders" : "Kept on the Kindle");
   FntSetFont(boldFont); WinDrawTruncChars(t, StrLen(t), 10, y + 6, W - 140);
   if (source != S_RADIO && path[0] && view != 1) kAdd(51, "", 0, y, W - 130, 30);   // tap: one folder up
   if (view && source == S_RADIO) kAdd(52, "", 0, y, W - 130, 30);
@@ -302,6 +303,7 @@ static void draw(void) {
       !StrNCompare(aStatus, "setup", 5) ? aStatus + 7 :
       !StrNCompare(aStatus, "error", 5) ? aStatus + 7 :
       source == S_RADIO ? (view ? "Nothing found." : "No stations yet: Find one.") :
+      source == S_QUEUE ? "Nothing queued: play a song, a folder or a station." :
       source == S_FAV ? "No favorites yet: tap the heart while something plays." :
       source == S_LOCAL ? "Nothing kept yet. In Nextcloud, tap the arrow next to an album." : "This folder is empty.";
     Coord yy = y + 10;
@@ -314,7 +316,7 @@ static void draw(void) {
     Coord x = 12;
     if (r->t == 'd') { folderMark(12, y + 12); x = 40; }
     if (r->t == 'p') { kFill(12, y + 13, 16, 2, true); kFill(12, y + 19, 16, 2, true); kFill(12, y + 25, 10, 2, true); kFill(24, y + 22, 2, 10, true); kFill(20, y + 29, 6, 4, true); x = 40; }
-    FntSetFont(r->t == 'd' ? boldFont : stdFont);
+    FntSetFont(r->t == 'd' || (source == S_QUEUE && !i) ? boldFont : stdFont);   // the queue starts with what plays
     { UInt16 n = StrLen(r->name);   // a playlist without its .m3u
       if (r->t == 'p') { if (n > 5 && !StrCaselessCompare(r->name + n - 5, ".m3u8")) n -= 5; else if (n > 4 && !StrCaselessCompare(r->name + n - 4, ".m3u")) n -= 4; }
       WinDrawTruncChars(r->name, n, x, y + (r->info[0] ? 3 : 12), W - x - 64); }
@@ -342,7 +344,7 @@ static void draw(void) {
     y += rowH;
   }
   if (saving[0]) { StrPrintF(t, "Saving %s", saving); FntSetFont(stdFont); WinDrawTruncChars(t, StrLen(t), 10, miniY - 22, W - 20); }
-  else if (source != S_RADIO && source != S_FAV && space[0]) {
+  else if (source != S_RADIO && source != S_FAV && source != S_QUEUE && space[0]) {
     UInt16 used = (UInt16)StrAToI(space);
     char *sp = StrChr(space, ' ');
     char fr[12], kp[8]; UInt16 k = 0;
@@ -381,6 +383,7 @@ static void openSource(UInt8 s) {
   if (s == S_NC) request("open nc");
   if (s == S_LOCAL) request("open local");
   if (s == S_FAV) request("open fav");
+  if (s == S_QUEUE) request("open queue");
   if (s == S_MPD) { mActive(true); mLoad(); } else mActive(false);
   loadAll();
 }
@@ -407,6 +410,7 @@ static void tap(Coord x, Coord y) {
     case 62: request("next"); break;
     case 63: request("fav"); nFav = !nFav; break;
     case 91: request("play 0"); break;
+    case 64: openSource(S_QUEUE); break;
     case 80: if (askText("Find a station (name):", line, 60)) { char r[80]; StrPrintF(r, "find %s", line); request(r); view = 1; page = 0; nrows = 0; StrCopy(aStatus, "busy"); } break;
     case 81: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
     case 82: request("playall"); break;   // this folder and every folder inside it
