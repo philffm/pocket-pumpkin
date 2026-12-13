@@ -1,5 +1,6 @@
-version 0.38.3
+version 0.38.4
 file pumpkin-kindle-armhf.tar.gz
-size 2814201
-sha256 3066a59e3e0fe72f984cbdea1c4c4b6e3d83d02777497491494c4066d51d7db7
-- Leftover test copies of Phone, Music and Nextcloud are removed, which kept bringing the old versions back
+size 2808678
+sha256 55b0f7b29c731bf89a020b5ec19455ada8b2a3868526dbba3793858e81c0c01e
+- Phone no longer says "the phone stopped" when an older, frozen phone process still holds the port: it is closed first
+- If the phone does stop, the screen says why
