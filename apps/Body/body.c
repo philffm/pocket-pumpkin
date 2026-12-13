@@ -19,7 +19,7 @@ static char country_[40];
 
 static Boolean beating, breaths;  // CPR
 static UInt16 beat, sets;
-static UInt32 due;
+static UInt32 due, started;
 static UInt8 mv, side, rep, left; // exercise: which, left or right, repetition, seconds of the hold (0 = not running)
 
 static void readCountry(void) {
@@ -136,6 +136,48 @@ static void drawSpotDot(Coord cx, Coord cy, const char *name, UInt16 id) {
   kAdd(id, name, cx - 40, cy - 24, 80, 48);
 }
 
+#define RATE 110      // presses a minute
+#define PAUSE 4       // seconds for two breaths
+
+// where the beat is, from the clock alone: a late repaint skips a number, it never slows the rhythm
+static void beatAt(UInt32 now) {
+  UInt32 tps = SysTicksPerSecond(), t = now - started, minute = 60 * tps, set = (30 * minute + RATE - 1) / RATE, n;
+  if (breaths) {
+    UInt32 cycle = set + PAUSE * tps, c = t % cycle;
+    sets = t / cycle;
+    if (c >= set) { beat = 0; due = now + cycle - c; return; }
+    n = c * RATE / minute;
+    beat = n + 1;
+    due = now - c + ((n + 1) * minute + RATE - 1) / RATE;
+  } else {
+    n = t * RATE / minute;
+    beat = n % 30 + 1; sets = n / 30;
+    due = started + ((n + 1) * minute + RATE - 1) / RATE;
+  }
+}
+static void startBeat(void) {
+  started = TimGetTicks();
+  beatAt(started);
+}
+static void drawBeat(void) {
+  char t[80];
+  UInt32 sec = (TimGetTicks() - started) / SysTicksPerSecond();
+  kFill(0, KTITLE + 2, W, H - 48 - KTITLE - 2, false);
+  if (!beat) {
+    kTextC("2 breaths", W / 2, H / 2 - 40, largeBoldFont);
+    kTextC("then press again", W / 2, H / 2 - 10, stdFont);
+  } else {
+    StrPrintF(t, "%d", beat);
+    kDigits(t, W / 2, KTITLE + 50, 56, 96, 13);
+    kTextC("PRESS", W / 2, KTITLE + 164, largeBoldFont);
+    if (beat & 1) kFill(20, KTITLE + 198, W - 40, 26, true);
+  }
+  StrPrintF(t, "%ld:%s%ld - swap every 1 to 2 min", (long)(sec / 60), sec % 60 < 10 ? "0" : "", (long)(sec % 60));
+  kTextC(t, W / 2, H - 100, boldFont);
+  StrPrintF(t, "%s - set %d", breaths ? "30 presses, 2 breaths" : "Press without stopping", sets + 1);
+  kTextC(t, W / 2, H - 74, stdFont);
+}
+
 static void draw(void) {
   const Spot *s = &spot[sp];
   char t[80];
@@ -186,17 +228,7 @@ static void draw(void) {
         backButton();
         button(B_BEAT, "Start beat", W - 138, H - 42, 130, true);
       } else {
-        if (breaths && !beat) {
-          kTextC("2 breaths", W / 2, H / 2 - 40, largeBoldFont);
-          kTextC("then press again", W / 2, H / 2 - 10, stdFont);
-        } else {
-          StrPrintF(t, "%d", beat);
-          kDigits(t, W / 2, KTITLE + 50, 56, 96, 13);
-          kTextC("PRESS", W / 2, KTITLE + 164, largeBoldFont);
-          if (beat & 1) kFill(20, KTITLE + 198, W - 40, 26, true);
-        }
-        StrPrintF(t, "%s - set %d", breaths ? "30 presses, 2 breaths" : "Press without stopping", sets + 1);
-        kTextC(t, W / 2, H - 100, boldFont);
+        drawBeat();
         button(B_BREATH, breaths ? "No breaths" : "With breaths", 8, H - 42, 160, false);
         button(B_BEAT, "Stop", W - 138, H - 42, 130, true);
       }
@@ -290,7 +322,7 @@ static void back(void) {
 // after "No" (or for an empty list) on to the next, milder question
 static void onward(void) {
   const Spot *s = &spot[sp];
-  if (screen == S_NOW && stiff) { mv = side = rep = 0; go(S_CARE); }
+  if (stiff && (screen == S_TODAY || (screen == S_NOW && !s->today.title))) { mv = side = rep = 0; go(S_CARE); }
   else if (screen == S_NOW && s->today.title) go(S_TODAY);
   else if (screen == S_NOW || screen == S_TODAY) go(S_SOON);
   else { result = R_HOME; go(S_RESULT); }
@@ -321,12 +353,8 @@ static void press(UInt16 id) {
     case B_MORE: from += shown; break;
     case B_GO: if (left) left = 0; else startHold(); break;
     case B_NEXT: mv++; side = rep = 0; left = 0; break;
-    case B_BEAT:
-      beating = !beating;
-      beat = 1; sets = 0;
-      due = TimGetTicks() + SysTicksPerSecond() * 60 / 110;
-      break;
-    case B_BREATH: breaths = !breaths; beat = 1; sets = 0; due = TimGetTicks() + SysTicksPerSecond() * 60 / 110; break;
+    case B_BEAT: beating = !beating; if (beating) startBeat(); break;
+    case B_BREATH: breaths = !breaths; startBeat(); break;
     default:
       if (id >= B_CARD) { card = id - B_CARD; go(S_CARD); return; }
       if (id >= B_SPOT) { sp = id - B_SPOT; go(S_SPOT); return; }
@@ -338,14 +366,8 @@ static void press(UInt16 id) {
 static void tick(void) {
   if (beating) {
     EvtResetAutoOffTimer();
-    due += SysTicksPerSecond() * 60 / 110;
-    if (breaths && !beat) { beat = 1; sets++; }                 // the pause for breaths is over
-    else if (beat >= 30) {
-      if (breaths) { beat = 0; due += SysTicksPerSecond() * 4; }
-      else { beat = 1; sets++; }
-    } else beat++;
-    if (due <= TimGetTicks()) due = TimGetTicks() + SysTicksPerSecond() * 60 / 110;
-    draw();
+    beatAt(TimGetTicks());
+    drawBeat();
   } else if (left) {
     EvtResetAutoOffTimer();
     due += SysTicksPerSecond();

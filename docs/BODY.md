@@ -6,16 +6,16 @@ First aid cards, and help with neck and lower back pain, offline. On *Shelf* ▸
 
 - **Tap the neck or lower back**, then **It hurts**, **It is stiff** or **Keep it moving**.
 - **It hurts** asks the most urgent signs first. One **Yes** ends the questions: call 112, see a doctor today, or book one. **No** to all of them shows what helps at home.
-- **It is stiff** asks only the most urgent signs, then shows what helps.
+- **It is stiff** asks the signs that mean call 112 or see a doctor today, then shows what helps.
 - **Stretches:** one at a time, with a drawing and **Hold**, which counts the seconds and switches sides.
 - **First aid:** choking (adult, child), heavy bleeding, burns, recovery position and CPR with a counter at 110 a minute, without stopping or in 30:2.
 - **Call help** shows 112 in large figures, the number *Travel* lists for your country (not checked), and opens the *Emergency* pass.
 
-The CPR counter is drawn on the screen only, there is no sound. It has been tried in the simulator, not on e-ink.
+The CPR counter follows the clock, so a slow redraw skips a number and never slows the beat; it shows the time since the start. It is drawn on the screen only, there is no sound. It has been tried in the simulator, not on e-ink.
 
-## Where the facts come from
+## What the facts were checked against
 
-The wording is ours and none of these publishers has seen or approved it. Pages read on 13 Dec 2026:
+The cards are our own wording, not the text of any publisher, and none of them has seen or approved it. Reference pages, read on 13 Dec 2026:
 
 | Card | Page | Page last reviewed |
 |---|---|---|
@@ -29,7 +29,7 @@ The wording is ours and none of these publishers has seen or approved it. Pages 
 | Bleeding | <https://www.sja.org.uk/first-aid-advice/severe-bleeding/> | 2026 |
 | Recovery position | <https://www.sja.org.uk/first-aid-advice/recovery-position/> | 2025 |
 
-The text taken from nhs.uk pages is adapted. Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). The other pages are not openly licensed: only facts were checked against them.
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Pages under other terms were used only to check facts.
 
 The neck page lists no emergency signs. The questions for the neck are those of the meningitis page, plus "after a serious accident" from the back pain page.
 
