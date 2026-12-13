@@ -605,13 +605,18 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
         return 0;
       } }
     if (sscanf(line, "%d T %127s", &d, sim_text) == 2) { sim_next = sim_now() + d; sim_tpos = 0; debug(DEBUG_INFO, "SIM", "typing \"%s\"", sim_text); return 0; }
+    { int ms, x2, y2;   // "delay H x y ms x2 y2": held for ms, then let go at x2,y2
+      if (sscanf(line, "%d H %d %d %d %d %d", &d, &sim_x, &sim_y, &ms, &x2, &y2) == 6) {
+        sim_hold = ms; sim_x2 = x2; sim_y2 = y2; sim_next = sim_now() + d; sim_phase = 1; return 0;
+      } }
     if (sscanf(line, "%d %d %d", &d, &sim_x, &sim_y) != 3) return 0;
+    sim_hold = 0; sim_x2 = sim_x; sim_y2 = sim_y;
     sim_next = sim_now() + d; sim_phase = 1;
   }
   if (sim_now() < sim_next) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
-  map_touch(f, sim_x, sim_y);
+  map_touch(f, sim_phase == 1 ? sim_x : sim_x2, sim_phase == 1 ? sim_y : sim_y2);
   *arg1 = f->x; *arg2 = f->y;
-  if (sim_phase == 1) { f->down = 1; sim_phase = 2; sim_next = sim_now() + 80; debug(DEBUG_INFO, "SIM", "tap down %d,%d", sim_x, sim_y); return WINDOW_BUTTONDOWN; }
+  if (sim_phase == 1) { f->down = 1; sim_phase = 2; sim_next = sim_now() + (sim_hold ? sim_hold : 80); debug(DEBUG_INFO, "SIM", "tap down %d,%d", sim_x, sim_y); return WINDOW_BUTTONDOWN; }
   f->down = 0; sim_phase = 0; return WINDOW_BUTTONUP;
 }
 #endif

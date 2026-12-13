@@ -231,17 +231,18 @@ static void drawNight(Coord w, Coord h) {
   if (awake || touchWake) { nightButton("Unlock", lw / 2 - 150, lh - 66, 200); nightButton("Turn", lw / 2 + 70, lh - 66, 100); }
   else center("Press the power button to wake.", stdFont, lw, lh - 30);
   WinSetDrawWindow(screen);
-  { Coord lx, ly;   // turn it onto the screen: only the dark pixels need drawing
-    IndexedColorType c, paper;
+  { Coord lx, ly, n, i;   // turn it onto the screen a row at a time: only the dark pixels need drawing
+    static Coord dark[2048];
+    IndexedColorType paper;
     WinSetDrawWindow(off); paper = WinGetPixel(0, 0);
-    for (ly = 0; ly < lh; ly++)
-      for (lx = 0; lx < lw; lx++) {
-        WinSetDrawWindow(off);
-        c = WinGetPixel(lx, ly);
-        if (c == paper) continue;
-        WinSetDrawWindow(screen);
-        if (night == 1) WinDrawPixel(w - 1 - ly, lx); else WinDrawPixel(ly, h - 1 - lx);
-      }
+    for (ly = 0; ly < lh; ly++) {
+      WinSetDrawWindow(off);
+      for (lx = 0, n = 0; lx < lw && n < 2048; lx++) if (WinGetPixel(lx, ly) != paper) dark[n++] = lx;
+      if (!n) continue;
+      WinSetDrawWindow(screen);
+      for (i = 0; i < n; i++)
+        if (night == 1) WinDrawPixel(w - 1 - ly, dark[i]); else WinDrawPixel(ly, h - 1 - dark[i]);
+    }
   }
   WinSetDrawWindow(screen);
   WinDeleteWindow(off, false);

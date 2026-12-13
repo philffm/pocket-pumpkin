@@ -1421,7 +1421,7 @@ index 54f1245..f0657c8 100644
      c = getPattern(module, module->drawWindow, x, y, pattern);
      d = getPattern(module, module->displayWindow, x, y, pattern);
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
-index aec0fe6..1bb048b 100644
+index aec0fe6b..9fa24e93 100644
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -1,3 +1,4 @@
@@ -1429,7 +1429,7 @@ index aec0fe6..1bb048b 100644
  #include <PalmOS.h>
  
  #include "sys.h"
-@@ -14,12 +15,14 @@
+@@ -14,12 +15,19 @@
  
  #define DIA_WIDTH     160
  #define DIA_HEIGHT    272
@@ -1442,10 +1442,15 @@ index aec0fe6..1bb048b 100644
  #define CODE_CAPS   157
  #define CODE_SHIFT  158
 +#define CODE_NUM    159   // kindle-palmos keyboard: 123 / ABC
++#define CODE_LAYOUT 14    // kindle-palmos keyboard: 14..18 choose a layout
++#define KBD_HOLD_US 450000   // a key held this long shows its variants
++
++int pumpkin_kbd_hold(int code, int shifted);
++void pumpkin_kbd_layout(int n);
  
  #define ICON_HOME     0
  #define ICON_MENU     1
-@@ -42,6 +45,7 @@ struct dia_t {
+@@ -42,6 +50,7 @@ struct dia_t {
    window_t *w;
    int first, mode, sel;
    int width, height;
@@ -1453,7 +1458,7 @@ index aec0fe6..1bb048b 100644
    int graffiti_height;
    int alpha_width;
    int alpha_height;
-@@ -56,9 +60,11 @@ struct dia_t {
+@@ -56,9 +65,11 @@ struct dia_t {
    int stroke_dirty;
    int graffiti_dirty;
    int graffiti_state;
@@ -1465,7 +1470,18 @@ index aec0fe6..1bb048b 100644
    uint32_t fg, bg;
    surface_t *surface;
    WinHandle graffiti_wh;
-@@ -85,10 +91,129 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
+@@ -72,6 +83,10 @@ struct dia_t {
+   RectangleType bounds_lower[256];
+   RectangleType bounds_upper[256];
+   RectangleType bounds_number[256];
++  RectangleType bounds_alt[256];   // kindle-palmos: a held key's variants
++  WinHandle alt_wh;
++  uint64_t key_t0;                 // when the key under the pen went down, 0: not waiting
++  int alt_from, alt_fresh;         // the page to return to; the pen that opened it is still down
+   RectangleType *bounds;
+ };
+ 
+@@ -85,10 +100,129 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
    dia->wp->draw_texture_rect(dia->w, dia->graffiti,
      r->topLeft.x, r->topLeft.y,
      r->extent.x,  r->extent.y,
@@ -1596,7 +1612,7 @@ index aec0fe6..1bb048b 100644
  static void dia_invert_button(dia_t *dia, int i) {
    RectangleType rect;
    UInt16 prev;
-@@ -108,8 +233,14 @@ static void dia_invert_hard_button(dia_t *dia, int i) {
+@@ -108,8 +242,14 @@ static void dia_invert_hard_button(dia_t *dia, int i) {
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
@@ -1613,7 +1629,7 @@ index aec0fe6..1bb048b 100644
    WinSetDrawWindow(old);
    WinSetCoordinateSystem(prev);
    update_area(dia, &rect, dia->height - dia->graffiti_height);
-@@ -121,7 +252,8 @@ static void dia_invert_updown_button(dia_t *dia, int i) {
+@@ -121,7 +261,8 @@ static void dia_invert_updown_button(dia_t *dia, int i) {
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
@@ -1623,7 +1639,7 @@ index aec0fe6..1bb048b 100644
    WinInvertRectangle(&rect, 0);
    WinSetDrawWindow(old);
    WinSetCoordinateSystem(prev);
-@@ -151,12 +283,13 @@ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int
+@@ -151,12 +292,13 @@ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int
      dia->wp = wp;
      dia->w = w;
      dia->dbl = dbl;
@@ -1638,7 +1654,7 @@ index aec0fe6..1bb048b 100644
      if (dbl) {
        dia->width *= 2;
        dia->height *= 2;
-@@ -215,14 +348,17 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
+@@ -215,17 +357,25 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
  
    switch (mode) {
      case DIA_MODE_LOWER:
@@ -1656,7 +1672,15 @@ index aec0fe6..1bb048b 100644
        dia->number_wh = wh;
        xmemcpy(dia->bounds_number, bounds, sizeof(RectangleType)*256);
        break;
-@@ -233,6 +369,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
++    case DIA_MODE_ALT:
++      if (dia->alt_wh && dia->alt_wh != wh) WinDeleteWindow(dia->alt_wh, false);
++      dia->alt_wh = wh;
++      xmemcpy(dia->bounds_alt, bounds, sizeof(RectangleType)*256);
++      break;
+   }
+ 
+   prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
+@@ -233,6 +383,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
      if ((dia->wh = WinCreateOffscreenWindow(dia->width, dia->graffiti_height, nativeFormat, &err)) != NULL) {
        old = WinSetDrawWindow(dia->wh);
        dia_draw_bmp(32501, 0, dia->alpha_height);
@@ -1664,7 +1688,7 @@ index aec0fe6..1bb048b 100644
        WinSetDrawWindow(old);
      }
    }
-@@ -264,9 +401,17 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -264,9 +415,17 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
    uint8_t *raw;
    int x, y, len;
  
@@ -1682,7 +1706,7 @@ index aec0fe6..1bb048b 100644
    WinSetTextColorRGB(&fg, NULL);
    WinSetBackColorRGB(&bg, NULL);
    if (dia->dbl) WinSetCoordinateSystem(kCoordinatesDouble);
-@@ -287,7 +432,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -287,7 +446,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
  
    raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
    dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, x, y, fw, fh);
@@ -1691,7 +1715,7 @@ index aec0fe6..1bb048b 100644
  }
  
  static void draw_graffiti_state(dia_t *dia) {
-@@ -296,9 +441,53 @@ static void draw_graffiti_state(dia_t *dia) {
+@@ -296,9 +455,53 @@ static void draw_graffiti_state(dia_t *dia) {
  
  static void draw_trigger(dia_t *dia) {
    draw_symbol(dia, dia->trigger, dia->state ? TRIGGER_DOWN : TRIGGER_UP, ICON_UP_DOWN);
@@ -1745,7 +1769,17 @@ index aec0fe6..1bb048b 100644
    switch (mode) {
      case DIA_MODE_GRAF:
        dia->bounds = NULL;
-@@ -337,6 +526,8 @@ int dia_update(dia_t *dia) {
+@@ -312,6 +515,9 @@ static void dia_set_mode(dia_t *dia, int mode) {
+     case DIA_MODE_NUMBER:
+       dia->bounds = dia->bounds_number;
+       break;
++    case DIA_MODE_ALT:
++      dia->bounds = dia->bounds_alt;
++      break;
+   }
+ 
+   dia->mode = mode;
+@@ -337,8 +543,21 @@ int dia_update(dia_t *dia) {
    BitmapType *bmp;
    int len, r = 0;
  
@@ -1753,8 +1787,31 @@ index aec0fe6..1bb048b 100644
 +
    now = sys_get_clock();
  
++  // kindle-palmos: a key held long enough
++  if (dia->key_t0 && dia->sel != -1 && (dia->mode == DIA_MODE_LOWER || dia->mode == DIA_MODE_UPPER) && now - dia->key_t0 > KBD_HOLD_US) {
++    dia->key_t0 = 0;
++    if (pumpkin_kbd_hold(dia->sel, dia->mode == DIA_MODE_UPPER)) {
++      dia->alt_from = dia->mode;
++      dia->alt_fresh = 1;
++      dia->sel = -1;
++      dia_set_mode(dia, DIA_MODE_ALT);
++    }
++  }
++
    if (dia->graffiti_drawn && (now - dia->graffiti_t0) > 500000) {
-@@ -382,10 +573,10 @@ int dia_update(dia_t *dia) {
+     dia->graffiti_drawn = 0;
+     dia->first = 1;
+@@ -360,6 +579,9 @@ int dia_update(dia_t *dia) {
+       case DIA_MODE_NUMBER:
+         bmp = WinGetBitmap(dia->number_wh);
+         break;
++      case DIA_MODE_ALT:
++        bmp = WinGetBitmap(dia->alt_wh);
++        break;
+       default:
+         bmp = NULL;
+         break;
+@@ -382,10 +604,10 @@ int dia_update(dia_t *dia) {
      dia->wp->update_texture(dia->w, dia->graffiti, raw);
      if (dia->state) {
        // show whole DIA
@@ -1767,7 +1824,7 @@ index aec0fe6..1bb048b 100644
      }
      dia->first = 0;
      r = 1;
-@@ -395,7 +586,7 @@ int dia_update(dia_t *dia) {
+@@ -395,7 +617,7 @@ int dia_update(dia_t *dia) {
      if (dia->xmax > dia->xmin && dia->ymax > dia->ymin) {
        raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
        dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1);
@@ -1776,7 +1833,15 @@ index aec0fe6..1bb048b 100644
        dia->xmin = dia->width;
        dia->ymin = dia->height;
        dia->xmax = dia->ymax = 0;
-@@ -435,13 +626,37 @@ int dia_finish(dia_t *dia) {
+@@ -425,6 +647,7 @@ int dia_finish(dia_t *dia) {
+     if (dia->lower_wh) WinDeleteWindow(dia->lower_wh, false);
+     if (dia->upper_wh) WinDeleteWindow(dia->upper_wh, false);
+     if (dia->number_wh) WinDeleteWindow(dia->number_wh, false);
++    if (dia->alt_wh) WinDeleteWindow(dia->alt_wh, false);
+     if (dia->graffiti_wh) WinDeleteWindow(dia->graffiti_wh, false);
+     if (dia->wh) WinDeleteWindow(dia->wh, false);
+ 
+@@ -435,13 +658,37 @@ int dia_finish(dia_t *dia) {
    return r;
  }
  
@@ -1815,7 +1880,7 @@ index aec0fe6..1bb048b 100644
  
      switch (i) {
        case ICON_HARD1:
-@@ -456,6 +671,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -456,6 +703,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
  
      if (down) {
@@ -1823,7 +1888,7 @@ index aec0fe6..1bb048b 100644
        switch (i) {
          case ICON_HARD1:
            pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F1, 0, 0);
-@@ -488,6 +704,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -488,6 +736,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
          dia_invert_key(dia, dia->sel);
          dia->sel = -1;
        }
@@ -1831,7 +1896,7 @@ index aec0fe6..1bb048b 100644
  
        switch (i) {
          case ICON_HARD1:
-@@ -519,6 +736,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -519,6 +768,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
      r = 0;
  
@@ -1842,7 +1907,7 @@ index aec0fe6..1bb048b 100644
    } else if (y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
      // taskbar area
      i = x / dia->icon_width;
-@@ -572,6 +793,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -572,10 +825,12 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
          case ICON_KBD:
            switch (dia->mode) {
              case DIA_MODE_GRAF:
@@ -1850,7 +1915,12 @@ index aec0fe6..1bb048b 100644
                dia_set_mode(dia, (dia->graffiti_state == GRAFFITI_SHIFT || dia->graffiti_state == GRAFFITI_CAPS) ? DIA_MODE_UPPER : DIA_MODE_LOWER);
                break;
              case DIA_MODE_LOWER:
-@@ -585,7 +807,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+             case DIA_MODE_UPPER:
++            case DIA_MODE_ALT:
+               dia_set_mode(dia, DIA_MODE_NUMBER);
+               break;
+             case DIA_MODE_NUMBER:
+@@ -585,7 +840,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
            break;
          case ICON_UP_DOWN:
            if (dia->trigger) {
@@ -1859,7 +1929,29 @@ index aec0fe6..1bb048b 100644
            }
            break;
        }
-@@ -661,10 +883,15 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -643,13 +898,21 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+           if (dia->bounds[i].extent.x && RctPtInRectangle(x, y, &dia->bounds[i])) {
+             dia_invert_key(dia, i);
+             dia->sel = i;
++            dia->key_t0 = sys_get_clock();
+             break;
+           }
+         }
+       } else {
++        dia->key_t0 = 0;
+         if (dia->sel != -1) {
+           dia_invert_key(dia, dia->sel);
+         }
++        if (dia->alt_fresh) {   // the pen that held the key: slid up to a variant, or let go to tap one
++          dia->alt_fresh = 0;
++          dia->sel = -1;
++          for (i = 0; i < 256; i++)
++            if (dia->bounds[i].extent.x && dia->bounds[i].topLeft.y < 4 && RctPtInRectangle(x, y, &dia->bounds[i])) { dia->sel = i; break; }
++        }
+ 
+         for (i = 0; i < 256; i++) {
+           if (dia->bounds[i].extent.x && RctPtInRectangle(x, y, &dia->bounds[i]) && i == dia->sel) {
+@@ -661,12 +924,22 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
                  dia_set_mode(dia, dia->graffiti_state == GRAFFITI_CAPS ? DIA_MODE_UPPER : DIA_MODE_LOWER);
                  break;
                case CODE_SHIFT:
@@ -1876,8 +1968,24 @@ index aec0fe6..1bb048b 100644
 +                dia_set_mode(dia, dia->mode == DIA_MODE_NUMBER ? (dia->graffiti_state ? DIA_MODE_UPPER : DIA_MODE_LOWER) : DIA_MODE_NUMBER);
                  break;
                default:
++                if (i >= CODE_LAYOUT && i < CODE_LAYOUT + 5 && dia->mode == DIA_MODE_ALT) {
++                  pumpkin_kbd_layout(i - CODE_LAYOUT);
++                  dia_set_mode(dia, dia->graffiti_state ? DIA_MODE_UPPER : DIA_MODE_LOWER);
++                  break;
++                }
                  c = i;
-@@ -723,7 +950,7 @@ int dia_set_state(dia_t *dia, int state) {
+                 if (current_task >= 0) {
+                   pumpkin_forward_msg(current_task, MSG_KEY, c, 0, 0);
+@@ -674,6 +947,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+                 if (dia->graffiti_state == GRAFFITI_SHIFT) {
+                   KbdGrfSetState(0);
+                   dia_set_mode(dia, DIA_MODE_LOWER);
++                } else if (dia->mode == DIA_MODE_ALT) {
++                  dia_set_mode(dia, dia->alt_from);
+                 }
+                 break;
+             }
+@@ -723,7 +998,7 @@ int dia_set_state(dia_t *dia, int state) {
          raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
          surface_rectangle(dia->surface, 0, 0, dia->width - 1, dia->graffiti_height - dia->taskbar_height - 1, 1, dia->bg);
          dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height);
@@ -1886,7 +1994,7 @@ index aec0fe6..1bb048b 100644
        }
        debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
        dia->first = 1;
-@@ -734,6 +961,20 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -734,6 +1009,20 @@ int dia_set_state(dia_t *dia, int state) {
    return r;
  }
  
@@ -1907,7 +2015,7 @@ index aec0fe6..1bb048b 100644
  int dia_get_state(dia_t *dia) {
    return dia ? dia->state : -1;
  }
-@@ -742,8 +983,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+@@ -742,8 +1031,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
    if (dia && width && height) {
@@ -1918,7 +2026,7 @@ index aec0fe6..1bb048b 100644
      r = 0;
    }
  
-@@ -762,6 +1003,13 @@ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height) {
+@@ -762,6 +1051,13 @@ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height) {
    return r;
  }
  
@@ -1932,7 +2040,7 @@ index aec0fe6..1bb048b 100644
  int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
-@@ -777,7 +1025,11 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+@@ -777,7 +1073,11 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
  int dia_stroke(dia_t *dia, int x, int y) {
    int r = 0;
  
@@ -1945,7 +2053,7 @@ index aec0fe6..1bb048b 100644
        y >= (dia->height - dia->graffiti_height) &&
        y <  (dia->height - dia->taskbar_height) && x < dia->width) {
  
-@@ -811,14 +1063,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -811,14 +1111,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    if (rx < 0) rx = -rx;
    if (ry < 0) ry = -ry;
  
@@ -1964,7 +2072,7 @@ index aec0fe6..1bb048b 100644
    }
    if (dx+x1 < dia->xmin) dia->xmin = dx+x1;
    else if (dx+x1 > dia->xmax) dia->xmax = dx+x1;
-@@ -833,3 +1086,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -833,3 +1134,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    dia->graffiti_drawn = 1;
    dia->stroke_dirty = 1;
  }
@@ -1976,10 +2084,14 @@ index aec0fe6..1bb048b 100644
 +  }
 +}
 diff --git a/src/libpumpkin/dia.h b/src/libpumpkin/dia.h
-index 6dd754b..23f5e2d 100644
+index 6dd754ba..0696afd7 100644
 --- a/src/libpumpkin/dia.h
 +++ b/src/libpumpkin/dia.h
-@@ -5,6 +5,7 @@
+@@ -2,9 +2,11 @@
+ #define DIA_MODE_LOWER  2
+ #define DIA_MODE_UPPER  3
+ #define DIA_MODE_NUMBER 4
++#define DIA_MODE_ALT    5
  
  typedef struct dia_t dia_t;
  
@@ -1987,7 +2099,7 @@ index 6dd754b..23f5e2d 100644
  dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl);
  void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds);
  void dia_refresh(dia_t *dia);
-@@ -16,8 +17,11 @@ int dia_set_trigger(dia_t *dia, int trigger);
+@@ -16,8 +18,11 @@ int dia_set_trigger(dia_t *dia, int trigger);
  int dia_get_trigger(dia_t *dia);
  int dia_set_state(dia_t *dia, int state);
  int dia_get_state(dia_t *dia);
@@ -4441,10 +4553,10 @@ index 0000000..fa2169e
 +  { 0xFFFF, NULL }
 +};
 diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
-index 628a76a..235283f 100644
+index 628a76a8..22ca30ac 100644
 --- a/src/libpumpkin/pumpkin.c
 +++ b/src/libpumpkin/pumpkin.c
-@@ -1048,6 +1048,195 @@ void pumpkin_set_abgr(int abgr) {
+@@ -1048,6 +1048,203 @@ void pumpkin_set_abgr(int abgr) {
    pumpkin_module.abgr = abgr;
  }
  
@@ -4462,13 +4574,21 @@ index 628a76a..235283f 100644
 +
 +// layouts: the top row (accents and signs), three letter rows; Windows-1252. Home > Menu > Keyboard picks one
 +// (PALM/keyboard holds its number); the capitals are made from the small letters.
-+typedef struct { const char *name, *top, *r1, *r2, *r3; } kbd_layout_t;
++// The top row is the digits; holding a letter puts its variants there (as macOS does), holding space the layouts.
++typedef struct { const char *name, *lang, *r1, *r2, *r3; } kbd_layout_t;
 +static const kbd_layout_t kbd_layouts[] = {
-+  { "QWERTZ Deutsch",  "\xE4\xF6\xFC\xDF\x80@-!?",  "qwertzuiop", "asdfghjkl",  "yxcvbnm" },
-+  { "QWERTY English",  "@#&-'\"!?:",               "qwertyuiop", "asdfghjkl",  "zxcvbnm" },
-+  { "AZERTY Fran\xE7" "ais", "\xE9\xE8\xE0\xE7\xF9\xEA\x80@'", "azertyuiop", "qsdfghjklm", "wxcvbn" },
-+  { "QWERTY Espa\xF1ol", "\xE1\xE9\xED\xF3\xFA\xFC\xBF\xA1@", "qwertyuiop", "asdfghjkl\xF1", "zxcvbnm" },
-+  { "QWERTY Nordic",   "\xE5\xE4\xF6\xE6\xF8\x80@-!", "qwertyuiop", "asdfghjkl",  "zxcvbnm" },
++  { "QWERTZ Deutsch",  "DE", "qwertzuiop", "asdfghjkl",  "yxcvbnm" },
++  { "QWERTY English",  "EN", "qwertyuiop", "asdfghjkl",  "zxcvbnm" },
++  { "AZERTY Fran\xE7" "ais", "FR", "azertyuiop", "qsdfghjklm", "wxcvbn" },
++  { "QWERTY Espa\xF1ol", "ES", "qwertyuiop", "asdfghjkl\xF1", "zxcvbnm" },
++  { "QWERTY Nordic",   "NO", "qwertyuiop", "asdfghjkl",  "zxcvbnm" },
++};
++#define KBD_CODE_LAYOUT 14   // 14..18: the layouts, offered while space is held
++static const struct { char key; const char *chars; } kbd_variants[] = {   // Windows-1252, those the key font has
++  { 'a', "\xE4\xE0\xE1\xE2\xE3\xE5\xE6" }, { 'e', "\xE9\xE8\xEA\xEB\x80" }, { 'i', "\xED\xEC\xEE\xEF" },
++  { 'o', "\xF6\xF2\xF3\xF4\xF5\xF8" }, { 'u', "\xFC\xF9\xFA\xFB" }, { 's', "\xDF\xA7$" }, { 'n', "\xF1" },
++  { 'c', "\xE7" }, { 'y', "\xFD\xFF" }, { 'd', "\xF0" }, { 't', "\xFE" },
++  { '.', "!?:;\xBF\xA1" }, { ',', "'\"-_@" },
 +};
 +#define KBD_NLAYOUTS (sizeof(kbd_layouts) / sizeof(kbd_layouts[0]))
 +static kbd_key_t kbd_lower[64], kbd_upper[64];
@@ -4483,7 +4603,7 @@ index 628a76a..235283f 100644
 +  const char *rows[4];
 +  UInt16 r, n = 0;
 +  const char *p;
-+  rows[0] = l->top; rows[1] = l->r1; rows[2] = l->r2; rows[3] = l->r3;
++  rows[0] = "1234567890"; rows[1] = l->r1; rows[2] = l->r2; rows[3] = l->r3;
 +  for (r = 0; r < 4; r++) {
 +    Boolean half = r == 2 && StrLen(rows[r]) < 10;   // nine keys in the middle row: half a key either side
 +    if (r == 3) { k[n].label = "shift"; k[n].code = KBD_CODE_SHIFT; k[n++].weight = 15; }
@@ -4495,7 +4615,7 @@ index 628a76a..235283f 100644
 +  }
 +  k[n].label = "123"; k[n].code = KBD_CODE_NUM; k[n++].weight = 15;
 +  k[n].label = NULL; k[n].code = ','; k[n++].weight = 25;   // design: comma, space and period about equally wide
-+  k[n].label = " "; k[n].code = ' '; k[n++].weight = 27;
++  k[n].label = l->lang; k[n].code = ' '; k[n++].weight = 27;   // says which layout; hold it to change
 +  k[n].label = NULL; k[n].code = '.'; k[n++].weight = 25;
 +  k[n].label = "enter"; k[n].code = KBD_ENTER; k[n++].weight = 15;
 +  k[n].label = NULL; k[n].code = -1; k[n++].weight = 0;
@@ -4556,7 +4676,6 @@ index 628a76a..235283f 100644
 +  } else {
 +    // anti-aliased Inter Medium (kbd_font.h), blended between the key and the ink color; the space bar says so
 +    Int16 n, w = 0, xx, yy, a, base = cy + 8;
-+    if (label[0] == ' ') label = "space";
 +    const kbd_glyph_t *g;
 +    RGBColorType c;
 +    for (n = 0; label[n]; n++) w += kbd_font[(UInt8)label[n]].w + 1;
@@ -4613,7 +4732,8 @@ index 628a76a..235283f 100644
 +      w = (Coord)((Int32)k->weight * (W - 2 * m) / total);
 +      if (k[1].code == -1) w = W - m - x;    // the last key takes the rounding
 +      if (k->code >= 0) {
-+        on = (k->code == KBD_CODE_SHIFT && shifted) || k->code == KBD_ENTER;   // return is black, as in the design
++        on = (k->code == KBD_CODE_SHIFT && shifted) || k->code == KBD_ENTER ||   // return is black, as in the design
++             k->code == KBD_CODE_LAYOUT + kbd_layout;
 +        RctSetRectangle(&r, x + 2, y + 2, w - 5, rowH - 4);   // gaps as in the design
 +        kbd_fill(r.topLeft.x, r.topLeft.y, r.extent.x, r.extent.y, 6, on ? &fg : &edge);        // 1 px outline
 +        // white keys; shift, backspace and 123/ABC a light gray, as in the design
@@ -4640,7 +4760,7 @@ index 628a76a..235283f 100644
  static void pumpkin_dia_kbd(void) {
    WinHandle lower_wh, upper_wh, number_wh;
    UInt16 prev;
-@@ -1055,28 +1244,30 @@ static void pumpkin_dia_kbd(void) {
+@@ -1055,30 +1252,91 @@ static void pumpkin_dia_kbd(void) {
    Err err;
    RectangleType bounds[256];
  
@@ -4672,19 +4792,78 @@ index 628a76a..235283f 100644
 +
 +  pumpkin_kbd_draw(kbd_number, false, number_wh, bounds);
      dia_set_wh(pumpkin_module.dia, DIA_MODE_NUMBER, number_wh, bounds);
--  } else {
--    WinDeleteWindow(number_wh, false);
--  }
 +
 +}
 +
++// A key is held (dia.c): draw the page again with its variants, or the layouts, in the top row. 0: it has none
++int pumpkin_kbd_hold(int code, int shifted) {
++  static kbd_key_t alt[64];
++  const kbd_layout_t *l;
++  const char *v = NULL, *p;
++  RectangleType bounds[256];
++  WinHandle wh;
++  UInt16 prev, i, n = 0, r;
++  int dw, dh;
++  Err err;
++
++  if (!pumpkin_module.dia || kbd_layout < 0) return 0;
++  l = &kbd_layouts[kbd_layout];
++  if (code != ' ') {
++    for (i = 0; i < sizeof(kbd_variants) / sizeof(kbd_variants[0]); i++)
++      if (code == (UInt8)kbd_variants[i].key || (shifted && code == kbd_cap((UInt8)kbd_variants[i].key))) v = kbd_variants[i].chars;
++    if (!v) return 0;
++  }
++  if (code == ' ') {
++    for (i = 0; i < KBD_NLAYOUTS; i++) { alt[n].label = kbd_layouts[i].lang; alt[n].code = KBD_CODE_LAYOUT + i; alt[n++].weight = 10; }
+   } else {
+-    WinDeleteWindow(number_wh, false);
++    for (p = v; *p; p++) {
++      UInt8 c = shifted ? kbd_cap((UInt8)*p) : (UInt8)*p;
++      if (StrChr(l->r1, *p) || StrChr(l->r2, *p) || StrChr(l->r3, *p)) continue;   // has its own key on this layout
++      alt[n].label = NULL; alt[n].code = c; alt[n++].weight = 10;
++    }
++    if (!n) return 0;
++    for (r = n; r < 7; r++) { alt[n].label = NULL; alt[n].code = -2; alt[n++].weight = 10; }   // keys no wider than a seventh
++  }
++  alt[n].label = NULL; alt[n].code = -1; alt[n++].weight = 0;
++  {   // the rows below the top one stay as they are
++    const kbd_key_t *k = shifted ? kbd_upper : kbd_lower;
++    while (k->code != -1) k++;
++    for (k++; k->code != 0 || k->weight != 0; k++) alt[n++] = *k;
++    alt[n] = *k;
++  }
++  dia_get_keyboard_dimension(pumpkin_module.dia, &dw, &dh);
++  prev = WinSetCoordinateSystem(pumpkin_module.density == kDensityDouble ? kCoordinatesDouble : kCoordinatesStandard);
++  wh = WinCreateOffscreenWindow(dw, dh, nativeFormat, &err);
++  WinSetCoordinateSystem(prev);
++  if (!wh) return 0;
++  pumpkin_kbd_draw(alt, shifted, wh, bounds);
++  dia_set_wh(pumpkin_module.dia, DIA_MODE_ALT, wh, bounds);
++  return 1;
++}
++
++// space held, then a layout chosen: remember it and draw the keys again
++void pumpkin_kbd_layout(int n) {
++  vfs_file_t *f;
++  uint8_t c = '0' + n;
++  if (n < 0 || n >= (int)KBD_NLAYOUTS) return;
++  vfs_mkdir(pumpkin_module.session, "/app_card/PALM");
++  if ((f = vfs_open(pumpkin_module.session, "/app_card/PALM/keyboard", VFS_WRITE | VFS_TRUNC)) != NULL) {
++    vfs_write(f, &c, 1);
++    vfs_close(f);
++    pumpkin_dia_kbd();
+   }
+ }
+ 
 +// the layout may have changed in Home > Menu > Keyboard: draw the keys again (dia.c, when the keyboard opens)
 +void pumpkin_kbd_check(void) {
 +  if (pumpkin_module.dia && kbd_layout >= 0 && kbd_read_layout() != kbd_layout) pumpkin_dia_kbd();
- }
- 
++}
++
  void pumpkin_set_obj(int pe, script_ref_t obj) {
-@@ -1189,6 +1380,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
+   pumpkin_module.pe = pe;
+   pumpkin_module.obj = obj;
+@@ -1189,6 +1447,7 @@ void pumpkin_set_mode(int mode, int dia, int depth) {
  
    if (dia) {
      pumpkin_module.dia = dia_init(pumpkin_module.wp, pumpkin_module.w, pumpkin_module.encoding, depth, pumpkin_module.density == kDensityDouble);
@@ -4692,7 +4871,7 @@ index 628a76a..235283f 100644
    }
  
    if (pumpkin_module.mode == 2) {
-@@ -1396,6 +1588,23 @@ int pumpkin_dia_set_state(int state) {
+@@ -1396,6 +1655,23 @@ int pumpkin_dia_set_state(int state) {
    return r;
  }
  
@@ -4716,7 +4895,7 @@ index 628a76a..235283f 100644
  int pumpkin_dia_set_graffiti_state(int state) {
    int r = -1;
  
-@@ -2210,7 +2419,21 @@ static int pumpkin_local_init(int i, uint32_t taskId, texture_t *texture, uint32
+@@ -2210,7 +2486,21 @@ static int pumpkin_local_init(int i, uint32_t taskId, texture_t *texture, uint32
    pumpkin_module.tasks[i].depth = task->depth;
  
    UicInitModule();
@@ -4739,7 +4918,7 @@ index 628a76a..235283f 100644
    FntInitModule(task->density);
    FrmInitModule();
    InsPtInitModule();
-@@ -2680,6 +2903,11 @@ int pumpkin_launch(launch_request_t *request) {
+@@ -2680,6 +2970,11 @@ int pumpkin_launch(launch_request_t *request) {
          data->width /= 2;
          data->height /= 2;
        }
@@ -4751,7 +4930,7 @@ index 628a76a..235283f 100644
  
        if (pumpkin_module.mode == 0) {
          data->x = (pumpkin_module.width - data->width) / 2;
-@@ -3092,6 +3320,38 @@ static int pumpkin_changed_display(pumpkin_task_t *task, task_screen_t *screen,
+@@ -3092,6 +3387,38 @@ static int pumpkin_changed_display(pumpkin_task_t *task, task_screen_t *screen,
    return r;
  }
  
@@ -4790,7 +4969,7 @@ index 628a76a..235283f 100644
  static int draw_task(int i, int *x, int *y, int *w, int *h) {
    task_screen_t *screen;
    pumpkin_task_t *task;
-@@ -3958,7 +4218,7 @@ static void pumpkin_update_single_app(void) {
+@@ -3958,7 +4285,7 @@ static void pumpkin_update_single_app(void) {
  
  static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *data, uint32_t *n, uint32_t usec) {
    int ev, arg1, arg2, wait;
@@ -4799,7 +4978,7 @@ index 628a76a..235283f 100644
    int tmp;
  
    if ((ev = get_event(&arg1, &arg2, &tmp)) != 0) {
-@@ -3974,7 +4234,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -3974,7 +4301,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
        switch (ev) {
          case WINDOW_KEYDOWN:
            pumpkin_set_key(arg1);
@@ -4808,7 +4987,7 @@ index 628a76a..235283f 100644
              ev = 0;
            } else {
              *key = arg1;
-@@ -4034,13 +4294,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4034,13 +4361,14 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
              break;
            }
            pumpkin_module.buttonMask &= ~arg1;
@@ -4825,7 +5004,7 @@ index 628a76a..235283f 100644
            ev = 0;
            x = arg1;
            y = arg2;
-@@ -4058,7 +4319,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
+@@ -4058,7 +4386,7 @@ static int pumpkin_event_single_app(int *key, int *mods, int *buttons, uint8_t *
            pumpkin_module.lastX = x;
            pumpkin_module.lastY = y;
            break;

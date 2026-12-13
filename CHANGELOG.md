@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Keyboard: a number row on top; hold a letter for its variants (u: ü ù ú û), hold space to change the layout
 - System > Settings collects what was in Home's menu
 - Night stand: the lock screen sideways (Settings, or the Turn button next to Unlock)
 - Departures: trains and buses to work and to bed, your places by category, where you sleep tonight, saved timetables; the next connection on Home and the lock screen

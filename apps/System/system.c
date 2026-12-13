@@ -304,7 +304,8 @@ static void setting(UInt16 id) {
     case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
     case B_KBD:
       firstLine("/PALM/keyboard", k, sizeof(k));
-      n[0] = k[0] >= '0' && k[0] < '4' ? k[0] + 1 : '0'; n[1] = 0;
+      if (k[0] < '0' || k[0] > '4') k[0] = '0';   // no file yet: the first layout
+      n[0] = k[0] < '4' ? k[0] + 1 : '0'; n[1] = 0;
       writeText("/PALM", "/PALM/keyboard", n);
       break;
     case B_PIN: inHome("pin"); return;
