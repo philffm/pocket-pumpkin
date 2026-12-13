@@ -123,6 +123,10 @@ hear() {  # what the other side says: baresip's FIFO -> Bluetooth
 }
 quiet() { rm -f /tmp/phone-incall; [ -n "$EARPID" ] && kill -TERM -"$EARPID" 2>/dev/null; EARPID=; }
 
+# Wi-Fi power saving hands packets over in bursts, which makes a call stutter: off while a call lasts
+wifi_awake() { [ -f /tmp/phone-wifi ] || { iw dev wlan0 get power_save 2>/dev/null | grep -q ': on' && iw dev wlan0 set power_save off 2>/dev/null && touch /tmp/phone-wifi; }; }
+wifi_rest() { [ -f /tmp/phone-wifi ] && { iw dev wlan0 set power_save on 2>/dev/null; rm -f /tmp/phone-wifi; }; }
+
 # ------------------------------------------------------------------ baresip
 start_baresip() {
   [ -f "$CONF" ] || { status setup; return 1; }
@@ -140,6 +144,8 @@ audio_source		$src
 audio_alert		aufile,/dev/null
 ausrc_srate		16000
 auplay_srate		16000
+audio_jitter_buffer_type	adaptive
+audio_jitter_buffer_ms	${SIP_JITTER:-100-400}
 module			stdio.so
 module			menu.so
 module			srtp.so
@@ -183,10 +189,11 @@ EOF
   log "baresip started (mic $(mic))"
 }
 say() { [ -n "$BPID" ] && printf '%s\n' "$1" >&3; }
-stop_baresip() { headset_off; say "/quit"; sleep 1; [ -n "$BPID" ] && { kill "$BPID" 2>/dev/null; kill -9 "$BPID" 2>/dev/null; }; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
+stop_baresip() { headset_off; wifi_rest; say "/quit"; sleep 1; [ -n "$BPID" ] && { kill "$BPID" 2>/dev/null; kill -9 "$BPID" 2>/dev/null; }; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
 
 ended() {  # the call is over: list it, stop sound and ringing, back to idle (safe to call twice)
   rm -f /tmp/phone-ringing
+  wifi_rest
   [ "$STATE" = idle ] && return
   if [ "$STATE" = incoming ]; then recent missed; elif [ -n "$DIR" ]; then recent "$DIR"; fi
   quiet; headset_off; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=
@@ -263,11 +270,12 @@ watch() {  # read what baresip said since last time, and follow the call
 
 # ------------------------------------------------------------------ the loop
 rm -f "$D/account"
+wifi_rest   # left off by a phone that was stopped mid-call
 settings
 callfile
 if [ -f "$CONF" ]; then start_baresip; else status setup; fi   # a failed start keeps its own message
 log "phone started"
-trap 'quiet; headset_off; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
+trap 'quiet; headset_off; wifi_rest; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
 while :; do
   if [ -s "$D/request" ]; then
     mv "$D/request" "$D/request.run"
@@ -275,8 +283,8 @@ while :; do
       case $verb in
         save) save_account && { stop_baresip; start_baresip; };;
         setup) write_conf "$a" "$b" "$c" "$d" && { settings; stop_baresip; start_baresip; };;   # the older app
-        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; CALLT=$(date +%s); SENT=0; BACK=0; callfile; headset_on; hear; say "/dial $n"; callfile; };;
-        accept) rm -f /tmp/phone-ringing; headset_on; hear; say "/accept"; callfile;;
+        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; CALLT=$(date +%s); SENT=0; BACK=0; callfile; wifi_awake; headset_on; hear; say "/dial $n"; callfile; };;
+        accept) rm -f /tmp/phone-ringing; wifi_awake; headset_on; hear; say "/accept"; callfile;;
         hangup) say "/hangup"; ended; log "hung up"; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
         dtmf) printf %s "$a" | tr -cd '0-9*#' | fold -w1 | while read -r k; do say "$k"; sleep 0.2; done;;

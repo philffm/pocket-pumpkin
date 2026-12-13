@@ -46,6 +46,8 @@ The title shows **ready** once the server has accepted the login. **Menu ▸ Sig
 
 A call that doesn't get through says why on the main screen for a minute (the title reads **offline** meanwhile). `pumpkin/phone.log` keeps the server's own words.
 
+While a call lasts, Phone switches Wi-Fi power saving off and holds 100 to 400 ms of incoming audio, against stuttering. `SIP_JITTER=200-600` in `sip.conf` holds more.
+
 ## Behind the scenes
 
 **Bluetooth headset microphone** (experimental, **not yet tried end to end in a call**; the voice link itself was tried on an 11th gen Kindle with 5.17.1.0.3): needs `btphone`, `btcvsd_raw.ko` and `snd-aloop.ko` from `tools/btmic` in `pumpkin/audio/`. `run.sh` loads the modules (`btvoice.sh load`). When you dial or answer, `btvoice.sh` stops Amazon's Bluetooth, opens a hands-free link to the paired headset and offers it as the ALSA card `Loopback`, which any app can use; after the call Bluetooth is started again. That takes a few seconds, and there is no music meanwhile. If the link doesn't come up, the call goes on as before. The screen then says "Speak: Bluetooth headset", with a level meter during the call that moves about once a second (needs the Phone app built from this source; the store still has the older one).
