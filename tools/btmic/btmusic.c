@@ -5,7 +5,7 @@
 //   ramp: for an alarm: play the file again and again, from quiet to full over that many seconds.
 // Plays until the end of a file, SIGTERM, or the headset leaves. Prints "audio up" when sound starts.
 // A FIFO that stays silent for 3 s pauses the stream (the link stays up); the next sound starts it again.
-// The headset's buttons (AVRCP) are written as lines "pause", "resume", "next", "prev" to the file named by
+// The headset's buttons (AVRCP) are written as lines "toggle", "next", "prev" to the file named by
 // the environment variable BTMUSIC_KEYS.
 // Exit code 0: it played. Anything else: it couldn't, and the caller should give the headset back to Amazon.
 // The sending of packets follows BTstack's a2dp_source_demo.
@@ -168,7 +168,9 @@ static void on_a2dp(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
             printf("audio up\n");
             break;
         case A2DP_SUBEVENT_STREAMING_CAN_SEND_MEDIA_PACKET_NOW: send_packet(); break;
-        case A2DP_SUBEVENT_STREAM_SUSPENDED: out.streaming = 0; break;
+        case A2DP_SUBEVENT_STREAM_SUSPENDED:   // ours, or the headset's own: either way the next sound starts it again
+            out.streaming = 0; asleep = 1; waking = 0; out.ready = 0; out.count = 0; out.waiting = 0;
+            break;
         case A2DP_SUBEVENT_SIGNALING_CONNECTION_RELEASED:
         case A2DP_SUBEVENT_STREAM_RELEASED: finish("the headset left", 1); break;
         default: break;
@@ -191,8 +193,8 @@ static void on_button(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size
     if (!avrcp_subevent_operation_get_button_pressed(p)) return;
     const char * line = NULL;
     switch (avrcp_subevent_operation_get_operation_id(p)){
-        case AVRCP_OPERATION_ID_PLAY:     line = "resume"; break;
-        case AVRCP_OPERATION_ID_PAUSE:    line = "pause"; break;
+        case AVRCP_OPERATION_ID_PLAY:     // many earbuds send the same one on every tap
+        case AVRCP_OPERATION_ID_PAUSE:    line = "toggle"; break;
         case AVRCP_OPERATION_ID_FORWARD:  line = "next"; break;
         case AVRCP_OPERATION_ID_BACKWARD: line = "prev"; break;
         default: break;

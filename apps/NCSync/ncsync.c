@@ -151,7 +151,7 @@ static void show(const char *a, const char *b) {
       FntSetFont(boldFont);
       WinDrawChars("Not synced:", 11, 4, y);
       FntSetFont(stdFont);
-      for (y += 12; *p && y < 164; y += 11) {
+      for (y += 12; *p && y < 140; y += 11) {
         if ((nl = StrChr(p, '\n')) != NULL) *nl = 0;
         WinDrawChars(p, StrLen(p), 4, y);
         if (!nl) break;

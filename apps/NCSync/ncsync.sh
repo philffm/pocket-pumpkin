@@ -132,6 +132,7 @@ files_pending() {
 }
 
 failures() {   # what didn't work in this sync, in plain words, for the Nextcloud app (PALM/Nextcloud/failed)
+  rm -f "$DIR/failed"   # only a full sync replaces the list, like the status
   [ "$fail" -gt 0 ] || return 0
   tail -n +$((logged + 1)) ./ncsync.log | cut -c21- | sed -n \
     -e 's/^export of address book \(.*\) failed: HTTP \([0-9]*\).*/Address book \1: error \2/p' \
@@ -140,12 +141,12 @@ failures() {   # what didn't work in this sync, in plain words, for the Nextclou
     -e 's/^download of notes failed: HTTP \([0-9]*\).*/Notes: error \1/p' \
     -e 's/^download of Deck.*failed: HTTP \([0-9]*\).*/Deck: error \1/p' \
     -e 's/^upload of .* failed: HTTP \([0-9]*\).*/A file upload: error \1/p' \
-    -e 's/^\(PUT\|DELETE\|POST\) .*: HTTP \([0-9]*\).*/A change made here: error \2/p' | head -n 5 > "$DIR/failed"
+    -e 's/^\(PUT\|DELETE\|POST\) .*: HTTP \([0-9]*\).*/A change made here: error \2/p' | head -n 3 > "$DIR/failed"
 }
 
 do_sync() {
   if [ ! -f "$CONF" ]; then status "error: create /mnt/us/nextcloud.conf"; return; fi
-  rm -f "$DIR/failed"; logged=$(wc -l < ./ncsync.log 2>/dev/null || echo 0)
+  logged=$(wc -l < ./ncsync.log 2>/dev/null || echo 0)
   . "$CONF"
   read_settings
   if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; return; fi
