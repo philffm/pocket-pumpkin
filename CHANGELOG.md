@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Lock screen: **Power saving** (Home menu): the Kindle sleeps while locked; no clock and no Unlock button, the power button unlocks
+- Bluetooth headset microphone (experimental) and a first music player on our own stack (`tools/btmic`), Claude looks things up and hands work over
+
 ## 0.37.1: Play all goes deep
 - Music: Play all plays every song in this folder and in all the folders inside it, folder by folder (Nextcloud and Offline, up to 1000 songs)
 

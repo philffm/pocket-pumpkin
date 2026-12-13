@@ -72,7 +72,7 @@ BTstack's licence allows **personal, non-commercial use** without a commercial l
 
 ## Next: one Bluetooth stack for music and microphone
 
-Started, **not yet run on a Kindle**: `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset over A2DP. The plan: let our program play the music too (A2DP on BTstack), so Amazon's stack is stopped once and the headset never has to reconnect. That means taking over music playback (instead of `mixersink`), the headset's volume and buttons, and probably pairing. See [AUDIO.md](AUDIO.md) for how sound works today.
+Started: a test tone played on the Kindle through `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset over A2DP. The plan: let our program play the music too (A2DP on BTstack), so Amazon's stack is stopped once and the headset never has to reconnect. That means taking over music playback (instead of `mixersink`), the headset's volume and buttons, and probably pairing. See [AUDIO.md](AUDIO.md) for how sound works today.
 
 ## Tools used to find all this
 

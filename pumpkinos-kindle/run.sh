@@ -132,7 +132,7 @@ export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from 
 
 LAUNCH=
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -224,6 +224,21 @@ while :; do
   ( k=0; while :; do [ $((k % 10)) = 0 ] && battery; network; k=$((k + 1))   # every 20 s: plugging in shows soon
       if [ -f vfs/app_card/PALM/netwatch ]; then sleep 2; else k=0; sleep 20; fi; done ) &
   BTPID=$!
+  rm -f vfs/app_card/PALM/asleep
+  # power saving (Home menu): let the Kindle sleep while locked (PALM/asleep, written by Lock), keep it awake
+  # while in use. Set again and again: something else may change it. pumpkin/deepsleep lets it sleep always.
+  ( [ -e "$P/deepsleep" ] && exit 0
+    while :; do
+      if [ -e vfs/app_card/PALM/powersave ]; then
+        if [ -e vfs/app_card/PALM/asleep ]; then want=0; else want=1; fi
+        lipc-set-prop com.lab126.powerd preventScreenSaver $want 2>/dev/null
+        was=1
+      elif [ -n "$was" ]; then
+        lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null; was=
+      fi
+      sleep 2
+    done ) &
+  PSPID=$!
   # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
   ./ncsync.sh &
   NCPID=$!
@@ -266,7 +281,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f shelf.sh 2>/dev/null

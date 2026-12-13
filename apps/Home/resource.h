@@ -34,3 +34,5 @@
 #define kbdCmd 11
 #define LayoutList 1202
 #define UpdateAlert 1010
+#define saveCmd 12
+#define SaveAlert 1011

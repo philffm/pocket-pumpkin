@@ -106,6 +106,8 @@ static Boolean padInput(Coord x, Coord y) {   // true when the right PIN was ent
 
 static Boolean awake;          // woken by the power button, waiting for the swipe
 static Boolean touchWake;      // Home menu ▸ Wake by swipe: the touchscreen stays on while locked
+static Boolean powerSave;      // Home menu ▸ Power saving: the Kindle really sleeps; no clock, no Unlock button
+static UInt32 lockedAt;        // shown instead of the clock
 static Coord swipeY = -1;      // where a swipe from the bottom started (standard coordinates), -1: none
 static Int16 openApp = -1;     // the app to open once unlocked (dock swipe), -1: back to where we were
 
@@ -116,6 +118,15 @@ static Boolean fileExists(const char *path) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
   VFSFileClose(f);
   return true;
+}
+
+// run.sh lets the Kindle sleep while this file exists (power saving), and keeps it awake otherwise
+static void setAsleep(Boolean on) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  if (on) { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/asleep"); }
+  else VFSFileDelete(vol, "/PALM/asleep");
 }
 
 static void requestWake(void) {   // libkindle wakes the Kindle (front light back) when this file appears
@@ -146,7 +157,7 @@ static void center(const char *s, FontID font, Coord w, Coord y) {
   WinDrawChars(s, StrLen(s), (w - FntCharsWidth(s, StrLen(s))) / 2, y);
 }
 
-static void draw(void) {
+static void draw(void) {   // with power saving the picture is made once and stays while the Kindle sleeps
   RectangleType r;
   Coord w, h, x, y, dw, dh, t, total, footY, quoteY, dayW, timeW;
   DateTimeType now;
@@ -166,31 +177,41 @@ static void draw(void) {
   StrPrintF(s, "%s, %u %s", dayName[DayOfWeek(now.month, now.day, now.year)], now.day, monthName[now.month]);
   center(s, largeBoldFont, w, 14);
 
-  // time: big digits
-  hour = now.hour;
-  if (!h24) { hour = hour % 12; if (hour == 0) hour = 12; }
-  dw = 52; dh = 96; t = 12;
-  total = (hour >= 10 ? 4 : 3) * (dw + 16) + 22 - 16;
-  x = (w - total) / 2;
-  y = 48;
-  if (hour >= 10) { digit(x, y, dw, dh, t, hour / 10); x += dw + 16; }
-  digit(x, y, dw, dh, t, hour % 10); x += dw + 16;
-  bar(x + 3, y + dh / 3 - 6, 12, 12);   // colon
-  bar(x + 3, y + 2 * dh / 3 - 6, 12, 12);
-  x += 22 + 4;
-  digit(x, y, dw, dh, t, now.minute / 10); x += dw + 16;
-  digit(x, y, dw, dh, t, now.minute % 10); x += dw + 6;
-  if (!h24) {
-    FntSetFont(boldFont);
-    WinDrawChars(now.hour < 12 ? "am" : "pm", 2, x, y + dh - FntCharHeight() + 2);
+  if (powerSave) {   // no clock: a sleeping Kindle can't keep one right
+    char when[timeStringLength + 4];
+    DateTimeType at;
+    TimSecondsToDateTime(lockedAt, &at);
+    TimeToAscii(at.hour, at.minute, fmt, when);
+    StrPrintF(s, "Locked at %s", when);
+    center(s, stdFont, w, 56);
+    y = 96;
+  } else {
+    // time: big digits
+    hour = now.hour;
+    if (!h24) { hour = hour % 12; if (hour == 0) hour = 12; }
+    dw = 52; dh = 96; t = 12;
+    total = (hour >= 10 ? 4 : 3) * (dw + 16) + 22 - 16;
+    x = (w - total) / 2;
+    y = 48;
+    if (hour >= 10) { digit(x, y, dw, dh, t, hour / 10); x += dw + 16; }
+    digit(x, y, dw, dh, t, hour % 10); x += dw + 16;
+    bar(x + 3, y + dh / 3 - 6, 12, 12);   // colon
+    bar(x + 3, y + 2 * dh / 3 - 6, 12, 12);
+    x += 22 + 4;
+    digit(x, y, dw, dh, t, now.minute / 10); x += dw + 16;
+    digit(x, y, dw, dh, t, now.minute % 10); x += dw + 6;
+    if (!h24) {
+      FntSetFont(boldFont);
+      WinDrawChars(now.hour < 12 ? "am" : "pm", 2, x, y + dh - FntCharHeight() + 2);
+    }
+    y = 160;
   }
 
   // today's weather (when a place is set in Home > Menu > Weather...)
-  y = 160;
   y += drawWeather(w, y, fmt);
 
   // the footer, then the quote above it: the events get what is left between
-  footY = h - 2 * FntLineHeight() - ((awake || touchWake) ? 88 : 14);
+  footY = h - 2 * FntLineHeight() - (!powerSave && (awake || touchWake) ? 88 : 14);
   FntSetFont(stdFont);
   quoteY = drawQuote(w, footY - 10, TimGetSeconds() / 86400);   // a new one every day
   for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, footY - 8);
@@ -211,8 +232,8 @@ static void draw(void) {
     UInt32 dd;
     today.year = now.year - firstYear; today.month = now.month; today.day = now.day;
     dd = DateToDays(next[i].date) - DateToDays(today);
-    if (dd == 0) StrCopy(dayStr[i], "Today");
-    else if (dd == 1) StrCopy(dayStr[i], "Tomorrow");
+    if (dd == 0 && !powerSave) StrCopy(dayStr[i], "Today");
+    else if (dd == 1 && !powerSave) StrCopy(dayStr[i], "Tomorrow");
     else StrCopy(dayStr[i], dayName[DayOfWeek(next[i].date.month, next[i].date.day, next[i].date.year + firstYear)]);   // within a week
     if (next[i].start.hours != 0xff) TimeToAscii(next[i].start.hours, next[i].start.minutes, fmt, timeStr[i]);
     else StrCopy(timeStr[i], "all day");
@@ -255,7 +276,9 @@ static void draw(void) {
     } }
   FntSetFont(stdFont);
   if (s[0]) center(s, stdFont, w, footY);
-  if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
+  if (powerSave) {
+    center("Locked. Press the power button.", stdFont, w, h - FntLineHeight() - 8);
+  } else if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
     RectangleType b;
     RctSetRectangle(&b, (w - 260) / 2, h - 78, 260, 56);
     WinDrawRectangleFrame(roundFrame, &b);
@@ -286,24 +309,36 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   // custom launch: Home at the start of Palm OS, when a PIN is set: ask for it at once
   entering = cmd == sysAppLaunchCmdCustomBase && pinIsSet();
   awake = false; swipeY = -1; openApp = -1;
-  touchWake = fileExists("/PALM/touchwake");
+  powerSave = fileExists("/PALM/powersave");
+  touchWake = !powerSave && fileExists("/PALM/touchwake");
+  lockedAt = TimGetSeconds();
+  if (!entering) setAsleep(true);
   MemSet(&pad, sizeof(pad), 0);
   padMsg[0] = 0;
   lastTouch = TimGetSeconds();
   area = PINGetInputAreaState();
   FrmGotoForm(LockForm);
   for (;;) {
-    EvtGetEvent(&e, (entering ? 5 : 60) * SysTicksPerSecond());
+    EvtGetEvent(&e, entering ? 5 * SysTicksPerSecond() : powerSave ? evtWaitForever : 60 * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
       if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again): wait for the swipe
+        setAsleep(false);
+        if (powerSave) {                              // the power button is the unlock button
+          if (!pinIsSet()) break;
+          awake = true; entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
+          drawPad();
+          continue;
+        }
         awake = true; entering = false; swipeY = -1; lastTouch = TimGetSeconds();
         draw();
       } else if (e.data.keyDown.chr == vchrHard7) {   // back to sleep
         awake = false; entering = false; pad.entered[0] = 0; swipeY = -1; openApp = -1;
-        touchWake = fileExists("/PALM/touchwake");
+        touchWake = !powerSave && fileExists("/PALM/touchwake");
+        lockedAt = TimGetSeconds();
+        setAsleep(true);
         draw();
-      } else if (e.data.keyDown.chr >= vchrHard1 && e.data.keyDown.chr <= vchrHard4 && (awake || touchWake) && !entering) {
+      } else if (e.data.keyDown.chr >= vchrHard1 && e.data.keyDown.chr <= vchrHard4 && !powerSave && (awake || touchWake) && !entering) {
         // pen down on a dock button: a swipe up from it opens that app. The pen moves outside the app, so
         // follow it with EvtGetPen until the button is let go (key up; libpumpkin dia.c releases it on pen up).
         Int16 n = e.data.keyDown.chr - vchrHard1;
@@ -334,7 +369,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == nilEvent) {                      // keep the clock right until the Kindle sleeps
       if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN typed: back to the clock
-      if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); } else draw();
+      if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); } else draw();   // power saving: only after an unused keypad
       continue;
     }
     if (e.eType == penDownEvent) {
@@ -343,7 +378,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (padInput(e.screenX, e.screenY)) { swallowPenUp(); if (openApp < 0) break; launchOpenApp(); entering = false; continue; }   // right PIN: unlocked
         continue;
       }
-      if (awake || touchWake) {                     // a tap on Unlock, or a swipe starting in the lower third
+      if (!powerSave && (awake || touchWake)) {     // a tap on Unlock, or a swipe starting in the lower third
         Coord w, h;
         WinGetDisplayExtent(&w, &h);
         swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
@@ -389,6 +424,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   }
+  setAsleep(false);
   FrmCloseAllForms();
   StatShow();
   PINSetInputAreaState(area);

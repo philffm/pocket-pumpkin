@@ -994,8 +994,22 @@ static Boolean MainHandler(EventType *e) {
           Boolean on = VFSFileOpen(vol, "/PALM/touchwake", vfsModeRead, &f) == errNone;
           if (on) VFSFileClose(f);
           b = FrmCustomAlert(WakeAlert, on ? "on" : "off", "", "");
-          if (b == 0 && !on) { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/touchwake"); }
+          if (b == 0 && !on) { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/touchwake"); VFSFileDelete(vol, "/PALM/powersave"); }
           if (b == 1 && on) VFSFileDelete(vol, "/PALM/touchwake");
+        }
+        draw();
+      }
+      if (e->data.menu.itemID == saveCmd) {
+        // the Lock app and run.sh read this file; it can't go together with wake by swipe (a sleeping Kindle feels no touch)
+        UInt16 vol, b;
+        UInt32 it = vfsIteratorStart;
+        FileRef f;
+        if (VFSVolumeEnumerate(&vol, &it) == errNone) {
+          Boolean on = VFSFileOpen(vol, "/PALM/powersave", vfsModeRead, &f) == errNone;
+          if (on) VFSFileClose(f);
+          b = FrmCustomAlert(SaveAlert, on ? "on" : "off", "", "");
+          if (b == 0 && !on) { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/powersave"); VFSFileDelete(vol, "/PALM/touchwake"); }
+          if (b == 1 && on) VFSFileDelete(vol, "/PALM/powersave");
         }
         draw();
       }

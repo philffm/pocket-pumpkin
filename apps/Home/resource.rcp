@@ -9,6 +9,7 @@ BEGIN
     MENUITEM "PIN lock..." pinCmd "P"
     MENUITEM "Encryption..." encCmd "E"
     MENUITEM "Wake by swipe..." wakeCmd "W"
+    MENUITEM "Power saving..." saveCmd "V"
     MENUITEM "Weather..." weatherCmd "T"
     MENUITEM "Set up..." setupCmd "U"
     MENUITEM "Keyboard layout..." kbdCmd "K"
@@ -108,6 +109,14 @@ CONFIRMATION
 BEGIN
   TITLE "Wake by swipe"
   MESSAGE "Wake by swipe is ^1.\n\nWhen on, the touchscreen stays on while the Kindle is locked: swipe up on the lock screen to wake it, no power button needed. Swipe up from an app button in the dock to open that app. Uses a little more battery, and a swipe in a bag can wake it."
+  BUTTONS "Turn on" "Turn off" "Cancel"
+END
+
+ALERT ID SaveAlert
+CONFIRMATION
+BEGIN
+  TITLE "Power saving"
+  MESSAGE "Power saving is ^1.\n\nWhen on, the Kindle really sleeps while locked. The lock screen has no clock, and the power button unlocks. Waking takes a few seconds. Turns wake by swipe off."
   BUTTONS "Turn on" "Turn off" "Cancel"
 END
 
