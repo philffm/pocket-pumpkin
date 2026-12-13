@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.4: Phone gets past a stuck old process
+- **Phone** no longer says "the phone stopped" when an older, frozen phone process still holds the port: it is closed first
+- If the phone does stop, the screen says why
+
 ## 0.38.3: Phone, Music and Nextcloud can update again
 - Leftover test copies of Phone, Music and Nextcloud are removed, which kept bringing the old versions back. To get the new Phone: Shelf, tap its row, Remove, then Get
 

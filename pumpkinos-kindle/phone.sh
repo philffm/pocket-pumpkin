@@ -153,6 +153,8 @@ EOF
   printf '"%s" <sip:%s@%s>;auth_pass=%s%s;regint=600\n' "${SIP_NAME:-Kindle}" "$SIP_USER" "$SIP_DOMAIN" "$SIP_PASS" \
     "${SIP_SERVER:+;outbound=\"sip:$SIP_SERVER\"}" > "$B/accounts"
   : > "$B/contacts"; umask 022
+  # one left over from before (frozen, it ignores a normal kill) would still hold the SIP port
+  pkill -9 -f "baresip -f $B" 2>/dev/null && { log "stopped a phone left over from before"; sleep 1; }
   rm -f /tmp/phone-in; mkfifo /tmp/phone-in
   ( tail -f /dev/null > /tmp/phone-in & echo $! > /tmp/phone-hold ) 2>/dev/null   # keeps the FIFO open
   "$CACHE/baresip" -f "$B" < /tmp/phone-in > /tmp/phone-out.log 2>&1 &
@@ -162,13 +164,18 @@ EOF
   log "baresip started (mic $(mic))"
 }
 say() { [ -n "$BPID" ] && printf '%s\n' "$1" >&3; }
-stop_baresip() { headset_off; say "/quit"; sleep 1; [ -n "$BPID" ] && kill "$BPID" 2>/dev/null; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
+stop_baresip() { headset_off; say "/quit"; sleep 1; [ -n "$BPID" ] && { kill "$BPID" 2>/dev/null; kill -9 "$BPID" 2>/dev/null; }; BPID=; exec 3>&-; kill "$(cat /tmp/phone-hold 2>/dev/null)" 2>/dev/null; quiet; rm -f /tmp/phone-ringing; }
 
 ended() {  # the call is over: list it, stop sound and ringing, back to idle (safe to call twice)
   rm -f /tmp/phone-ringing
   [ "$STATE" = idle ] && return
   if [ "$STATE" = incoming ]; then recent missed; elif [ -n "$DIR" ]; then recent "$DIR"; fi
   quiet; headset_off; STATE=idle; PEER=; SINCE=0; MUTED=0; DIR=
+}
+
+why() {  # baresip's own words for what went wrong
+  w=$(tr -d '\033' < /tmp/phone-out.log 2>/dev/null | sed 's/\[[;0-9]*m//g' | grep -i -E 'error|failed|in use' | head -n 1 | cut -c1-70)
+  echo "${w:-see phone.log}"
 }
 
 watch() {  # read what baresip said since last time, and follow the call
@@ -216,7 +223,7 @@ while :; do
     done < "$D/request.run"
     rm -f "$D/request.run"
   fi
-  [ -n "$BPID" ] && ! kill -0 "$BPID" 2>/dev/null && { log "baresip ended"; BPID=; status "error: the phone stopped (see phone.log)"; quiet; STATE=idle; callfile; }
+  [ -n "$BPID" ] && ! kill -0 "$BPID" 2>/dev/null && { log "baresip ended: $(why)"; BPID=; status "error: the phone stopped: $(why)"; quiet; STATE=idle; callfile; }
   [ -n "$BPID" ] && watch
   if [ -n "$BT" ]; then   # the app's level meter
     l=$(cat /tmp/btvoice.level 2>/dev/null); [ "${l:-0}" = "${LEVEL:-0}" ] || { LEVEL=$l; callfile; }
