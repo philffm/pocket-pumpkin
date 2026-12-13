@@ -1,6 +1,6 @@
-version 0.38.1
+version 0.38.2
 file pumpkin-kindle-armhf.tar.gz
-size 2813619
-sha256 3a1e49e1ffdd24ceec9652da78f96466a537f74ce5bd4c37a32a6df427cbd8dc
-- Phone: hanging up works
-- Departures and Wiki name the project's address in their requests, as the services ask
+size 2814163
+sha256 94ae037c131fb5587ff4644763f33c43005c0378bc2b36314ff842c05bede074
+- Music no longer keeps playing when Palm OS restarts or ends
+- Phone: the account is one screen, filled in again next time; the password is hidden, with Show (update Phone in Shelf)
