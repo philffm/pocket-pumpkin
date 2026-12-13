@@ -127,8 +127,10 @@ static void loadPlaces(void) {
     f->placed = StrChr(c, ',') != NULL;
     if (f->placed) { f->lat = number(&c); if (*c == ',') c++; f->lon = number(&c); }
   }
-  { char t[16], *q = t; MemSet(t, sizeof(t), 0); readFile(BASE "/here", t, sizeof(t));
-    StrNCopy(hereKey, field(&q), sizeof(hereKey) - 1); }
+  { char t[16], *q = t, *l; MemSet(t, sizeof(t), 0); readFile(BASE "/here", t, sizeof(t));
+    l = nextLine(&q);   // without its newline
+    MemSet(hereKey, sizeof(hereKey), 0);
+    if (l) StrNCopy(hereKey, l, sizeof(hereKey) - 1); }
 }
 static const char *name(Fav *f) { return f->nick[0] ? f->nick : f->stop; }
 // labels are a comma separated list
@@ -195,6 +197,18 @@ static UInt16 inOrder(UInt16 *out) {
   if (w >= 0 && w != h) out[n++] = w;
   for (i = 0; i < nfav; i++) if ((Int16)i != h && (Int16)i != w) out[n++] = i;
   return n;
+}
+static Int16 here(void);
+// you are at your i-th place (-1: automatic): written here so that the screen shows it at once; the helper then
+// fetches the line on Home from there
+static void setHere(Int16 i) {
+  FileRef f;
+  VFSFileDelete(vol, BASE "/here");
+  if (i >= 0 && VFSFileCreate(vol, BASE "/here") == errNone && VFSFileOpen(vol, BASE "/here", vfsModeWrite, &f) == errNone) {
+    VFSFileWrite(f, StrLen(fav[i].key), fav[i].key, NULL);
+    VFSFileClose(f);
+  }
+  requestN("here", i + 1);
 }
 static Int16 here(void) {
   UInt16 i;
@@ -405,13 +419,14 @@ static void loadPick(void) {
   if (pick == P_FAV && pickN < nfav) { StrPrintF(file, "trip_%s", fav[pickN].key); loadList(file, &trip); }
   else if (pick == P_SUG && pickN < nsug && sug[pickN].place >= 0) { StrPrintF(file, "trip_%s_by", fav[sug[pickN].place].key); loadList(file, &trip); }
   else if (pick == P_GO) loadList("trip_go", &trip);
+  { Int16 h = here(); if (trip.from[0] && h >= 0 && StrNCompare(trip.from, name(&fav[h]), sizeof(trip.from) - 1)) MemSet(&trip, sizeof(trip), 0); }   // saved from elsewhere
 }
 static void load(void) {
   char *p = foundText, *line;
   loadPlaces();
   MemSet(statusText, sizeof(statusText), 0);
   readFile(BASE "/status", statusText, sizeof(statusText));
-  { char *q = statusText; nextLine(&q); }
+  { char *q = statusText; nextLine(&q); }   // without its newline
   MemSet(foundText, sizeof(foundText), 0);
   readFile(BASE "/found", foundText, sizeof(foundText));
   for (nfound = 0; nfound < 6 && (line = nextLine(&p)); ) found[nfound++] = line;
@@ -881,7 +896,7 @@ static void tap(Coord x, Coord y) {
   if (k->id >= B_ROW) {
     UInt16 i = k->id - B_ROW;
     if (view == V_PLACES || view == V_MAP) { back = view; sel = i; open(V_PLACE); }
-    else if (view == V_HERE) { requestN("here", i + 1); pick = P_NONE; open(back); }
+    else if (view == V_HERE) { setHere(i); pick = P_NONE; open(back); }
     else if (view == V_FOUND && i < nfound && going) {
       StrPrintF(line, "go %u %lu", i + 1, goBy);
       VFSFileDelete(vol, BASE "/trip_go");
@@ -896,7 +911,7 @@ static void tap(Coord x, Coord y) {
   }
   switch (k->id) {
     case B_HERE: back = view; open(V_HERE); break;
-    case B_AUTO: requestN("here", 0); pick = P_NONE; open(back); break;
+    case B_AUTO: setHere(-1); pick = P_NONE; open(back); break;
     case B_OTHER:
       if (askText("Where to?", text, sizeof(text))) { goBy = 0; search(text, true); }
       else refreshScreen(true);
@@ -932,7 +947,7 @@ static void tap(Coord x, Coord y) {
       break;
     case B_FROMHERE: if ((Int16)sel != here()) { pick = P_FAV; pickN = sel; show(V_MAIN); } break;
     case B_DEPS: MemSet(&board, sizeof(board), 0); show(V_BOARD); break;
-    case B_IAMHERE: requestN("here", sel + 1); pick = P_NONE; open(V_MAIN); break;
+    case B_IAMHERE: setHere(sel); pick = P_NONE; open(V_MAIN); break;
     case B_MAIN: requestN("top", sel + 1); pick = P_NONE; open(V_PLACES); break;
     case B_NICK:
       if (sel < nfav && askText("Nickname:", text, 25)) { StrPrintF(line, "nick %u %s", sel + 1, text); request(line); }

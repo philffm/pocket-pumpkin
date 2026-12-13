@@ -298,6 +298,8 @@ static Boolean netSwallow = false, netOpen = false;
 static Coord netX0 = -1, netX1 = -1;
 typedef struct { Boolean on; char name[32], mac[20]; } BtInfo;   // connected: name; mac: the first paired device
 static BtInfo bt;
+static UInt32 btAsked;      // a Bluetooth button was tapped: "one moment" until the state changes (at most 10 s)
+static Boolean btWas, btHad;
 static RectangleType btBtn, conBtn;
 static UInt32 netRead = 0;
 
@@ -439,8 +441,9 @@ static void drawNetPanel(void) {
   StrPrintF(t, "%s%s", net.ip[0] ? net.ip : "-", StrStr(net.answer, "ssh") ? "  (SSH)" : "");
   panelRow("Address", t, y); y += 16;
   RctSetRectangle(&conBtn, 0, 0, 0, 0);
-  panelButton(&btBtn, bt.on ? "Bluetooth off" : "Bluetooth on", 14, y);
-  if (bt.on && !bt.name[0] && bt.mac[0]) panelButton(&conBtn, "Connect", btBtn.topLeft.x + btBtn.extent.x + 6, y);
+  if (btAsked && (bt.on != btWas || (bt.name[0] != 0) != btHad || TimGetTicks() - btAsked > SysTicksPerSecond() * 10)) btAsked = 0;
+  panelButton(&btBtn, btAsked ? "One moment..." : bt.on ? "Bluetooth off" : "Bluetooth on", 14, y);
+  if (!btAsked && bt.on && !bt.name[0] && bt.mac[0]) panelButton(&conBtn, "Connect", btBtn.topLeft.x + btBtn.extent.x + 6, y);
   G_TextC("Tap elsewhere to close", gW / 2, y0 + h - 12, stdFont, false);
 }
 
@@ -458,6 +461,7 @@ static Boolean netRefresh(void) {
 static void netShow(Boolean open) {
   UInt16 vol = pinVol();
   netOpen = open;
+  btAsked = 0;
   if (open) {
     writeLine(NULL, "/PALM/netwatch", "1");
     writeLine("/PALM/Audio", "/PALM/Audio/request", "sound modem modem\nbt refresh");   // the handshake (with headphones), fresh Bluetooth
@@ -991,6 +995,8 @@ static Boolean MainHandler(EventType *e) {
         else if (conBtn.extent.x && RctPtInRectangle(e->screenX, e->screenY, &conBtn)) StrPrintF(line, "bt connect %s", bt.mac);
         else { netShow(false); draw(); downX = -1; netSwallow = true; return true; }
         writeLine("/PALM/Audio", "/PALM/Audio/request", line);
+        btAsked = TimGetTicks(); btWas = bt.on; btHad = bt.name[0] != 0;
+        drawNetPanel();
         downX = -1; netSwallow = true; return true; }
       if (e->screenY < 13 && netX0 >= 0 && e->screenX >= netX0 && e->screenX <= netX1) { netShow(true); return true; }
       if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
