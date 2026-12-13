@@ -158,6 +158,103 @@ static void center(const char *s, FontID font, Coord w, Coord y) {
   WinDrawChars(s, StrLen(s), (w - FntCharsWidth(s, StrLen(s))) / 2, y);
 }
 
+// ------------------------------------------------------------------ night stand: locked, lying on its side
+// PALM/nightstand: "1" the Kindle turned to the left, "2" to the right (System > Settings, or Turn here). The
+// picture is made sideways in an offscreen window and turned pixel by pixel. Not with power saving (no clock).
+static UInt8 night;          // 0 upright
+static void readNight(void) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, got = 0;
+  FileRef f;
+  char c = 0;
+  night = 0;
+  if (powerSave || VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, "/PALM/nightstand", vfsModeRead, &f) != errNone) return;
+  VFSFileRead(f, 1, &c, &got);
+  VFSFileClose(f);
+  night = c == '1' ? 1 : c == '2' ? 2 : 0;
+}
+static void turnNight(void) {   // upright -> left -> right -> upright
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, put;
+  FileRef f;
+  char c;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  night = (night + 1) % 3;
+  VFSFileDelete(vol, "/PALM/nightstand");
+  c = '0' + night;
+  if (night && VFSFileCreate(vol, "/PALM/nightstand") == errNone && VFSFileOpen(vol, "/PALM/nightstand", vfsModeWrite, &f) == errNone) {
+    VFSFileWrite(f, 1, &c, &put);
+    VFSFileClose(f);
+  }
+}
+static void nightButton(const char *label, Coord x, Coord y, Coord bw) {
+  RectangleType b;
+  RctSetRectangle(&b, x, y, bw, 52);
+  WinDrawRectangleFrame(roundFrame, &b);
+  RctInsetRectangle(&b, -1);
+  WinDrawRectangleFrame(roundFrame, &b);
+  FntSetFont(largeBoldFont);
+  WinDrawChars(label, StrLen(label), x + (bw - FntCharsWidth(label, StrLen(label))) / 2, y + (52 - FntCharHeight()) / 2);
+}
+static void drawNight(Coord w, Coord h) {
+  Coord lw = h, lh = w, x, y, dw = 84, dh = 160, t = 20, total, hour;
+  WinHandle screen = WinGetDrawWindow(), off;
+  DateTimeType now;
+  NextEvent next[MAXNEXT];
+  Boolean h24 = Use24HourFormat(PrefGetPreference(prefTimeFormat));
+  char s[96];
+  Err err;
+  off = WinCreateOffscreenWindow(lw, lh, nativeFormat, &err);
+  if (!off) return;
+  WinSetDrawWindow(off);
+  { RectangleType r; RctSetRectangle(&r, 0, 0, lw, lh); WinEraseRectangle(&r, 0); }
+  TimSecondsToDateTime(TimGetSeconds(), &now);
+  StrPrintF(s, "%s, %u %s", dayName[DayOfWeek(now.month, now.day, now.year)], now.day, monthName[now.month]);
+  center(s, largeBoldFont, lw, 18);
+  hour = now.hour;
+  if (!h24) { hour = hour % 12; if (hour == 0) hour = 12; }
+  total = (hour >= 10 ? 4 : 3) * (dw + 20) + 34 - 20;
+  x = (lw - total) / 2; y = 68;
+  if (hour >= 10) { digit(x, y, dw, dh, t, hour / 10); x += dw + 20; }
+  digit(x, y, dw, dh, t, hour % 10); x += dw + 20;
+  bar(x + 5, y + dh / 3 - 10, 20, 20);
+  bar(x + 5, y + 2 * dh / 3 - 10, 20, 20);
+  x += 34;
+  digit(x, y, dw, dh, t, now.minute / 10); x += dw + 20;
+  digit(x, y, dw, dh, t, now.minute % 10);
+  y = 250;
+  if (depLine(s)) { center(s, largeBoldFont, lw, y); y += 36; }
+  if (nextEvents(next)) {
+    FntSetFont(stdFont);
+    WinDrawTruncChars(next[0].title, StrLen(next[0].title), (lw - (FntCharsWidth(next[0].title, StrLen(next[0].title)) < lw - 40 ? FntCharsWidth(next[0].title, StrLen(next[0].title)) : lw - 40)) / 2, y, lw - 40);
+  }
+  if (awake || touchWake) { nightButton("Unlock", lw / 2 - 150, lh - 66, 200); nightButton("Turn", lw / 2 + 70, lh - 66, 100); }
+  else center("Press the power button to wake.", stdFont, lw, lh - 30);
+  WinSetDrawWindow(screen);
+  { Coord lx, ly;   // turn it onto the screen: only the dark pixels need drawing
+    IndexedColorType c, paper;
+    WinSetDrawWindow(off); paper = WinGetPixel(0, 0);
+    for (ly = 0; ly < lh; ly++)
+      for (lx = 0; lx < lw; lx++) {
+        WinSetDrawWindow(off);
+        c = WinGetPixel(lx, ly);
+        if (c == paper) continue;
+        WinSetDrawWindow(screen);
+        if (night == 1) WinDrawPixel(w - 1 - ly, lx); else WinDrawPixel(ly, h - 1 - lx);
+      }
+  }
+  WinSetDrawWindow(screen);
+  WinDeleteWindow(off, false);
+}
+// a tap on the sideways screen (double coordinates): 1 Unlock, 2 Turn, 0 nothing
+static UInt16 nightTap(Coord px, Coord py, Coord w, Coord h) {
+  Coord lx = night == 1 ? py : h - 1 - py, ly = night == 1 ? w - 1 - px : px;
+  if (ly < w - 76 || ly > w - 4) return 0;
+  if (lx >= h / 2 - 158 && lx < h / 2 + 58) return 1;
+  if (lx >= h / 2 + 62 && lx < h / 2 + 182) return 2;
+  return 0;
+}
+
 static void draw(void) {   // with power saving the picture is made once and stays while the Kindle sleeps
   RectangleType r;
   Coord w, h, x, y, dw, dh, t, total, footY, quoteY, dayW, timeW;
@@ -172,6 +269,14 @@ static void draw(void) {   // with power saving the picture is made once and sta
   RctSetRectangle(&r, 0, 0, w, h);
   WinSetBounds(FrmGetWindowHandle(FrmGetActiveForm()), &r);
   WinEraseRectangle(&r, 0);
+  readNight();
+  if (night) {
+    WinScreenLock(winLockCopy);
+    drawNight(w, h);
+    WinScreenUnlock();
+    WinSetCoordinateSystem(prev);
+    return;
+  }
   TimSecondsToDateTime(TimGetSeconds(), &now);
 
   // date
@@ -289,6 +394,10 @@ static void draw(void) {   // with power saving the picture is made once and sta
     WinDrawRectangleFrame(roundFrame, &b);
     FntSetFont(largeBoldFont);
     WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, h - 78 + (56 - FntCharHeight()) / 2);
+    FntSetFont(boldFont);   // Turn: lay it on its side
+    RctSetRectangle(&b, w - 62, h - 74, 56, 48);
+    WinDrawRectangleFrame(roundFrame, &b);
+    WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, h - 50 - FntCharHeight() / 2);
   } else {
     center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
   }
@@ -384,6 +493,26 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (!powerSave && (awake || touchWake)) {     // a tap on Unlock, or a swipe starting in the lower third
         Coord w, h;
         WinGetDisplayExtent(&w, &h);
+        if (night || (!powerSave && e.screenY >= h - 40 && e.screenX > w / 2 + 70)) {   // sideways buttons, or Turn
+          UInt16 hit = 2;
+          swipeY = -1;
+          if (night) {
+            Coord dwid, dhei;
+            UInt16 p = WinSetCoordinateSystem(kCoordinatesDouble);
+            WinGetDisplayExtent(&dwid, &dhei);
+            WinSetCoordinateSystem(p);
+            hit = nightTap(e.screenX * 2, e.screenY * 2, dwid, dhei);
+          }
+          if (!hit) continue;
+          if (!awake) { requestWake(); awake = true; }
+          swallowPenUp();
+          if (hit == 2) { turnNight(); draw(); continue; }
+          openApp = -1;
+          if (!pinIsSet()) break;
+          entering = true; pad.entered[0] = 0; padMsg[0] = 0; lastTouch = TimGetSeconds();
+          drawPad();
+          continue;
+        }
         swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
         if (e.screenY >= h - 42 && e.screenX >= w / 2 - 70 && e.screenX <= w / 2 + 70) {   // the Unlock button (standard coordinates)
           openApp = -1;
