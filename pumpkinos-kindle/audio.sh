@@ -77,6 +77,7 @@ GST=$(command -v gst-launch || command -v gst-launch-0.10)
 # pairing, for the headset microphone, when the speaker leaves and when Palm OS closes. The alarm's speakers
 # (PALM/Alarm/speakers) are tried in order. A file PALM/Audio/amazon turns our stack off.
 OWNFIFO=/tmp/audio-own.fifo
+OWNGAIN=/tmp/audio-gain   # the volume, for btmusic
 OWNLOG=/tmp/audio-own.log
 BTCONF=/var/local/zbluetooth/bt_config.conf
 LOCK=/tmp/btvoice.lock                 # one user of the chip: this, or btvoice.sh
@@ -106,7 +107,7 @@ own_open() {
   for omac in $(cat vfs/app_card/PALM/Alarm/speakers 2>/dev/null || echo -); do
     [ "$omac" = - ] && omac=
     : > $OWNLOG
-    BTMUSIC_KEYS=$D/request $CACHE/btmusic $BTCONF $OWNFIFO "$omac" > $OWNLOG 2>&1 & OWNPID=$!   # its buttons come in as requests
+    BTMUSIC_KEYS=$D/request BTMUSIC_GAIN=$OWNGAIN $CACHE/btmusic $BTCONF $OWNFIFO "$omac" > $OWNLOG 2>&1 & OWNPID=$!   # its buttons come in as requests
     oi=0
     while [ $oi -lt 20 ] && own_up; do
       grep -q "audio up" $OWNLOG && { log "sound over our own Bluetooth"; return 0; }
@@ -194,9 +195,8 @@ start() {  # start <offset seconds>: the queue entry $IDX
   kind=${line%%|*}; rest=${line#*|}; ref=${rest%%|*}; rest=${rest#*|}; TITLE=${rest%%|*}; ARTIST=${rest#*|}
   [ -x "$CACHE/ffmpeg" ] || tool ffmpeg || { STATE=stop; now; return; }
   [ -n "$GST" ] || { status "error: this Kindle has no gst-launch"; STATE=stop; now; return; }
-  vf=$(gain)
   ff="$CACHE/ffmpeg -v error -nostdin"
-  own_open; if own_up; then AR=44100; else AR=48000; fi
+  own_open; if own_up; then AR=44100; vf=1.00; echo "$VOL" > $OWNGAIN; else AR=48000; vf=$(gain); fi   # ours sets the volume itself
   dec="-af volume=$vf -ac 2 -ar $AR -f s16le pipe:1"
   DUR=0
   case $kind in
@@ -229,7 +229,8 @@ start() {  # start <offset seconds>: the queue entry $IDX
 HWVOL=0; lipc-set-prop com.lab126.audiomgrd speakerVolume 100 2>/dev/null
 gain() { if [ $HWVOL = 1 ]; then echo 1.00; else awk -v v="$VOL" 'BEGIN { printf "%.2f", v / 100 }'; fi; }
 volume() { VOL=$1; echo "$VOL" > "$D/volume"
-  if [ $HWVOL = 1 ]; then lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>>./audio.log
+  if own_up; then echo "$VOL" > $OWNGAIN   # btmusic reads it: no gap
+  elif [ $HWVOL = 1 ]; then lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>>./audio.log
   elif [ "$STATE" = play ] && [ "$SRC" != radio ]; then start $(( $(date +%s) - T0 )); elif [ "$STATE" = play ]; then start 0; fi; now; }
 
 # ------------------------------------------------------------------ lists: Nextcloud music and the offline copies
@@ -503,7 +504,8 @@ sound() {  # sound NAME [EVENT [PERCENT]]
     # one writer at a time: a sound can't be mixed into the music here
     [ "$STATE" = play ] && return
     [ -n "$SPID" ] && kill -0 $SPID 2>/dev/null && return
-    AR=44100
+    AR=44100; echo "$VOL" > $OWNGAIN
+    vf=$(awk -v p="${3:-100}" 'BEGIN { printf "%.3f", (p ~ /^[0-9]+$/ ? p : 100) / 100 }')
   else AR=48000; fi
   printf '"%s" -v error -nostdin -i "%s" -af "volume=%s" -ac 2 -ar %s -f s16le pipe:1 | %s\n' "$CACHE/ffmpeg" "$f" "$vf" $AR "$(sinkcmd)" > /tmp/audio-sound.sh
   sh /tmp/audio-sound.sh >/dev/null 2>>/tmp/audio-gst.log & SPID=$!

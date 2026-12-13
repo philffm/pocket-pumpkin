@@ -3,9 +3,10 @@
 // usage: btmusic <bt_config.conf> <audio.raw> [address [ramp seconds]]
 //   audio: 44.1 kHz 16-bit stereo, a file or a FIFO. address: that paired device, else the first speaker.
 //   ramp: for an alarm: play the file again and again, from quiet to full over that many seconds.
+// The volume is the number 0-100 in the file named by BTMUSIC_GAIN, read while playing (100 without it).
 // Plays until the end of a file, SIGTERM, or the headset leaves. Prints "audio up" when sound starts.
 // A FIFO that stays silent for 3 s pauses the stream (the link stays up); the next sound starts it again.
-// The headset's buttons (AVRCP) are written as lines "toggle", "next", "prev" to the file named by
+// The headset's buttons (AVRCP) are written as lines "pause", "resume", "next", "prev" to the file named by
 // the environment variable BTMUSIC_KEYS.
 // Exit code 0: it played. Anything else: it couldn't, and the caller should give the headset back to Amazon.
 // The sending of packets follows BTstack's a2dp_source_demo.
@@ -40,7 +41,8 @@ static unsigned long played;
 static int ramp;                 // seconds; 0: play once, as it is
 static int quiet_ms, asleep, waking;   // silence on the FIFO so far; the stream is paused; asked to start again
 static uint16_t avrcp_cid;
-static const char * keys_path;
+static const char * keys_path, * gain_path;
+static int volume = 256;         // of 256
 static uint8_t avrcp_record[200];
 static volatile sig_atomic_t stop;
 static btstack_timer_source_t ticker, deadline;
@@ -53,6 +55,18 @@ static void finish(const char * why, int code){
 }
 static void on_deadline(btstack_timer_source_t * t){ UNUSED(t); finish("no music link in time", 1); }
 static void on_signal(int s){ (void) s; stop = 1; }
+
+static void read_volume(void){
+    static uint32_t next;
+    uint32_t now = btstack_run_loop_get_time_ms();
+    if (!gain_path || (int32_t) (now - next) < 0) return;
+    next = now + 100;
+    FILE * f = fopen(gain_path, "r");
+    if (!f) return;
+    int v;
+    if (fscanf(f, "%d", &v) == 1 && v >= 0 && v <= 100) volume = v * 256 / 100;
+    fclose(f);
+}
 
 // encode what is due since the last tick into one packet, and ask to send it once it is full
 static void on_tick(btstack_timer_source_t * t){
@@ -68,6 +82,7 @@ static void on_tick(btstack_timer_source_t * t){
         return;
     }
     if (!out.streaming) return;
+    read_volume();
     if (is_pipe && quiet_ms >= 3000){
         asleep = 1; waking = 0; quiet_ms = 0; out.ready = 0; out.count = 0; out.waiting = 0;
         a2dp_source_pause_stream(out.cid, out.seid);
@@ -101,6 +116,7 @@ static void on_tick(btstack_timer_source_t * t){
             }
             break;
         }
+        if (volume < 256) for (int i = 0; i < samples * 2; i++) pcm[i] = (int16_t) (((int32_t) pcm[i] * volume) >> 8);
         if (ramp){   // 5 % at first, full after `ramp` seconds
             unsigned long full = (unsigned long) ramp * RATE;
             int gain = played >= full ? 256 : 13 + (int) ((uint64_t) played * 243 / full);
@@ -193,8 +209,8 @@ static void on_button(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size
     if (!avrcp_subevent_operation_get_button_pressed(p)) return;
     const char * line = NULL;
     switch (avrcp_subevent_operation_get_operation_id(p)){
-        case AVRCP_OPERATION_ID_PLAY:     // many earbuds send the same one on every tap
-        case AVRCP_OPERATION_ID_PAUSE:    line = "toggle"; break;
+        case AVRCP_OPERATION_ID_PLAY:     line = "resume"; break;
+        case AVRCP_OPERATION_ID_PAUSE:    line = "pause"; break;
         case AVRCP_OPERATION_ID_FORWARD:  line = "next"; break;
         case AVRCP_OPERATION_ID_BACKWARD: line = "prev"; break;
         default: break;
@@ -246,6 +262,7 @@ int main(int argc, char ** argv){
     a2dp_source_create_sdp_record(sdp_record, sdp_create_service_record_handle(), AVDTP_SOURCE_FEATURE_MASK_PLAYER, NULL, NULL);
     sdp_register_service(sdp_record);
     keys_path = getenv("BTMUSIC_KEYS");
+    gain_path = getenv("BTMUSIC_GAIN");
     avrcp_init();
     avrcp_register_packet_handler(&on_avrcp);
     avrcp_target_init();
