@@ -543,9 +543,11 @@ static void draw(void) {
   dockY = footY;
 }
 
+static void openWanted(void);
 static void launch(UInt16 i) {
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
+  openWanted();        // System > Settings asked for one of Home's dialogs
   scanApps();          // the app may have installed, updated or removed apps (Shelf): their databases are new
   ncPushIfChanged();   // back home: send a new or changed event or contact to Nextcloud now
   updGo();             // System asked to close Palm OS
@@ -945,6 +947,19 @@ static void setupScreen(void) {
   if (prev) FrmSetActiveForm(prev);
 }
 
+// System > Settings leaves the name of the dialog in /PALM/open
+static void openWanted(void) {
+  char w[12];
+  UInt16 vol = pinVol();
+  if (vol == 0xffff || !readLine("/PALM/open", w, sizeof(w))) return;
+  VFSFileDelete(vol, "/PALM/open");
+  if (!StrCompare(w, "pin")) pinMenu();
+  else if (!StrCompare(w, "enc")) encMenu();
+  else if (!StrCompare(w, "weather")) weatherDialog();
+  else if (!StrCompare(w, "setup")) setupScreen();
+  draw();
+}
+
 // the very first start: the intro, then the checklist (once; /PALM/setup_done remembers)
 static void firstStart(void) {
   char buf[8];
@@ -974,6 +989,7 @@ static Boolean MainHandler(EventType *e) {
       if (e->screenY > 15) { tap(e->screenX, e->screenY); return true; } break;
     case nilEvent: {
       DateTimeType dt;
+      openWanted();
       TimSecondsToDateTime(TimGetSeconds(), &dt);
       if (dt.minute != lastMinute) setTitle();
       if (netOpen) { if (TimGetTicks() - netRead >= SysTicksPerSecond()) { netRefresh(); drawNetIcon(); drawNetPanel(); } }
@@ -994,6 +1010,7 @@ static Boolean MainHandler(EventType *e) {
     case menuEvent:
       if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
       if (e->data.menu.itemID == brightCmd) FrmPopupForm(LightForm);
+      if (e->data.menu.itemID == settingsCmd) { launchCreator('Ksys'); openWanted(); draw(); }
       if (e->data.menu.itemID == pinCmd) { pinMenu(); draw(); }
       if (e->data.menu.itemID == encCmd) { encMenu(); draw(); }
       if (e->data.menu.itemID == wakeCmd) {

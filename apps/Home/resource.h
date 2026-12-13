@@ -35,4 +35,5 @@
 #define LayoutList 1202
 #define UpdateAlert 1010
 #define saveCmd 12
+#define settingsCmd 13
 #define SaveAlert 1011

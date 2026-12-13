@@ -26,7 +26,8 @@ static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
 static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "Starting Palm OS", "Taps and keys", "Sync done, new posts" };
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
-enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET };
+enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET, B_SET,
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_SETUP };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -152,6 +153,7 @@ static void row(const char *label, const char *value) {   // label left, value r
 static void drawBT(void);
 static void drawAdd(void);
 static void drawSounds(void);
+static void drawSettings(void);
 static void draw(void) {
   char v[48];
   KButton *b;
@@ -162,7 +164,10 @@ static void draw(void) {
   if (page == 1) { drawBT(); return; }
   if (page == 2) { drawAdd(); return; }
   if (page == 3) { drawSounds(); return; }
+  if (page == 4) { drawSettings(); return; }
   kTitle("System", NULL);
+  b = kAdd(B_SET, "Settings", W - 248, 4, 90, 26);
+  kDrawButton(b, boldFont);
   b = kAdd(B_EXIT, "Exit to Kindle", W - 150, 4, 142, 26);   // in the title bar: the rest needs the room
   kDrawButton(b, boldFont);
   y = KTITLE + 4;
@@ -238,6 +243,77 @@ static void draw(void) {
 }
 
 static void back(void) { KButton *b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont); }
+
+// ------------------------------------------------------------------ Settings: everything in one place
+static Boolean fileThere(const char *path) {
+  FileRef f;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+static const char *kbdName[5] = { "QWERTZ Deutsch", "QWERTY English", "AZERTY Fran\xE7" "ais", "QWERTY Espa\xF1ol", "QWERTY Nordic" };
+static void item(UInt16 id, const char *label, const char *value) {
+  Coord x;
+  kAdd(id, "", 0, y, W, 34);
+  kText(label, 14, y + 8, stdFont, false);
+  kText(value, W - 14 - kTextW(value, boldFont), y + 8, boldFont, false);
+  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 32);
+  y += 34;
+}
+static void drawSettings(void) {
+  char v[40], k[8];
+  kTitle("System", "Settings");
+  y = KTITLE + 4;
+  item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
+  firstLine("/PALM/nightstand", k, sizeof(k));
+  item(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
+  item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
+  item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
+  item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
+  firstLine("/PALM/keyboard", k, sizeof(k));
+  item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  item(B_PIN, "PIN lock", ">");
+  item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
+  firstLine("/PALM/Weather/place", v, 20);
+  if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
+  item(B_WEATHER, "Weather", v);
+  item(B_SETUP, "Set up, step by step", ">");
+  back();
+}
+static void toggle(const char *path, const char *not) {   // a flag file; "not": the one it can't go with
+  if (fileThere(path)) VFSFileDelete(vol, path);
+  else { writeText("/PALM", path, ""); if (not) VFSFileDelete(vol, not); }
+}
+static void inHome(const char *what) {   // these dialogs belong to Home: go there and open the one wanted
+  EventType stop;
+  writeText("/PALM", "/PALM/open", what);
+  MemSet(&stop, sizeof(stop), 0);
+  stop.eType = appStopEvent;
+  EvtAddEventToQueue(&stop);
+}
+static void setting(UInt16 id) {
+  char k[8], n[2];
+  switch (id) {
+    case B_DARK: toggle("/PALM/dark", NULL); break;
+    case B_STAND:
+      firstLine("/PALM/nightstand", k, sizeof(k));
+      if (k[0] == '2') VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", k[0] == '1' ? "2" : "1");
+      break;
+    case B_SWIPE: toggle("/PALM/touchwake", "/PALM/powersave"); break;   // a sleeping Kindle feels no touch
+    case B_SAVE: toggle("/PALM/powersave", "/PALM/touchwake"); break;
+    case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
+    case B_KBD:
+      firstLine("/PALM/keyboard", k, sizeof(k));
+      n[0] = k[0] >= '0' && k[0] < '4' ? k[0] + 1 : '0'; n[1] = 0;
+      writeText("/PALM", "/PALM/keyboard", n);
+      break;
+    case B_PIN: inHome("pin"); return;
+    case B_ENC: inHome("enc"); return;
+    case B_WEATHER: inHome("weather"); return;
+    case B_SETUP: inHome("setup"); return;
+  }
+  draw();
+}
 static void drawBT(void) {
   KButton *b;
   UInt16 i;
@@ -385,9 +461,11 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
+  if (b->id >= B_DARK && b->id <= B_SETUP) { setting(b->id); return; }
   switch (b->id) {
     case B_BT: openPage(1); draw(); break;
     case B_SOUNDS: openPage(3); draw(); break;
+    case B_SET: openPage(4); draw(); break;
     case B_BACK: if (page == 2) { audio("bt done"); openPage(1); } else openPage(0); load(); draw(); break;
     case B_ADD: openPage(2); draw(); break;
     case B_SCANAGAIN: audio("bt scan"); break;

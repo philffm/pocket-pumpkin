@@ -5,14 +5,7 @@ BEGIN
   PULLDOWN "Home"
   BEGIN
     MENUITEM "Brightness..." brightCmd "B"
-    MENUITEM "Dark mode on/off" darkCmd "D"
-    MENUITEM "PIN lock..." pinCmd "P"
-    MENUITEM "Encryption..." encCmd "E"
-    MENUITEM "Wake by swipe..." wakeCmd "W"
-    MENUITEM "Power saving..." saveCmd "V"
-    MENUITEM "Weather..." weatherCmd "T"
-    MENUITEM "Set up..." setupCmd "U"
-    MENUITEM "Keyboard layout..." kbdCmd "K"
+    MENUITEM "Settings..." settingsCmd "S"
     MENUITEM "Exit to Kindle" exitCmd "X"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
