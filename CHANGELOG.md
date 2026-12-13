@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.38.2: Music stops with Palm OS
+- **Music** no longer keeps playing when Palm OS restarts or ends
+
 ## 0.38.1: Phone hangs up
 - **Phone**: hanging up works. The sound is read from the start, so the phone no longer stands still when a call is answered
 - Departures and Wiki name the project's address in their requests, as the services ask

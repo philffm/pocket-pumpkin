@@ -123,7 +123,7 @@ sinkcmd() {   # the end of a pipe: 16-bit stereo at $AR
   if own_up; then echo "cat > $OWNFIFO"; else printf '%s -q %s' "$GST" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')"; fi
 }
 if [ -d $LOCK ] && ! kill -0 "$(cat $LOCK/pid 2>/dev/null)" 2>/dev/null; then pkill btmusic 2>/dev/null; start_amazon; rm -rf $LOCK; fi
-trap own_close EXIT
+trap 'halt; own_close' EXIT   # the player runs on its own: without halt it outlives Palm OS
 trap 'exit 1' INT TERM HUP
 # the firmware's GStreamer has no wavparse or audioconvert: raw 16-bit stereo goes straight into mixersink, at 48 kHz (what it plays; 44.1 kHz came out too fast and high)
 SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
@@ -200,7 +200,7 @@ queuelist() {  # "Up next": what plays and what follows it
 }
 halt() {  # stop what plays
   [ -n "$PID" ] && { kill -CONT -"$PID" 2>/dev/null; kill -TERM -"$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; }
-  PID=
+  PID=; rm -f /tmp/audio-play.pid
 }
 ncload() {
   NC_URL= NC_USER= NC_PASS=
@@ -240,7 +240,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   fi
   printf '%s | %s\n' "$src" "$(sinkcmd)" > /tmp/audio-pipe.sh
   setsid sh /tmp/audio-pipe.sh >/dev/null 2>>/tmp/audio-gst.log &
-  PID=$!
+  PID=$!; echo "$PID" > /tmp/audio-play.pid   # it has its own process group: run.sh stops it if this script can't
   STATE=play; T0=$(( $(date +%s) - off ))
   log "play $kind $(printf %s "$TITLE" | head -c 60)"
   now

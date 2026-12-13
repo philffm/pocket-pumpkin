@@ -162,7 +162,7 @@ watch() {  # read what baresip said since last time, and follow the call
 callfile
 [ -f "$CONF" ] && start_baresip || status setup
 log "phone started"
-trap 'headset_off; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
+trap 'quiet; headset_off; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
 while :; do
   if [ -s "$D/request" ]; then
     mv "$D/request" "$D/request.run"

@@ -131,8 +131,16 @@ network() {
 export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from RAM (shelf.sh: software update)
 
 LAUNCH=
+stop_sound() {  # the player audio.sh started (its own process group), also one left over from before
+  p=$(cat /tmp/audio-play.pid 2>/dev/null)
+  if [ -n "$p" ] && grep -q audio-pipe "/proc/$p/cmdline" 2>/dev/null; then kill -CONT "-$p" 2>/dev/null; kill -TERM "-$p" 2>/dev/null; fi
+  rm -f /tmp/audio-play.pid
+  pkill -f "fdsrc fd=0" 2>/dev/null   # and whatever else still feeds the mixer
+}
+stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $AUPID $PHPID 2>/dev/null
+  stop_sound
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -305,7 +313,7 @@ while :; do
   pkill -f wiki.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
-  pkill -f audio.sh 2>/dev/null; [ -f /tmp/audio-pipe.sh ] && pkill -f "gst-launch fdsrc" 2>/dev/null
+  pkill -f audio.sh 2>/dev/null; stop_sound
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install
