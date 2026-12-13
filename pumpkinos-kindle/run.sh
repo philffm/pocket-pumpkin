@@ -220,7 +220,7 @@ while :; do
   # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
   # them again at every start (apps already installed stay; Shelf can remove them)
   for f in T2048.prc FourRow.prc LightsOut.prc MineHunt.prc puzzles.prc vexed-hires.prc Mainhattan.prc Synergy.prc \
-           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc Departures.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
+           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc Departures.prc Phone.prc Music.prc Nextcloud.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
            "Childrens Pack.pdb" "Variety Pack.pdb"; do rm -f "vfs/app_install/$f"; done
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch

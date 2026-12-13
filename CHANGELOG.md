@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.38.3: Phone, Music and Nextcloud can update again
+- Leftover test copies of Phone, Music and Nextcloud are removed, which kept bringing the old versions back. To get the new Phone: Shelf, tap its row, Remove, then Get
+
 ## 0.38.2: Music stops with Palm OS, Phone account on one screen
 - **Music** no longer keeps playing when Palm OS restarts or ends
 - **Phone**: the account is one screen, filled in again next time; the password is hidden, with Show (update Phone in Shelf)
