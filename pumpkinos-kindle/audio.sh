@@ -174,7 +174,7 @@ now() {
   if [ "$STATE" = play ]; then el=$(( $(date +%s) - T0 )); elif [ "$STATE" = pause ]; then el=$(( PAUSED - T0 )); fi
   [ $el -lt 0 ] && el=0
   { echo "state: $STATE"; echo "title: $TITLE"; echo "artist: $ARTIST"; echo "source: $SRC"; echo "elapsed: $el"; echo "duration: $DUR"
-    echo "index: $IDX"; echo "count: $COUNT"; echo "volume: $VOL"; isfav && echo "fav: 1"; } > "$D/now.tmp"
+    echo "index: $IDX"; echo "count: $COUNT"; echo "volume: $VOL"; isfav && echo "fav: 1"; own_up && echo "via: own"; } > "$D/now.tmp"
   mv "$D/now.tmp" "$D/now"
 }
 # favourites: $D/favorites holds queue lines (kind|ref|title|artist): songs and radio stations alike
@@ -540,6 +540,19 @@ sound() {  # sound NAME [EVENT [PERCENT]]
   sh /tmp/audio-sound.sh >/dev/null 2>>/tmp/audio-gst.log & SPID=$!
 }
 
+# which Bluetooth the sound goes over (System > Settings); what plays carries on over the other one
+stack() {
+  case $1 in
+    kindle) touch "$D/amazon";;
+    own) rm -f "$D/amazon"; OWNFAIL=0;;     # try at once, also right after a speaker did not answer
+    *) return;;
+  esac
+  was=$STATE; el=0; [ "$STATE" = play ] && el=$(( $(date +%s) - T0 ))
+  [ "$STATE" != stop ] && { halt; STATE=stop; now; }
+  own_close
+  if [ "$was" = play ]; then sleep 4; if [ "$SRC" = radio ]; then start 0; else start $el; fi; fi
+}
+
 # ------------------------------------------------------------------ Bluetooth, through the Kindle's own stack (lipc com.lab126.btfd)
 BTS=com.lab126.btfd
 macs() { grep -o '[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}'; }
@@ -591,6 +604,7 @@ bt() {
 # ------------------------------------------------------------------ the loop
 [ -s "$D/stations" ] || printf 'https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3|Deutschlandfunk|Germany \267 news, talk\nhttps://ice1.somafm.com/groovesalad-128-mp3|SomaFM Groove Salad|USA \267 ambient, downtempo\n' > "$D/stations"
 rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin
+if [ -x $CACHE/btmusic ]; then touch "$D/ownstack"; else rm -f "$D/ownstack"; fi   # System offers the choice
 status ok; now
 sound startup startup
 log "audio started (gst: ${GST:-none})"
@@ -628,6 +642,7 @@ while :; do
         release) [ "$STATE" = play ] && { halt; STATE=stop; now; }; own_close;;     # btvoice.sh wants the chip
         sound) sound "$a" $b;;          # b: event and percent
         bt) set -- $a $b; bt "$@";;
+        stack) stack "$a";;
       esac
     done 3< "$D/request.run"
     rm -f "$D/request.run"

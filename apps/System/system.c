@@ -27,7 +27,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_SETUP };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_SETUP };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -252,13 +252,14 @@ static Boolean fileThere(const char *path) {
   return true;
 }
 static const char *kbdName[5] = { "QWERTZ Deutsch", "QWERTY English", "AZERTY Fran\xE7" "ais", "QWERTY Espa\xF1ol", "QWERTY Nordic" };
+static void audio(const char *line);
 static void item(UInt16 id, const char *label, const char *value) {
   Coord x;
-  kAdd(id, "", 0, y, W, 34);
-  kText(label, 14, y + 8, stdFont, false);
-  kText(value, W - 14 - kTextW(value, boldFont), y + 8, boldFont, false);
-  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 32);
-  y += 34;
+  kAdd(id, "", 0, y, W, 30);
+  kText(label, 14, y + 6, stdFont, false);
+  kText(value, W - 14 - kTextW(value, boldFont), y + 6, boldFont, false);
+  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 28);
+  y += 30;
 }
 static void drawSettings(void) {
   char v[40], k[8];
@@ -272,6 +273,18 @@ static void drawSettings(void) {
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
   item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  // the choice, and what plays right now if that is the other one
+  if (!fileThere("/PALM/Audio/ownstack")) StrCopy(v, "Kindle's only");
+  else if (fileThere("/PALM/Audio/amazon")) StrCopy(v, "Kindle's");
+  else {
+    char now[400];
+    UInt32 got = 0;
+    FileRef f;
+    MemSet(now, sizeof(now), 0);
+    if (VFSFileOpen(vol, "/PALM/Audio/now", vfsModeRead, &f) == errNone) { VFSFileRead(f, sizeof(now) - 1, now, &got); VFSFileClose(f); }
+    StrCopy(v, StrStr(now, "state: play") && !StrStr(now, "via: own") ? "Own (now Kindle's)" : "Own");
+  }
+  item(B_STACK, "Bluetooth sound", v);
   item(B_PIN, "PIN lock", ">");
   item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
   firstLine("/PALM/Weather/place", v, 20);
@@ -307,6 +320,12 @@ static void setting(UInt16 id) {
       if (k[0] < '0' || k[0] > '4') k[0] = '0';   // no file yet: the first layout
       n[0] = k[0] < '4' ? k[0] + 1 : '0'; n[1] = 0;
       writeText("/PALM", "/PALM/keyboard", n);
+      break;
+    case B_STACK:
+      if (!fileThere("/PALM/Audio/ownstack")) break;
+      // written here too, so that the row changes at once
+      if (fileThere("/PALM/Audio/amazon")) { VFSFileDelete(vol, "/PALM/Audio/amazon"); audio("stack own"); }
+      else { writeText("/PALM/Audio", "/PALM/Audio/amazon", ""); audio("stack kindle"); }
       break;
     case B_PIN: inHome("pin"); return;
     case B_ENC: inHome("enc"); return;

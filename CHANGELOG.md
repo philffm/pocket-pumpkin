@@ -3,7 +3,7 @@
 ## Unreleased
 - Music: favorites (heart), and "Up next" (tap the title of what plays)
 - Keyboard: a number row on top; hold a letter for its variants (u: ü ù ú û), hold space to change the layout
-- System > Settings collects what was in Home's menu
+- System > Settings collects what was in Home's menu; **Bluetooth sound** there chooses between the own stack and the Kindle's
 - Night stand: the lock screen sideways (Settings, or the Turn button next to Unlock)
 - Home: the title bar icon shows Bluetooth and Wi-Fi together; its panel says in plain words what is connected and turns Bluetooth on and off. The Wi-Fi signal no longer reads as zero on drivers that report it unsigned
 - Departures: trains and buses from where you are (switch it at the top right) to where you tap: a chip for each of your places (with your own labels), your calendar, or type it; destinations read from the next 7 days of Date Book (a location, or "in <place>" in the title); a world map with your places; saved timetables; the next connection on Home and the lock screen. Data: Transitous; map: Natural Earth

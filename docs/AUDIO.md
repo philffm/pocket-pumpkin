@@ -26,6 +26,8 @@ MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3
 
 ## System sounds
 
+**System ▸ Settings ▸ Bluetooth sound** chooses what plays: **Own** (our stack from `tools/btmic`, with the headset's buttons; the Kindle's takes over when the headset does not answer) or **Kindle's**.
+
 **System ▸ Sounds** sets the volume and which events play a sound, each with **Play** to hear it:
 
 | Event | Sound |
