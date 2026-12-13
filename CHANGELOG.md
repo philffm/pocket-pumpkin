@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Own Bluetooth stack: the headset's play, pause and skip buttons work, and the stream pauses when nothing plays
+- Nextcloud: the app lists what the last sync could not fetch; the address book folder is no longer asked for as an address book (HTTP 404)
 - Sound: music, radio and the alarm go over our own Bluetooth stack, the Kindle's own as the fallback
 - Nextcloud: a single failed step no longer shows "sync error"
 - Clock: an alarm (daily or Monday to Friday): front light and Bluetooth speaker, gently; your speakers in order

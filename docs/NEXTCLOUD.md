@@ -73,6 +73,10 @@ For a manual setup, copy `nextcloud.conf.example`. Optional settings:
 
 The Nextcloud app's **What to sync** (button, or Menu) turns each part on or off: Calendar (Date Book), Contacts (Address), Notes (Memo Pad), Deck, and Sketches and expenses (Files). A part that is off is neither downloaded nor sent; changes made on the Kindle meanwhile wait and go up once it is on again. The choice is kept in `PALM/Nextcloud/settings` and wins over `nextcloud.conf`.
 
+Home says "synced" unless more steps failed than worked. What the last sync could not fetch is listed in the Nextcloud app under **Not synced** (from `PALM/Nextcloud/failed`); the details are in `ncsync.log`.
+
+Very large note collections (well over a thousand) don't arrive: the server gives up on the single download (HTTP 504).
+
 ## Files: sketches and expenses
 
 Note Pad and Expense work without Nextcloud: they keep their data on the Kindle and write `PALM/Sketches/*.svg` and `PALM/Expense/expenses.csv` there. When Nextcloud is set up, new or changed ones are copied to Nextcloud Files within about 30 seconds (and with each sync), into the folders *Palm Sketches* and *Palm Expense*. `NC_FILES=0` in `nextcloud.conf` turns that off.

@@ -131,8 +131,21 @@ files_pending() {
   return 1
 }
 
+failures() {   # what didn't work in this sync, in plain words, for the Nextcloud app (PALM/Nextcloud/failed)
+  [ "$fail" -gt 0 ] || return 0
+  tail -n +$((logged + 1)) ./ncsync.log | cut -c21- | sed -n \
+    -e 's/^export of address book \(.*\) failed: HTTP \([0-9]*\).*/Address book \1: error \2/p' \
+    -e 's/^download of calendar \(.*\) failed: HTTP \([0-9]*\).*/Calendar \1: error \2/p' \
+    -e 's/^download of notes failed: HTTP 504.*/Notes: too many for one download/p' \
+    -e 's/^download of notes failed: HTTP \([0-9]*\).*/Notes: error \1/p' \
+    -e 's/^download of Deck.*failed: HTTP \([0-9]*\).*/Deck: error \1/p' \
+    -e 's/^upload of .* failed: HTTP \([0-9]*\).*/A file upload: error \1/p' \
+    -e 's/^\(PUT\|DELETE\|POST\) .*: HTTP \([0-9]*\).*/A change made here: error \2/p' | head -n 5 > "$DIR/failed"
+}
+
 do_sync() {
   if [ ! -f "$CONF" ]; then status "error: create /mnt/us/nextcloud.conf"; return; fi
+  rm -f "$DIR/failed"; logged=$(wc -l < ./ncsync.log 2>/dev/null || echo 0)
   . "$CONF"
   read_settings
   if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; return; fi
@@ -259,7 +272,7 @@ do_sync() {
   else
     abtags=$(dav PROPFIND "$ABURL/" -H 'Depth: 1' -H 'Content-Type: application/xml' \
       --data '<d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop><d:resourcetype/><cs:getctag/></d:prop></d:propfind>' \
-      | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep 'addressbook' | tags | grep -v '^z-')
+      | tr -d '\r\n' | sed 's#</d:response>#\n#g' | grep -E '<([a-zA-Z0-9-]+:)?addressbook[ />]' | tags | grep -v '^z-')
     if [ -n "$NC_ADDRESSBOOKS" ]; then books=$NC_ADDRESSBOOKS; else books=$(echo "$abtags" | cut -d' ' -f1); fi
   fi
   for book in $books; do
@@ -329,6 +342,7 @@ do_sync() {
   if [ "$fail" -gt 0 ] && ! mostly $((got + same + up)); then status "error at $t: $fail steps failed (see ncsync.log)"
   elif [ "$fail" -gt 0 ]; then status "ok $t: $got changed, $same unchanged, $up sent, $fail failed (see ncsync.log)"
   else status "ok $t: $got changed, $same unchanged, $up sent"; fi
+  failures
   [ "$got" -gt 0 ] 2>/dev/null && mkdir -p "$DIR/../Audio" && echo "sound pop notify" >> "$DIR/../Audio/request"   # System > Sounds decides
 }
 

@@ -4,6 +4,9 @@
 //   audio: 44.1 kHz 16-bit stereo, a file or a FIFO. address: that paired device, else the first speaker.
 //   ramp: for an alarm: play the file again and again, from quiet to full over that many seconds.
 // Plays until the end of a file, SIGTERM, or the headset leaves. Prints "audio up" when sound starts.
+// A FIFO that stays silent for 3 s pauses the stream (the link stays up); the next sound starts it again.
+// The headset's buttons (AVRCP) are written as lines "pause", "resume", "next", "prev" to the file named by
+// the environment variable BTMUSIC_KEYS.
 // Exit code 0: it played. Anything else: it couldn't, and the caller should give the headset back to Amazon.
 // The sending of packets follows BTstack's a2dp_source_demo.
 #include <errno.h>
@@ -19,6 +22,8 @@
 #include "btstack.h"
 #include "btstack_run_loop_posix.h"
 #include "btstack_sbc_bluedroid.h"
+#include "classic/avrcp.h"
+#include "classic/avrcp_target.h"
 #include "bt_common.h"
 
 #define TICK_MS 10
@@ -33,6 +38,10 @@ static struct { int channels, blocks, subbands, bitpool, rate; btstack_sbc_alloc
 static int audio_fd = -1, is_pipe, at_end;
 static unsigned long played;
 static int ramp;                 // seconds; 0: play once, as it is
+static int quiet_ms, asleep, waking;   // silence on the FIFO so far; the stream is paused; asked to start again
+static uint16_t avrcp_cid;
+static const char * keys_path;
+static uint8_t avrcp_record[200];
 static volatile sig_atomic_t stop;
 static btstack_timer_source_t ticker, deadline;
 static btstack_packet_callback_registration_t hci_callback;
@@ -50,7 +59,22 @@ static void on_tick(btstack_timer_source_t * t){
     btstack_run_loop_set_timer(t, TICK_MS);
     btstack_run_loop_add_timer(t);
     if (stop) finish("stopped", 0);
+    if (asleep){   // paused: look ten times a second whether there is sound again
+        btstack_run_loop_remove_timer(t);
+        btstack_run_loop_set_timer(t, 100);
+        btstack_run_loop_add_timer(t);
+        struct pollfd p = { .fd = audio_fd, .events = POLLIN };
+        if (!waking && poll(&p, 1, 0) > 0) waking = a2dp_source_start_stream(out.cid, out.seid) == ERROR_CODE_SUCCESS;   // still pausing: next time
+        return;
+    }
     if (!out.streaming) return;
+    if (is_pipe && quiet_ms >= 3000){
+        asleep = 1; waking = 0; quiet_ms = 0; out.ready = 0; out.count = 0; out.waiting = 0;
+        a2dp_source_pause_stream(out.cid, out.seid);
+        if (avrcp_cid) avrcp_target_set_playback_status(avrcp_cid, AVRCP_PLAYBACK_STATUS_PAUSED);
+        printf("quiet: stream paused\n");
+        return;
+    }
     uint32_t now = btstack_run_loop_get_time_ms();
     uint32_t passed = now - out.last_ms;
     out.last_ms = now;
@@ -83,6 +107,7 @@ static void on_tick(btstack_timer_source_t * t){
             for (int i = 0; i < samples * 2; i++) pcm[i] = (int16_t) (((int32_t) pcm[i] * gain) >> 8);
         }
         if (is_pipe && got < want && (got & 3)){ held = got & 3; got -= held; memcpy(part, (uint8_t *) pcm + got, held); memset((uint8_t *) pcm + got, 0, held); }
+        quiet_ms = got ? 0 : quiet_ms + samples * 1000 / RATE;
         played += samples;
         encoder->encode_signed_16(&encoder_state, pcm, &out.data[1 + out.count]);
         out.count += bytes;
@@ -132,10 +157,13 @@ static void on_a2dp(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
             encoder->configure(&encoder_state, SBC_MODE_STANDARD, sbc.blocks, sbc.subbands, sbc.method, sbc.rate, sbc.bitpool, sbc.mode);
             out.max_payload = btstack_min(a2dp_max_media_payload_size(out.cid, out.seid), sizeof(out.data) - 1);
             a2dp_source_start_stream(out.cid, out.seid);
+            if (!avrcp_cid){ uint16_t cid; avrcp_connect(headset, &cid); }   // not every headset opens the button channel itself
             break;
         case A2DP_SUBEVENT_STREAM_STARTED:
             btstack_run_loop_remove_timer(&deadline);
             out.streaming = 1;
+            asleep = 0; waking = 0; quiet_ms = 0;
+            if (avrcp_cid) avrcp_target_set_playback_status(avrcp_cid, AVRCP_PLAYBACK_STATUS_PLAYING);
             out.last_ms = btstack_run_loop_get_time_ms();
             printf("audio up\n");
             break;
@@ -145,6 +173,34 @@ static void on_a2dp(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
         case A2DP_SUBEVENT_STREAM_RELEASED: finish("the headset left", 1); break;
         default: break;
     }
+}
+
+// ---- the headset's buttons
+static void on_avrcp(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
+    UNUSED(channel); UNUSED(size);
+    if (type != HCI_EVENT_PACKET || hci_event_packet_get_type(p) != HCI_EVENT_AVRCP_META) return;
+    if (p[2] == AVRCP_SUBEVENT_CONNECTION_ESTABLISHED && !avrcp_subevent_connection_established_get_status(p)){
+        avrcp_cid = avrcp_subevent_connection_established_get_avrcp_cid(p);
+        avrcp_target_set_playback_status(avrcp_cid, asleep ? AVRCP_PLAYBACK_STATUS_PAUSED : AVRCP_PLAYBACK_STATUS_PLAYING);
+        printf("buttons connected\n");
+    } else if (p[2] == AVRCP_SUBEVENT_CONNECTION_RELEASED) avrcp_cid = 0;
+}
+static void on_button(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
+    UNUSED(channel); UNUSED(size);
+    if (type != HCI_EVENT_PACKET || hci_event_packet_get_type(p) != HCI_EVENT_AVRCP_META || p[2] != AVRCP_SUBEVENT_OPERATION) return;
+    if (!avrcp_subevent_operation_get_button_pressed(p)) return;
+    const char * line = NULL;
+    switch (avrcp_subevent_operation_get_operation_id(p)){
+        case AVRCP_OPERATION_ID_PLAY:     line = "resume"; break;
+        case AVRCP_OPERATION_ID_PAUSE:    line = "pause"; break;
+        case AVRCP_OPERATION_ID_FORWARD:  line = "next"; break;
+        case AVRCP_OPERATION_ID_BACKWARD: line = "prev"; break;
+        default: break;
+    }
+    if (!line) return;
+    printf("button: %s\n", line);
+    FILE * f = keys_path ? fopen(keys_path, "a") : NULL;
+    if (f){ fprintf(f, "%s\n", line); fclose(f); }
 }
 
 static void on_hci(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
@@ -187,6 +243,13 @@ int main(int argc, char ** argv){
     sdp_init();
     a2dp_source_create_sdp_record(sdp_record, sdp_create_service_record_handle(), AVDTP_SOURCE_FEATURE_MASK_PLAYER, NULL, NULL);
     sdp_register_service(sdp_record);
+    keys_path = getenv("BTMUSIC_KEYS");
+    avrcp_init();
+    avrcp_register_packet_handler(&on_avrcp);
+    avrcp_target_init();
+    avrcp_target_register_packet_handler(&on_button);
+    avrcp_target_create_sdp_record(avrcp_record, sdp_create_service_record_handle(), AVRCP_FEATURE_MASK_CATEGORY_PLAYER_OR_RECORDER, NULL, NULL);
+    sdp_register_service(avrcp_record);
     hci_callback.callback = &on_hci;
     hci_add_event_handler(&hci_callback);
 

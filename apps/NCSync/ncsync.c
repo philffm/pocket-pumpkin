@@ -144,6 +144,22 @@ static void show(const char *a, const char *b) {
       WinDrawChars("not set up: tap Set up", 22, 44, 88);
     }
   }
+  if (!b) {   // what the last sync could not do (ncsync.sh); Home only says "synced"
+    char *bad = readFile(BASE "/failed", NULL), *p = bad, *nl;
+    Coord y = 104;
+    if (bad && *bad) {
+      FntSetFont(boldFont);
+      WinDrawChars("Not synced:", 11, 4, y);
+      FntSetFont(stdFont);
+      for (y += 12; *p && y < 164; y += 11) {
+        if ((nl = StrChr(p, '\n')) != NULL) *nl = 0;
+        WinDrawChars(p, StrLen(p), 4, y);
+        if (!nl) break;
+        p = nl + 1;
+      }
+    }
+    if (bad) MemPtrFree(bad);
+  }
 }
 
 // redraw the status at most every 2 seconds while a long step runs (e-ink: each redraw costs a refresh)

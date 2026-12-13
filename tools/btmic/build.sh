@@ -15,6 +15,6 @@ $CC -ffunction-sections -Wl,--gc-sections $INC btphone.c "$B"/src/*.c $CLASSIC "
 # btmusic: A2DP (music)
 $CC -ffunction-sections -Wl,--gc-sections $INC btmusic.c "$B"/src/*.c $CLASSIC "$B"/src/classic/a2dp.c "$B"/src/classic/a2dp_source.c \
   "$B"/src/classic/avdtp.c "$B"/src/classic/avdtp_acceptor.c "$B"/src/classic/avdtp_initiator.c "$B"/src/classic/avdtp_util.c \
-  "$B"/src/classic/avdtp_source.c "$B"/src/classic/sdp_client.c "$B"/src/classic/btstack_sbc_bluedroid.c "$B"/src/classic/btstack_sbc_plc.c \
+  "$B"/src/classic/avdtp_source.c "$B"/src/classic/avrcp.c "$B"/src/classic/avrcp_target.c "$B"/src/classic/avrcp_controller.c "$B"/src/classic/sdp_client.c "$B"/src/classic/btstack_sbc_bluedroid.c "$B"/src/classic/btstack_sbc_plc.c \
   "$B"/3rd-party/bluedroid/encoder/srce/*.c "$B"/3rd-party/bluedroid/decoder/srce/*.c -lm -o btmusic
 ls -l btphone btmusic

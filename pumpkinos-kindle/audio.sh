@@ -73,7 +73,7 @@ GST=$(command -v gst-launch || command -v gst-launch-0.10)
 # ------------------------------------------------------------------ where the sound goes
 # All sound goes through here: over our own Bluetooth stack (./audio/btmusic, from tools/btmic) when it can,
 # else over the Kindle's own. Ours takes the chip (Amazon's Bluetooth is stopped), plays what is written into a
-# FIFO and stays for 10 minutes after the last sound, so nothing has to reconnect. It gives the chip back for
+# FIFO and stays for 30 minutes after the last sound (paused while silent), so nothing has to reconnect. It gives the chip back for
 # pairing, for the headset microphone, when the speaker leaves and when Palm OS closes. The alarm's speakers
 # (PALM/Alarm/speakers) are tried in order. A file PALM/Audio/amazon turns our stack off.
 OWNFIFO=/tmp/audio-own.fifo
@@ -106,7 +106,7 @@ own_open() {
   for omac in $(cat vfs/app_card/PALM/Alarm/speakers 2>/dev/null || echo -); do
     [ "$omac" = - ] && omac=
     : > $OWNLOG
-    $CACHE/btmusic $BTCONF $OWNFIFO "$omac" > $OWNLOG 2>&1 & OWNPID=$!
+    BTMUSIC_KEYS=$D/request $CACHE/btmusic $BTCONF $OWNFIFO "$omac" > $OWNLOG 2>&1 & OWNPID=$!   # its buttons come in as requests
     oi=0
     while [ $oi -lt 20 ] && own_up; do
       grep -q "audio up" $OWNLOG && { log "sound over our own Bluetooth"; return 0; }
@@ -602,7 +602,7 @@ while :; do
     OWNPID=; OWNFAIL=$(date +%s); own_close
     [ "$STATE" = play ] && { sleep 4; if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; }
   fi
-  if [ -n "$OWNHELD" ] && [ "$STATE" != play ]; then IDLE=$((IDLE + 1)); [ $IDLE -gt 600 ] && own_close; else IDLE=0; fi
+  if [ -n "$OWNHELD" ] && [ "$STATE" != play ]; then IDLE=$((IDLE + 1)); [ $IDLE -gt 1800 ] && own_close; else IDLE=0; fi
   if [ -f "$D/.retag" ]; then rm -f "$D/.retag"; where; { [ "$WSRC" = nc ] || [ "$WSRC" = local ]; } && show "$WSRC" "$WPATH" < "$D/.names"; fi   # tags came in
   if [ -f "$D/.relist" ]; then rm -f "$D/.relist"; where; [ "$WSRC" = nc ] || [ "$WSRC" = local ] && relist "$WPATH"; fi
   if [ "$STATE" = play ] && [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then   # it ended
