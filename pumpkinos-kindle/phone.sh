@@ -195,12 +195,47 @@ why() {  # baresip's own words for what went wrong
   echo "${w:-see phone.log}"
 }
 
+# A call that doesn't get through says why on the main screen, for a minute
+CALLT=0 SENT=0 BACK=0
+callfail() {
+  case $1 in
+    *488*) m="no encrypted audio there (488)";;
+    *404*) m="number not found (404)";;
+    *486*|*603*) m="busy or declined";;
+    *403*) m="the server doesn't allow it (403)";;
+    *) m=$(printf %s "$1" | tr -cd ' -~' | cut -c1-45);;
+  esac
+  status "error: call failed: $m"; log "call to $PEER failed: $1"
+  BACK=$(( $(date +%s) + ${CALL_SHOW:-60} ))
+}
+overdue() {  # nothing came back: give up and say what was missing
+  now=$(date +%s)
+  if [ "$BACK" -gt 0 ] && [ "$now" -ge "$BACK" ]; then
+    BACK=0; grep -q "^error: call failed" "$D/status" && status "ready $SIP_USER@$SIP_DOMAIN"
+  fi
+  case $STATE in
+    calling)
+      [ $((now - CALLT)) -ge ${CALL_WAIT:-40} ] || return
+      say "/hangup"
+      if [ "$SENT" = 1 ]; then callfail "the server didn't answer"; ended
+      else callfail "the phone didn't react"; ended; stop_baresip; start_baresip; fi
+      callfile;;
+    ringing) [ $((now - CALLT)) -ge ${RING_WAIT:-90} ] && { say "/hangup"; callfail "nobody answered"; ended; callfile; };;
+  esac
+}
+
 watch() {  # read what baresip said since last time, and follow the call
   [ -f /tmp/phone-out.log ] || return
   n=$(wc -l < /tmp/phone-out.log); [ "$n" -gt "${SEEN:-0}" ] || return
   tail -n $((n - ${SEEN:-0})) /tmp/phone-out.log | while read -r l; do echo "$l"; done > /tmp/phone-new
   SEEN=$n
   while read -r l; do
+    case $l in *"call: "*|*"SIP Progress"*|*"session closed"*|*"ua_connect"*|*"could not find UA"*) log "$l";; esac
+    case $STATE,$l in   # first: a 403 or 404 for a call is not a problem with the login
+      calling,*"session closed: "*|ringing,*"session closed: "*) callfail "${l##*session closed: }"; ended; continue;;
+      calling,*"ua_connect failed: "*) callfail "${l##*ua_connect failed: }"; ended; continue;;
+      calling,*"could not find UA"*) callfail "not logged in yet"; ended; continue;;
+    esac
     case $l in
       *"registered successfully"*|*"} 200 "*|*"200 OK"*) status "ready $SIP_USER@$SIP_DOMAIN";;   # baresip: "{0/TLS/v4} 200 Registration successful"
       *" 401 "*|*" 403 "*|*"Unauthorized"*|*"Forbidden"*) status "error: the server refused the login (check sip.conf)"; log "$l";;
@@ -208,7 +243,7 @@ watch() {  # read what baresip said since last time, and follow the call
       *"Register: "*) grep -q certificate "$D/status" || status "error: couldn't reach the server"; log "$l";;
       *"Incoming call from:"*) STATE=incoming; DIR=in; PEER=$(printf %s "$l" | sed 's/.*Incoming call from: *//; s/ - audio.*//; s/.*<sip:\([^@>]*\).*/\1/; s/sip:\([^@]*\)@.*/\1/'); SINCE=0
                                touch /tmp/phone-ringing; ring; echo "wake" > ./vfs/app_card/PALM/wake 2>/dev/null; log "incoming $PEER";;
-      *"call: connecting to"*) STATE=calling; DIR=out; SINCE=0;;
+      *"call: connecting to"*) STATE=calling; DIR=out; SINCE=0; SENT=1;;
       *"180 Ringing"*|*"183 Session"*) [ "$STATE" = calling ] && STATE=ringing;;
       *"Call established"*) STATE=talking; SINCE=$(date +%s); rm -f /tmp/phone-ringing; touch /tmp/phone-incall; hear; log "talking $PEER";;
       *"session closed"*|*"Call terminated"*|*"terminated (duration"*|*"ua_connect failed"*)
@@ -232,7 +267,7 @@ while :; do
       case $verb in
         save) save_account && { stop_baresip; start_baresip; };;
         setup) write_conf "$a" "$b" "$c" "$d" && { settings; stop_baresip; start_baresip; };;   # the older app
-        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; callfile; headset_on; hear; say "/dial $n"; callfile; };;
+        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; CALLT=$(date +%s); SENT=0; BACK=0; callfile; headset_on; hear; say "/dial $n"; callfile; };;
         accept) rm -f /tmp/phone-ringing; headset_on; hear; say "/accept"; callfile;;
         hangup) say "/hangup"; ended; log "hung up"; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
@@ -244,6 +279,7 @@ while :; do
   fi
   [ -n "$BPID" ] && ! kill -0 "$BPID" 2>/dev/null && { log "baresip ended: $(why)"; BPID=; status "error: the phone stopped: $(why)"; quiet; STATE=idle; callfile; }
   [ -n "$BPID" ] && watch
+  overdue
   if [ -n "$BT" ]; then   # the app's level meter
     l=$(cat /tmp/btvoice.level 2>/dev/null); [ "${l:-0}" = "${LEVEL:-0}" ] || { LEVEL=$l; callfile; }
   fi

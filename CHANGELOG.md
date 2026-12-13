@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.6: Phone says why a call failed
+
+- Phone: a call that doesn't get through shows the reason on the main screen for a minute, such as "number not found (404)"
+- Phone: "Calling" no longer goes on for ever: it gives up after 40 seconds without ringing, 90 when nobody answers
+
 ## 0.38.5: Phone can use TLS
 
 - Phone: put `tls` or `tls:server:port` in the Proxy field for an encrypted login and encrypted audio (SRTP). New and not yet tried with a real provider.
