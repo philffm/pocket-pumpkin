@@ -65,6 +65,9 @@ static void on_tick(btstack_timer_source_t * t){
         int16_t pcm[256 * 2];
         int want = samples * 4, got = 0;
         memset(pcm, 0, sizeof(pcm));
+        static uint8_t part[4];              // the start of a frame that a pipe split
+        static int held;
+        memcpy(pcm, part, held); got = held; held = 0;
         while (got < want){
             int n = read(audio_fd, (uint8_t *) pcm + got, want - got);
             if (n > 0){ got += n; continue; }
@@ -79,6 +82,7 @@ static void on_tick(btstack_timer_source_t * t){
             int gain = played >= full ? 256 : 13 + (int) ((uint64_t) played * 243 / full);
             for (int i = 0; i < samples * 2; i++) pcm[i] = (int16_t) (((int32_t) pcm[i] * gain) >> 8);
         }
+        if (is_pipe && got < want && (got & 3)){ held = got & 3; got -= held; memcpy(part, (uint8_t *) pcm + got, held); memset((uint8_t *) pcm + got, 0, held); }
         played += samples;
         encoder->encode_signed_16(&encoder_state, pcm, &out.data[1 + out.count]);
         out.count += bytes;

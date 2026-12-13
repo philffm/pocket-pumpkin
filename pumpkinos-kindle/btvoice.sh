@@ -31,6 +31,10 @@ finish() {
   log "Bluetooth back"
 }
 take() {  # one user at a time
+  if [ -d $LOCK ] && grep -q audio.sh /proc/$(cat $LOCK/pid 2>/dev/null)/cmdline 2>/dev/null; then   # music has the chip: ask for it
+    echo release >> vfs/app_card/PALM/Audio/request
+    n=0; while [ -d $LOCK ] && [ $n -lt 15 ]; do sleep 1; n=$((n + 1)); done
+  fi
   if ! mkdir $LOCK 2>/dev/null; then kill -0 "$(cat $LOCK/pid 2>/dev/null)" 2>/dev/null && { echo "busy" > $OUT; exit 3; }; fi
   echo $$ > $LOCK/pid
   : > $OUT

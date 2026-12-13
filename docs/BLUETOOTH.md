@@ -72,7 +72,7 @@ BTstack's licence allows **personal, non-commercial use** without a commercial l
 
 ## Next: one Bluetooth stack for music and microphone
 
-The Clock's alarm uses it (`alarm.sh`): your speakers in order, from quiet to full, and Amazon's stack as the fallback.
+**All sound goes through `audio.sh`**, over this stack when it can: music, radio and the alarm. It opens `btmusic` at the first song (your alarm speakers first), keeps it for 10 minutes after the last sound, and gives the chip back for pairing, for the microphone, when the speaker leaves and when Palm OS closes. When no speaker answers, the Kindle's own stack plays, as before. A file `PALM/Audio/amazon` turns our stack off. Limits: the headset's buttons don't control playback, and system sounds are left out while music plays.
 
 Started: `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset over A2DP; a test tone played on the Kindle. The plan: let our program play the music too (A2DP on BTstack), so Amazon's stack is stopped once and the headset never has to reconnect. That means taking over music playback (instead of `mixersink`), the headset's volume and buttons, and probably pairing. See [AUDIO.md](AUDIO.md) for how sound works today.
 

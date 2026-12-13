@@ -69,6 +69,61 @@ tool() {  # tool NAME: a helper from the store (bin/NAME-armhf.gz, checked again
   status ok
 }
 GST=$(command -v gst-launch || command -v gst-launch-0.10)
+
+# ------------------------------------------------------------------ where the sound goes
+# All sound goes through here: over our own Bluetooth stack (./audio/btmusic, from tools/btmic) when it can,
+# else over the Kindle's own. Ours takes the chip (Amazon's Bluetooth is stopped), plays what is written into a
+# FIFO and stays for 10 minutes after the last sound, so nothing has to reconnect. It gives the chip back for
+# pairing, for the headset microphone, when the speaker leaves and when Palm OS closes. The alarm's speakers
+# (PALM/Alarm/speakers) are tried in order. A file PALM/Audio/amazon turns our stack off.
+OWNFIFO=/tmp/audio-own.fifo
+OWNLOG=/tmp/audio-own.log
+BTCONF=/var/local/zbluetooth/bt_config.conf
+LOCK=/tmp/btvoice.lock                 # one user of the chip: this, or btvoice.sh
+OWNPID= OWNHELD= OWNFAIL=0 IDLE=0 SPID=
+own_up() { [ -n "$OWNPID" ] && kill -0 $OWNPID 2>/dev/null; }
+own_can() { [ -x $CACHE/btmusic ] && [ -f $BTCONF ] && [ ! -e $D/amazon ] && [ $(( $(date +%s) - OWNFAIL )) -ge 120 ]; }
+own_stop() {   # ask, and insist after 5 s: the chip has to go back
+  [ -n "$OWNPID" ] || return 0
+  kill $OWNPID 2>/dev/null
+  ( sleep 5; kill -9 $OWNPID 2>/dev/null ) >/dev/null 2>&1 & og=$!
+  wait $OWNPID 2>/dev/null; kill $og 2>/dev/null; OWNPID=
+}
+own_close() {
+  if [ -n "$OWNHELD" ] && [ "$STATE" = pause ]; then halt; STATE=stop; now; fi   # a paused song can't outlive its pipe
+  own_stop
+  if [ -n "$OWNHELD" ]; then start_amazon; rm -rf $LOCK $OWNFIFO; OWNHELD=; log "Bluetooth back to the Kindle"; fi
+}
+start_amazon() { command start btmanagerd >/dev/null 2>&1; }
+own_open() {
+  own_up && return 0
+  own_close
+  own_can || return 1
+  mkdir $LOCK 2>/dev/null || return 1
+  echo $$ > $LOCK/pid; OWNHELD=1
+  command stop acsbtfd >/dev/null 2>&1; command stop btmanagerd >/dev/null 2>&1; sleep 2
+  rm -f $OWNFIFO; mkfifo $OWNFIFO
+  for omac in $(cat vfs/app_card/PALM/Alarm/speakers 2>/dev/null || echo -); do
+    [ "$omac" = - ] && omac=
+    : > $OWNLOG
+    $CACHE/btmusic $BTCONF $OWNFIFO "$omac" > $OWNLOG 2>&1 & OWNPID=$!
+    oi=0
+    while [ $oi -lt 20 ] && own_up; do
+      grep -q "audio up" $OWNLOG && { log "sound over our own Bluetooth"; return 0; }
+      sleep 1; oi=$((oi + 1))
+    done
+    own_stop
+  done
+  log "no speaker answered our stack: using the Kindle's"
+  OWNFAIL=$(date +%s); own_close
+  return 1
+}
+sinkcmd() {   # the end of a pipe: 16-bit stereo at $AR
+  if own_up; then echo "cat > $OWNFIFO"; else printf '%s -q %s' "$GST" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')"; fi
+}
+if [ -d $LOCK ] && ! kill -0 "$(cat $LOCK/pid 2>/dev/null)" 2>/dev/null; then pkill btmusic 2>/dev/null; start_amazon; rm -rf $LOCK; fi
+trap own_close EXIT
+trap 'exit 1' INT TERM HUP
 # the firmware's GStreamer has no wavparse or audioconvert: raw 16-bit stereo goes straight into mixersink, at 48 kHz (what it plays; 44.1 kHz came out too fast and high)
 SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
 
@@ -141,7 +196,8 @@ start() {  # start <offset seconds>: the queue entry $IDX
   [ -n "$GST" ] || { status "error: this Kindle has no gst-launch"; STATE=stop; now; return; }
   vf=$(gain)
   ff="$CACHE/ffmpeg -v error -nostdin"
-  dec="-af volume=$vf -ac 2 -ar 48000 -f s16le pipe:1"
+  own_open; if own_up; then AR=44100; else AR=48000; fi
+  dec="-af volume=$vf -ac 2 -ar $AR -f s16le pipe:1"
   DUR=0
   case $kind in
     radio) SRC=radio; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -i pipe:0 $dec";;
@@ -161,7 +217,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
     [ -n "$tt" ] && TITLE=$(printf %s "$tt" | latin)
     if [ -n "$ta" ]; then ARTIST=$(printf %s "$ta" | latin); elif [ -n "$tal" ]; then ARTIST=$(printf %s "$tal" | latin); fi
   fi
-  printf '%s | %s %s\n' "$src" "$GST -q" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')" > /tmp/audio-pipe.sh
+  printf '%s | %s\n' "$src" "$(sinkcmd)" > /tmp/audio-pipe.sh
   setsid sh /tmp/audio-pipe.sh >/dev/null 2>>/tmp/audio-gst.log &
   PID=$!
   STATE=play; T0=$(( $(date +%s) - off ))
@@ -436,7 +492,21 @@ sound() {  # sound NAME [EVENT [PERCENT]]
   [ -x "$CACHE/ffmpeg" ] || return   # fetched with the first song or station
   vf=$(gain)
   case $3 in *[!0-9]*|'') ;; *) vf=$(awk -v v="$vf" -v p="$3" 'BEGIN { printf "%.3f", v * p / 100 }');; esac
-  ( "$CACHE/ffmpeg" -v error -nostdin -i "$f" -af "volume=$vf" -ac 2 -ar 48000 -f s16le pipe:1 | $GST -q $SINK ) >/dev/null 2>>/tmp/audio-gst.log &
+  if [ "$2" = alarm ]; then   # the alarm takes over: stop the music, use our stack
+    [ "$STATE" = play ] && { halt; STATE=stop; now; }
+    if ! own_open && [ $(( $(date +%s) - OWNFAIL )) -lt 5 ]; then   # just failed: have the Kindle's connect your speaker
+      sleep 4; bt connect "$(head -n 1 vfs/app_card/PALM/Alarm/speakers 2>/dev/null)"
+    fi
+    IDLE=0
+  fi
+  if own_up; then
+    # one writer at a time: a sound can't be mixed into the music here
+    [ "$STATE" = play ] && return
+    [ -n "$SPID" ] && kill -0 $SPID 2>/dev/null && return
+    AR=44100
+  else AR=48000; fi
+  printf '"%s" -v error -nostdin -i "%s" -af "volume=%s" -ac 2 -ar %s -f s16le pipe:1 | %s\n' "$CACHE/ffmpeg" "$f" "$vf" $AR "$(sinkcmd)" > /tmp/audio-sound.sh
+  sh /tmp/audio-sound.sh >/dev/null 2>>/tmp/audio-gst.log & SPID=$!
 }
 
 # ------------------------------------------------------------------ Bluetooth, through the Kindle's own stack (lipc com.lab126.btfd)
@@ -455,6 +525,7 @@ btlist() {  # btlist PROP KIND: devices of a hash property as "KIND|mac|name"; t
     END { flush() }'
 }
 btstate() {
+  [ -n "$OWNHELD" ] && return   # the Kindle's stack is stopped: keep what was last seen
   st=$(lipc-get-prop $BTS BTstate 2>/dev/null); dev=$(lipc-get-prop $BTS BTconnectedDevName 2>/dev/null)
   { echo "enabled $( [ "${st:-0}" != 0 ] && echo 1 || echo 0)"; echo "connected $dev"
     btlist ListPaired p; [ -f /tmp/audio-bt-scan ] && btlist ListDiscovered f
@@ -462,6 +533,9 @@ btstate() {
   mv "$D/bt.new" "$D/bt"
 }
 bt() {
+  case $1 in   # these are the Kindle's: give it the chip first
+    on|off|scan|pair|connect|disconnect|forget) if [ -n "$OWNHELD" ]; then [ "$STATE" = play ] && { halt; STATE=stop; now; }; own_close; sleep 4; fi;;
+  esac
   case $1 in
     on) lipc-set-prop $BTS BTflightMode 0 2>/dev/null; lipc-set-prop $BTS BTenable "1:1" 2>/dev/null || lipc-set-prop $BTS BTenable 1 2>/dev/null
         [ -x /usr/bin/ace_bt_cli ] && /usr/bin/ace_bt_cli enable >/dev/null 2>&1;;
@@ -517,12 +591,18 @@ while :; do
         prev) if [ "$STATE" = play ] && [ $(( $(date +%s) - T0 )) -gt 5 ]; then start 0; elif [ "$IDX" -gt 0 ]; then IDX=$((IDX - 1)); start 0; fi;;
         stop) halt; STATE=stop; now;;
         volume) case $a in *[!0-9]*|'') ;; *) [ "$a" -le 100 ] && volume "$a";; esac;;
+        release) [ "$STATE" = play ] && { halt; STATE=stop; now; }; own_close;;     # btvoice.sh wants the chip
         sound) sound "$a" $b;;          # b: event and percent
         bt) set -- $a $b; bt "$@";;
       esac
     done < "$D/request.run"
     rm -f "$D/request.run"
   fi
+  if [ -n "$OWNHELD" ] && ! own_up; then   # the speaker left
+    OWNPID=; OWNFAIL=$(date +%s); own_close
+    [ "$STATE" = play ] && { sleep 4; if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; }
+  fi
+  if [ -n "$OWNHELD" ] && [ "$STATE" != play ]; then IDLE=$((IDLE + 1)); [ $IDLE -gt 600 ] && own_close; else IDLE=0; fi
   if [ -f "$D/.retag" ]; then rm -f "$D/.retag"; where; { [ "$WSRC" = nc ] || [ "$WSRC" = local ]; } && show "$WSRC" "$WPATH" < "$D/.names"; fi   # tags came in
   if [ -f "$D/.relist" ]; then rm -f "$D/.relist"; where; [ "$WSRC" = nc ] || [ "$WSRC" = local ] && relist "$WPATH"; fi
   if [ "$STATE" = play ] && [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then   # it ended

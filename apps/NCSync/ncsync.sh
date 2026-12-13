@@ -37,7 +37,7 @@ dav() {  # dav METHOD URL [curl args...]
 }
 
 progress() { echo "$1" > "$DIR/progress"; }
-mostly() { [ $((fail * 10)) -le $(($1 + fail)) ]; }   # mostly GOOD: fail is at most a tenth of all steps
+mostly() { [ $fail -le $1 ]; }   # mostly GOOD: no more steps failed than worked (a server hiccup is no "error")
 
 # ---- what was downloaded last time (state/<key> = "<ctag or etag>")
 ST="$DIR/state"
@@ -324,7 +324,7 @@ do_sync() {
 
   t=$(date '+%H:%M')
   rm -f "$DIR/progress"
-  # Home and the lock screen say "synced" as long as nine in ten steps worked; the rest is retried next time
+  # Home and the lock screen say "synced" as long as at least half of the steps worked; the rest is retried next time
   # and listed in the status and in ncsync.log
   if [ "$fail" -gt 0 ] && ! mostly $((got + same + up)); then status "error at $t: $fail steps failed (see ncsync.log)"
   elif [ "$fail" -gt 0 ]; then status "ok $t: $got changed, $same unchanged, $up sent, $fail failed (see ncsync.log)"
