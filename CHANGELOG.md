@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.5: Phone can use TLS
+
+- Phone: put `tls` or `tls:server:port` in the Proxy field for an encrypted login and encrypted audio (SRTP). New and not yet tried with a real provider.
+- Phone: if the server can't be reached or its certificate is refused, the screen says so instead of staying on "registering".
+
 ## 0.38.4: Phone gets past a stuck old process
 - **Phone** no longer says "the phone stopped" when an older, frozen phone process still holds the port: it is closed first
 - If the phone does stop, the screen says why

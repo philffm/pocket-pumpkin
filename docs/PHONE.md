@@ -24,6 +24,17 @@ SIP_SERVER=sipconnect.sipgate.de   # optional: outbound proxy
 SIP_NAME='Phil'                    # optional: the name the other side sees
 ```
 
+### Encryption (TLS)
+
+Without extra settings the login and the call go **unencrypted**. If your provider offers TLS, fill in **Proxy**:
+
+| Proxy | Connects to |
+|---|---|
+| `tls` | the server in your address, on the usual TLS port |
+| `tls:sip.example.com:5096` | this server and port |
+
+With TLS the server's certificate is checked against the Kindle's own list, and the audio is encrypted too (SRTP). A provider with TLS but without SRTP rejects these calls; add `SIP_MEDIAENC=srtp` to `sip.conf` for it, and the audio may then go unencrypted. Tried against a test server in a VM, **not yet on a Kindle or with a real provider**.
+
 The title shows **ready** once the server has accepted the login. **Menu ▸ Sign Out** deletes the file.
 
 ## Calls
@@ -37,6 +48,6 @@ The title shows **ready** once the server has accepted the login. **Menu ▸ Sig
 
 **Bluetooth headset microphone** (experimental, **not yet tried end to end in a call**; the voice link itself was tried on an 11th gen Kindle with 5.17.1.0.3): needs `btphone`, `btcvsd_raw.ko` and `snd-aloop.ko` from `tools/btmic` in `pumpkin/audio/`. `run.sh` loads the modules (`btvoice.sh load`). When you dial or answer, `btvoice.sh` stops Amazon's Bluetooth, opens a hands-free link to the paired headset and offers it as the ALSA card `Loopback`, which any app can use; after the call Bluetooth is started again. That takes a few seconds, and there is no music meanwhile. If the link doesn't come up, the call goes on as before. The screen then says "Speak: Bluetooth headset", with a level meter during the call that moves about once a second (needs the Phone app built from this source; the store still has the older one).
 
-`phone.sh` (started by `run.sh`) runs baresip, a SIP phone downloaded once from the store (2.3 MB, checked with SHA-256; licenses in [store/bin](../store/bin/README.md)). It writes baresip's account from `sip.conf` to a RAM-only folder, talks to it through a pipe (`/dial`, `/accept`, `/hangup`, `/mute`) and follows its messages. The call's sound comes out of baresip into a FIFO, and ffmpeg turns it into what `mixersink` plays over Bluetooth, like Music. The microphone is ALSA: a USB audio card when one shows up in `/proc/asound/cards`, otherwise silence. G.711 (PCMA/PCMU) is the codec, which every provider supports; calls without TLS for now.
+`phone.sh` (started by `run.sh`) runs baresip, a SIP phone downloaded once from the store (2.3 MB, checked with SHA-256; licenses in [store/bin](../store/bin/README.md)). It writes baresip's account from `sip.conf` to a RAM-only folder, talks to it through a pipe (`/dial`, `/accept`, `/hangup`, `/mute`) and follows its messages. The call's sound comes out of baresip into a FIFO, and ffmpeg turns it into what `mixersink` plays over Bluetooth, like Music. The microphone is ALSA: a USB audio card when one shows up in `/proc/asound/cards`, otherwise silence. G.711 (PCMA/PCMU) is the codec, which every provider supports; calls use TLS and SRTP only when the Proxy field asks for it (above).
 
 `tools/usbprobe.sh` shows whether a USB-C headset was found. Logs: `pumpkin/phone.log` and `/tmp/phone-out.log` (baresip).

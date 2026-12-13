@@ -2,6 +2,8 @@
 # phone.sh: the Phone app's network side (experimental): SIP calls with baresip (BSD), fetched from the store on
 # first use like ffmpeg. Started by run.sh; does nothing until /mnt/us/sip.conf exists:
 #   SIP_USER=phil  SIP_DOMAIN=sipgate.de  SIP_PASS=...  [SIP_SERVER=sipconnect.sipgate.de]  [SIP_NAME=Phil]
+# TLS: SIP_SERVER=tls (the address's own server), tls:host:port, or host:port;transport=tls. The call's sound is
+# then encrypted too (SRTP; SIP_MEDIAENC=srtp for a server that has TLS but no encrypted audio).
 # You hear the call over Bluetooth (baresip writes the call's sound to a FIFO, ffmpeg turns it into what mixersink
 # plays). You speak with a USB-C headset or audio dongle (ALSA), or with a Bluetooth headset through btvoice.sh
 # (experimental, "mic bt"); without either the other side hears silence.
@@ -18,6 +20,7 @@ CONF=${SIP_CONF:-/mnt/us/sip.conf}
 CACHE=./audio
 STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
 B=/tmp/baresip
+CAFILES=${SIP_CAFILES:-"/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem"}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./phone.log; }
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 mkdir -p "$D" "$CACHE"
@@ -139,6 +142,7 @@ ausrc_srate		16000
 auplay_srate		16000
 module			stdio.so
 module			menu.so
+module			srtp.so
 module			account.so
 module			contact.so
 module			g711.so
@@ -148,10 +152,23 @@ module			auconv.so
 module			auresamp.so
 module			stun.so
 module			ice.so
-module			srtp.so
 EOF
-  printf '"%s" <sip:%s@%s>;auth_pass=%s%s;regint=600\n' "${SIP_NAME:-Kindle}" "$SIP_USER" "$SIP_DOMAIN" "$SIP_PASS" \
-    "${SIP_SERVER:+;outbound=\"sip:$SIP_SERVER\"}" > "$B/accounts"
+  server=$SIP_SERVER tp= enc=
+  case $server in
+    tls) server=; tp=';transport=tls';;
+    tls:*) server=${server#tls:}; tp=';transport=tls';;
+    *';transport=tls'*) server=${server%%;*}; tp=';transport=tls';;
+  esac
+  if [ -n "$tp" ]; then
+    # baresip is linked statically, so it has to be told where the Kindle keeps its certificates
+    ca=; for f in $CAFILES; do [ -s "$f" ] && { ca=$f; break; }; done
+    [ -n "$ca" ] || { status "error: no certificates for TLS on this Kindle"; return 1; }
+    printf 'sip_cafile\t\t%s\nsip_verify_server\tyes\n' "$ca" >> "$B/config"
+    enc=";mediaenc=${SIP_MEDIAENC:-srtp-mand}"   # never quietly unencrypted
+    [ -n "$server" ] || server=$SIP_DOMAIN
+  fi
+  printf '"%s" <sip:%s@%s%s>;auth_pass=%s%s%s;regint=600\n' "${SIP_NAME:-Kindle}" "$SIP_USER" "$SIP_DOMAIN" "$tp" "$SIP_PASS" \
+    "${server:+;outbound=\"sip:$server$tp\"}" "$enc" > "$B/accounts"
   : > "$B/contacts"; umask 022
   # one left over from before (frozen, it ignores a normal kill) would still hold the SIP port
   pkill -9 -f "baresip -f $B" 2>/dev/null && { log "stopped a phone left over from before"; sleep 1; }
@@ -187,6 +204,8 @@ watch() {  # read what baresip said since last time, and follow the call
     case $l in
       *"registered successfully"*|*"} 200 "*|*"200 OK"*) status "ready $SIP_USER@$SIP_DOMAIN";;   # baresip: "{0/TLS/v4} 200 Registration successful"
       *" 401 "*|*" 403 "*|*"Unauthorized"*|*"Forbidden"*) status "error: the server refused the login (check sip.conf)"; log "$l";;
+      *"certificate verify failed"*) status "error: the server's certificate was not accepted"; log "$l";;
+      *"Register: "*) grep -q certificate "$D/status" || status "error: couldn't reach the server"; log "$l";;
       *"Incoming call from:"*) STATE=incoming; DIR=in; PEER=$(printf %s "$l" | sed 's/.*Incoming call from: *//; s/ - audio.*//; s/.*<sip:\([^@>]*\).*/\1/; s/sip:\([^@]*\)@.*/\1/'); SINCE=0
                                touch /tmp/phone-ringing; ring; echo "wake" > ./vfs/app_card/PALM/wake 2>/dev/null; log "incoming $PEER";;
       *"call: connecting to"*) STATE=calling; DIR=out; SINCE=0;;
@@ -203,7 +222,7 @@ watch() {  # read what baresip said since last time, and follow the call
 rm -f "$D/account"
 settings
 callfile
-[ -f "$CONF" ] && start_baresip || status setup
+if [ -f "$CONF" ]; then start_baresip; else status setup; fi   # a failed start keeps its own message
 log "phone started"
 trap 'quiet; headset_off; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
 while :; do
