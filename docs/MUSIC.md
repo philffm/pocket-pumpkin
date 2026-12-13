@@ -24,3 +24,6 @@ Then get **Music** in Shelf (Cloud).
 (only when the playlist changed) and `status` (`ok`, `setup` or `error ...`). The app writes commands to
 `PALM/Music/request`. The screen redraws only when the song or state changes; the progress bar updates every
 15 seconds while playing. Errors go to `pumpkin/mpd.log`.
+
+## Favorites and Up next
+The heart on what plays keeps a song or a station under **Favorites** (there: **Play all**, **Remove**). Tap the title of what plays, or pick **Up next**, to see what follows; tap a line to jump there.

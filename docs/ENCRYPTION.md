@@ -3,11 +3,11 @@
 Optional. When it's on, your Palm data is stored encrypted on the Kindle and can't be read over USB or SSH. The data covered is the Palm databases (Date Book, Address Book, Memo Pad, To Do, Deck, all apps), the Nextcloud files and the Nextcloud app password.
 
 - **Full start of Palm OS**: you type your passphrase on an on-screen keyboard, before Palm OS runs.
-- **Wake from sleep**: only the PIN, if you set one (Home menu ▸ PIN lock...).
+- **Wake from sleep**: only the PIN, if you set one (System ▸ Settings ▸ PIN lock).
 
 ## Turn it on, change it, turn it off
 
-Home menu ▸ **Encryption...**. Palm OS closes, the encryption screens take over, and Palm OS starts again.
+**System ▸ Settings ▸ Encryption**. Palm OS closes, the encryption screens take over, and Palm OS starts again.
 
 1. **Choose a passphrase**: at least 10 characters. A short sentence works well.
 2. **Type it again**, and tick "I wrote it down". There is no reset: if you forget the passphrase, your Palm data is gone. What is in Nextcloud comes back with the next sync.

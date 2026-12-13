@@ -28,21 +28,22 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 
 ### The organizer
 
-- **Home**: a classic Palm launcher with the time, the Wi-Fi signal and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
+- **Home**: a classic Palm launcher with the time, Bluetooth and Wi-Fi and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Today** (*Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
 - **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
 - **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
 - **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
-- **System**: the installed version, updates over Wi-Fi ([docs/UPDATES.md](docs/UPDATES.md)), Bluetooth devices, storage and battery.
+- **Departures** (*Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](docs/DEPARTURES.md)). The next connection shows on Home and the lock screen.
+- **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), the installed version, updates over Wi-Fi ([docs/UPDATES.md](docs/UPDATES.md)), Bluetooth devices, storage and battery.
 - **Your own Palm apps**: copy `.prc` files over USB and install them from Shelf ([docs/APPS.md](docs/APPS.md)).
 
 ### Sound over Bluetooth
 
 The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([docs/AUDIO.md](docs/AUDIO.md)). Pair them in **System ▸ Bluetooth**.
 
-- **Music** (*Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), and a remote for an MPD player at home ([docs/MUSIC.md](docs/MUSIC.md)). It keeps playing while you use other apps.
+- **Music** (*Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), a remote for an MPD player at home, favorites and an "Up next" list ([docs/MUSIC.md](docs/MUSIC.md)). It keeps playing while you use other apps.
 - **System sounds**: short chimes, and a dial-up handshake in the Connection panel.
 
 ### Your services
@@ -132,26 +133,28 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 
 ## Using it
 
-- **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard.
+- **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard: a number row on top, hold a letter for its variants (u: ü ù ú û), hold space to choose one of five layouts.
+- **Settings**: **System ▸ Settings** (also Home menu ▸ **Settings...**) has what follows.
 - **Graffiti**: the writing box stays closed and opens by itself when a text field takes the focus (a memo, an event, a contact), then closes again. Apps use the whole height meanwhile. Open or close it any time with the chevron at the right of the dock; if you close it while typing, it stays closed for that field.
-- **Encryption** (optional): Home menu ▸ **Encryption...** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
-- **PIN lock**: Home menu ▸ **PIN lock...** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same menu changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
+- **Encryption** (optional): **Settings ▸ Encryption** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+- **PIN lock**: **Settings ▸ PIN lock** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same place changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
 - **Lock**: press the power button. Press it again to wake, then tap **Unlock** (or swipe up from the bottom); with a PIN set, the keypad comes next. You're back in the app you were using.
 - **Today**: the weather for three days, the quote of the day, your next events and open To Dos on one page.
-- **Set up**: the first start plays the intro and then shows a checklist (name, weather, PIN, encryption, Nextcloud, intro). Home menu ▸ **Set up...** brings it back.
-- **Weather**: Home menu ▸ **Weather...**, type your town. The lock screen then shows today's weather from [Open-Meteo](https://open-meteo.com) (free, no account), fetched every 30 minutes over Wi-Fi. **Off** removes it.
+- **Set up**: the first start plays the intro and then shows a checklist (name, weather, PIN, encryption, Nextcloud, intro). **Settings ▸ Set up, step by step** brings it back.
+- **Weather**: **Settings ▸ Weather**, type your town. The lock screen then shows today's weather from [Open-Meteo](https://open-meteo.com) (free, no account), fetched every 30 minutes over Wi-Fi. **Off** removes it.
 - **Quote of the day**: from a built-in list, or your own: put `pumpkin/vfs/app_card/PALM/quotes.txt` on the Kindle with one `text|author` a line (Windows-1252).
 - **Kindle programs**: Home's **Kindle** category (also under All) shows KOReader and KUAL when they're installed, and the Kindle's own home screen. Tapping one closes Palm OS and opens it; come back with KUAL ▸ Palm OS ▸ Start Palm OS.
 - **Beam as a QR code**: the Beam items in Address, Date Book, To Do and Memo Pad (Record menu) show a QR code instead of using infrared. Your phone's camera reads it: a contact as a vCard, an event as a calendar entry, a to do or memo as text. Long memos are cut at about 2,900 characters.
-- **Power saving**: Home menu ▸ **Power saving...**. The Kindle then really sleeps while locked. The lock screen keeps date, weather and next events (days by name, so they stay right), says when it was locked and has no clock and no Unlock button: the power button unlocks. Waking takes a few seconds. Turns wake by swipe off. New, and not in the download package yet.
+- **Night stand**: the lock screen sideways, for a Kindle lying next to the bed: **Settings ▸ Night stand, lying** (turned left or right), or the **Turn** button next to Unlock. New, and not yet tried over a night.
+- **Power saving**: **Settings ▸ Power saving**. The Kindle then really sleeps while locked. The lock screen keeps date, weather and next events (days by name, so they stay right), says when it was locked and has no clock and no Unlock button: the power button unlocks. Waking takes a few seconds. Turns wake by swipe off. New, and not in the download package yet.
 
   ![lock screen with power saving](docs/lock-powersave.png)
-- **Wake by swipe**: Home menu ▸ **Wake by swipe...**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
-- **Connection**: the bars left of the battery show the Wi-Fi signal; a little wave means the internet answers, `!` Wi-Fi without internet, `x` Wi-Fi off. Tap them for the **Connection** panel: the front of an old desktop modem whose eight lights follow the Kindle (HS strong signal, AA SSH or Phone listening, CD joined a network, OH internet answers, RD/SD data in/out, TR Palm OS running, MR Wi-Fi on), with network name, signal, address, the internet's answer time, traffic and what listens. With headphones on it plays a dial-up handshake (made here from sine waves and noise). Tap anywhere to hang up.
+- **Wake by swipe**: **Settings ▸ Wake by swipe**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
+- **Connections**: the icon left of the battery shows Bluetooth (with two dots when something is connected) and the Wi-Fi signal (`!` no internet, `x` Wi-Fi off). Tap it for the panel: a small modem with lights for Wi-Fi, internet and sound, then the network, the headphones, traffic and address in plain words, and a button for Bluetooth. With headphones on it plays a dial-up handshake (made here from sine waves and noise). Tap elsewhere to close it.
 - **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
   ![front light in the dock](docs/light-bar.png)
-- **Dark mode**: Home menu ▸ **Dark mode on/off**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
+- **Dark mode**: **Settings ▸ Dark mode**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](docs/dark-mode.png)
 - **Intro**: the pictures move on by themselves. Tap the right side for the next one, the left side to go back; at the end, tap to start again.
@@ -322,6 +325,7 @@ stateDiagram-v2
 - [docs/AUDIO.md](docs/AUDIO.md): sound over Bluetooth: radio, Nextcloud music offline, system sounds, pairing.
 - [docs/BLUETOOTH.md](docs/BLUETOOTH.md): the Bluetooth headset microphone (experimental), how it works, which Kindles.
 - [docs/MUSIC.md](docs/MUSIC.md): Music, a remote for MPD.
+- [docs/DEPARTURES.md](docs/DEPARTURES.md): Departures, trains and buses; data sources.
 - [docs/UPDATES.md](docs/UPDATES.md): software updates from the Kindle (System app).
 - [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.
 - [docs/INTERNALS.md](docs/INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
@@ -337,6 +341,6 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 - FBInk: GPL-3.0
 - DejaVu Sans (the font of the encryption screens): Bitstream Vera license
 
-The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0; `btphone` and `btmusic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here.
+The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0; `btphone` and `btmusic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here; build the two yourself with `tools/btmic/build.sh`, no ready-made binaries are distributed.
 
-The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Intro and Lock are GPL-3.0. The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.
+The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Departures, Intro and Lock are GPL-3.0. Departures uses timetables from [Transitous](https://transitous.org/sources/) (address data © OpenStreetMap contributors) and map outlines from Natural Earth (public domain). The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.

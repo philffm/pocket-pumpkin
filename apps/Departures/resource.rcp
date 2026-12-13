@@ -39,7 +39,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Departures"
-  MESSAGE "Trains and buses from where you are. Keep your places under Places, pick where you are at the top right, and save the timetables for the next two days for when there is no network. Calendar entries with a place are offered first.\n\nData: Transitous (transitous.org). Map: Natural Earth.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  MESSAGE "Trains and buses from where you are. Keep your places under Places, pick where you are at the top right, and save the timetables for the next two days for when there is no network. Calendar entries with a place are offered first.\n\nData: Transitous (transitous.org/sources), (c) OpenStreetMap contributors. Map: Natural Earth.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
   BUTTONS "OK"
 END
 

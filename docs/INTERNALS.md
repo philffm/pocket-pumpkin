@@ -23,7 +23,7 @@ PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA)
 - **Power button:** reads `KINDLE_POWER_FIFO` (see Lock screen below).
 
 - **Cursor:** the insertion point doesn't blink on e-ink. It is hidden while the text changes and drawn steady after about a second without typing (`InsPoint.c`).
-- **Dark mode:** when the file `vfs/app_card/PALM/dark` exists (Home's menu creates or deletes it), every pixel is drawn inverted and the cleaning flash comes after two screens' worth of refreshes instead of five. libkindle checks for the file once a second. When it changes, libkindle inverts what is on screen and flashes, so nothing needs redrawing.
+- **Dark mode:** when the file `vfs/app_card/PALM/dark` exists (System ▸ Settings creates or deletes it), every pixel is drawn inverted and the cleaning flash comes after two screens' worth of refreshes instead of five. libkindle checks for the file once a second. When it changes, libkindle inverts what is on screen and flashes, so nothing needs redrawing.
 
 `libkindlesim` is the same code with a fake FBInk, for the desktop simulator (see BUILDING.md).
 
@@ -51,7 +51,7 @@ The keyboard area is taller than Graffiti (design "Keyboard A"): `dia_set_mode` 
 5. The power key also starts powerd's own sleep, which switches the touchscreen off, and with the Kindle UI paused nothing would switch it on again. So on unlock libkindle runs `lipc-set-prop com.lab126.powerd wakeUp 1` and `lipc-set-prop com.lab126.deviced enable_touch 1`; `run.sh` does the same at start.
 6. Lock closes Graffiti and draws the screen, then redraws the clock every minute while the Kindle stays awake. On hard key 8 it returns, Graffiti comes back, and the app underneath gets a redraw.
 
-With **Power saving** (`PALM/powersave`, Home menu) Lock draws once and then waits: no clock, no Unlock button, and hard key 8 unlocks at once (or shows the PIN pad). While locked it keeps `PALM/asleep`; a loop in `run.sh` sets `preventScreenSaver` to 0 while that file exists and back to 1 otherwise, every 2 s, so the setting also holds when something else changes it.
+With **Power saving** (`PALM/powersave`, System ▸ Settings) Lock draws once and then waits: no clock, no Unlock button, and hard key 8 unlocks at once (or shows the PIN pad). While locked it keeps `PALM/asleep`; a loop in `run.sh` sets `preventScreenSaver` to 0 while that file exists and back to 1 otherwise, every 2 s, so the setting also holds when something else changes it.
 
 PumpkinOS drops window key presses in mode 1 when the DIA is on; F7 and F8 are exempted from that.
 

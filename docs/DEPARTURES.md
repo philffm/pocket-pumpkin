@@ -1,0 +1,23 @@
+# Departures
+
+Trains and buses from where you are, on *Shelf* ▸ Cloud. No account needed.
+
+## Use
+- **Where you are** is at the top right: tap it to pick one of your places, or **Automatic** (your Home). The Kindle has no GPS.
+- **Where to**: tap a chip. There is one for each of your places, one for what your calendar says, and **Other...** to type a stop or an address. A typed stop can be kept with **Save place**. Only what you tap is fetched.
+- **Places**: **Add** searches for a stop or an address; then give it any labels you like. The first place labelled **Home** and the first labelled **Work** drive the automatic choices. The labels at the top narrow the list. A tap on a place offers its departure board, **I am here**, labels, nickname and remove.
+- **Map**: the world, and the area around your places. Tap a dot for that place.
+- **Save offline** (in Places) keeps the next two days from where you are, for when there is no network. Busy stops reach less far.
+
+## Calendar
+The next 7 days of Date Book are read on the Kindle. An event names a place when it has a location (Nextcloud keeps it as the first line of the note) or when its title says `in <place>` or `@<place>`, such as *BBQ in Chiva*. A place you have is offered as a way there that arrives in time; any other is searched for when you tap it. Calendar text is only sent to the timetable service when you tap the chip. Repeating events count on their first date only.
+
+## The line on Home and the lock screen
+From where you are to the place your calendar names within 12 hours, else to Work, else (when you are at Work) to Home. It is fetched again when its first departure has left or after half an hour, never more than every 5 minutes. Turn it off under **System ▸ Settings ▸ Next train on Home**.
+
+## Data
+- Timetables and live times: [Transitous](https://transitous.org), a community service for open source, non-commercial projects ([sources and their terms](https://transitous.org/sources/)). Address search uses data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+- Map outlines: [Natural Earth](https://www.naturalearthdata.com), public domain (`apps/Departures/gen_map.py` makes `map.h`).
+
+## How it works
+`departures.sh` (started by `run.sh`) does the network and `departures.lua` reads the answers. The app appends requests to `PALM/Departures/request` and shows the files the helper writes; your places are in `PALM/Departures/favs`.
