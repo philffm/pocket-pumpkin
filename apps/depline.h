@@ -15,7 +15,7 @@ static Boolean depFrom(const char *path, char *out, Boolean fresh) {
   buf[got] = 0;
   t = TimGetSeconds() - 2082844800UL;
   label[0] = 0;
-  if (buf[0] == '#' && (!fresh || t - (UInt32)StrAToI(buf + 1) < 600) && (p = StrChr(buf, '\t')) != NULL) {
+  if (buf[0] == '#' && (!fresh || t - (UInt32)StrAToI(buf + 1) < 2100) && (p = StrChr(buf, '\t')) != NULL) {
     UInt16 i;
     for (i = 0, p++; i < sizeof(label) - 1 && *p && *p != '\t' && *p != '\n'; i++) label[i] = *p++;
     label[i] = 0;

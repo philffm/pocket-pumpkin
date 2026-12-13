@@ -2,23 +2,27 @@
 # departures.sh: the Departures app's helper. Started by run.sh. Live data and timetables come from
 # Transitous (api.transitous.org: free, no account, no key; public timetable and real-time feeds).
 # Your places are in PALM/Departures/favs, one a line:
-#   "category<TAB>stop id<TAB>stop name<TAB>nickname<TAB>key<TAB>lat,lon"
-# (categories Home, Work, Friend, Travel, Other; the first Home and the first Work are the main ones; key names
-# the place's files). PALM/Departures/here: the key of the place you are at (none: the main Home).
+#   "labels<TAB>stop id<TAB>stop name<TAB>nickname<TAB>key<TAB>lat,lon"
+# (labels: any, comma separated; the first place labelled Home and the first labelled Work are the main ones; key
+# names the place's files). PALM/Departures/here: the key of the place you are at (none: the main Home).
 # PALM/Departures/next: "key<TAB>until", where your calendar sends you next (the app writes it).
 # Only what is asked for is fetched. The app appends lines to PALM/Departures/request (Windows-1252), <n> from 1:
 #   find <name or address>  search                      -> found ("id<TAB>name<TAB>lat,lon"; an address: "@lat,lon")
 #   near <n>                the stops near address n    -> found
-#   add <category> <n>      keep the n-th stop found
+#   add <n> [labels]        keep the n-th stop found
+#   labels <n> [labels]     the labels of your n-th place
 #   nick <n> <name> | top <n> | remove <n>    your n-th place
 #   here <n>                you are at your n-th place (0: automatic)
 #   trip <n> [epoch]        from here to your n-th place, or arriving there by then -> trip_<key>
+#   go <n> [epoch]          from here to the n-th thing found, without keeping it -> go, trip_go
+#   again                   the same once more ("keep": add it to your places, under Other)
 #   board <n>               departures at your n-th place -> board_<key>
 #   refresh                 the line for Home and the lock screen -> trip_next
 #   offline                 the next two days from here -> the same names with .off
 # A trip file starts "#fetched<TAB>label<TAB>from<TAB>to"; status: "ok HH:MM", "busy ...", "offline" or "error: ...".
 # The line goes from here to the calendar's next place, else to Work, else (you are there) to Home; it is
-# refreshed every 5 minutes unless PALM/Departures/quiet exists.
+# fetched again only when its first departure has left or it is half an hour old (never more than every
+# 5 minutes; not at all while PALM/Departures/quiet exists).
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Departures
 API=https://api.transitous.org/api
@@ -34,7 +38,7 @@ parse() { m=$1; shift; lua ./departures.lua $m 0 "$@" 2>>./departures.log; }   #
 TAB=$(printf '\t')
 fav() { sed -n "${1}p" "$D/favs" 2>/dev/null; }                                  # the n-th place
 col() { printf '%s\n' "$1" | cut -f"$2"; }
-first() { grep "^$1$TAB" "$D/favs" 2>/dev/null | head -n 1; }                    # the main place of a category
+first() { L_="$1" awk -F'\t' 'index("," $1 ",", "," ENVIRON["L_"] ",")' "$D/favs" 2>/dev/null | head -n 1; }   # the main place with a label
 byKey() { awk -F'\t' -v k="$1" '$5 == k' "$D/favs" 2>/dev/null | head -n 1; }
 now() { date +%s; }   # times in the files are UTC, as TimGetSeconds is: the app shows them in local time
 hereplace() {  # where you are: the chosen place, else the main Home
@@ -82,6 +86,34 @@ trip() {  # trip N [epoch]: from here to your n-th place
   put "trip_$k" "To $(short "$B")" "$(nick "$A")" "$(nick "$B")"
   status "ok $(date +%H:%M)"
 }
+go() {  # go N [epoch]: the n-th thing found becomes $D/go, then the way there
+  line=$(sed -n "${1}p" "$D/found" 2>/dev/null); [ -n "$line" ] || return
+  printf '%s\n%s\n' "$line" "$2" > "$D/go"
+  again
+}
+again() {
+  line=$(sed -n 1p "$D/go" 2>/dev/null); by=$(sed -n 2p "$D/go" 2>/dev/null); A=$(hereplace)
+  [ -n "$line" ] && [ -n "$A" ] || return
+  to=$(col "$line" 1); to=${to#@}
+  B=$(printf 'Other\t%s\t%s\t' "$to" "$(col "$line" 2)")
+  if [ -n "$by" ] && [ "$by" != 0 ]; then plan "$A" "$B" numItineraries=5 arriveBy=true "time=$(date -u -d "@$by" +%Y-%m-%dT%H:%M:00Z)" > $T.new || { status offline; return 1; }
+  else plan "$A" "$B" numItineraries=5 > $T.new || { status offline; return 1; }; fi
+  put trip_go "To $(short "$B")" "$(nick "$A")" "$(col "$line" 2)"
+  status "ok $(date +%H:%M)"
+}
+keep() {  # the stop in $D/go into your places
+  line=$(sed -n 1p "$D/go" 2>/dev/null); id=$(col "$line" 1)
+  case $id in ''|@*) return;; esac
+  key=$(printf %s "$id" | cksum | cut -d' ' -f1)
+  { awk -F'\t' -v k="$key" '$5 != k' "$D/favs" 2>/dev/null; printf '\t%s\t%s\t\t%s\t%s\n' "$id" "$(col "$line" 2)" "$key" "$(col "$line" 3)"; } > "$D/.new" && mv "$D/.new" "$D/favs"
+  status "ok $(date +%H:%M) kept"
+}
+due() {  # does the line on Home need fetching again?
+  [ -s "$D/trip_next" ] || return 0
+  at=$(sed -n '1s/^#\([0-9]*\).*/\1/p' "$D/trip_next"); leaves=$(sed -n 2p "$D/trip_next" | cut -f1)
+  [ $(( $(now) - ${at:-0} )) -ge 1800 ] || [ "${leaves:-0}" -lt "$(now)" ]
+}
+
 locate() {  # places kept without coordinates (from before the map): ask once
   n=$(grep -c . "$D/favs" 2>/dev/null); i=1
   while [ $i -le "${n:-0}" ]; do
@@ -137,21 +169,23 @@ near() {  # near N: the stops around the n-th found address
   parse near "${c%,*}" "${c#*,}" < $T.json > "$D/found"
   status "ok $(date +%H:%M)"
 }
-add() {  # add CATEGORY N
-  line=$(sed -n "${2}p" "$D/found" 2>/dev/null); id=$(col "$line" 1)
+add() {  # add N LABELS
+  line=$(sed -n "${1}p" "$D/found" 2>/dev/null); id=$(col "$line" 1); tags=$(printf %s "$2" | tr -d '\t' | cut -c1-60)
   case $id in ''|@*) return;; esac
   name=$(col "$line" 2); name=${name% (* m)}
   key=$(printf %s "$id" | cksum | cut -d' ' -f1)
-  { awk -F'\t' -v k="$key" '$5 != k' "$D/favs" 2>/dev/null; printf '%s\t%s\t%s\t\t%s\t%s\n' "$1" "$id" "$name" "$key" "$(col "$line" 3)"; } > "$D/.new" && mv "$D/.new" "$D/favs"
+  { awk -F'\t' -v k="$key" '$5 != k' "$D/favs" 2>/dev/null; printf '%s\t%s\t%s\t\t%s\t%s\n' "$tags" "$id" "$name" "$key" "$(col "$line" 3)"; } > "$D/.new" && mv "$D/.new" "$D/favs"
   rm -f "$D/found"
   locate
   refresh
 }
-change() {  # change nick|top|remove N [text]
+change() {  # change nick|labels|top|remove N [text]
   l=$(fav $2); [ -n "$l" ] || return
   case $1 in
     nick) t=$(printf %s "$3" | tr -d '\t' | cut -c1-24)
           N=$2 T_="$t" awk -F'\t' 'BEGIN { OFS = "\t" } NR == ENVIRON["N"] { $4 = ENVIRON["T_"] } { print }' "$D/favs" > "$D/.new";;
+    labels) t=$(printf %s "$3" | tr -d '\t' | cut -c1-60)
+          N=$2 T_="$t" awk -F'\t' 'BEGIN { OFS = "\t" } NR == ENVIRON["N"] { $1 = ENVIRON["T_"] } { print }' "$D/favs" > "$D/.new";;
     top) { echo "$l"; sed "${2}d" "$D/favs"; } > "$D/.new";;
     remove) sed "${2}d" "$D/favs" > "$D/.new"; rm -f "$D/board_$(col "$l" 5)" "$D/board_$(col "$l" 5).off";;
   esac
@@ -174,22 +208,25 @@ while :; do
   if [ -s "$D/request" ]; then
     mv "$D/request" "$D/request.run"
     while read -r verb a rest; do
-      case $verb in nick) ;; find) ;; *) case $a in *[!0-9]*) case $verb in add) ;; *) continue;; esac;; esac;; esac
+      case $verb in find) ;; *) case $a in *[!0-9]*) continue;; esac;; esac
       case $verb in
         find) find_places "$a${rest:+ $rest}";;
         near) near "$a";;
-        add) case "$a $rest" in "Home "[1-9]|"Work "[1-9]|"Friend "[1-9]|"Travel "[1-9]|"Other "[1-9]) add "$a" "$rest";; esac;;
-        nick) case $a in *[!0-9]*|'') ;; *) change nick "$a" "$rest";; esac;;
+        add) [ -n "$a" ] && add "$a" "$rest";;
+        nick|labels) [ -n "$a" ] && change $verb "$a" "$rest";;
         top|remove) change $verb "$a";;
         here) here "$a";;
         trip) trip "$a" "$(printf %s "$rest" | tr -cd 0-9)";;
+        go) go "$a" "$(printf %s "$rest" | tr -cd 0-9)";;
+        again) again;;
+        keep) keep;;
         board) [ -n "$a" ] && { board "$(fav $a)" "" 14 && status "ok $(date +%H:%M)" || status offline; };;
         refresh) refresh; last=$(date +%s);;
         offline) offline;;
       esac
     done < "$D/request.run"
     rm -f "$D/request.run"
-  elif [ -s "$D/favs" ] && [ ! -e "$D/quiet" ] && [ $(( $(date +%s) - last )) -ge 300 ] && ! { [ -e ./vfs/app_card/PALM/asleep ] && [ -e ./vfs/app_card/PALM/powersave ]; }; then
+  elif [ -s "$D/favs" ] && [ ! -e "$D/quiet" ] && [ $(( $(date +%s) - last )) -ge 300 ] && due && ! { [ -e ./vfs/app_card/PALM/asleep ] && [ -e ./vfs/app_card/PALM/powersave ]; }; then
     refresh; last=$(date +%s)
   fi
   sleep 2

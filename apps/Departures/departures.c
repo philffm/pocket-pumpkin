@@ -1,6 +1,7 @@
 // Departures: trains and buses from where you are (kindle-palmos).
-// Start: where your calendar sends you, then your places; only the place you open is fetched. The top right
-// says where you are and changes it. Places keeps your stops by category (Home, Work, Friend, Travel, Other),
+// Start: where to? A chip each for your calendar and your places, and "Other..." to type it; only what you tap
+// is fetched. The top right says where you are and changes it. Places keeps your stops, each with any labels you
+// like (Home and Work are where the automatic choices come from),
 // Map shows them. departures.sh does the network: it takes the lines in PALM/Departures/request and writes the
 // files read here. The calendar is Date Book, read with its own record code (DateDB.c).
 #include <PalmOS.h>
@@ -34,16 +35,25 @@ static UInt16 nfound;
 static Sug sug[MAXSUG];
 static UInt16 nsug;
 static List trip, board;              // the place opened on the start page; a board or an arrive-by trip
-static Int16 open_ = -1;              // that place (-1: the one the line on Home shows)
+enum { P_NONE, P_FAV, P_SUG, P_GO };  // the chip tapped: a place, a calendar entry, something typed
+static UInt16 pick, pickN;
+static Boolean going;                 // the search is for a way there, not for a new place
+static UInt32 goBy;                   // ... arriving by then (a calendar entry)
+static char goLine[120];
 static UInt16 view, back, sel;        // sel: the place shown (board, place and trip views)
-static UInt16 addCat, bySug;
+static UInt16 addN;                    // the thing found being added (0: the labels of place sel are changed)
+static char editLabels[64], filter[20];
+static UInt16 bySug;
 static UInt32 asked, sent, scanned;   // when data was last asked for, a request sent, the calendar read
 static UInt32 shownHash;
 
-enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_ADD, V_FOUND, V_HERE, V_MAP, V_TRIP };
+enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_ALL, B_SUG = 40, B_CAT = 50, B_ROW = 60 };
-static const char *cats[5] = { "Home", "Work", "Friend", "Travel", "Other" };
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_CHIP = 20, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160 };
+// every label there is: the common ones, then yours
+#define MAXLABEL 14
+static char labels[MAXLABEL][20];
+static UInt16 nlabels;
 static UInt32 now(void) { return TimGetSeconds() - UNIX_1904; }   // UTC, as the helper writes it
 
 // ------------------------------------------------------------------ files
@@ -121,7 +131,71 @@ static void loadPlaces(void) {
     StrNCopy(hereKey, field(&q), sizeof(hereKey) - 1); }
 }
 static const char *name(Fav *f) { return f->nick[0] ? f->nick : f->stop; }
-static Int16 mainOf(const char *cat) { UInt16 i; for (i = 0; i < nfav; i++) if (!StrCompare(fav[i].cat, cat)) return i; return -1; }
+// labels are a comma separated list
+static Boolean sameLabel(const char *list, const char *label, UInt16 len) {
+  UInt16 i;
+  for (i = 0; i < len; i++) if (list[i] != label[i]) return false;
+  return !list[len] || list[len] == ',';
+}
+static Boolean hasLabel(const char *list, const char *label) {
+  UInt16 len = StrLen(label);
+  while (*list) {
+    if (sameLabel(list, label, len)) return true;
+    while (*list && *list != ',') list++;
+    if (*list) list++;
+  }
+  return false;
+}
+static void toggleLabel(char *list, UInt16 max, const char *label) {
+  char out[64];
+  const char *p = list;
+  Boolean had = hasLabel(list, label);
+  out[0] = 0;
+  while (*p) {
+    char one[20];
+    UInt16 n = 0;
+    while (*p && *p != ',') { if (n < sizeof(one) - 1) one[n++] = *p; p++; }
+    if (*p) p++;
+    one[n] = 0;
+    if (!n || !StrCompare(one, label)) continue;
+    if (StrLen(out) + n + 2 < sizeof(out)) { if (out[0]) StrCat(out, ","); StrCat(out, one); }
+  }
+  if (!had && StrLen(out) + StrLen(label) + 2 < sizeof(out)) { if (out[0]) StrCat(out, ","); StrCat(out, label); }
+  StrNCopy(list, out, max - 1);
+  list[max - 1] = 0;
+}
+static void addLabel(const char *label) {
+  UInt16 i;
+  for (i = 0; i < nlabels; i++) if (!StrCompare(labels[i], label)) return;
+  if (nlabels < MAXLABEL && label[0]) { StrNCopy(labels[nlabels], label, 19); labels[nlabels++][19] = 0; }
+}
+static void collectLabels(const char *also) {
+  static const char *common[5] = { "Home", "Work", "Friend", "Family", "Travel" };
+  UInt16 i;
+  nlabels = 0;
+  for (i = 0; i < 5; i++) addLabel(common[i]);
+  for (i = 0; i <= nfav; i++) {
+    const char *p = i < nfav ? fav[i].cat : also;
+    while (*p) {
+      char one[20];
+      UInt16 n = 0;
+      while (*p && *p != ',') { if (n < sizeof(one) - 1) one[n++] = *p; p++; }
+      if (*p) p++;
+      one[n] = 0;
+      addLabel(one);
+    }
+  }
+}
+static Int16 mainOf(const char *label) { UInt16 i; for (i = 0; i < nfav; i++) if (hasLabel(fav[i].cat, label)) return i; return -1; }
+// your places in the order they are offered: home, work, then the rest
+static UInt16 inOrder(UInt16 *out) {
+  UInt16 i, n = 0;
+  Int16 h = mainOf("Home"), w = mainOf("Work");
+  if (h >= 0) out[n++] = h;
+  if (w >= 0 && w != h) out[n++] = w;
+  for (i = 0; i < nfav; i++) if ((Int16)i != h && (Int16)i != w) out[n++] = i;
+  return n;
+}
 static Int16 here(void) {
   UInt16 i;
   if (hereKey[0]) for (i = 0; i < nfav; i++) if (!StrCompare(fav[i].key, hereKey)) return i;
@@ -140,7 +214,18 @@ static Boolean contains(const char *s, const char *word) {
 }
 static Boolean upper(char c) { return (c >= 'A' && c <= 'Z') || ((UInt8)c >= 0xC0 && (UInt8)c <= 0xDE); }
 // the place an event names: its location (the first line of the note, as Nextcloud keeps it, when that line
-// reads like a place), else the capitalised words after "in" in the title
+// reads like a place), else the word after "in" or "@" in the title, written either way ("BBQ in chiva")
+static Boolean noPlace(const char *w) {   // what else follows "in"
+  static const char *not_[] = { "a", "an", "the", "der", "die", "das", "den", "dem", "einem", "einer", "my", "our", "your",
+    "min", "mins", "minute", "minutes", "minuten", "hour", "hours", "stunde", "stunden", "day", "days", "tagen", "week",
+    "weeks", "woche", "wochen", "month", "months", "time", "person", "english", "german", "spanish", NULL };
+  UInt16 i, k;
+  for (i = 0; not_[i]; i++) {
+    for (k = 0; not_[i][k] && low(w[k]) == not_[i][k]; k++) ;
+    if (!not_[i][k] && (!w[k] || w[k] == ' ')) return true;
+  }
+  return false;
+}
 static void placeWord(const char *title, const char *note, char *out, UInt16 max) {
   UInt16 n = 0;
   out[0] = 0;
@@ -157,17 +242,24 @@ static void placeWord(const char *title, const char *note, char *out, UInt16 max
       }
     }
   }
-  for (; title[0]; title++) {
-    const char *w;
-    if (!(low(title[0]) == 'i' && title[1] == 'n' && title[2] == ' ' && upper(title[3]))) continue;
-    n = 0;
-    for (w = title + 3; *w && n < max - 1; w++) {
-      if (*w == ',' || *w == '(' || *w == '-' || *w == '.') break;
-      if (*w == ' ' && !upper(w[1])) break;
-      out[n++] = *w;
+  { const char *t;
+    for (t = title; *t; t++) {
+      const char *w;
+      if (t != title && t[-1] != ' ') continue;   // a word of its own: not the end of "Berlin"
+      if (low(t[0]) == 'i' && low(t[1]) == 'n' && t[2] == ' ') w = t + 3;
+      else if (t[0] == '@') w = t + 1;
+      else continue;
+      while (*w == ' ') w++;
+      if (!(upper(*w) || (low(*w) >= 'a' && low(*w) <= 'z') || (UInt8)*w >= 0xDF) || noPlace(w)) continue;
+      for (n = 0; *w && n < max - 1; w++) {
+        if (*w == ',' || *w == '(' || *w == '-' || *w == '.' || *w == '\n') break;
+        if (*w == ' ' && !upper(w[1])) break;
+        out[n++] = *w;
+      }
+      out[n] = 0;
+      if (out[0] >= 'a' && out[0] <= 'z') out[0] -= 32;
+      return;
     }
-    out[n] = 0;
-    return;
   }
 }
 static Int16 placeOf(const char *word) {
@@ -303,22 +395,16 @@ static void loadList(const char *file, List *l) {
     MemPtrFree(off);
   }
 }
-// the place opened on the start page: the one tapped, else the one the line on Home leads to
-static void loadOpen(void) {
-  char file[32];
-  UInt16 i;
-  List *next = MemPtrNew(sizeof(List));
+// the connections of the chip tapped
+static void loadPick(void) {
+  char file[32], *q = goLine;
   MemSet(&trip, sizeof(trip), 0);
-  if (!next) return;
-  loadList("trip_next", next);
-  if (open_ < 0 && next->to[0])
-    for (i = 0; i < nfav; i++) if (!StrNCompare(next->to, name(&fav[i]), sizeof(next->to) - 1)) { open_ = i; break; }
-  if (open_ >= 0 && open_ < (Int16)nfav) {
-    StrPrintF(file, "trip_%s", fav[open_].key);
-    loadList(file, &trip);
-    if (!trip.n && !StrNCompare(next->to, name(&fav[open_]), sizeof(next->to) - 1)) MemMove(&trip, next, sizeof(List));
-  }
-  MemPtrFree(next);
+  MemSet(goLine, sizeof(goLine), 0);
+  readFile(BASE "/go", goLine, sizeof(goLine));
+  nextLine(&q);
+  if (pick == P_FAV && pickN < nfav) { StrPrintF(file, "trip_%s", fav[pickN].key); loadList(file, &trip); }
+  else if (pick == P_SUG && pickN < nsug && sug[pickN].place >= 0) { StrPrintF(file, "trip_%s_by", fav[sug[pickN].place].key); loadList(file, &trip); }
+  else if (pick == P_GO) loadList("trip_go", &trip);
 }
 static void load(void) {
   char *p = foundText, *line;
@@ -330,10 +416,10 @@ static void load(void) {
   readFile(BASE "/found", foundText, sizeof(foundText));
   for (nfound = 0; nfound < 6 && (line = nextLine(&p)); ) found[nfound++] = line;
   matchCalendar();
-  if (view == V_MAIN) loadOpen();
-  if (sel < nfav && (view == V_BOARD || view == V_TRIP)) {
+  if (view == V_MAIN) loadPick();
+  if (sel < nfav && view == V_BOARD) {
     char file[32];
-    if (view == V_BOARD) StrPrintF(file, "board_%s", fav[sel].key); else StrPrintF(file, "trip_%s_by", fav[sel].key);
+    StrPrintF(file, "board_%s", fav[sel].key);
     loadList(file, &board);
   }
 }
@@ -392,97 +478,105 @@ static void placeRow(UInt16 id, const char *n, const char *sub, const char *righ
   rule(y + 43);
 }
 
+static char chipText[MAXSUG + MAXFAV][32];
+
+// a chip: flows to the next line when the row is full
+static void chip(UInt16 id, const char *s, Boolean on, Coord *x, Coord *y) {
+  Coord w = kTextW(s, boldFont) + 22;
+  KButton *b;
+  if (w > W - 16) w = W - 16;
+  if (*x + w > W - 8) { *x = 8; *y += 38; }
+  b = kAdd(id, s, *x, *y, w, 32);
+  b->on = on;
+  kDrawButton(b, boldFont);
+  *x += w + 8;
+}
 static void drawMain(void) {
   Int16 h = here();
-  Coord y = KTITLE + 2, last = H - 68;
+  Coord x = 8, y = KTITLE + 28, last = H - 70;
   char s[80], t[8], a[8];
-  UInt16 i, c, k;
+  UInt16 i, k, n = 0;
+  Boolean byEvent = pick == P_SUG && pickN < nsug;
   hereTitle("Departures");
-  for (i = 0; i < nsug && i < 2; i++) {
-    if (!i) { label("From your calendar", y); y += 18; }
-    whenText(&sug[i], s);
-    StrPrintF(s + StrLen(s), "  \xB7  %s", sug[i].title);
-    placeRow(B_SUG + i, sug[i].place >= 0 ? name(&fav[sug[i].place]) : sug[i].word, s, sug[i].place >= 0 ? "Show >" : "Search >", y);
-    y += 44;
-  }
-  if (nfav < 2) {
-    kTextC("Add your Home and another", W / 2, y + 40, boldFont);
-    kTextC("place under Places.", W / 2, y + 64, boldFont);
+  if (!nfav) {
+    kTextC("Add your Home under Places.", W / 2, 120, boldFont);
   } else {
-    label("From here", y + 2); y += 22;
-    for (c = 0; c < 5; c++)
-      for (i = 0; i < nfav; i++) {
-        if (StrCompare(fav[i].cat, cats[c]) || (Int16)i == h) continue;
-        if ((Int16)i != open_) {
-          if (y + 44 > last) continue;
-          placeRow(B_ROW + i, name(&fav[i]), fav[i].nick[0] ? fav[i].stop : fav[i].cat, "Show >", y);
-          y += 44;
-          continue;
-        }
-        if (y + 26 > last) continue;
-        rowTap(B_ALL, y, 26 + (trip.n ? (trip.n > 1 ? 2 : 1) * 26 : 24));
-        kFill(0, y, W, 26, true);
-        StrPrintF(s, "%s  \xB7  %s", cats[c], name(&fav[i]));
-        { FontID old = FntSetFont(boldFont); UInt16 len = StrLen(s); Int16 wd = W - 20, fit = len; Boolean all;
-          FntCharsInWidth(s, &wd, &fit, &all); WinDrawInvertedChars(s, fit, 10, y + 4); FntSetFont(old); }
-        y += 26;
-        for (k = 0; k < trip.n && k < 2 && y + 26 <= last + 20; k++, y += 26) {
-          Dep *d = &trip.d[k];
-          hhmm(d->leaves, t);
-          kText(t, 10, y + 4, boldFont, false);
-          kFrame(64, y + 3, 56, 21, 2);
-          trunc(d->line, 68, y + 4, 50, boldFont);
-          if (d->arrives) { hhmm(d->arrives, a); StrPrintF(s, "there %s", a); } else StrCopy(s, d->to);
-          if (d->flag == 'C') StrCopy(s, "cancelled");
-          else if (d->delay > 0) StrPrintF(s + StrLen(s), "  (+%d)", d->delay);
-          trunc(s, 130, y + 4, W - 138, stdFont);
-          rule(y + 25);
-        }
-        if (!trip.n) { trunc(busy() ? "asking..." : "No connection known", 10, y + 4, W - 20, stdFont); y += 24; }
+    label("Where to?", KTITLE + 4);
+    for (i = 0; i < nsug; i++) {   // from the calendar first, marked with its day
+      if (sug[i].place >= 0 && sug[i].place == h) continue;
+      whenText(&sug[i], s);
+      { char *sp = StrChr(s, ' '); if (sp && (s[0] == 'T')) *sp = 0; else if (sp) sp[0] = 0; }
+      StrNCopy(chipText[n], sug[i].place >= 0 ? name(&fav[sug[i].place]) : sug[i].word, 18);
+      chipText[n][18] = 0;
+      StrCat(chipText[n], " \xB7 "); StrNCat(chipText[n], s, 32);
+      chip(B_SUG + i, chipText[n], byEvent && pickN == i, &x, &y);
+      n++;
+    }
+    { UInt16 ord[MAXFAV], m = inOrder(ord);
+      for (k = 0; k < m; k++) {
+        char *comma;
+        const char *t = name(&fav[ord[k]]);
+        i = ord[k];
+        if ((Int16)i == h) continue;
+        if (!fav[i].nick[0]) { if ((Int16)i == mainOf("Home")) t = "Home"; else if ((Int16)i == mainOf("Work")) t = "Work"; }
+        StrNCopy(chipText[n], t, 22); chipText[n][22] = 0;
+        if ((comma = StrChr(chipText[n], ',')) != NULL) *comma = 0;
+        if ((comma = StrStr(chipText[n], " (")) != NULL) *comma = 0;
+        chip(B_CHIP + i, chipText[n], pick == P_FAV && pickN == i, &x, &y);
+        n++;
       }
+    }
+    chip(B_OTHER, "Other...", pick == P_GO, &x, &y);
+    y += 40;
+    rule(y); y += 6;
+    if (pick == P_NONE) kTextC("Tap where you want to go.", W / 2, y + 30, stdFont);
+    else {
+      if (byEvent) { whenText(&sug[pickN], s); StrPrintF(s + StrLen(s), "  \xB7  %s", sug[pickN].title); trunc(s, 10, y, W - 20, stdFont); y += 20; }
+      else if (pick == P_GO) {
+        char *p = StrChr(goLine, '\t');
+        if (p) { char *e = StrChr(p + 1, '\t'); trunc(p + 1, 10, y, W - 120, boldFont);
+          (void)e; if (goLine[0] != '@') button(B_KEEP, "Save place", W - 108, y - 2, 100, 26); y += 30; }
+      }
+      for (k = 0; k < trip.n && y + 40 <= last; k++, y += 40) {
+        Dep *d = &trip.d[k];
+        hhmm(d->leaves, t);
+        kText(t, 8, y + 7, largeBoldFont, false);
+        kFrame(84, y + 6, 62, 26, 2);
+        trunc(d->line, 89, y + 8, 54, boldFont);
+        if (d->arrives) { hhmm(d->arrives, a); StrPrintF(s, "there %s", a); } else StrCopy(s, d->to);
+        if (d->flag == 'C') StrCopy(s, "cancelled");
+        else if (d->delay > 0) StrPrintF(s + StrLen(s), "  (+%d)", d->delay);
+        trunc(s, 156, y + 9, W - 164, stdFont);
+        rule(y + 39);
+      }
+      if (!trip.n) kTextC(busy() ? "asking..." : !StrNCompare(statusText, "offline", 7) ? "No connection" : "Nothing found", W / 2, y + 30, boldFont);
+    }
     footer(trip.live, trip.fetched);
   }
   button(B_PLACES, "Places", 8, H - 40, 92, 34);
   button(B_MAP, "Map", 108, H - 40, 76, 34);
-  button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
+  if (pick != P_NONE) button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
 }
 
-static void drawBoard(Boolean toThere) {
+static void drawBoard(void) {
   UInt16 i;
   Coord y = KTITLE + 4;
-  char s[80], t[8], a[8];
+  char s[48], t[8];
   if (sel >= nfav) return;
-  if (toThere) {
-    kTitle("Get there", NULL);
-    trunc(name(&fav[sel]), 10, y, W - 20, largeBoldFont); y += 26;
-    if (bySug < nsug) { whenText(&sug[bySug], s); StrPrintF(s + StrLen(s), "  \xB7  %s", sug[bySug].title); trunc(s, 10, y, W - 20, stdFont); }
-    y += 24;
-    for (i = 0; i < board.n && y + 46 < H - 68; i++, y += 48) {
-      Dep *d = &board.d[i];
-      kFrame(8, y, W - 16, 44, 2);
-      hhmm(d->leaves, t); hhmm(d->arrives, a);
-      StrPrintF(s, "%s  -  %s", t, a);
-      kText(s, 16, y + 2, largeBoldFont, false);
-      StrPrintF(s, "%s %s", d->line, d->to);
-      if (d->delay > 0) StrPrintF(s + StrLen(s), "  (+%d)", d->delay);
-      trunc(s, 16, y + 23, W - 32, stdFont);
-    }
-  } else {
-    kTitle("Board", NULL);
-    trunc(name(&fav[sel]), 100, 9, W - 108, boldFont);
-    for (i = 0; i < board.n && y + 40 < H - 68; i++, y += 40) {
-      Dep *d = &board.d[i];
-      hhmm(d->leaves, t);
-      kText(t, 8, y + 8, largeBoldFont, false);
-      kFrame(86, y + 6, 62, 28, 2);
-      trunc(d->line, 91, y + 9, 54, boldFont);
-      trunc(d->to, 156, y + 9, W - 204, stdFont);
-      s[0] = 0;
-      if (d->flag == 'C') StrCopy(s, "X");
-      else if (d->delay > 0) StrPrintF(s, "+%d", d->delay);
-      kText(s, W - 8 - kTextW(s, boldFont), y + 9, boldFont, false);
-      rule(y + 39);
-    }
+  kTitle("Board", NULL);
+  trunc(name(&fav[sel]), 100, 9, W - 108, boldFont);
+  for (i = 0; i < board.n && y + 40 < H - 68; i++, y += 40) {
+    Dep *d = &board.d[i];
+    hhmm(d->leaves, t);
+    kText(t, 8, y + 8, largeBoldFont, false);
+    kFrame(86, y + 6, 62, 28, 2);
+    trunc(d->line, 91, y + 9, 54, boldFont);
+    trunc(d->to, 156, y + 9, W - 204, stdFont);
+    s[0] = 0;
+    if (d->flag == 'C') StrCopy(s, "X");
+    else if (d->delay > 0) StrPrintF(s, "+%d", d->delay);
+    kText(s, W - 8 - kTextW(s, boldFont), y + 9, boldFont, false);
+    rule(y + 39);
   }
   if (!board.n) kTextC(busy() ? "asking..." : "Nothing known", W / 2, 140, boldFont);
   footer(board.live, board.fetched);
@@ -490,33 +584,56 @@ static void drawBoard(Boolean toThere) {
   button(B_REFRESH, "Refresh", 108, H - 40, 100, 34);
 }
 
-// all your places by category (also: where are you?)
-static void drawPlaces(Boolean pick) {
-  UInt16 c, i, k;
-  Coord y = KTITLE + 2, h = 32, last = H - 46;
+// all your places with their labels (also: where are you?); in Places a label at the top narrows the list
+static void drawPlaces(Boolean pickHere) {
+  UInt16 i, k, m, ord[MAXFAV];
+  Coord x = 8, y = KTITLE + 4, h = 40, last = H - 46;
   Int16 at = here();
-  char s[40];
-  if (pick) { kTitle("Where?", "you are at"); rowTap(B_AUTO, y, h); kText("Automatic (home)", 96, y + 6, boldFont, false); if (!hereKey[0]) ring(W - 20, y + 15); rule(y + h - 1); y += h; }
-  else hereTitle("Places");
-  for (c = 0; c < 5; c++)
-    for (i = 0; i < nfav; i++) {
-      if (StrCompare(fav[i].cat, cats[c]) || y + h > last) continue;
-      rowTap(B_ROW + i, y, h);
-      kText(cats[c], 8, y + 6, stdFont, false);
-      s[0] = 0;
-      for (k = 0; k < nsug; k++) if (sug[k].place == (Int16)i) { whenText(&sug[k], s); break; }
-      trunc(name(&fav[i]), 96, y + 6, W - 120 - (s[0] ? kTextW(s, stdFont) + 8 : 0), boldFont);
-      if (s[0]) kText(s, W - 30 - kTextW(s, stdFont), y + 6, stdFont, false);
-      if ((Int16)i == at && (!pick || hereKey[0])) ring(W - 20, y + 15);
-      rule(y + h - 1);
-      y += h;
-    }
+  char s[64], *c;
+  if (pickHere) {
+    kTitle("Where?", "you are at");
+    rowTap(B_AUTO, y, 32); kText("Automatic (home)", 10, y + 6, boldFont, false); if (!hereKey[0]) ring(W - 20, y + 15); rule(y + 31); y += 32;
+  } else {
+    hereTitle("Places");
+    collectLabels("");
+    chip(B_FILTER, "All", !filter[0], &x, &y);
+    for (k = 0; k < nlabels; k++) if (mainOf(labels[k]) >= 0) chip(B_FILTER + 1 + k, labels[k], !StrCompare(filter, labels[k]), &x, &y);
+    y += 38;
+  }
+  m = inOrder(ord);
+  for (k = 0; k < m; k++) {
+    i = ord[k];
+    if (y + h > last || (!pickHere && filter[0] && !hasLabel(fav[i].cat, filter))) continue;
+    rowTap(B_ROW + i, y, h);
+    StrNCopy(s, fav[i].cat, sizeof(s) - 1); s[sizeof(s) - 1] = 0;
+    for (c = s; *c; c++) if (*c == ',') *c = ' ';
+    trunc(name(&fav[i]), 10, y + 1, W - 44, boldFont);
+    { UInt16 j; for (j = 0; j < nsug; j++) if (sug[j].place == (Int16)i) { char w[32]; whenText(&sug[j], w);
+        if (StrLen(s) + StrLen(w) + 4 < sizeof(s)) { if (s[0]) StrCat(s, "  \xB7  "); StrCat(s, w); } break; } }
+    trunc(s[0] ? s : fav[i].stop, 10, y + 20, W - 44, stdFont);
+    if ((Int16)i == at && (!pickHere || hereKey[0])) ring(W - 20, y + 18);
+    rule(y + h - 1);
+    y += h;
+  }
   if (!nfav) kTextC("No places yet: tap Add", W / 2, 120, boldFont);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
-  if (!pick) {
+  if (!pickHere) {
     if (nfav < MAXFAV) button(B_ADD, "Add", 108, H - 40, 76, 34);
     button(B_OFFLINE, "Save offline", W - 158, H - 40, 150, 34);
   }
+}
+
+static void drawLabels(void) {
+  Coord x = 8, y = KTITLE + 46;
+  UInt16 k;
+  kTitle("Labels", NULL);
+  trunc("Tap all that fit. Home and Work", 10, KTITLE + 2, W - 20, stdFont);
+  trunc("are used for automatic choices.", 10, KTITLE + 22, W - 20, stdFont);
+  collectLabels(editLabels);
+  for (k = 0; k < nlabels; k++) chip(B_LABEL + k, labels[k], hasLabel(editLabels, labels[k]), &x, &y);
+  chip(B_NEW, "New...", false, &x, &y);
+  button(B_BACK, "Back", 8, H - 40, 92, 34);
+  button(B_SAVE, "Save", W - 100, H - 40, 92, 34);
 }
 
 // ------------------------------------------------------------------ the map
@@ -628,29 +745,23 @@ static void drawPlace(void) {
   Fav *f;
   if (sel >= nfav) return;
   f = &fav[sel];
-  kTitle("Place", f->cat);
+  kTitle("Place", NULL);
   trunc(name(f), 10, KTITLE + 8, W - 20, largeBoldFont);
   trunc(f->stop, 10, KTITLE + 36, W - 20, stdFont);
   button(B_FROMHERE, "From here to there", 40, 104, W - 80, 36);
   button(B_DEPS, "Departure board", 40, 148, W - 80, 36);
   button(B_IAMHERE, "I am here", 40, 192, W - 80, 36);
   button(B_MAIN, "Make it the main one", 40, 236, W - 80, 36);
-  button(B_NICK, "Nickname...", 40, 280, W - 80, 36);
-  button(B_REMOVE, "Remove", 40, 324, W - 80, 36);
-  button(B_BACK, "Back", 8, H - 40, 92, 34);
-}
-
-static void drawAdd(void) {
-  UInt16 i;
-  kTitle("Add", "which kind?");
-  for (i = 0; i < 5; i++) button(B_CAT + i, cats[i], 70, KTITLE + 14 + i * 48, W - 140, 38);
+  button(B_LABELS, "Labels...", 40, 280, W - 80, 36);
+  button(B_NICK, "Nickname...", 40, 324, (W - 88) / 2, 36);
+  button(B_REMOVE, "Remove", 48 + (W - 88) / 2, 324, (W - 88) / 2, 36);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
 }
 
 static void drawFound(void) {
   UInt16 i;
   Coord y = KTITLE + 4;
-  kTitle("Found", cats[addCat]);
+  kTitle("Found", going ? "go to" : "add");
   if (busy()) kTextC("searching...", W / 2, 120, boldFont);
   else {
     for (i = 0; i < nfound; i++, y += 46) {
@@ -660,7 +771,7 @@ static void drawFound(void) {
       if ((end = StrChr(t, '\t')) != NULL) *end = 0;
       rowTap(B_ROW + i, y, 46);
       trunc(t, 10, y + 4, W - 20, boldFont);
-      kText(found[i][0] == '@' ? "address: show stops near it" : "stop", 10, y + 23, stdFont, false);
+      kText(found[i][0] != '@' ? "stop" : going ? "address" : "address: show stops near it", 10, y + 23, stdFont, false);
       rule(y + 45);
     }
     if (!nfound) kTextC(!StrNCompare(statusText, "offline", 7) ? "No connection" : "Nothing found", W / 2, 120, boldFont);
@@ -677,13 +788,12 @@ static void draw(void) {
   kClear();
   switch (view) {
     case V_MAIN: drawMain(); break;
-    case V_BOARD: drawBoard(false); break;
-    case V_TRIP: drawBoard(true); break;
+    case V_BOARD: drawBoard(); break;
     case V_PLACES: drawPlaces(false); break;
     case V_HERE: drawPlaces(true); break;
     case V_MAP: drawMap(); break;
     case V_PLACE: drawPlace(); break;
-    case V_ADD: drawAdd(); break;
+    case V_LABELS: drawLabels(); break;
     case V_FOUND: drawFound(); break;
   }
   WinScreenUnlock();
@@ -704,20 +814,21 @@ static void refreshScreen(Boolean always) {
   h = hash(&minute, 4, h); h = hash(&b, sizeof(b), h); h = hash(&view, 2, h);
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
-  h = hash(&open_, sizeof(open_), h); h = hash(sug, sizeof(sug), h);
+  h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
   h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
-static void ask(void) {   // fresh data for what is on the screen
+// fresh data for what is on the screen: only what was tapped
+static void ask(void) {
+  char s[40];
   if (view == V_BOARD && sel < nfav) requestN("board", sel + 1);
-  else if (view == V_TRIP && sel < nfav && bySug < nsug) {
-    char s[32];
-    StrPrintF(s, "trip %u %lu", sel + 1, sug[bySug].when);
-    request(s);
-  } else if (view == V_MAIN && here() >= 0 && nfav > 1) {
-    if (open_ >= 0 && open_ < (Int16)nfav && open_ != here()) requestN("trip", open_ + 1);
-    else request("refresh");
+  else if (view == V_MAIN) {
+    if (pick == P_FAV && pickN < nfav) requestN("trip", pickN + 1);
+    else if (pick == P_SUG && pickN < nsug && sug[pickN].place >= 0) {
+      StrPrintF(s, "trip %u %lu", sug[pickN].place + 1, sug[pickN].when);
+      request(s);
+    } else if (pick == P_GO) request("again");
   }
   asked = now();
 }
@@ -739,11 +850,12 @@ static Boolean askText(const char *label, char *out, UInt16 max) {
   return r == TextOK && out[0];
 }
 
-static void search(const char *text) {
+static void search(const char *text, Boolean toGo) {
   char line[96];
   VFSFileDelete(vol, BASE "/found");
   StrPrintF(line, "find %s", text);
   request(line);
+  going = toGo;
   back = V_MAIN;
   open(V_FOUND);
 }
@@ -752,57 +864,82 @@ static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
   if (!k) return;
-  if (k->id >= B_SUG && k->id < B_CAT) {   // a calendar entry: the way there in time, or find the place first
+  if (k->id >= B_CHIP && k->id < B_CHIP + MAXFAV) { pick = P_FAV; pickN = k->id - B_CHIP; show(V_MAIN); return; }
+  if (k->id >= B_SUG && k->id < B_SUG + MAXSUG) {   // a calendar entry: the way there in time, or find the place first
     UInt16 i = k->id - B_SUG;
     if (i >= nsug) return;
-    if (sug[i].place < 0) { addCat = 3; search(sug[i].word); }
-    else if (sug[i].place != here()) { sel = sug[i].place; bySug = i; MemSet(&board, sizeof(board), 0); show(V_TRIP); }
+    if (sug[i].place < 0) { goBy = sug[i].when; search(sug[i].word, true); }
+    else { pick = P_SUG; pickN = i; show(V_MAIN); }
     return;
   }
-  if (k->id >= B_CAT && k->id < B_ROW) {
-    addCat = k->id - B_CAT;
-    if (askText("Stop or address:", text, sizeof(text))) search(text);
-    else refreshScreen(true);
-    back = V_ADD;
+  if (k->id >= B_LABEL && k->id < B_FILTER) { toggleLabel(editLabels, sizeof(editLabels), labels[k->id - B_LABEL]); refreshScreen(true); return; }
+  if (k->id >= B_FILTER && k->id < B_ROW) {
+    if (k->id == B_FILTER) filter[0] = 0; else StrCopy(filter, labels[k->id - B_FILTER - 1]);
+    refreshScreen(true);
     return;
   }
   if (k->id >= B_ROW) {
     UInt16 i = k->id - B_ROW;
-    if (view == V_MAIN) { open_ = i; show(V_MAIN); }
-    else if (view == V_PLACES || view == V_MAP) { back = view; sel = i; open(V_PLACE); }
-    else if (view == V_HERE) { requestN("here", i + 1); open_ = -1; open(back); }
-    else if (view == V_FOUND && i < nfound) {
+    if (view == V_PLACES || view == V_MAP) { back = view; sel = i; open(V_PLACE); }
+    else if (view == V_HERE) { requestN("here", i + 1); pick = P_NONE; open(back); }
+    else if (view == V_FOUND && i < nfound && going) {
+      StrPrintF(line, "go %u %lu", i + 1, goBy);
+      VFSFileDelete(vol, BASE "/trip_go");
+      request(line);
+      pick = P_GO;
+      open(V_MAIN);
+    } else if (view == V_FOUND && i < nfound) {
       if (found[i][0] == '@') { requestN("near", i + 1); VFSFileDelete(vol, BASE "/found"); refreshScreen(true); }
-      else { StrPrintF(line, "add %s %u", cats[addCat], i + 1); request(line); scanned = 0; open(V_PLACES); }
+      else { addN = i + 1; editLabels[0] = 0; open(V_LABELS); }
     }
     return;
   }
   switch (k->id) {
     case B_HERE: back = view; open(V_HERE); break;
-    case B_AUTO: requestN("here", 0); open_ = -1; open(back); break;
-    case B_ALL: if (open_ >= 0) { sel = open_; back = V_MAIN; open(V_PLACE); } break;
+    case B_AUTO: requestN("here", 0); pick = P_NONE; open(back); break;
+    case B_OTHER:
+      if (askText("Where to?", text, sizeof(text))) { goBy = 0; search(text, true); }
+      else refreshScreen(true);
+      break;
+    case B_KEEP: request("keep"); scanned = 0; refreshScreen(true); break;
     case B_PLACES: open(V_PLACES); break;
     case B_MAP: open(V_MAP); break;
     case B_REFRESH: ask(); refreshScreen(true); break;
     case B_OFFLINE: request("offline"); refreshScreen(true); break;
-    case B_ADD: open(V_ADD); break;
+    case B_ADD:
+      if (askText("Stop or address:", text, sizeof(text))) search(text, false);
+      else refreshScreen(true);
+      back = V_PLACES;
+      break;
+    case B_LABELS: if (sel < nfav) { addN = 0; StrNCopy(editLabels, fav[sel].cat, sizeof(editLabels) - 1); open(V_LABELS); } break;
+    case B_NEW:
+      if (askText("New label:", text, 19)) { UInt16 i; for (i = 0; text[i]; i++) if (text[i] == ',' || text[i] == '\t') text[i] = ' '; if (!hasLabel(editLabels, text)) toggleLabel(editLabels, sizeof(editLabels), text); }
+      refreshScreen(true);
+      break;
+    case B_SAVE:
+      StrPrintF(line, "%s %u %s", addN ? "add" : "labels", addN ? addN : sel + 1, editLabels);
+      request(line);
+      filter[0] = 0;
+      scanned = 0;
+      open(V_PLACES);
+      break;
     case B_BACK:
       if (view == V_PLACE || view == V_HERE) { if (back == V_MAIN) show(V_MAIN); else open(back); }
-      else if (view == V_ADD) open(V_PLACES);
-      else if (view == V_FOUND) { if (back == V_MAIN) show(V_MAIN); else open(V_ADD); }
+      else if (view == V_LABELS) open(addN ? V_FOUND : V_PLACE);
+      else if (view == V_FOUND) { if (going) show(V_MAIN); else open(V_PLACES); }
       else if (view == V_BOARD) open(V_PLACE);
       else show(V_MAIN);
       break;
-    case B_FROMHERE: if ((Int16)sel != here()) { open_ = sel; show(V_MAIN); } break;
+    case B_FROMHERE: if ((Int16)sel != here()) { pick = P_FAV; pickN = sel; show(V_MAIN); } break;
     case B_DEPS: MemSet(&board, sizeof(board), 0); show(V_BOARD); break;
-    case B_IAMHERE: requestN("here", sel + 1); open_ = -1; open(V_MAIN); break;
-    case B_MAIN: requestN("top", sel + 1); open_ = -1; open(V_PLACES); break;
+    case B_IAMHERE: requestN("here", sel + 1); pick = P_NONE; open(V_MAIN); break;
+    case B_MAIN: requestN("top", sel + 1); pick = P_NONE; open(V_PLACES); break;
     case B_NICK:
       if (sel < nfav && askText("Nickname:", text, 25)) { StrPrintF(line, "nick %u %s", sel + 1, text); request(line); }
       open(V_PLACES);
       break;
     case B_REMOVE:
-      if (sel < nfav && kCustomAlert(RemoveAlert, name(&fav[sel]), NULL, NULL) == 0) { requestN("remove", sel + 1); open_ = -1; open(V_PLACES); }
+      if (sel < nfav && kCustomAlert(RemoveAlert, name(&fav[sel]), NULL, NULL) == 0) { requestN("remove", sel + 1); pick = P_NONE; open(V_PLACES); }
       else refreshScreen(true);
       break;
   }
@@ -816,7 +953,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
   view = V_MAIN;
-  open_ = -1;
+  pick = P_NONE;
+  filter[0] = 0;
   scanned = 0;
   area = PINGetInputAreaState();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
@@ -836,7 +974,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { refreshScreen(true); continue; }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
     if (e.eType == nilEvent) {
-      if (now() - asked >= 60) ask();
+      if (view == V_BOARD && now() - asked >= 120) ask();
       refreshScreen(false);
       continue;
     }
