@@ -559,7 +559,8 @@ bt() {
   esac
   case $1 in
     on) lipc-set-prop $BTS BTflightMode 0 2>/dev/null; lipc-set-prop $BTS BTenable "1:1" 2>/dev/null || lipc-set-prop $BTS BTenable 1 2>/dev/null
-        [ -x /usr/bin/ace_bt_cli ] && /usr/bin/ace_bt_cli enable >/dev/null 2>&1;;
+        # it reads its input and never ends on its own: it got the request file and spun on it for hours
+        [ -x /usr/bin/ace_bt_cli ] && timeout 8 /usr/bin/ace_bt_cli enable </dev/null >/dev/null 2>&1 & ;;
     off) lipc-set-prop $BTS BTenable "0:1" 2>/dev/null || lipc-set-prop $BTS BTenable 0 2>/dev/null;;
     scan) touch /tmp/audio-bt-scan; lipc-set-prop -i $BTS triggerBTscan 1 2>>./audio.log; lipc-set-prop -i $BTS DiscoverA2DP 1 2>/dev/null;;
     pair) case $2 in *[!0-9A-Fa-f:]*|'') return;; esac
@@ -588,7 +589,7 @@ tick=0
 while :; do
   if [ -s "$D/request" ]; then
     mv "$D/request" "$D/request.run"
-    while read -r verb a b; do
+    while read -r verb a b <&3; do   # on 3: nothing started here may read the request file
       case $verb in
         radio) printf 'radio|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
         find) findradio "$a" "$b";;
@@ -618,7 +619,7 @@ while :; do
         sound) sound "$a" $b;;          # b: event and percent
         bt) set -- $a $b; bt "$@";;
       esac
-    done < "$D/request.run"
+    done 3< "$D/request.run"
     rm -f "$D/request.run"
   fi
   if [ -n "$OWNHELD" ] && ! own_up; then   # the speaker left
