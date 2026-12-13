@@ -260,7 +260,7 @@ while :; do
   # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
   ./mastodon.sh &
   MDPID=$!
-  # Departures: next trains to work and to bed (PALM/Departures)
+  # Departures: trains from where you are to your places (PALM/Departures)
   ./departures.sh &
   DPPID=$!
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)

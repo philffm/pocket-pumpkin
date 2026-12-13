@@ -39,7 +39,7 @@ This produces `Release/libfbink.so.1`, which ships in `pumpkin/bin/`. The libkin
 
 Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders.
 
-**Nextcloud**, **Lock** and **Today** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
+**Nextcloud**, **Lock**, **Today** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
 
 - From `src/DateBook`: `DateDB.c`, `Date*.h`, `Datebook.h`, `DatebookRsc.h`, `sections.h`, `ToDo.h`
 - From `src/AddressBook` (Nextcloud only): `AddressDB.c`, `Addr*.h`, `Address*.h`, `sec.h`, `SysDebug.h`

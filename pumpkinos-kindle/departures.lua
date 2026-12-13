@@ -1,6 +1,7 @@
 -- departures.lua: a Transitous answer (JSON on stdin) -> lines for the Departures app (Windows-1252).
 -- usage: lua departures.lua find|board|plan <seconds east of UTC>
---   find:  "id<TAB>name": stops, and addresses or places as "@lat,lon"           (up to 6)
+--   find:  "id<TAB>name<TAB>lat,lon": stops, and addresses or places as "@lat,lon"  (up to 6)
+--   pos:   "lat,lon" of the stop a board answer is for
 --   near:  (arg 3, 4: lat lon) a reverse-geocode answer -> the nearest stops, "id<TAB>name (230 m)"
 --   utf8:  Windows-1252 text on stdin (what Palm types) -> UTF-8
 --   board and plan: "leaves<TAB>delay<TAB>line<TAB>to<TAB>arrives<TAB>changes<TAB>flag"
@@ -101,22 +102,25 @@ if mode == "find" then
     local name = x.name
     if area and not name:find(area, 1, true) then name = name .. ", " .. area end
     local id = x.type == "STOP" and x.id or string.format("@%.6f,%.6f", x.lat, x.lon)
-    io.write(id, "\t", palm(name):sub(1, 40), "\n")
+    io.write(id, "\t", palm(name):sub(1, 40), "\t", x.lat and string.format("%.4f,%.4f", x.lat, x.lon) or "", "\n")
   end
 elseif mode == "near" then
   local lat, lon, list = tonumber(arg[3]), tonumber(arg[4]), {}
   for _, x in ipairs(j) do
     local dy, dx = (x.lat - lat) * 111200, (x.lon - lon) * 111200 * math.cos(math.rad(lat))
-    list[#list + 1] = { d = math.sqrt(dx * dx + dy * dy), id = x.id, name = x.name }
+    list[#list + 1] = { d = math.sqrt(dx * dx + dy * dy), id = x.id, name = x.name, lat = x.lat, lon = x.lon }
   end
   table.sort(list, function(a, b) return a.d < b.d end)
   local seen, n = {}, 0
   for _, x in ipairs(list) do
     if not seen[x.name] and n < 6 then
       seen[x.name] = true; n = n + 1
-      io.write(x.id, "\t", palm(x.name):sub(1, 40), " (", math.floor(x.d / 10 + 0.5) * 10, " m)\n")
+      io.write(x.id, "\t", palm(x.name):sub(1, 40), " (", math.floor(x.d / 10 + 0.5) * 10, " m)\t", string.format("%.4f,%.4f", x.lat, x.lon), "\n")
     end
   end
+elseif mode == "pos" then
+  local p = ((j.stopTimes or {})[1] or {}).place or j.place or {}
+  if p.lat then io.write(string.format("%.4f,%.4f\n", p.lat, p.lon)) end
 elseif mode == "board" then
   for _, x in ipairs(j.stopTimes or {}) do
     local p = x.place or {}

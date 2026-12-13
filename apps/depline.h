@@ -1,11 +1,11 @@
 // depline.h: the next connection, one line for Home and the lock screen ("To work 7:42 S8 +3  -  there 7:57").
-// Reads what departures.sh keeps (PALM/Departures/trip_work before noon, trip_home after); live data while it
-// is fresh, else the saved timetable. Nothing to show: false.
+// Reads PALM/Departures/trip_next, which departures.sh keeps: from where you are to the next sensible place;
+// live data while it is fresh, else the saved timetable. Nothing to show: false.
 static Boolean depFrom(const char *path, char *out, Boolean fresh) {
   UInt16 vol;
   UInt32 it = vfsIteratorStart, got = 0, t, leaves;
   FileRef f;
-  char *buf, *p, *q, label[12];
+  char *buf, *p, *q, label[30];
   DateTimeType d;
   Boolean found = false;
   if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
@@ -44,14 +44,10 @@ static Boolean depFrom(const char *path, char *out, Boolean fresh) {
   return found;
 }
 static Boolean depLine(char *out) {
-  DateTimeType now;
   { UInt16 vol; UInt32 it = vfsIteratorStart; FileRef f;   // Departures > menu: line off
     if (VFSVolumeEnumerate(&vol, &it) == errNone && VFSFileOpen(vol, "/PALM/Departures/quiet", vfsModeRead, &f) == errNone) { VFSFileClose(f); return false; } }
-  const char *trip;
   char path[48];
-  TimSecondsToDateTime(TimGetSeconds(), &now);
-  trip = now.hour < 12 ? "work" : "home";
-  StrPrintF(path, "/PALM/Departures/trip_%s", trip);
+  StrCopy(path, "/PALM/Departures/trip_next");
   if (depFrom(path, out, true)) return true;
   StrCat(path, ".off");
   return depFrom(path, out, false);

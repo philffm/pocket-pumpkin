@@ -1,5 +1,5 @@
 PROGRAM=Departures
-SOURCE=departures.c
+SOURCE=departures.c DateDB.c
 RCP=resource.rcp
 APPNAME=Departures
 APPID=Kdep
