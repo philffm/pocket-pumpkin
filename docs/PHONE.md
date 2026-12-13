@@ -33,7 +33,7 @@ Without extra settings the login and the call go **unencrypted**. If your provid
 | `tls` | the server in your address, on the usual TLS port |
 | `tls:sip.example.com:5096` | this server and port |
 
-With TLS the server's certificate is checked against the Kindle's own list, and the audio is encrypted too (SRTP). A provider with TLS but without SRTP rejects these calls; add `SIP_MEDIAENC=srtp` to `sip.conf` for it, and the audio may then go unencrypted. Tried against a test server in a VM, **not yet on a Kindle or with a real provider**.
+With TLS the server's certificate is checked against the Kindle's own list, and the audio is encrypted too (SRTP). A provider with TLS but without SRTP rejects these calls; end the Proxy with `;srtp` for it (`tls:sip.example.com:5096;srtp`, or `tls;srtp`), and the audio may then go unencrypted. Tried against a test server in a VM, **not yet on a Kindle or with a real provider**.
 
 The title shows **ready** once the server has accepted the login. **Menu ▸ Sign Out** deletes the file.
 

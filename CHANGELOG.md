@@ -3,6 +3,8 @@
 ## 0.38.6: Phone says why a call failed
 
 - Phone: a call that doesn't get through shows the reason on the main screen for a minute, such as "number not found (404)"
+- Phone: "connecting" says what's wrong after 45 seconds at the latest
+- Phone: for a provider with TLS but no encrypted audio, end the Proxy with `;srtp`
 - Phone: "Calling" no longer goes on for ever: it gives up after 40 seconds without ringing, 90 when nobody answers
 
 ## 0.38.5: Phone can use TLS
