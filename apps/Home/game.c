@@ -980,6 +980,9 @@ static Boolean MainHandler(EventType *e) {
       else if (TimGetTicks() - netRead >= SysTicksPerSecond() * 15 && netRefresh()) drawNetIcon();
       { Boolean was = cardY >= 0; char old[32]; StrCopy(old, updState);   // shelf.sh found an update, or got further
         if (updCard() != was || StrCompare(old, updState)) draw(); }
+      { static char shownDep[96]; char t[96];   // the next connection moved on
+        if (!depLine(t)) t[0] = 0;
+        if (StrCompare(t, shownDep)) { StrCopy(shownDep, t); draw(); } }
       return true;
     }
     case keyDownEvent:

@@ -89,11 +89,19 @@ offline() {
   n=$(grep -c . "$D/favs"); i=1
   while [ $i -le "$n" ]; do
     status "busy saving timetables $i of $n"
-    board "$(fav $i)" .off 500 || { status offline; return; }
+    board "$(fav $i)" .off 1000 || { status offline; return; }
     i=$((i + 1))
   done
-  status "ok $(date +%H:%M) saved for 2 days"
+  status "ok $(date +%H:%M) saved (connections 2 days, busy stops less)"
   log "timetables saved"
+}
+
+prune() {  # drop the saved departures that have left, so that the readers start at now
+  t=$(date +%s)
+  for f in "$D"/*.off; do
+    [ -f "$f" ] || continue
+    awk -F'\t' -v t="$t" '/^#/ || $1 + 30 >= t' "$f" > "$D/.new" && mv "$D/.new" "$f"
+  done
 }
 
 find_places() {  # find_places NAME-OR-ADDRESS
@@ -141,8 +149,9 @@ tonight() {  # tonight N (0: home again)
 }
 
 mkdir -p "$D"; rm -f "$D/request"
-last=0
+last=0 pruned=0
 while :; do
+  [ $(( $(date +%s) - pruned )) -ge 300 ] && { prune; pruned=$(date +%s); }
   if [ -s "$D/request" ]; then
     mv "$D/request" "$D/request.run"
     while read -r verb a rest; do

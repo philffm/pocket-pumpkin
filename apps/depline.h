@@ -45,6 +45,8 @@ static Boolean depFrom(const char *path, char *out, Boolean fresh) {
 }
 static Boolean depLine(char *out) {
   DateTimeType now;
+  { UInt16 vol; UInt32 it = vfsIteratorStart; FileRef f;   // Departures > menu: line off
+    if (VFSVolumeEnumerate(&vol, &it) == errNone && VFSFileOpen(vol, "/PALM/Departures/quiet", vfsModeRead, &f) == errNone) { VFSFileClose(f); return false; } }
   const char *trip;
   char path[48];
   TimSecondsToDateTime(TimGetSeconds(), &now);
