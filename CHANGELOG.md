@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.38.2: Music stops with Palm OS
+## 0.38.2: Music stops with Palm OS, Phone account on one screen
 - **Music** no longer keeps playing when Palm OS restarts or ends
+- **Phone**: the account is one screen, filled in again next time; the password is hidden, with Show (update Phone in Shelf)
 
 ## 0.38.1: Phone hangs up
 - **Phone**: hanging up works. The sound is read from the start, so the phone no longer stands still when a call is answered

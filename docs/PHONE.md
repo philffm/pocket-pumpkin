@@ -12,7 +12,9 @@ Phone makes and takes calls over a SIP account: your Fritz!Box at home, sipgate,
 
 ## Setting up
 
-Phone ▸ **Set up…** asks for your SIP address (`name@server`), the password and, if your provider needs one, a proxy server. The Kindle writes them to `/mnt/us/sip.conf` (mode 600) and deletes the request at once; Palm OS keeps nothing. Or write the file yourself over SSH:
+Phone opens on the **account** screen until there is an account; later it is under **Menu ▸ Account**. All fields are on one page: **Address** (`name@server`), **Password** (hidden; **Show** reveals what you type), **Proxy** and **Name** (both optional). Tap a field to type, then **Save**. The fields come back filled the next time; leave the password empty to keep the saved one.
+
+The Kindle keeps the account in `/mnt/us/sip.conf` (mode 600), also across restarts and updates, and deletes the request at once. The saved password never goes back to Palm OS, so **Show** can't reveal it. Or write the file yourself over SSH:
 
 ```
 SIP_USER=phil

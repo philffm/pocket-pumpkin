@@ -38,6 +38,40 @@ utf8() { LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) ord[sprintf("%c", i)] =
   function enc(u) { if (u < 128) return sprintf("%c", u); return sprintf("%c%c", 192 + int(u / 64), 128 + u % 64) }
   { o = ""; for (i = 1; i <= length($0); i++) o = o enc(ord[substr($0, i, 1)]); print o }'; }
 
+# ------------------------------------------------------------------ the account
+cp1252() { LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i }
+  { o = ""; for (i = 1; i <= length($0); i++) { c = ord[substr($0, i, 1)]
+      if (c >= 192 && c < 224) { u = (c - 192) * 64 + ord[substr($0, ++i, 1)] - 128; c = u < 256 ? u : 63 } else if (c >= 224) { i += 2; c = 63 }
+      o = o sprintf("%c", c) } print o }'; }
+settings() {  # what the account screen shows: everything but the password
+  ( SIP_USER= SIP_DOMAIN= SIP_SERVER= SIP_NAME= SIP_PASS=
+    [ -f "$CONF" ] && . "$CONF"
+    [ -n "$SIP_USER" ] && printf 'addr %s@%s\n' "$SIP_USER" "$SIP_DOMAIN"
+    printf 'server %s\n' "$SIP_SERVER"
+    printf 'name %s\n' "$SIP_NAME" | cp1252
+    [ -n "$SIP_PASS" ] && echo "pass 1" || echo "pass 0" ) > "$D/settings.tmp" 2>/dev/null
+  mv "$D/settings.tmp" "$D/settings"
+}
+sq() { printf "'"; printf %s "$1" | sed "s/'/'\\\\''/g"; printf "'"; }   # quoted for sip.conf, which is sourced
+write_conf() {  # write_conf ADDRESS PASSWORD SERVER NAME (UTF-8; an empty password keeps the saved one)
+  u=${1%@*}; dom=${1#*@}
+  [ "$u" != "$1" ] && [ -n "$u" ] && [ -n "$dom" ] || { status "error: type the address as name@server"; return 1; }
+  pw=$2; [ -n "$pw" ] || pw=$( [ -f "$CONF" ] && . "$CONF" && printf %s "$SIP_PASS" )
+  [ -n "$pw" ] || { status "error: type the password"; return 1; }
+  ( umask 077
+    { printf 'SIP_USER=%s\nSIP_DOMAIN=%s\nSIP_PASS=%s\n' "$(sq "$u")" "$(sq "$dom")" "$(sq "$pw")"
+      [ -n "$3" ] && [ "$3" != - ] && printf 'SIP_SERVER=%s\n' "$(sq "$3")"
+      [ -n "$4" ] && printf 'SIP_NAME=%s\n' "$(sq "$4")"; } > "$CONF" )
+  chmod 600 "$CONF" 2>/dev/null; return 0
+}
+save_account() {  # the app's account screen: read its file, delete it, then write sip.conf
+  [ -f "$D/account" ] || return 1
+  a=$(utf8 < "$D/account"); rm -f "$D/account"
+  val() { printf '%s\n' "$a" | sed -n "s/^$1 //p" | head -n 1; }
+  write_conf "$(val addr)" "$(val pass)" "$(val server)" "$(val name)"; ok=$?
+  a=; settings; return $ok
+}
+
 # ------------------------------------------------------------------ call state for the app
 STATE=idle PEER= SINCE=0 MUTED=0 DIR=
 usbmic() { grep -qi usb /proc/asound/cards 2>/dev/null; }
@@ -159,6 +193,8 @@ watch() {  # read what baresip said since last time, and follow the call
 }
 
 # ------------------------------------------------------------------ the loop
+rm -f "$D/account"
+settings
 callfile
 [ -f "$CONF" ] && start_baresip || status setup
 log "phone started"
@@ -168,18 +204,14 @@ while :; do
     mv "$D/request" "$D/request.run"
     while read -r verb a b c d; do
       case $verb in
-        setup) rm -f "$D/request.run.keep"
-               u=${a%@*}; dom=${a#*@}; [ "$u" != "$a" ] && [ -n "$b" ] || { status "error: type the address as name@server"; continue; }
-               umask 077; { printf 'SIP_USER=%s\nSIP_DOMAIN=%s\n' "$u" "$dom"; printf "SIP_PASS='%s'\n" "$(printf %s "$b" | sed "s/'/'\\\\''/g")"
-                 [ -n "$c" ] && [ "$c" != - ] && printf 'SIP_SERVER=%s\n' "$c"; [ -n "$d" ] && printf "SIP_NAME='%s'\n" "$(printf %s "$d" | utf8 | sed "s/'//g")"; } > "$CONF"
-               chmod 600 "$CONF"; umask 022
-               stop_baresip; start_baresip;;
+        save) save_account && { stop_baresip; start_baresip; };;
+        setup) write_conf "$a" "$b" "$c" "$d" && { settings; stop_baresip; start_baresip; };;   # the older app
         dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; callfile; headset_on; hear; say "/dial $n"; callfile; };;
         accept) rm -f /tmp/phone-ringing; headset_on; hear; say "/accept"; callfile;;
         hangup) say "/hangup"; ended; log "hung up"; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
         dtmf) printf %s "$a" | tr -cd '0-9*#' | fold -w1 | while read -r k; do say "$k"; sleep 0.2; done;;
-        signout) stop_baresip; rm -f "$CONF"; status setup;;
+        signout) stop_baresip; rm -f "$CONF"; settings; status setup;;
       esac
     done < "$D/request.run"
     rm -f "$D/request.run"

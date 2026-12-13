@@ -14,6 +14,13 @@ static UInt32 since, talkStart;
 static Boolean muted, showRecent, showPad;
 static UInt16 level;
 static Coord meterY;   // 0: no meter on the screen
+// the account screen: all fields on one page, typed with the keyboard right there
+enum { F_ADDR, F_PASS, F_SERVER, F_NAME, NF };
+static const char *flabel[NF] = { "Address", "Password", "Proxy", "Name" };
+static const UInt16 fmax[NF] = { 63, 47, 47, 39 };
+static char field[NF][64], note[64];
+static Boolean editing, reveal, hasPass, noHelper;
+static UInt16 focus;
 typedef struct { UInt32 when; char kind[8], peer[40], label[16]; UInt16 secs; } Rec;
 static Rec rec[MAXR];
 static UInt16 nrec;
@@ -94,12 +101,11 @@ static Boolean load(void) {
   return true;
 }
 
-static Boolean askText(const char *label, char *out, UInt16 max, Boolean secret) {
+static Boolean askText(const char *label, char *out, UInt16 max) {
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
   FormType *frm = FrmInitForm(TextForm);
   FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
   FrmCopyLabel(frm, TextLabel, label);
-  (void)secret;
   FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
   r = FrmDoDialog(frm);
   out[0] = 0;
@@ -140,18 +146,58 @@ static void drawMeter(void) {   // ten boxes, filled up to the level
 }
 static void bigButton(UInt16 id, const char *t, Coord x, Coord y, Coord w, Boolean inv) { KButton *b = kAdd(id, t, x, y, w, 50); b->inv = inv; kDrawButton(b, largeBoldFont); }
 
-static void drawSetup(void) {
-  Coord y = KTITLE + 16;
+static void openAccount(void) {   // fill the fields with what phone.sh says is saved (never the password)
+  char *c = readAll(BASE "/settings"), v[8];
+  UInt16 i;
+  MemSet(field, sizeof(field), 0);
+  noHelper = c == NULL;
+  keyValue(c, "addr", field[F_ADDR], fmax[F_ADDR] + 1);
+  keyValue(c, "server", field[F_SERVER], fmax[F_SERVER] + 1);
+  keyValue(c, "name", field[F_NAME], fmax[F_NAME] + 1);
+  keyValue(c, "pass", v, sizeof(v)); hasPass = v[0] == '1';
+  if (c) MemPtrFree(c);
+  for (i = 0; i < NF; i++) if (field[i][0] == ' ') field[i][0] = 0;
+  editing = true; reveal = false; note[0] = 0; focus = F_ADDR;
+}
+static void closeAccount(void) {
+  MemSet(field, sizeof(field), 0);   // the typed password doesn't stay in memory
+  editing = reveal = false;
+  PINSetInputAreaState(pinInputAreaClosed);
+}
+static void drawAccount(void) {   // one line a field: it all stays visible above the keyboard
+  Coord y = KTITLE + 4, row = H < 300 ? 42 : 52;
+  UInt16 i;
   KButton *b;
-  kTitle("Phone", "experimental");
-  wrap("Calls go through a SIP account: your Fritz!Box at home, sipgate, easybell or a company phone system.", 12, &y, W - 24, stdFont);
-  y += 8;
-  wrap("You hear the call over Bluetooth. To speak, use a USB-C headset, or (experimental) your Bluetooth headset's microphone. Without either you can still listen.", 12, &y, W - 24, stdFont);
-  y += 8;
-  wrap("The password goes to /mnt/us/sip.conf on the Kindle and stays out of Palm OS.", 12, &y, W - 24, stdFont);
-  if (!StrNCompare(status, "error", 5)) { y += 8; wrap(status, 12, &y, W - 24, boldFont); }
-  if (!StrNCompare(status, "busy", 4)) { y += 8; wrap(status + 5, 12, &y, W - 24, boldFont); }
-  b = kAdd(20, "Set up\x85", 6, H - 42, 110, 34); b->inv = true; kDrawButton(b, boldFont);
+  kTitle("Phone", "account");
+  for (i = 0; i < NF; i++) {
+    Coord x = 122, w = W - x - (i == F_PASS ? 74 : 10), ty = y + row / 2 - 10;
+    char t[72];
+    const char *p = t;
+    Boolean on = i == focus;
+    UInt16 n = StrLen(field[i]), k;
+    kText(flabel[i], 10, ty, boldFont, false);
+    if (i == F_PASS && !reveal) { for (k = 0; k < n; k++) t[k] = '\x95'; t[n] = 0; }
+    else StrCopy(t, field[i]);
+    if (i == F_PASS && !n && hasPass && !on) StrCopy(t, "saved");
+    if (i == F_ADDR && !n && !on) StrCopy(t, "name@server");
+    if ((i == F_SERVER || i == F_NAME) && !n && !on) StrCopy(t, "optional");
+    FntSetFont(stdFont);
+    while (*p && FntCharsWidth(p, StrLen(p)) > w - 6) p++;   // the end of a long value stays in sight
+    WinDrawChars(p, StrLen(p), x, ty);
+    if (on) { kFill(x + FntCharsWidth(p, StrLen(p)) + 1, ty + 1, 2, 18, true); kFill(x, y + row - 6, w, 3, true); }
+    else { Coord xx; for (xx = x; xx < x + w; xx += 6) WinDrawPixel(xx, y + row - 5); }
+    kAdd((UInt16)(300 + i), "", 0, y, x + w, row);
+    if (i == F_PASS) { b = kAdd(310, reveal ? "Hide" : "Show", W - 68, y + 4, 60, row - 8); b->inv = reveal; kDrawButton(b, boldFont); }
+    y += row;
+  }
+  y += 6;
+  if (noHelper) wrap("Update Palm OS first (System > Install) to change the account here.", 12, &y, W - 24, boldFont);
+  else if (note[0]) wrap(note, 12, &y, W - 24, boldFont);
+  else if (!StrNCompare(status, "error", 5)) wrap(status, 12, &y, W - 24, boldFont);
+  else if (H >= 300) wrap(hasPass ? "Saved on the Kindle. Leave the password empty to keep it." : "Your Fritz!Box, sipgate, easybell or a company phone system. Stored on the Kindle only.", 12, &y, W - 24, stdFont);
+  b = kAdd(311, "Cancel", 6, H - 40, 90, 34); kDrawButton(b, boldFont);
+  if (hasPass) { b = kAdd(312, "Sign out", 104, H - 40, 100, 34); kDrawButton(b, boldFont); }
+  if (!noHelper) { b = kAdd(313, "Save", W - 106, H - 40, 100, 34); b->inv = true; kDrawButton(b, boldFont); }
 }
 static void drawCall(void) {
   char t[32];
@@ -232,21 +278,49 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   meterY = 0;
-  if (!StrCompare(state, "idle") && (!StrCompare(status, "setup") || !status[0] || (!StrNCompare(status, "busy", 4)))) { drawSetup(); return; }
+  if (!StrCompare(state, "idle") && !StrNCompare(status, "busy", 4)) { Coord y = KTITLE + 40; kTitle("Phone", "one moment"); wrap(status + 5, 12, &y, W - 24, boldFont); return; }
+  if (!StrCompare(state, "idle") && (!StrCompare(status, "setup") || !status[0]) && !editing) openAccount();   // no account yet: straight to it
+  if (editing && !StrCompare(state, "idle")) { drawAccount(); return; }
+  if (editing) closeAccount();   // a call comes first
   if (StrCompare(state, "idle")) { if (showPad && !StrCompare(state, "talking")) { kTitle("Phone", "Keypad"); drawPad(KTITLE + 20); { KButton *b = kAdd(45, "Back", 6, H - 42, 80, 34); kDrawButton(b, boldFont); } } else drawCall(); return; }
   drawMain();
 }
 
-static void setup(void) {
-  char addr[64], pass[48], server[48], line[180];
-  if (!askText("Your SIP address (name@server):", addr, sizeof(addr), false) || !StrChr(addr, '@')) return;
-  if (!askText("Password:", pass, sizeof(pass), true) || !pass[0]) return;
-  askText("Proxy server (empty: none):", server, sizeof(server), false);
-  StrPrintF(line, "setup %s %s %s", addr, pass, server[0] ? server : "-");
-  request(line);
-  MemSet(pass, sizeof(pass), 0);
-  MemSet(line, sizeof(line), 0);
+static void keyboard(void) { PINSetInputAreaState(pinInputAreaOpen); }
+// The fields go to PALM/Phone/account; phone.sh writes sip.conf from it and deletes it at once.
+static void save(void) {
+  static const char *key[NF] = { "addr", "pass", "server", "name" };
+  FileRef f;
+  UInt16 i;
+  if (!StrChr(field[F_ADDR], '@')) { StrCopy(note, "The address looks like name@server."); focus = F_ADDR; return; }
+  if (!field[F_PASS][0] && !hasPass) { StrCopy(note, "Type the password too."); focus = F_PASS; return; }
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  VFSFileDelete(vol, BASE "/account");
+  if (VFSFileCreate(vol, BASE "/account") != errNone || VFSFileOpen(vol, BASE "/account", vfsModeReadWrite, &f) != errNone) { StrCopy(note, "Couldn't save."); return; }
+  for (i = 0; i < NF; i++) {
+    char line[96];
+    StrPrintF(line, "%s %s\n", key[i], field[i]);
+    VFSFileWrite(f, StrLen(line), line, NULL);
+    MemSet(line, sizeof(line), 0);
+  }
+  VFSFileClose(f);
+  request("save");
+  closeAccount();
   StrCopy(status, "busy saving");
+}
+static Boolean typed(EventType *e) {   // the keyboard writes into the field in focus
+  WChar c = e->data.keyDown.chr;
+  UInt16 n;
+  if (!editing || (e->data.keyDown.modifiers & commandKeyMask)) return false;
+  n = StrLen(field[focus]);
+  if (c == chrBackspace) { if (n) field[focus][n - 1] = 0; }
+  else if (c == chrLineFeed || c == chrCarriageReturn || c == chrHorizontalTabulation) focus = (UInt16)((focus + 1) % NF);
+  else if (c >= ' ' && c < 256) { if (n < fmax[focus]) { field[focus][n] = (char)c; field[focus][n + 1] = 0; } }
+  else return false;
+  note[0] = 0;
+  draw();
+  return true;
 }
 static void tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
@@ -258,9 +332,13 @@ static void tap(Coord x, Coord y) {
     { UInt16 n = StrLen(number); if (n < sizeof(number) - 1) { number[n] = k; number[n + 1] = 0; } }
     draw(); return;
   }
+  if (b->id >= 300 && b->id < 300 + NF) { focus = b->id - 300; keyboard(); draw(); return; }
   if (b->id >= 200 && b->id < 200 + MAXR) { StrCopy(number, rec[b->id - 200].peer); showRecent = false; draw(); return; }
   switch (b->id) {
-    case 20: setup(); break;
+    case 310: reveal = !reveal; break;
+    case 311: closeAccount(); if (!StrCompare(status, "setup")) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = keyDownEvent; q.data.keyDown.chr = vchrLaunch; q.data.keyDown.modifiers = commandKeyMask; EvtAddEventToQueue(&q); return; } break;
+    case 312: if (kAlert(SignOutAlert) == 0) { request("signout"); closeAccount(); StrCopy(status, "busy signing out"); } break;
+    case 313: save(); break;
     case 30: request("hangup"); break;
     case 31: request("accept"); break;
     case 32: request("mute"); muted = !muted; break;
@@ -270,7 +348,7 @@ static void tap(Coord x, Coord y) {
     case 40: showRecent = false; break;
     case 43: showRecent = true; break;
     case 41: { UInt16 n = StrLen(number); if (n) number[n - 1] = 0; } break;
-    case 42: askText("Number or name@server:", number, sizeof(number), false); break;
+    case 42: askText("Number or name@server:", number, sizeof(number)); break;
     case 44: if (number[0]) { StrPrintF(line, "dial %s", number); request(line); StrCopy(state, "calling"); StrCopy(peer, number); } break;
   }
   sig[0] = 0;
@@ -307,12 +385,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       else if (!StrCompare(state, "talking") && TimGetSeconds() - lastTick >= 10 && !showPad) { lastTick = TimGetSeconds(); draw(); }   // the call's time, now and then
       continue;
     }
-    if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
+    if (e.eType == penDownEvent && e.screenY < H) { tap(e.screenX, e.screenY); continue; }   // below H: the keyboard
+    if (e.eType == keyDownEvent && typed(&e)) continue;
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;
     if (e.eType == menuEvent) {
       switch (e.data.menu.itemID) {
-        case setupCmd: setup(); break;
+        case setupCmd: openAccount(); break;
         case signOutCmd: if (kAlert(SignOutAlert) == 0) request("signout"); break;
         case aboutCmd: kAlert(AboutAlert); break;
       }

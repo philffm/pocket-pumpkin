@@ -11,18 +11,18 @@ vexed|Vexed|Games|160|vexed-hires.prc,ClassicLevels.pdb,ClassicIILevels.pdb,Chil
 mainhattan|Mainhattan|Games|27|Mainhattan.prc|7d1843082f048ac96731c16e950bd85f7bc6626ce2e4ec8b6fded8fc8a8fbdcd|FfmW|Dope Wars in Frankfurt|1797064590
 synergy|Synergy|Games|26|Synergy.prc|1b22aad9afff0e20c41eb68cf8b4920a0b65e9c3d67a6ad909020d9b96f78e00|SnrG|Office career from Intern to VP|1797028427
 calc|Calculator|Tools|17|Calc.prc|e4fb1a290f3c2e07c5c420baafef86b4e6f006c2559482b8ea87912763586da0|Kclc|Big keys and a tape|1797028427
-clock|Clock|Tools|21|Clock.prc|a94d31124789c2a7c8fe545c1142265ddcc92a05d81ff4fa53de7cdbdc7a4f95|Kclk|Clock, timer and stopwatch|1797158210
+clock|Clock|Tools|21|Clock.prc|a94d31124789c2a7c8fe545c1142265ddcc92a05d81ff4fa53de7cdbdc7a4f95|Kclk|Clock, timer and stopwatch|1797158211
 expense|Expense|Tools|26|Expense.prc|0ba1dbf311caf494ce046e974a199c49407246e76540e44b4a4070b1276d69ff|Kexp|Spend, split, settle up, CSV|1797035414
 notepad|Note Pad|Tools|18|NotePad.prc|47cef47a1235a180d7e11bea7ec97999e0115b8775f9ee27dfb93463579f269f|Knpd|Sketches, saved as SVG|1797028427
 nextcloud|Nextcloud|Cloud|75|Nextcloud.prc|f4eca68867f9086472a972c999aec7024734f64b74b615b7022bba76bfaaef0b|NCsy|Sync calendars, contacts, notes and Deck; set up with a QR code|1797135092
 deck|Deck|Cloud|30|Deck.prc|8b02c6a0a73e81e018f8c926147ea5eb384faec83176fb04bb76e7c86b20325a|NCdk|Nextcloud Deck boards|1797084718
-claude|Claude|Cloud|26|Claude.prc|4790305c8e41fdd91b676e5502986e643520fc0cf93d618f84f5f0645b12378e|KClu|Chat with Claude, follow Claude Code sessions|1797158210
+claude|Claude|Cloud|26|Claude.prc|4790305c8e41fdd91b676e5502986e643520fc0cf93d618f84f5f0645b12378e|KClu|Chat with Claude, follow Claude Code sessions|1797158211
 mastodon|Mastodon|Cloud|38|Mastodon.prc|cf393e7f921c068aadc1233f751527ebe65fb7ebf4503b6023886fdeacdfae2d|Kmst|Home timeline and mentions, fav, boost, short posts|1797070671
-phone|Phone|Cloud|22|Phone.prc|83847f2254135f07fab5d525d975174d8d34a8c3ea891048b0e2afb45396317d|Kphn|Experimental: SIP calls, hear over Bluetooth, speak with a USB-C headset|1797158210
+phone|Phone|Cloud|22|Phone.prc|7ada55eb11feda443216274b151ce2fa009c790d5a3dc5f3aefbf4e4bcc809b2|Kphn|Experimental: SIP calls, hear over Bluetooth, speak with a USB-C headset|1797163104
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors|1797029839
 news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux|1797032036
 departures|Departures|Cloud|62|Departures.prc|f97665d72fc2460a1fd2d7a5f95df1b446f1848df3ce7495cb3d62ed63ebd553|Kdep|Trains and buses to your places and calendar, map, offline|1797135092
 music|Music|Cloud|34|Music.prc|b01fa2af11ece015be0b42470013912eb7533ded0e76f9a0ea92894c53d370b3|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth|1797135092
-emergency|Emergency|Tools|30|Emergency.prc|0b351c204a564ac84f3e824e11f42028c41d8d4dbe2a52d4cdd1cc46caace801|Kemg|Your emergency pass, opened from the lock screen|1797158210
-travel|Travel|Tools|22|Travel.prc|a9b8b3b8e9d055bb8367cd0b766039a2072a11df906116653a09d0d5cc2936d2|Ktrv|A country on one page: numbers, plugs, phrases|1797158210
-wiki|Wiki|Cloud|18|Wiki.prc|713dae089e248956ff0ad85b0161e57339204abbf1d24bbbbd6cc17ff71a99bc|Kwik|Wikipedia and travel guides, kept for offline|1797158210
+emergency|Emergency|Tools|30|Emergency.prc|0b351c204a564ac84f3e824e11f42028c41d8d4dbe2a52d4cdd1cc46caace801|Kemg|Your emergency pass, opened from the lock screen|1797158211
+travel|Travel|Tools|22|Travel.prc|a9b8b3b8e9d055bb8367cd0b766039a2072a11df906116653a09d0d5cc2936d2|Ktrv|A country on one page: numbers, plugs, phrases|1797158211
+wiki|Wiki|Cloud|18|Wiki.prc|713dae089e248956ff0ad85b0161e57339204abbf1d24bbbbd6cc17ff71a99bc|Kwik|Wikipedia and travel guides, kept for offline|1797158211
