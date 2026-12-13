@@ -5,6 +5,7 @@
 - Keyboard: a number row on top; hold a letter for its variants (u: ü ù ú û), hold space to change the layout
 - System > Settings collects what was in Home's menu
 - Night stand: the lock screen sideways (Settings, or the Turn button next to Unlock)
+- Home: the title bar icon shows Bluetooth and Wi-Fi together; its panel says in plain words what is connected and turns Bluetooth on and off. The Wi-Fi signal no longer reads as zero on drivers that report it unsigned
 - Departures: trains and buses from where you are (switch it at the top right) to your places by category; destinations read from the next 7 days of Date Book (a location, or "in <place>" in the title); a world map with your places; saved timetables; the next connection on Home and the lock screen. Data: Transitous; map: Natural Earth
 - Own Bluetooth stack: the headset's play, pause and skip buttons work, and the stream pauses when nothing plays
 - Nextcloud: the app lists what the last sync could not fetch; the address book folder is no longer asked for as an address book (HTTP 404)

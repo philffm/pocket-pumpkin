@@ -106,7 +106,7 @@ network() {
     ssid=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p')
     [ -n "$ssid" ] || ssid=$(lipc-get-prop com.lab126.wifid currentEssid 2>/dev/null)
     # /proc/net/wireless: "wlan0: status link level noise ...": level in dBm (-90 poor .. -40 great), else link of 70
-    sig=$(awk '/wlan0:/ { l = $4 + 0; q = $3 + 0; if (l < 0) s = (l + 90) * 2; else s = q * 100 / 70; if (s > 100) s = 100; if (s < 0) s = 0; printf "%d", s }' /proc/net/wireless 2>/dev/null)
+    sig=$(awk '/wlan0:/ { l = $4 + 0; q = $3 + 0; if (l > 63) l -= 256; if (l < 0) s = (l + 90) * 2; else s = q * 100 / 70; if (s > 100) s = 100; if (s < 0) s = 0; printf "%d", s }' /proc/net/wireless 2>/dev/null)
     rx=$(cat /sys/class/net/wlan0/statistics/rx_bytes 2>/dev/null); tx=$(cat /sys/class/net/wlan0/statistics/tx_bytes 2>/dev/null)
   fi
   if [ $st = off ]; then PING=- NETOK=0

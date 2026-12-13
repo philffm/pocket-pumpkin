@@ -286,15 +286,19 @@ static void drawBattery(void) {
   }
 }
 
-// ------------------------------------------------------------------ the connection: title bar signal, and a modem panel
+// ------------------------------------------------------------------ the connections: title bar icon, and a modem panel
 // run.sh writes /PALM/net: "state online|wifi|off", "signal 0-100", "ssid", "ip", "ping ms|-", "rx", "tx" (bytes),
-// "answer ssh phone" (what listens for calls in). Tap the signal for the panel: the front of an old modem, its
-// lights lit by the Kindle's Wi-Fi, and the details. While it is open, Home leaves /PALM/netwatch: run.sh then
-// checks every 2 s.
+// "answer ssh phone" (what listens for calls in); audio.sh writes /PALM/Audio/bt: "enabled 0|1", "connected <name>",
+// "p|mac|name" per paired device. The icon shows Bluetooth and Wi-Fi together. Tap it for the panel: a small modem
+// with three lights and the rest in plain words; there Bluetooth is turned on and off. While it is open, Home
+// leaves /PALM/netwatch: run.sh then checks every 2 s.
 typedef struct { char state[8], ssid[34], ip[16], ping[8], answer[16]; Int16 sig; UInt32 rx, tx; } NetInfo;
-static NetInfo net, netPrev;
-static Boolean netSwallow = false, netOpen = false, netRd = false, netSd = false;
-static Coord netX0 = -1, netX1 = -1, netY0 = 0, netY1 = 0;
+static NetInfo net;
+static Boolean netSwallow = false, netOpen = false;
+static Coord netX0 = -1, netX1 = -1;
+typedef struct { Boolean on; char name[32], mac[20]; } BtInfo;   // connected: name; mac: the first paired device
+static BtInfo bt;
+static RectangleType btBtn, conBtn;
 static UInt32 netRead = 0;
 
 static UInt32 numOf(const char *p) { UInt32 v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); return v; }
@@ -329,16 +333,43 @@ static Boolean readNet(NetInfo *n) {
 }
 static Int16 netBars(const NetInfo *n) { Int16 b = (n->sig + 12) / 25; return StrCompare(n->state, "off") ? (b < 1 ? 1 : b > 4 ? 4 : b) : 0; }
 
-// four rising bars at x (right edge xr), filled to the signal; with no internet a small "!", Wi-Fi off an "x"
+static void readBt(void) {
+  UInt16 vol = pinVol();
+  UInt32 got = 0;
+  FileRef f;
+  char buf[400], *p, *e;
+  MemSet(&bt, sizeof(bt), 0);
+  if (vol == 0xffff || VFSFileOpen(vol, "/PALM/Audio/bt", vfsModeRead, &f) != errNone) return;
+  VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  for (p = buf; *p; p = e) {
+    e = StrChr(p, '\n');
+    if (e) *e++ = 0; else e = p + StrLen(p);
+    if (!StrNCompare(p, "enabled ", 8)) bt.on = p[8] == '1';
+    else if (!StrNCompare(p, "connected ", 10)) StrNCopy(bt.name, p + 10, sizeof(bt.name) - 1);
+    else if (!StrNCompare(p, "p|", 2) && !bt.mac[0]) {
+      char *bar = StrChr(p + 2, '|');
+      if (bar && bar - p - 2 < (Int16)sizeof(bt.mac)) StrNCopy(bt.mac, p + 2, bar - p - 2);
+    }
+  }
+}
+// [Bluetooth rune: dots beside it when something is connected] [four bars of Wi-Fi: "!" no internet, "x" off]
 static void drawNetIcon(void) {
   RectangleType r;
   Coord x, i, bars;
   if (batX0 < 0) return;
-  netX1 = batX0 - 2; netX0 = netX1 - 20;
-  RctSetRectangle(&r, netX0, 0, 21, 12);
+  netX1 = batX0 - 2; netX0 = netX1 - 31;
+  RctSetRectangle(&r, netX0, 0, 32, 12);
   WinEraseRectangle(&r, 0);
+  if (bt.on) {
+    x = netX0 + 3;
+    WinDrawLine(x, 1, x, 11); WinDrawLine(x, 1, x + 3, 4); WinDrawLine(x + 3, 4, x - 3, 9);
+    WinDrawLine(x, 11, x + 3, 8); WinDrawLine(x + 3, 8, x - 3, 3);
+    if (bt.name[0]) { RctSetRectangle(&r, x - 3, 5, 2, 2); WinDrawRectangle(&r, 0); RctSetRectangle(&r, x + 4, 5, 2, 2); WinDrawRectangle(&r, 0); }
+  }
   bars = netBars(&net);
-  x = netX0 + 2;
+  x = netX0 + 13;
   for (i = 0; i < 4; i++) {
     Coord h = 3 + i * 2, bx = x + i * 3;
     if (i < bars) { RctSetRectangle(&r, bx, 10 - h, 2, h); WinDrawRectangle(&r, 0); }
@@ -349,8 +380,6 @@ static void drawNetIcon(void) {
     WinDrawLine(x, 3, x + 4, 7); WinDrawLine(x + 4, 3, x, 7);
   } else if (StrCompare(net.state, "online")) {  // Wi-Fi without the internet
     WinDrawLine(x + 2, 1, x + 2, 6); WinDrawPixel(x + 2, 8);
-  } else {                                        // online: the little carrier wave
-    WinDrawPixel(x, 6); WinDrawPixel(x + 1, 5); WinDrawPixel(x + 2, 6); WinDrawPixel(x + 3, 7); WinDrawPixel(x + 4, 6);
   }
 }
 
@@ -360,99 +389,78 @@ static void bytesText(UInt32 b, char *out) {   // "812 KB", "12.4 MB", "1.03 GB"
   else { UInt32 t = b / (1024UL * 1024 * 1024 / 100); StrPrintF(out, "%lu.%02lu GB", t / 100, t % 100); }
 }
 
-// the front of a desktop modem: a sloped case, eight lights with their two-letter names (HS AA CD OH RD SD TR MR,
-// the classic order), and below it what they mean in plain words
+// a button of the panel
+static void panelButton(RectangleType *r, const char *label, Coord x, Coord y) {
+  Coord w = G_TextW(label, boldFont) + 14;
+  RctSetRectangle(r, x, y, w, 13);
+  WinDrawRectangleFrame(roundFrame, r);
+  G_Text(label, x + 7, y + 1, boldFont, false);
+}
+static void panelRow(const char *name, const char *value, Coord y) {
+  G_Text(name, 14, y, boldFont, false);
+  { FontID old = FntSetFont(stdFont); WinDrawTruncChars(value, StrLen(value), 70, y, gW - 82); FntSetFont(old); }
+}
+
+// the connections in plain words, under a small modem with three lights
 static void drawNetPanel(void) {
-  static const char *lbl[8] = { "HS", "AA", "CD", "OH", "RD", "SD", "TR", "MR" };
-  Boolean lit[8];
+  static const char *lbl[3] = { "Wi-Fi", "Internet", "Sound" };
+  Boolean lit[3];
   RectangleType r;
-  Coord x0 = 8, w = gW - 16, y0 = 22, h, y, i, cell;
-  char t[64], a[16], b[16];
+  Coord x0 = 8, w = gW - 16, y0 = 18, h = 160, y, i, cell;
+  char t[80], a[16], b[16];
   Boolean on = StrCompare(net.state, "off") != 0, online = !StrCompare(net.state, "online");
-  lit[0] = on && net.sig >= 60;                   // HS: high speed, a strong signal
-  lit[1] = net.answer[0] != 0;                     // AA: auto answer, SSH or Phone listening
-  lit[2] = on && net.ssid[0];                      // CD: carrier detect, joined a network
-  lit[3] = online;                                 // OH: off hook, the internet answers
-  lit[4] = netRd; lit[5] = netSd;                  // RD/SD: data came in, went out (the last 2 s)
-  lit[6] = true;                                   // TR: terminal ready, Palm OS is running
-  lit[7] = on;                                     // MR: modem ready, Wi-Fi on
-  h = 150;
-  netY0 = y0; netY1 = y0 + h;
+  lit[0] = on && net.ssid[0]; lit[1] = online; lit[2] = bt.on && bt.name[0];
   RctSetRectangle(&r, x0, y0, w, h);
   WinEraseRectangle(&r, 0);
   WinDrawRectangleFrame(popupFrame, &r);
-  // title strip
   RctSetRectangle(&r, x0, y0, w, 13);
   WinDrawRectangle(&r, 0);
-  G_Text("Connection", x0 + 4, y0 + 1, boldFont, true);
-  G_Text(online ? "CONNECT" : on ? "NO CARRIER" : "OFF LINE", x0 + w - 4 - G_TextW(online ? "CONNECT" : on ? "NO CARRIER" : "OFF LINE", boldFont), y0 + 1, boldFont, true);
-  // the modem: a wedge-shaped case with a ventilation grille and the light bar
-  y = y0 + 18;
-  WinDrawLine(x0 + 10, y + 2, x0 + w - 10, y + 2);           // top edge, slightly behind
-  WinDrawLine(x0 + 10, y + 2, x0 + 6, y + 30);
-  WinDrawLine(x0 + w - 10, y + 2, x0 + w - 6, y + 30);
-  WinDrawLine(x0 + 6, y + 30, x0 + w - 6, y + 30);
-  for (i = x0 + 16; i < x0 + w - 16; i += 4) WinDrawLine(i, y + 4, i - 1, y + 8);   // grille
-  cell = (w - 24) / 8;
-  for (i = 0; i < 8; i++) {
-    Coord cx = x0 + 12 + i * cell + cell / 2;
-    RctSetRectangle(&r, cx - 4, y + 12, 8, 4);
+  G_Text("Connections", x0 + 4, y0 + 1, boldFont, true);
+  G_TextC(online ? "You are online" : on ? (net.ssid[0] ? "Wi-Fi, but no internet" : "Looking for Wi-Fi...") : "Wi-Fi is off",
+          gW / 2, y0 + 23, largeBoldFont, false);
+  // the modem: a flat case with a light for each thing that works
+  y = y0 + 34;
+  RctSetRectangle(&r, x0 + 8, y, w - 16, 26);
+  WinDrawRectangleFrame(popupFrame, &r);
+  cell = (w - 16) / 3;
+  for (i = 0; i < 3; i++) {
+    Coord cx = x0 + 8 + i * cell + cell / 2;
+    RctSetRectangle(&r, cx - 9, y + 5, 18, 5);
     if (lit[i]) WinDrawRectangle(&r, 2); else WinDrawRectangleFrame(roundFrame, &r);
-    G_TextC(lbl[i], cx, y + 23, stdFont, false);
+    G_TextC(lbl[i], cx, y + 17, stdFont, false);
   }
-  // in plain words
-  y += 36;
-  G_Text("Network", x0 + 6, y, boldFont, false);
-  G_Text(net.ssid[0] ? net.ssid : on ? "(joining)" : "Wi-Fi is off", x0 + 62, y, stdFont, false);
-  y += 12;
-  G_Text("Signal", x0 + 6, y, boldFont, false);
-  { Coord k, segs = on ? (net.sig + 5) / 10 : 0;
-    for (k = 0; k < 10; k++) {
-      RctSetRectangle(&r, x0 + 62 + k * 6, y + 2, 5, 7);
-      if (k < segs) WinDrawRectangle(&r, 0); else WinDrawRectangleFrame(simpleFrame, &r);
-    }
-    StrPrintF(t, "%d%%", on ? net.sig : 0);
-    G_Text(t, x0 + 62 + 64, y, stdFont, false); }
-  y += 12;
-  G_Text("Address", x0 + 6, y, boldFont, false);
-  G_Text(net.ip[0] ? net.ip : "-", x0 + 62, y, stdFont, false);
-  y += 12;
-  G_Text("Internet", x0 + 6, y, boldFont, false);
-  if (online && net.ping[0] && net.ping[0] != '-') StrPrintF(t, "answers in %s ms", net.ping);
-  else StrCopy(t, online ? "answers" : on ? "no answer" : "-");
-  G_Text(t, x0 + 62, y, stdFont, false);
-  y += 12;
-  G_Text("Traffic", x0 + 6, y, boldFont, false);
+  y += 32;
+  if (on && net.ssid[0]) StrPrintF(t, "%s, %d%%", net.ssid, net.sig); else StrCopy(t, on ? "searching" : "off");
+  panelRow("Wi-Fi", t, y); y += 13;
+  panelRow("Bluetooth", !bt.on ? "off" : bt.name[0] ? bt.name : "on, nothing connected", y); y += 13;
   bytesText(net.rx, a); bytesText(net.tx, b);
-  StrPrintF(t, "in %s, out %s", a, b);
-  G_Text(on ? t : "-", x0 + 62, y, stdFont, false);
-  y += 12;
-  G_Text("Listening", x0 + 6, y, boldFont, false);
-  t[0] = 0;
-  if (StrStr(net.answer, "ssh")) StrCat(t, "SSH");
-  if (StrStr(net.answer, "phone")) StrCat(t, t[0] ? ", Phone" : "Phone");
-  G_Text(t[0] ? t : "nothing", x0 + 62, y, stdFont, false);
-  G_TextC("Tap to hang up", x0 + w / 2, y0 + h - 12, stdFont, false);
+  StrPrintF(t, "%s down, %s up", a, b);
+  panelRow("Used", on ? t : "-", y); y += 13;
+  StrPrintF(t, "%s%s", net.ip[0] ? net.ip : "-", StrStr(net.answer, "ssh") ? "  (SSH)" : "");
+  panelRow("Address", t, y); y += 16;
+  RctSetRectangle(&conBtn, 0, 0, 0, 0);
+  panelButton(&btBtn, bt.on ? "Bluetooth off" : "Bluetooth on", 14, y);
+  if (bt.on && !bt.name[0] && bt.mac[0]) panelButton(&conBtn, "Connect", btBtn.topLeft.x + btBtn.extent.x + 6, y);
+  G_TextC("Tap elsewhere to close", gW / 2, y0 + h - 12, stdFont, false);
 }
 
 // read /PALM/net again; true when what the title bar shows changed (RD/SD: the counters moved)
 static Boolean netRefresh(void) {
   Int16 bars = netBars(&net);
+  Boolean on = bt.on, has = bt.name[0] != 0;
   char st[8];
   StrCopy(st, net.state);
-  netPrev = net;
   readNet(&net);
-  netRd = netPrev.rx && net.rx > netPrev.rx;
-  netSd = netPrev.tx && net.tx > netPrev.tx;
+  readBt();
   netRead = TimGetTicks();
-  return bars != netBars(&net) || StrCompare(st, net.state);
+  return bars != netBars(&net) || StrCompare(st, net.state) || on != bt.on || has != (bt.name[0] != 0);
 }
 static void netShow(Boolean open) {
   UInt16 vol = pinVol();
   netOpen = open;
   if (open) {
     writeLine(NULL, "/PALM/netwatch", "1");
-    writeLine("/PALM/Audio", "/PALM/Audio/request", "sound modem modem");   // the handshake, if headphones are on
+    writeLine("/PALM/Audio", "/PALM/Audio/request", "sound modem modem\nbt refresh");   // the handshake (with headphones), fresh Bluetooth
     netRefresh();
     drawNetPanel();
   } else if (vol != 0xffff) VFSFileDelete(vol, "/PALM/netwatch");
@@ -478,7 +486,7 @@ static void draw(void) {
   placeTrigger();
   G_Clear();
   drawBattery();
-  if (!netRead) readNet(&net);
+  if (!netRead) { readNet(&net); readBt(); }
   drawNetIcon();
   filter();
   gridY = 20;
@@ -977,7 +985,13 @@ static Boolean MainHandler(EventType *e) {
       return true;
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
     case penDownEvent:
-      if (netOpen) { netShow(false); draw(); downX = -1; netSwallow = true; return true; }   // any tap closes the panel (and only that)
+      if (netOpen) {   // its buttons; a tap elsewhere closes the panel (and only that)
+        char line[40];
+        if (RctPtInRectangle(e->screenX, e->screenY, &btBtn)) { StrCopy(line, bt.on ? "bt off" : "bt on"); }
+        else if (conBtn.extent.x && RctPtInRectangle(e->screenX, e->screenY, &conBtn)) StrPrintF(line, "bt connect %s", bt.mac);
+        else { netShow(false); draw(); downX = -1; netSwallow = true; return true; }
+        writeLine("/PALM/Audio", "/PALM/Audio/request", line);
+        downX = -1; netSwallow = true; return true; }
       if (e->screenY < 13 && netX0 >= 0 && e->screenX >= netX0 && e->screenX <= netX1) { netShow(true); return true; }
       if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
       if (e->screenY > 15) { downX = e->screenX; downY = e->screenY; }
