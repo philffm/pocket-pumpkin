@@ -72,6 +72,8 @@ BTstack's licence allows **personal, non-commercial use** without a commercial l
 
 ## Next: one Bluetooth stack for music and microphone
 
+The Clock's alarm uses it (`alarm.sh`): your speakers in order, from quiet to full, and Amazon's stack as the fallback.
+
 Started: `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset over A2DP; a test tone played on the Kindle. The plan: let our program play the music too (A2DP on BTstack), so Amazon's stack is stopped once and the headset never has to reconnect. That means taking over music playback (instead of `mixersink`), the headset's volume and buttons, and probably pairing. See [AUDIO.md](AUDIO.md) for how sound works today.
 
 ## Tools used to find all this

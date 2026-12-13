@@ -129,17 +129,21 @@ static bd_addr_t headset;
 static link_key_t key;
 static int key_type = -1;
 
-// the first paired device that offers Handsfree (0x111e)
+// the first paired device that offers want_service (Handsfree, unless a program asks for another), or the one
+// with the address want_addr
+static const char * want_service = "0000111e-";
+static const char * want_addr;
 static int read_config(const char * path){
     char line[1024], k[33] = "";
-    bd_addr_t addr;
+    bd_addr_t addr, only;
+    if (want_addr && !sscanf_bd_addr(want_addr, only)) return -1;
     int type = -1, handsfree = 0, in_device = 0;
     FILE * f = fopen(path, "r");
     if (!f){ printf("cannot read %s\n", path); return -1; }
     for (;;){
         char * s = fgets(line, sizeof(line), f);
         if (!s || line[0] == '['){
-            if (in_device && handsfree && strlen(k) == 32 && type >= 0){
+            if (in_device && (want_addr ? !memcmp(addr, only, 6) : handsfree) && strlen(k) == 32 && type >= 0){
                 memcpy(headset, addr, 6);
                 for (int i = 0; i < 16; i++){ unsigned v; sscanf(k + 2 * i, "%2x", &v); key[15 - i] = v; }   // Bluedroid stores it reversed
                 key_type = type;
@@ -152,7 +156,7 @@ static int read_config(const char * path){
         } else if (!strncmp(line, "Address = ", 10)) have_adapter = sscanf_bd_addr(line + 10, adapter);
         else if (!strncmp(line, "LinkKey = ", 10)) snprintf(k, sizeof(k), "%.32s", line + 10);
         else if (!strncmp(line, "LinkKeyType = ", 14)) type = atoi(line + 14);
-        else if (!strncmp(line, "Service = ", 10)) handsfree = strstr(line, "0000111e-") != NULL;
+        else if (!strncmp(line, "Service = ", 10)) handsfree = strstr(line, want_service) != NULL;
     }
     fclose(f);
     return key_type < 0 ? -1 : 0;

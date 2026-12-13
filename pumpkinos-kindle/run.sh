@@ -289,6 +289,7 @@ while :; do
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
+  pkill btmusic 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
   pkill -f rss.sh 2>/dev/null

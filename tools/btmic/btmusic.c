@@ -1,6 +1,8 @@
 // btmusic: music to the Bluetooth headset paired on the Kindle (A2DP, SBC) with BTstack on /dev/stpbt, so that
 // Amazon's Bluetooth is not needed. Amazon's services must be stopped.
-// usage: btmusic <bt_config.conf> <audio.raw>      audio: 44.1 kHz 16-bit stereo, a file or a FIFO
+// usage: btmusic <bt_config.conf> <audio.raw> [address [ramp seconds]]
+//   audio: 44.1 kHz 16-bit stereo, a file or a FIFO. address: that paired device, else the first speaker.
+//   ramp: for an alarm: play the file again and again, from quiet to full over that many seconds.
 // Plays until the end of a file, SIGTERM, or the headset leaves. Prints "audio up" when sound starts.
 // Exit code 0: it played. Anything else: it couldn't, and the caller should give the headset back to Amazon.
 // The sending of packets follows BTstack's a2dp_source_demo.
@@ -30,6 +32,7 @@ static struct { uint16_t cid; uint8_t seid; uint16_t max_payload, count; uint32_
 static struct { int channels, blocks, subbands, bitpool, rate; btstack_sbc_allocation_method_t method; btstack_sbc_channel_mode_t mode; } sbc;
 static int audio_fd = -1, is_pipe, at_end;
 static unsigned long played;
+static int ramp;                 // seconds; 0: play once, as it is
 static volatile sig_atomic_t stop;
 static btstack_timer_source_t ticker, deadline;
 static btstack_packet_callback_registration_t hci_callback;
@@ -65,8 +68,16 @@ static void on_tick(btstack_timer_source_t * t){
         while (got < want){
             int n = read(audio_fd, (uint8_t *) pcm + got, want - got);
             if (n > 0){ got += n; continue; }
-            if (n == 0 && !is_pipe) at_end = 1;
+            if (n == 0 && !is_pipe){
+                if (ramp && lseek(audio_fd, 0, SEEK_CUR) > 0){ lseek(audio_fd, 0, SEEK_SET); continue; }
+                at_end = 1;
+            }
             break;
+        }
+        if (ramp){   // 5 % at first, full after `ramp` seconds
+            unsigned long full = (unsigned long) ramp * RATE;
+            int gain = played >= full ? 256 : 13 + (int) ((uint64_t) played * 243 / full);
+            for (int i = 0; i < samples * 2; i++) pcm[i] = (int16_t) (((int32_t) pcm[i] * gain) >> 8);
         }
         played += samples;
         encoder->encode_signed_16(&encoder_state, pcm, &out.data[1 + out.count]);
@@ -143,7 +154,10 @@ static void on_hci(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
 
 int main(int argc, char ** argv){
     setvbuf(stdout, NULL, _IOLBF, 0);
-    if (argc < 3){ printf("usage: %s <bt_config.conf> <audio.raw>\n", argv[0]); return 2; }
+    if (argc < 3){ printf("usage: %s <bt_config.conf> <audio.raw> [address [ramp seconds]]\n", argv[0]); return 2; }
+    want_service = "0000110b-";                      // A2DP sink: speakers and headphones
+    if (argc > 3 && argv[3][0]) want_addr = argv[3];
+    if (argc > 4) ramp = atoi(argv[4]);
     if (read_config(argv[1])){ printf("no paired headset found\n"); return 2; }
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
