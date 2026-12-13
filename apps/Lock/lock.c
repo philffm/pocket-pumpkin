@@ -442,7 +442,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
     center("Locked. Press the power button.", stdFont, w, h - FntLineHeight() - 8);
   } else if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
     RectangleType b;
-    RctSetRectangle(&b, (w - 170) / 2, h - 78, 170, 56);
+    { Coord uw = emHas ? 170 : 260; RctSetRectangle(&b, (w - uw) / 2, h - 78, uw, 56); }
     WinDrawRectangleFrame(roundFrame, &b);
     RctInsetRectangle(&b, -1);
     WinDrawRectangleFrame(roundFrame, &b);
@@ -598,7 +598,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
           continue;
         }
         swipeY = e.screenY > h * 2 / 3 ? e.screenY : -1;
-        if (e.screenY >= h - 42 && e.screenX >= w / 2 - 45 && e.screenX <= w / 2 + 45) {   // the Unlock button (standard coordinates)
+        if (e.screenY >= h - 42 && e.screenX >= w / 2 - (emHas ? 45 : 70) && e.screenX <= w / 2 + (emHas ? 45 : 70)) {   // the Unlock button (standard coordinates)
           openApp = -1;
           swipeY = -1;
           if (!awake) { requestWake(); awake = true; }

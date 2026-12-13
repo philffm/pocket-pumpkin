@@ -27,3 +27,4 @@ departures|Departures|Cloud|Departures.prc|Kdep|Trains and buses to your places 
 music|Music|Cloud|Music.prc|Kmpd|Radio, Nextcloud music offline, MPD remote; plays over Bluetooth
 emergency|Emergency|Tools|Emergency.prc|Kemg|Your emergency pass, opened from the lock screen
 travel|Travel|Tools|Travel.prc|Ktrv|A country on one page: numbers, plugs, phrases
+wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline

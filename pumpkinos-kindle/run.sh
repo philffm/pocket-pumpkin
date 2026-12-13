@@ -132,7 +132,7 @@ export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from 
 
 LAUNCH=
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -263,6 +263,9 @@ while :; do
   # Departures: trains from where you are to your places (PALM/Departures)
   ./departures.sh &
   DPPID=$!
+  # Wiki: Wikipedia and Wikivoyage, kept for reading offline (PALM/Wiki)
+  ./wiki.sh &
+  WKPID=$!
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
   ./claude.sh &
   CLPID=$!
@@ -288,7 +291,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -299,6 +302,7 @@ while :; do
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
   pkill -f departures.sh 2>/dev/null
+  pkill -f wiki.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
   pkill -f audio.sh 2>/dev/null; [ -f /tmp/audio-pipe.sh ] && pkill -f "gst-launch fdsrc" 2>/dev/null

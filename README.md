@@ -37,6 +37,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 - **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
 - **Emergency pass** (*Shelf*): blood type, allergies, medication and who to call, readable from the locked Kindle; you choose what shows ([docs/EMERGENCY.md](docs/EMERGENCY.md)).
 - **Travel** (*Shelf*): a country on one page, offline ([docs/TRAVEL.md](docs/TRAVEL.md)).
+- **Wiki** (*Shelf*): Wikipedia and the Wikivoyage travel guide, kept for reading without a network ([docs/WIKI.md](docs/WIKI.md)).
 - **Departures** (*Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](docs/DEPARTURES.md)). The next connection shows on Home and the lock screen.
 - **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), the installed version, updates over Wi-Fi ([docs/UPDATES.md](docs/UPDATES.md)), Bluetooth devices, storage and battery.
 - **Your own Palm apps**: copy `.prc` files over USB and install them from Shelf ([docs/APPS.md](docs/APPS.md)).
@@ -328,6 +329,7 @@ stateDiagram-v2
 - [docs/BLUETOOTH.md](docs/BLUETOOTH.md): the Bluetooth headset microphone (experimental), how it works, which Kindles.
 - [docs/MUSIC.md](docs/MUSIC.md): Music, a remote for MPD.
 - [docs/EMERGENCY.md](docs/EMERGENCY.md): the emergency pass. [docs/TRAVEL.md](docs/TRAVEL.md): Travel.
+- [docs/WIKI.md](docs/WIKI.md): Wiki; text licence.
 - [docs/DEPARTURES.md](docs/DEPARTURES.md): Departures, trains and buses; data sources.
 - [docs/UPDATES.md](docs/UPDATES.md): software updates from the Kindle (System app).
 - [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.
@@ -346,4 +348,4 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. 
 
 The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0; `btphone` and `btmusic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here; build the two yourself with `tools/btmic/build.sh`, no ready-made binaries are distributed.
 
-The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Departures, Emergency, Travel, Intro and Lock are GPL-3.0. Departures uses timetables from [Transitous](https://transitous.org/sources/) (address data © OpenStreetMap contributors) and map outlines from Natural Earth (public domain). The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.
+The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Departures, Emergency, Travel, Wiki, Intro and Lock are GPL-3.0. Departures uses timetables from [Transitous](https://transitous.org/sources/) (address data © OpenStreetMap contributors) and map outlines from Natural Earth (public domain). Wiki shows text by the Wikipedia and Wikivoyage authors (CC BY-SA 4.0). The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.

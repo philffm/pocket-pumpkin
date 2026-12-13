@@ -1,0 +1,382 @@
+// Wiki: Wikipedia and the Wikivoyage travel guide (kindle-palmos). Search, read as pages, and everything read is
+// kept for later without a network. wiki.sh does the fetching: requests in PALM/Wiki/request; it writes found,
+// art/<n>.txt, list, latest and status. PALM/Wiki/open ("site<TAB>title") is what another app wants shown
+// (Travel). Text: the Wikipedia and Wikivoyage authors, CC BY-SA 4.0.
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "../kui.h"
+
+#define BASE "/PALM/Wiki"
+#define MAXL 40
+#define MAXF 9
+#define MAXPG 300
+
+typedef struct { UInt16 n; char site[12], lang[4], title[64]; } Saved;
+static UInt16 vol;
+static Saved saved[MAXL];
+static UInt16 nsaved, listPage;
+static char *found[MAXF];
+static char foundText[2600];
+static UInt16 nfound;
+static char *art;                    // the open article: title, "site lang", text
+static const char *body, *artTitle;
+static char artSite[20];
+static UInt16 artNo, rpage, rpages, rstart[MAXPG];
+static UInt16 site, lang;            // 0 Wikipedia / Wikivoyage; 0 en / de / es / fr
+static const char *siteId[2] = { "wikipedia", "wikivoyage" };
+static const char *siteName[2] = { "Wikipedia", "City guide" };
+static const char *langId[4] = { "en", "de", "es", "fr" };
+static char message[64];
+static UInt32 waiting;               // when a request went out, 0: none
+static Boolean wantList;             // waiting for search results (else for an article)
+static char typed[62];
+enum { V_HOME, V_FOUND, V_READ };
+static UInt16 view;
+enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SAVED = 100, B_FOUND = 200 };
+
+static UInt32 readFile(const char *path, char *buf, UInt32 max) {
+  FileRef f;
+  UInt32 got = 0;
+  buf[0] = 0;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return 0;
+  VFSFileRead(f, max - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  return got;
+}
+static void request(const char *line) {   // appended: the helper takes the file as a whole
+  static char all[600];
+  readFile(BASE "/request", all, sizeof(all));
+  if (StrLen(all) + StrLen(line) + 2 >= sizeof(all)) all[0] = 0;
+  StrCat(all, line); StrCat(all, "\n");
+  kWriteFile(BASE, BASE "/request", all, StrLen(all));
+}
+
+static void loadList(void) {
+  static char buf[4000];
+  char *p, *e;
+  readFile(BASE "/list", buf, sizeof(buf));
+  nsaved = 0;
+  for (p = buf; *p && nsaved < MAXL; p = e + 1) {
+    char *a, *b, *c;
+    if (!(e = StrChr(p, '\n'))) break;
+    *e = 0;
+    if (!(a = StrChr(p, '\t')) || !(b = StrChr(a + 1, '\t')) || !(c = StrChr(b + 1, '\t'))) continue;
+    *a = *b = *c = 0;
+    saved[nsaved].n = StrAToI(p);
+    StrNCopy(saved[nsaved].site, a + 1, 11); saved[nsaved].site[11] = 0;
+    StrNCopy(saved[nsaved].lang, b + 1, 3); saved[nsaved].lang[3] = 0;
+    StrNCopy(saved[nsaved].title, c + 1, 63); saved[nsaved].title[63] = 0;
+    nsaved++;
+  }
+}
+static void loadFound(void) {
+  char *p, *e;
+  readFile(BASE "/found", foundText, sizeof(foundText));
+  nfound = 0;
+  if (!(p = StrChr(foundText, '\n'))) return;   // the first line says what was searched
+  for (p++; *p && nfound < MAXF; p = e + 1) {
+    if (!(e = StrChr(p, '\n'))) break;
+    *e = 0;
+    found[nfound++] = p;
+  }
+}
+
+// ------------------------------------------------------------------ the article
+static Coord lineFont(const char *p) {   // sets the font for the line at p, returns its height
+  FntSetFont(*p == 1 ? largeBoldFont : largeFont);
+  return FntLineHeight() + (*p == 1 ? 8 : 0);
+}
+// one wrapped line from p: its length on screen, and where the next one starts
+static const char *nextLine(const char *p, UInt16 *len) {
+  const char *s = *p == 1 ? p + 1 : p;
+  UInt16 n = FntWordWrap(s, W - 24), k;
+  if (!n) n = 1;
+  for (k = n; k && (s[k - 1] == '\n' || s[k - 1] == ' '); k--) ;
+  *len = k;
+  s += n;
+  while (*s == ' ') s++;
+  return s;
+}
+static void paginate(void) {
+  const char *p = body;
+  Coord y = KTITLE + 6;
+  UInt16 len;
+  rpages = 1; rstart[0] = 0;
+  while (*p && rpages < MAXPG) {
+    Coord lh = lineFont(p);
+    const char *q = nextLine(p, &len);
+    if (y + lh > H - 46) { rstart[rpages++] = (UInt16)(p - body); y = KTITLE + 6; }
+    y += lh;
+    p = q;
+  }
+}
+static Boolean openArticle(UInt16 n) {
+  char path[48], *a, *b;
+  FileRef f;
+  UInt32 size = 0, got = 0;
+  StrPrintF(path, BASE "/art/%u.txt", n);
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileSize(f, &size);
+  if (size > 64000) size = 64000;
+  if (art) MemPtrFree(art);
+  if ((art = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, art, &got); art[got] = 0; }
+  VFSFileClose(f);
+  if (!art || !(a = StrChr(art, '\n')) || !(b = StrChr(a + 1, '\n'))) return false;
+  *a = *b = 0;
+  artTitle = art;
+  StrNCopy(artSite, a + 1, sizeof(artSite) - 1); artSite[sizeof(artSite) - 1] = 0;
+  body = b + 1;
+  artNo = n; rpage = 0; view = V_READ;
+  paginate();
+  return true;
+}
+
+// ------------------------------------------------------------------ drawing
+static void rule(Coord y) { Coord x; for (x = 8; x < W - 8; x += 4) WinDrawPixel(x, y); }
+static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Boolean on) {
+  KButton *b = kAdd(id, label, x, y, w, 34);
+  b->inv = on;
+  kDrawButton(b, boldFont);
+}
+static void line(const char *s, Coord x, Coord y, Coord w, FontID f) {
+  FontID old = FntSetFont(f);
+  WinDrawTruncChars(s, StrLen(s), x, y, w);
+  FntSetFont(old);
+}
+
+static void drawHome(void) {
+  Coord y = KTITLE + 8;
+  UInt16 i, per;
+  char s[24];
+  kTitle("Wiki", waiting ? "fetching..." : "");
+  button(B_SEARCH, "Search...", 8, y, W - 16, true);
+  y += 42;
+  button(B_SITE, siteName[site], 8, y, W / 2 - 12, false);
+  StrPrintF(s, "Language: %s", langId[lang]);
+  { static char ls[24]; StrCopy(ls, s); button(B_LANG, ls, W / 2 + 4, y, W / 2 - 12, false); }
+  y += 42;
+  if (message[0]) { kText(message, 12, y, stdFont, false); y += 22; }
+  kText(nsaved ? "KEPT, READABLE OFFLINE" : "What you read is kept here.", 12, y, boldFont, false);
+  y += 22;
+  per = (H - 46 - y) / 30;
+  if (listPage * per >= nsaved) listPage = 0;
+  for (i = listPage * per; i < nsaved && i < (listPage + 1) * per; i++) {
+    const char *kind = StrCompare(saved[i].site, "wikivoyage") ? "" : "guide";
+    line(saved[i].title, 12, y + 6, W - 80, stdFont);
+    kText(kind[0] ? kind : saved[i].lang, W - 12 - kTextW(kind[0] ? kind : saved[i].lang, boldFont), y + 6, boldFont, false);
+    kAdd(B_SAVED + i, "", 0, y, W, 30);
+    rule(y + 28);
+    y += 30;
+  }
+  if (nsaved > per) { button(B_LPREV, "<", W - 130, H - 40, 50, listPage > 0); button(B_LNEXT, ">", W - 66, H - 40, 50, true); }
+}
+
+static void drawFound(void) {
+  Coord y = KTITLE + 4;
+  UInt16 i;
+  kTitle(siteName[site], "");
+  for (i = 0; i < nfound && y + 44 < H - 44; i++) {
+    char *tab = StrChr(found[i], '\t');
+    if (tab) *tab = 0;
+    line(found[i], 12, y + 2, W - 24, boldFont);
+    if (tab) { line(tab + 1, 12, y + 21, W - 24, stdFont); }
+    kAdd(B_FOUND + i, "", 0, y, W, 44);
+    if (tab) *tab = '\t';
+    rule(y + 42);
+    y += 44;
+  }
+  if (!nfound) kText("Nothing found.", 12, y + 8, stdFont, false);
+  button(B_BACK, "Back", 8, H - 40, 80, false);
+}
+
+static void drawRead(void) {
+  const char *p = body + rstart[rpage], *end = rpage + 1 < rpages ? body + rstart[rpage + 1] : body + StrLen(body);
+  Coord y = KTITLE + 6;
+  char top[16];
+  UInt16 len;
+  StrPrintF(top, "%u/%u", rpage + 1, rpages);
+  kFill(0, 0, W, KTITLE, false);
+  line(artTitle, 10, 4, W - 80, largeBoldFont);
+  kText(top, W - 8 - kTextW(top, boldFont), 9, boldFont, false);
+  kFill(0, KTITLE - 4, W, 4, true);
+  while (*p && p < end) {
+    Coord lh = lineFont(p);
+    const char *s = *p == 1 ? p + 1 : p;
+    p = nextLine(p, &len);
+    WinDrawChars(s, len, 12, y + (lh - FntLineHeight()));
+    y += lh;
+  }
+  button(B_BACK, "Back", 8, H - 40, 70, false);
+  button(B_DEL, "Remove", 86, H - 40, 90, false);
+  button(B_PREV, "<", W - 130, H - 40, 50, false);
+  button(B_NEXT, ">", W - 66, H - 40, 50, true);
+}
+
+static void draw(void) {
+  kScreen();
+  kFill(0, 0, W, H, false);
+  kClear();
+  if (view == V_READ) drawRead(); else if (view == V_FOUND) drawFound(); else drawHome();
+}
+
+// ------------------------------------------------------------------ actions
+static void fetch(const char *verb, UInt16 s, const char *title) {
+  char cmd[140];
+  StrPrintF(cmd, "%s\t%s\t%s\t%s", verb, siteId[s], langId[lang], title);
+  VFSFileDelete(vol, BASE "/status");
+  request(cmd);
+  waiting = TimGetSeconds();
+  wantList = verb[0] == 'f';
+  message[0] = 0;
+}
+static void poll(void) {   // what has the helper answered?
+  char st[64], *nl;
+  if (!waiting) return;
+  readFile(BASE "/status", st, sizeof(st));
+  if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
+  if (wantList && !StrCompare(st, "found")) { waiting = 0; loadFound(); view = V_FOUND; draw(); return; }
+  if (!wantList && !StrCompare(st, "ok")) {
+    char n[12];
+    waiting = 0;
+    readFile(BASE "/latest", n, sizeof(n));
+    loadList();
+    if (!openArticle(StrAToI(n))) StrCopy(message, "Couldn't open it.");
+    draw();
+    return;
+  }
+  if (!StrNCompare(st, "error", 5) || TimGetSeconds() - waiting > 90) {
+    waiting = 0;
+    StrNCopy(message, st[0] ? st : "error: no answer", sizeof(message) - 1);
+    view = V_HOME;
+    draw();
+  }
+}
+
+static Boolean ask(const char *label) {   // a line of text from the reader, into typed
+  FormType *frm, *old = FrmGetActiveForm();
+  FieldType *fld;
+  MemHandle h;
+  UInt16 button, prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  Boolean ok = false;
+  frm = FrmInitForm(TextForm);
+  FrmSetActiveForm(frm);
+  FrmCopyLabel(frm, TextLabel, label);
+  fld = (FieldType *)FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  h = MemHandleNew(sizeof(typed));
+  ((char *)MemHandleLock(h))[0] = 0;
+  MemHandleUnlock(h);
+  FldSetTextHandle(fld, h);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  button = FrmDoDialog(frm);
+  if (button == TextOK) {
+    const char *s = FldGetTextPtr(fld);
+    UInt16 n = 0;
+    for (; s && *s && n < sizeof(typed) - 1; s++) typed[n++] = *s == '\t' || *s == '\n' ? ' ' : *s;
+    typed[n] = 0;
+    ok = n > 0;
+  }
+  FrmDeleteForm(frm);
+  FrmSetActiveForm(old);
+  WinSetCoordinateSystem(prev);
+  return ok;
+}
+
+static void tapped(KButton *b) {
+  if (b->id == B_SEARCH) { if (ask(site ? "City or region" : "Look up")) fetch("find", site, typed); }
+  else if (b->id == B_SITE) site = !site;
+  else if (b->id == B_LANG) { lang = (lang + 1) % 4; kWriteFile(BASE, BASE "/lang", langId[lang], 2); }
+  else if (b->id == B_BACK) { view = V_HOME; loadList(); }
+  else if (b->id == B_PREV) { if (rpage) rpage--; }
+  else if (b->id == B_NEXT) { if (rpage + 1 < rpages) rpage++; }
+  else if (b->id == B_LPREV) { if (listPage) listPage--; }
+  else if (b->id == B_LNEXT) listPage++;
+  else if (b->id == B_DEL) {
+    char cmd[24];
+    UInt16 i, k = 0;
+    StrPrintF(cmd, "remove\t%u", artNo);
+    request(cmd);
+    for (i = 0; i < nsaved; i++) if (saved[i].n != artNo) saved[k++] = saved[i];   // gone at once
+    nsaved = k; view = V_HOME;
+  }
+  else if (b->id >= B_FOUND) {
+    char title[64], *tab;
+    StrNCopy(title, found[b->id - B_FOUND], sizeof(title) - 1); title[sizeof(title) - 1] = 0;
+    if ((tab = StrChr(title, '\t')) != NULL) *tab = 0;
+    view = V_HOME;
+    fetch("get", site, title);
+  }
+  else if (b->id >= B_SAVED) { if (!openArticle(saved[b->id - B_SAVED].n)) StrCopy(message, "Couldn't open it."); }
+  draw();
+}
+
+static void wanted(void) {   // another app asked for an article
+  char buf[100], *tab, *nl;
+  UInt16 s, i;
+  if (!readFile(BASE "/open", buf, sizeof(buf))) return;
+  VFSFileDelete(vol, BASE "/open");
+  if ((nl = StrChr(buf, '\n')) != NULL) *nl = 0;
+  if (!(tab = StrChr(buf, '\t'))) return;
+  *tab = 0;
+  s = StrCompare(buf, "wikivoyage") ? 0 : 1;
+  site = s;
+  lang = 0;                           // the name sent is the English one (for this visit only)
+  for (i = 0; i < nsaved; i++)   // kept already: no need for the network
+    if (!StrCompare(saved[i].site, siteId[s]) && !StrCompare(saved[i].lang, langId[lang]) && !StrCompare(saved[i].title, tab + 1)) {
+      openArticle(saved[i].n);
+      return;
+    }
+  fetch("get", s, tab + 1);
+}
+
+static Boolean handler(EventType *e) {
+  switch (e->eType) {
+    case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); kScreen(); wanted(); draw(); return true;
+    case frmUpdateEvent: case winDisplayChangedEvent: if (view == V_READ) { kScreen(); paginate(); if (rpage >= rpages) rpage = rpages - 1; } draw(); return true;
+    case penDownEvent: { KButton *b = kHit(e->screenX, e->screenY); if (b) { tapped(b); return true; } return false; }
+    default: return false;
+  }
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 err, i;
+  UInt32 it = vfsIteratorStart;
+  char l[8];
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  readFile(BASE "/lang", l, sizeof(l));
+  lang = 0;
+  for (i = 0; i < 4; i++) if (!StrNCompare(l, langId[i], 2)) lang = i;
+  view = V_HOME; waiting = 0; message[0] = 0; site = 0; listPage = 0; art = NULL;
+  loadList();
+  FrmGotoForm(MainForm);
+  do {
+    kGetEvent(&e, waiting ? SysTicksPerSecond() : evtWaitForever);
+    if (e.eType == nilEvent) { poll(); continue; }
+    if (kMenuOpen()) { if (SysHandleEvent(&e) || kMenu(&e)) continue; }
+    else {
+      if (e.eType == keyDownEvent && view == V_READ && (e.data.keyDown.chr == vchrPageUp || e.data.keyDown.chr == vchrPageDown)) {
+        if (e.data.keyDown.chr == vchrPageUp) { if (rpage) rpage--; } else if (rpage + 1 < rpages) rpage++;
+        draw();
+        continue;
+      }
+      if (SysHandleEvent(&e)) continue;
+      if (e.eType == menuEvent) { if (e.data.menu.itemID == aboutCmd) { kAlert(AboutAlert); draw(); } continue; }
+      if (MenuHandleEvent(NULL, &e, &err)) continue;
+    }
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetActiveForm(frm);
+      FrmSetEventHandler(frm, handler);
+      continue;
+    }
+    FrmDispatchEvent(&e);
+  } while (e.eType != appStopEvent);
+  if (art) MemPtrFree(art);
+  FrmCloseAllForms();
+  return 0;
+}

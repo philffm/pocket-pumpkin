@@ -77,6 +77,9 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.rounded_rectangle(L(3, 7, 22, 20), radius=2 * k, outline=0, width=w)
         d.line(L(9, 7, 9, 3.5, 16, 3.5, 16, 7), fill=0, width=w, joint='curve')
         for x in (8, 17): d.line(L(x, 7, x, 20), fill=0, width=w)
+    elif kind == 'wiki':   # an open book
+        d.line(L(12.5, 5, 9, 3.5, 3, 3.5, 3, 18, 9, 18, 12.5, 20, 16, 18, 22, 18, 22, 3.5, 16, 3.5, 12.5, 5, 12.5, 20), fill=0, width=w, joint='curve')
+        for y in (7.5, 11, 14.5): d.line(L(5.5, y, 10, y), fill=0, width=max(1, w // 2)); d.line(L(15, y, 19.5, y), fill=0, width=max(1, w // 2))
     elif kind == 'departures':   # the front of a tram
         d.rounded_rectangle(L(5, 3, 20, 17), radius=3 * k, outline=0, width=w)
         d.rectangle(L(8, 6, 17, 10.5), outline=0, width=w)

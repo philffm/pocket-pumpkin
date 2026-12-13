@@ -7,3 +7,4 @@
 #define TextField  1102
 #define TextOK     1103
 #define TextCancel 1104
+#define NoWikiAlert 1001

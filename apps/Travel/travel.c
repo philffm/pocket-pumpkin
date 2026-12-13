@@ -13,7 +13,7 @@ static char note[NNOTE][VMAX];
 static UInt16 cur;
 static Boolean picking;
 
-enum { B_PICK = 1, B_PREV, B_NEXT, B_NOTE = 10, B_COUNTRY = 100 };
+enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_NOTE = 10, B_COUNTRY = 100 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   UInt16 v;
@@ -52,6 +52,21 @@ static void choose(UInt16 i) {
   cur = i;
   kWriteFile("/PALM/Travel", "/PALM/Travel/country", country[cur].name, StrLen(country[cur].name));
   loadNotes();
+}
+
+// the Wiki app (Shelf) shows the article or the travel guide: it is told what in PALM/Wiki/open
+static void readMore(const char *site) {
+  char s[80];
+  UInt16 card;
+  LocalID id;
+  DmSearchStateType st;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kwik', true, &card, &id) != errNone) {
+    FrmCustomAlert(NoWikiAlert, "", "", "");
+    return;
+  }
+  StrPrintF(s, "%s\t%s\n", site, country[cur].name);
+  kWriteFile("/PALM/Wiki", "/PALM/Wiki/open", s, StrLen(s));
+  SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
 
 static Coord rule(Coord y) { Coord x; for (x = 8; x < W - 8; x += 4) WinDrawPixel(x, y); return y; }
@@ -105,11 +120,11 @@ static void draw(void) {
     kText(v, x + 8, y + 22, kTextW(v, largeBoldFont) <= bw - 14 ? largeBoldFont : boldFont, false);
   }
   y += 66;
-  y = fact("Driving", c->drive == 'L' ? "on the left" : "on the right", y);
-  y = fact("Dialling code", c->dial, y);
+  StrPrintF(s, "%s  \xB7  %s", c->drive == 'L' ? "on the left" : "on the right", c->dial);
+  y = fact("Driving, dialling", s, y);
   if (c->lang >= 0) {
     y = section("SAY IT", y);
-    for (i = 0; i < NPHRASE && y < H - 22 - (NNOTE * 24 + 22); i++) {
+    for (i = 0; i < NPHRASE && y < H - 62 - (NNOTE * 24 + 22); i++) {
       kText(phrase[c->lang][i][0], 12, y + 1, boldFont, false);
       right(phrase[c->lang][i][1], y + 1, stdFont);
       rule(y + 21);
@@ -128,6 +143,8 @@ static void draw(void) {
     rule(y + 23);
     y += 24;
   }
+  kDrawButton(kAdd(B_ABOUT, "Read more", 8, H - 38, 120, 32), boldFont);
+  kDrawButton(kAdd(B_GUIDE, "Travel guide", W - 148, H - 38, 140, 32), boldFont);
 }
 
 static void edit(UInt16 i) {
@@ -166,6 +183,8 @@ static Boolean handler(EventType *e) {
       KButton *b = kHit(e->screenX, e->screenY);
       if (!b) return false;
       if (b->id == B_PICK) picking = true;
+      else if (b->id == B_ABOUT) { readMore("wikipedia"); return true; }
+      else if (b->id == B_GUIDE) { readMore("wikivoyage"); return true; }
       else if (b->id >= B_COUNTRY) { choose(b->id - B_COUNTRY); picking = false; }
       else { edit(b->id - B_NOTE); return true; }
       draw();

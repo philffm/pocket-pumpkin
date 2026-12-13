@@ -1,0 +1,97 @@
+-- wiki.lua: a Wikipedia or Wikivoyage API answer (JSON on stdin) -> what the Wiki app reads (Windows-1252).
+-- usage: lua wiki.lua find|page "site lang"     (or utf8: Windows-1252 text on stdin -> UTF-8)
+--   find: "#site lang", then "title<TAB>snippet" a line
+--   page: the title, "site lang", then the article; a heading is a line starting with byte 1
+-- Lua 5.1 (the Kindle's). The JSON reader is the one of departures.lua.
+local mode, from = arg[1], arg[2] or ""
+local s = io.read("*a")
+local pos = 1
+local MAX = 60000   -- bytes of an article kept: more doesn't fit the reader
+
+local function utf8char(u)
+  if u < 128 then return string.char(u) end
+  if u < 2048 then return string.char(192 + math.floor(u / 64), 128 + u % 64) end
+  return string.char(224 + math.floor(u / 4096), 128 + math.floor(u / 64) % 64, 128 + u % 64)
+end
+local esc = { n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" }
+local function str()   -- at the opening quote
+  local out = {}
+  pos = pos + 1
+  while true do
+    local i = s:find('["\\]', pos)
+    if not i then error("bad JSON") end
+    out[#out + 1] = s:sub(pos, i - 1)
+    if s:sub(i, i) == '"' then pos = i + 1; return table.concat(out) end
+    local c = s:sub(i + 1, i + 1)
+    if c == "u" then out[#out + 1] = utf8char(tonumber(s:sub(i + 2, i + 5), 16) or 63); pos = i + 6
+    else out[#out + 1] = esc[c] or c; pos = i + 2 end
+  end
+end
+local function value()
+  pos = s:find("[^ \t\r\n]", pos)
+  local c = s:sub(pos, pos)
+  if c == '"' then return str() end
+  if c == "{" or c == "[" then
+    local t, close, n = {}, c == "{" and "}" or "]", 0
+    pos = s:find("[^ \t\r\n]", pos + 1)
+    if s:sub(pos, pos) == close then pos = pos + 1; return t end
+    while true do
+      local k
+      if c == "{" then pos = s:find('"', pos); k = str(); pos = s:find(":", pos, true) + 1
+      else n = n + 1; k = n end
+      local v = value()
+      t[k] = v
+      local i = s:find("[,%]}]", pos)
+      pos = i + 1
+      if s:sub(i, i) ~= "," then return t end
+    end
+  end
+  local a, b = s:find("^[-+%.%w]+", pos)
+  local w = s:sub(a, b); pos = b + 1
+  if w == "true" then return true elseif w == "false" then return false elseif w == "null" then return nil end
+  return tonumber(w)
+end
+
+local win = { [8364] = 128, [8218] = 130, [8222] = 132, [8230] = 133, [352] = 138, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146,
+  [8220] = 147, [8221] = 148, [8226] = 149, [8211] = 150, [8212] = 151, [353] = 154, [339] = 156, [382] = 158, [376] = 159 }
+local function palm(t)   -- UTF-8 -> Windows-1252
+  return (tostring(t or ""):gsub("[\192-\255][\128-\191]*", function(ch)
+    local b = { ch:byte(1, -1) }
+    local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
+    for i = 2, #b do u = u * 64 + b[i] % 64 end
+    if u >= 160 and u < 256 then return string.char(u) end
+    return win[u] and string.char(win[u]) or "?"
+  end))
+end
+if mode == "utf8" then
+  local high = {}
+  for u, b in pairs(win) do high[b] = u end
+  io.write((s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(high[b] or b) end)))
+  os.exit(0)
+end
+local j = value()
+local q = j.query or os.exit(1)
+if mode == "find" then
+  io.write("#", from, "\n")
+  for _, x in ipairs(q.search or {}) do
+    local snip = tostring(x.snippet or ""):gsub("<[^>]*>", ""):gsub("&quot;", '"'):gsub("&#039;", "'"):gsub("&amp;", "&")
+    io.write((palm(x.title):gsub("[\t\r\n]", " ")), "\t", (palm(snip):gsub("[\t\r\n]", " ")), "\n")
+  end
+else
+  local p
+  for _, v in pairs(q.pages or {}) do p = v end
+  if not p or not p.extract or p.extract == "" then os.exit(1) end
+  local text = palm(p.extract):gsub("\r", ""):gsub("\t", " ")
+  -- "== History ==" -> a marked line; headings with nothing under them go; one empty line at most
+  text = ("\n" .. text .. "\n"):gsub("\n=+ *([^\n]-) *=+ *", "\n\1%1")
+  local lines = {}
+  for l in text:gmatch("([^\n]*)\n") do if l ~= "" then lines[#lines + 1] = l end end
+  local out = {}
+  for i, l in ipairs(lines) do
+    local heading = l:byte() == 1
+    if not (heading and (not lines[i + 1] or lines[i + 1]:byte() == 1)) then out[#out + 1] = l end
+  end
+  local body = table.concat(out, "\n")
+  if #body > MAX then body = body:sub(1, MAX):gsub("[^\n]*$", "") .. "\n(The rest is too long to keep.)" end
+  io.write((palm(p.title):gsub("[\t\r\n]", " ")), "\n", from, "\n", body, "\n")
+end
