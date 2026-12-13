@@ -15,7 +15,8 @@
 #   pick [<i>] | use           choose a music folder: browse your Nextcloud Files, then use the folder shown
 #   folders | rmfolder <i>     list your music folders, or stop using one
 #   pause | resume | toggle | next | prev | stop | volume <0-100>
-#   sound <name> [<event>]     a system sound (chime, beep, startup, click, pop); <event> is checked against Sounds
+#   sound <name> [<event> [<percent>]]  a system sound (chime, beep, startup, click, pop); <event> is checked
+#                              against Sounds, <percent> makes it quieter than the set volume (the alarm)
 #   bt on|off|scan|pair <mac>|confirm|connect <mac>|disconnect <mac>|forget <mac>|refresh
 # and read PALM/Audio/now ("key: value": state, title, artist, source, elapsed, duration, index, count, volume),
 # list (the list shown: "#src nc|local", "#path ...", then "d|name|saved" or "f|name|saved" lines), found,
@@ -422,7 +423,7 @@ utf8() {  # Windows-1252 (as Palm OS writes it) -> UTF-8
 }
 
 # ------------------------------------------------------------------ system sounds
-sound() {  # sound NAME [EVENT]
+sound() {  # sound NAME [EVENT [PERCENT]]
   f=./sounds/$1.wav
   [ -f "$f" ] && [ -n "$GST" ] || return
   if [ -n "$2" ]; then
@@ -434,6 +435,7 @@ sound() {  # sound NAME [EVENT]
   fi
   [ -x "$CACHE/ffmpeg" ] || return   # fetched with the first song or station
   vf=$(gain)
+  case $3 in *[!0-9]*|'') ;; *) vf=$(awk -v v="$vf" -v p="$3" 'BEGIN { printf "%.3f", v * p / 100 }');; esac
   ( "$CACHE/ffmpeg" -v error -nostdin -i "$f" -af "volume=$vf" -ac 2 -ar 48000 -f s16le pipe:1 | $GST -q $SINK ) >/dev/null 2>>/tmp/audio-gst.log &
 }
 
@@ -512,7 +514,7 @@ while :; do
         prev) if [ "$STATE" = play ] && [ $(( $(date +%s) - T0 )) -gt 5 ]; then start 0; elif [ "$IDX" -gt 0 ]; then IDX=$((IDX - 1)); start 0; fi;;
         stop) halt; STATE=stop; now;;
         volume) case $a in *[!0-9]*|'') ;; *) [ "$a" -le 100 ] && volume "$a";; esac;;
-        sound) sound "$a" "$b";;
+        sound) sound "$a" $b;;          # b: event and percent
         bt) set -- $a $b; bt "$@";;
       esac
     done < "$D/request.run"

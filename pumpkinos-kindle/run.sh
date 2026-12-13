@@ -132,7 +132,7 @@ export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from 
 
 LAUNCH=
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -230,7 +230,8 @@ while :; do
   ( [ -e "$P/deepsleep" ] && exit 0
     while :; do
       if [ -e vfs/app_card/PALM/powersave ]; then
-        if [ -e vfs/app_card/PALM/asleep ]; then want=0; else want=1; fi
+        # an alarm that is set keeps the Kindle awake: waking it from sleep for the alarm is not built yet
+        if [ -e vfs/app_card/PALM/asleep ] && [ ! -s vfs/app_card/PALM/Alarm/set ] && [ ! -e vfs/app_card/PALM/Alarm/ringing ]; then want=0; else want=1; fi
         lipc-set-prop com.lab126.powerd preventScreenSaver $want 2>/dev/null
         was=1
       elif [ -n "$was" ]; then
@@ -262,6 +263,9 @@ while :; do
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
   ./claude.sh &
   CLPID=$!
+  # the Clock app's alarm: blinks the front light and beeps over Bluetooth
+  ./alarm.sh &
+  ALPID=$!
   # sound over Bluetooth: music, radio, system sounds, Bluetooth pairing (PALM/Audio)
   ./audio.sh &
   AUPID=$!
@@ -281,9 +285,10 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
+  pkill -f alarm.sh 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
   pkill -f rss.sh 2>/dev/null

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Clock: an alarm (daily or Monday to Friday): front light and Bluetooth speaker, gently; your speakers in order
 - Lock screen: **Power saving** (Home menu): the Kindle sleeps while locked; no clock and no Unlock button, the power button unlocks
 - Bluetooth headset microphone (experimental) and a first music player on our own stack (`tools/btmic`), Claude looks things up and hands work over
 

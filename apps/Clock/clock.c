@@ -10,7 +10,18 @@
 typedef struct { UInt32 start, end, left; Boolean running, paused; UInt16 minutes; } Prefs;   // left: seconds, while paused
 static Prefs s;
 static Boolean ringing;
-enum { B_5 = 5, B_10 = 10, B_25 = 25, B_30 = 30, B_45 = 45, B_PLUS = 100, B_PAUSE, B_END };
+typedef struct { UInt8 hour, min; Boolean on, weekdays; } Alarm;
+static Alarm al;                      // preference 1
+static Boolean alarmView;             // setting the alarm instead of the clock and timer
+static Boolean alarmRinging;          // alarm.sh rings: PALM/Alarm/ringing
+static char alarmLabel[24];
+static Boolean speakerView;           // choosing the alarm's speakers
+#define MAXDEV 6
+static char btText[1024], favText[200], devLabel[MAXDEV][40], favLabel[40];
+static char *devMac[MAXDEV], *devName[MAXDEV];
+static UInt16 ndev;
+enum { B_5 = 5, B_10 = 10, B_25 = 25, B_30 = 30, B_45 = 45, B_PLUS = 100, B_PAUSE, B_END, B_ALARM,
+  A_HM, A_HP, A_MM, A_MP, A_DAYS, A_ONOFF, A_TRY, A_DONE, A_SPEAKERS, A_BACK, A_DEV };
 
 static UInt32 now(void) { return TimGetSeconds(); }
 static Int32 remaining(void) {
@@ -42,6 +53,73 @@ static void blink(void) {   // libkindle checks the file a few times a second
   writeLight(level >= 0 ? level : 0);
 }
 
+// ------------------------------------------------------------------ alarm (alarm.sh does the ringing)
+static Boolean exists(const char *path) {
+  UInt16 vol; UInt32 it = vfsIteratorStart; FileRef f;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+static void saveAlarm(void) {
+  char b[24];
+  UInt16 vol; UInt32 it = vfsIteratorStart;
+  if (al.on) {
+    StrPrintF(b, "%02d:%02d %s\n", al.hour, al.min, al.weekdays ? "weekdays" : "daily");
+    kWriteFile("/PALM/Alarm", "/PALM/Alarm/set", b, StrLen(b));
+  } else if (VFSVolumeEnumerate(&vol, &it) == errNone) VFSFileDelete(vol, "/PALM/Alarm/set");
+}
+
+// your speakers for the alarm, first choice first: PALM/Alarm/speakers, one address a line
+static UInt32 readText(const char *path, char *buf, UInt32 size) {
+  UInt16 vol; UInt32 it = vfsIteratorStart, got = 0; FileRef f;
+  buf[0] = 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return 0;
+  VFSFileRead(f, size - 1, buf, &got); VFSFileClose(f); buf[got] = 0;
+  return got;
+}
+static void readDevices(void) {   // the paired devices from audio.sh's PALM/Audio/bt: "p|address|name"
+  char *p = btText, *q;
+  ndev = 0;
+  readText("/PALM/Audio/bt", btText, sizeof(btText));
+  readText("/PALM/Alarm/speakers", favText, sizeof(favText));
+  while (*p && ndev < MAXDEV) {
+    q = StrChr(p, '\n');
+    if (q) *q = 0;
+    if (p[0] == 'p' && p[1] == '|') {
+      char *bar = StrChr(p + 2, '|');
+      if (bar) { *bar = 0; devMac[ndev] = p + 2; devName[ndev] = bar + 1; ndev++; }
+    }
+    if (!q) break;
+    p = q + 1;
+  }
+}
+static UInt16 favPlace(const char *mac) {   // 1, 2, ... or 0: not a favourite
+  const char *p = favText;
+  UInt16 place = 1, len = StrLen(mac);
+  while (*p) {
+    char *q = StrChr(p, '\n');
+    if (StrNCompare(p, mac, len) == 0 && (p[len] == '\n' || p[len] == 0)) return place;
+    if (!q) break;
+    p = q + 1; place++;
+  }
+  return 0;
+}
+static void toggleSpeaker(const char *mac) {
+  char out[200];
+  char *p = favText;
+  Boolean had = favPlace(mac) != 0;
+  out[0] = 0;
+  while (*p) {
+    char *q = StrChr(p, '\n');
+    if (q) *q = 0;
+    if (*p && StrCompare(p, mac) != 0 && StrLen(out) + StrLen(p) + 2 < sizeof(out)) { StrCat(out, p); StrCat(out, "\n"); }
+    if (!q) break;
+    p = q + 1;
+  }
+  if (!had && StrLen(out) + StrLen(mac) + 2 < sizeof(out)) { StrCat(out, mac); StrCat(out, "\n"); }
+  kWriteFile("/PALM/Alarm", "/PALM/Alarm/speakers", out, StrLen(out));
+}
+
 // ------------------------------------------------------------------ screen
 static Coord clockY = 42, ruleY = 114, labelY = 122, timerY = 150, leftY = 258, barY = 286, chipY = 342;
 
@@ -56,9 +134,14 @@ static void layout(void) {
   for (i = 0; i < 5; i++) kAdd(mins[i], ml[i], x + i * (cw + gap), chipY, cw, 36);
   {
     Coord bw = (W - 24 - 2 * 10) / 3, by = H - 46;
-    kAdd(B_PLUS, "+5 min", 12, by, bw, 38);
-    kAdd(B_PAUSE, s.paused ? "Resume" : "Pause", 12 + bw + 10, by, bw, 38);
-    kAdd(B_END, "End", 12 + 2 * (bw + 10), by, bw, 38);
+    if (s.running) {
+      kAdd(B_PLUS, "+5 min", 12, by, bw, 38);
+      kAdd(B_PAUSE, s.paused ? "Resume" : "Pause", 12 + bw + 10, by, bw, 38);
+      kAdd(B_END, "End", 12 + 2 * (bw + 10), by, bw, 38);
+    } else {   // no timer: the bottom row is the alarm
+      if (al.on) StrPrintF(alarmLabel, "Alarm %02d:%02d", al.hour, al.min); else StrCopy(alarmLabel, "Alarm off");
+      kAdd(B_ALARM, alarmLabel, 12, by, W - 24, 38);
+    }
   }
 }
 
@@ -78,9 +161,8 @@ static void drawTimer(void) {
   UInt16 i;
   kFill(0, labelY, W, chipY - labelY - 4, false);
   for (i = 0; i < nkb; i++) {
-    kb[i].on = kb[i].id < 100 && s.running && s.minutes == kb[i].id;
+    kb[i].on = (kb[i].id < 100 && s.running && s.minutes == kb[i].id) || (kb[i].id == B_ALARM && al.on);
     if (kb[i].id == B_PAUSE) kb[i].label = s.paused ? "Resume" : "Pause";
-    if (kb[i].id >= 100 && !s.running) { kFill(kb[i].r.topLeft.x, kb[i].r.topLeft.y, kb[i].r.extent.x, kb[i].r.extent.y, false); continue; }
     kDrawButton(&kb[i], boldFont);
   }
   if (ringing) {
@@ -117,8 +199,64 @@ static void drawTimer(void) {
 
 static Boolean dark(void) { return (s.running && !s.paused && remaining() <= 300) || ringing; }
 
+static void drawAlarm(void) {
+  char t[8];
+  Coord bw = (W - 24 - 3 * 8) / 4, hw = (W - 24 - 10) / 2;
+  UInt16 i;
+  kClear();
+  kFill(0, 0, W, H, false);
+  kTitle("Alarm", al.on ? "on" : "off");
+  StrPrintF(t, "%02d:%02d", al.hour, al.min);
+  kDigits(t, W / 2, 58, 38, 62, 10);
+  kAdd(A_HM, "-1 h", 12, 146, bw, 38);
+  kAdd(A_HP, "+1 h", 12 + bw + 8, 146, bw, 38);
+  kAdd(A_MM, "-5 min", 12 + 2 * (bw + 8), 146, bw, 38);
+  kAdd(A_MP, "+5 min", 12 + 3 * (bw + 8), 146, bw, 38);
+  kAdd(A_DAYS, al.weekdays ? "Monday to Friday" : "Every day", 12, 200, W - 24, 38);
+  kAdd(A_ONOFF, al.on ? "Turn off" : "Turn on", 12, H - 92, W - 24, 38)->on = !al.on;
+  kAdd(A_TRY, "Try it", 12, H - 46, hw, 38);
+  kAdd(A_DONE, "Done", 12 + hw + 10, H - 46, hw, 38);
+  for (i = 0; i < nkb; i++) kDrawButton(&kb[i], boldFont);
+  readDevices();
+  StrCopy(favLabel, "Speakers: any paired");
+  for (i = 0; i < ndev; i++) if (favPlace(devMac[i]) == 1) { StrCopy(favLabel, "Speaker: "); StrNCat(favLabel, devName[i], sizeof(favLabel) - 1); }
+  kAdd(A_SPEAKERS, favLabel, 12, 246, W - 24, 38);
+  kDrawButton(&kb[nkb - 1], boldFont);
+  kTextC("Gets louder and brighter slowly.", W / 2, 300, stdFont);
+  kTextC("While on, the Kindle stays awake.", W / 2, 322, stdFont);
+}
+
+static void drawSpeakers(void) {
+  UInt16 i, place;
+  readDevices();
+  kClear();
+  kFill(0, 0, W, H, false);
+  kTitle("Speakers", "for the alarm");
+  for (i = 0; i < ndev; i++) {
+    place = favPlace(devMac[i]);
+    if (place) StrPrintF(devLabel[i], "%u. ", place); else devLabel[i][0] = 0;
+    StrNCat(devLabel[i], devName[i], sizeof(devLabel[i]) - 1);
+    kAdd(A_DEV + i, devLabel[i], 12, 48 + i * 46, W - 24, 38)->on = place != 0;
+  }
+  if (!ndev) kTextC("Pair one in System > Bluetooth.", W / 2, 120, stdFont);
+  kAdd(A_BACK, "Done", 12, H - 46, W - 24, 38);
+  for (i = 0; i < nkb; i++) kDrawButton(&kb[i], boldFont);
+  if (ndev) kTextC("Tap in the order to try them.", W / 2, H - 72, stdFont);
+}
+
 static void drawAll(void) {
   RectangleType r;
+  kScreen();
+  if (alarmRinging) {
+    kClear();
+    kFill(0, 0, W, H, false);
+    kTitle("Alarm", "");
+    kTextC("ALARM", W / 2, 150, largeBoldFont);
+    kTextC("tap to stop", W / 2, 200, stdFont);
+    return;
+  }
+  if (speakerView) { drawSpeakers(); return; }
+  if (alarmView) { drawAlarm(); return; }
   layout();
   kFill(0, 0, W, H, false);
   {
@@ -139,9 +277,26 @@ static void startTimer(UInt16 min) {
 }
 static void tap(Coord x, Coord y) {
   KButton *b;
+  if (alarmRinging) { kWriteFile("/PALM/Alarm", "/PALM/Alarm/stop", "1\n", 2); alarmRinging = false; drawAll(); return; }
   if (ringing) { ringing = false; s.running = false; drawAll(); return; }
   if ((b = kHit(x, y)) == NULL) return;
-  if (b->id < 100) startTimer(b->id);
+  if (b->id == B_ALARM) alarmView = true;
+  else if (b->id > B_ALARM) {
+    if (b->id == A_HM) al.hour = (al.hour + 23) % 24;
+    else if (b->id == A_HP) al.hour = (al.hour + 1) % 24;
+    else if (b->id == A_MM) al.min = (al.min + 55) % 60;
+    else if (b->id == A_MP) al.min = (al.min + 5) % 60;
+    else if (b->id == A_DAYS) al.weekdays = !al.weekdays;
+    else if (b->id == A_ONOFF) al.on = !al.on;
+    else if (b->id == A_TRY) kWriteFile("/PALM/Alarm", "/PALM/Alarm/test", "1\n", 2);
+    else if (b->id == A_DONE) alarmView = false;
+    else if (b->id == A_SPEAKERS) { speakerView = true; kAudio("bt refresh"); }
+    else if (b->id == A_BACK) speakerView = false;
+    else if (b->id >= A_DEV && b->id - A_DEV < ndev) toggleSpeaker(devMac[b->id - A_DEV]);
+    if (b->id == A_HM || b->id == A_HP || b->id == A_MM || b->id == A_MP) al.on = true;   // setting a time turns it on
+    if (b->id < A_TRY) saveAlarm();
+  }
+  else if (b->id < 100) startTimer(b->id);
   else if (!s.running) return;
   else if (b->id == B_PLUS) { if (s.paused) s.left += 300; else s.end += 300; }
   else if (b->id == B_PAUSE) {
@@ -155,6 +310,7 @@ static Int32 nextWait(void) {   // ticks until the next redraw: the next minute,
   DateTimeType d;
   Int32 left = remaining();
   TimSecondsToDateTime(now(), &d);
+  if (!(s.running && !s.paused && left <= 61) && (al.on || alarmView || alarmRinging)) return 3 * SysTicksPerSecond();   // watch for ringing
   if (s.running && !s.paused && left <= 61) return SysTicksPerSecond();
   if (s.running && !s.paused && left % 60 < 60 - d.second) return (left % 60 + 1) * SysTicksPerSecond();
   return (60 - d.second) * SysTicksPerSecond();
@@ -168,6 +324,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   MemSet(&s, sizeof(s), 0);
   if (PrefGetAppPreferences(CREATOR, 0, &s, &size, true) == noPreferenceFound || size != sizeof(s)) MemSet(&s, sizeof(s), 0);
   if (s.running && !s.paused && remaining() <= 0) s.running = false;   // it ran out while Clock was closed
+  size = sizeof(al);
+  if (PrefGetAppPreferences(CREATOR, 1, &al, &size, true) == noPreferenceFound || size != sizeof(al)) { MemSet(&al, sizeof(al), 0); al.hour = 7; al.weekdays = true; }
+  speakerView = false; alarmView = false; alarmRinging = exists("/PALM/Alarm/ringing");
   area = PINGetInputAreaState();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -185,9 +344,20 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { drawAll(); wasDark = dark(); continue; }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); wasDark = dark(); continue; }
     if (e.eType == nilEvent) {
+      Boolean r = exists("/PALM/Alarm/ringing");
+      if (r != alarmRinging) { alarmRinging = r; drawAll(); continue; }
+      if (alarmRinging || (alarmView && !(s.running && !s.paused && remaining() <= 0))) continue;
       if (s.running && !s.paused && remaining() <= 0) { ringing = true; s.running = false; drawAll(); kAudio("sound beep timer"); blink(); wasDark = true; continue; }
       if (dark() != wasDark) { drawAll(); wasDark = dark(); continue; }
-      if (dark()) drawAll(); else { drawClock(); drawTimer(); }
+      if (dark()) drawAll();
+      else {
+        static Int32 shown = -1;   // redraw only when the minute or the minutes left change: the alarm makes us look often
+        DateTimeType d;
+        Int32 key;
+        TimSecondsToDateTime(now(), &d);
+        key = d.minute + 100 * ((remaining() + 59) / 60);
+        if (key != shown || (s.running && !s.paused && remaining() <= 61)) { shown = key; drawClock(); drawTimer(); }
+      }
       continue;
     }
     if (SysHandleEvent(&e)) continue;
@@ -196,6 +366,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   PrefSetAppPreferences(CREATOR, 0, 1, &s, sizeof(s), true);
+  PrefSetAppPreferences(CREATOR, 1, 1, &al, sizeof(al), true);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   PINSetInputAreaState(area);
