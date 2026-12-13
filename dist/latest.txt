@@ -1,6 +1,6 @@
-version 0.38.4
+version 0.38.5
 file pumpkin-kindle-armhf.tar.gz
-size 2808678
-sha256 55b0f7b29c731bf89a020b5ec19455ada8b2a3868526dbba3793858e81c0c01e
-- Phone no longer says "the phone stopped" when an older, frozen phone process still holds the port: it is closed first
-- If the phone does stop, the screen says why
+size 2814528
+sha256 41d2218eeda130d056a1f9ebb68c7fd4e350513c281e8864717faf97bcb758b4
+- Phone: put tls or tls:server:port in the Proxy field for an encrypted login and encrypted audio (SRTP)
+- Phone: if the server can't be reached or its certificate is refused, the screen says so instead of staying on "registering"
