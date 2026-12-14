@@ -275,8 +275,8 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 
 // One refresh on top of another that is still running (e-ink takes about half a second) can leave both
 // pictures on the panel, the old one ghosting through the new. A refresh that overlaps one sent less than
-// 600 ms ago waits for that one to finish first. Except ink: a DU on top of a DU while the pen is down only adds
-// black, and waiting there held up the pen (the line trailed the finger, touch events piled up).
+// 600 ms ago waits for that one to finish first. Except a DU on top of a DU while the pen is down (Graffiti ink,
+// a key lighting up or going out): black and white only, and waiting there made the line trail the finger.
 static int lastX0, lastY0, lastX1, lastY1;
 static int64_t lastAt;
 static int lastDu;
