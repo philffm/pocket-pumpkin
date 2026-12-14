@@ -7,6 +7,9 @@ BEGIN
     MENUITEM "Stop" stopCmd "S"
     MENUITEM "Speakers: set up..." setupCmd
     MENUITEM SEPARATOR
+    MENUITEM "Backlight pulse on" pulseOnCmd
+    MENUITEM "Backlight pulse off" pulseOffCmd
+    MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
   END
 END

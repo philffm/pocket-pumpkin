@@ -24,6 +24,7 @@ static char nState[8], nTitle[48], nArtist[40];
 static UInt32 nElapsed, nDur;
 static Int16 nVol = 60;
 static Boolean nFav;          // what plays is a favorite
+static UInt16 nIndex;         // its place in the queue
 static Coord listTop, rowH = 46;
 
 // ------------------------------------------------------------------ files
@@ -75,6 +76,8 @@ static void val(const char *data, const char *key, char *out, UInt16 max) {   //
     if (*p) p++;
   }
 }
+
+#include "visuals.h"
 
 // the rows: stations (url|name|info), found (same) or the list (#src, #path, then t|name|saved)
 static void loadRows(void) {
@@ -129,6 +132,7 @@ static Boolean loadAll(void) {   // true when something on screen changed
   val(n, "duration", v, sizeof(v)); nDur = (UInt32)StrAToI(v);
   val(n, "volume", v, sizeof(v)); if (v[0]) nVol = (Int16)StrAToI(v);
   val(n, "fav", v, sizeof(v)); nFav = v[0] == '1';
+  val(n, "index", v, sizeof(v)); nIndex = (UInt16)StrAToI(v);
   if (n) MemPtrFree(n);
   { char *l = readAll(source == S_RADIO ? (view ? BASE "/found" : BASE "/stations") : BASE "/list");
     StrPrintF(s, "%s|%s|%s|%s|%s|%d|%lu|%d|%d", aStatus, saving, nState, nTitle, nArtist, nVol, l ? (UInt32)StrLen(l) : 0UL, source, view);
@@ -223,15 +227,22 @@ static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   char t[24];
   Boolean playing = !StrCompare(nState, "play");
   kFill(0, y, W, 3, true);
-  if (!nTitle[0] || !StrCompare(nState, "stop")) {
+  if (!vis && (!nTitle[0] || !StrCompare(nState, "stop"))) {
     kText(StrNCompare(aStatus, "error", 5) ? "Nothing playing." : aStatus + 7, 10, y + 14, stdFont, false);
     return;
   }
-  FntSetFont(boldFont); WinDrawTruncChars(nTitle, StrLen(nTitle), 10, y + 8, W - 240);
+  { Coord cy = y + 27, dy;   // a record: tap it or the title for the picture, again for the list
+    for (dy = -9; dy <= 9; dy++) { Int16 dx = isqrt(81 - (Int32)dy * dy); kFill(13 - dx, cy + dy, 2 * dx + 1, 1, true); }
+    kFill(vis ? 9 : 10, cy - (vis ? 4 : 3), vis ? 9 : 7, vis ? 9 : 7, false); kFill(12, cy - 1, 3, 3, true); }
+  FntSetFont(boldFont); fitted(nTitle, 26, y + 8, W - 258, false);
   if (nDur) { char a[12], b2[12]; mmss(nElapsed, a); mmss(nDur, b2); StrPrintF(t, "%s / %s", a, b2); }
   else { mmss(nElapsed, t); }
-  { char line[80]; StrPrintF(line, "%s \x95 %s", nArtist, t); FntSetFont(stdFont); WinDrawTruncChars(line, StrLen(line), 10, y + 28, W - 240); }
-  kAdd(64, "", 0, y + 4, W - 232, 46);   // the title: what comes next
+  { char tail[32]; Coord tw; StrPrintF(tail, " \x95 %s", t); FntSetFont(stdFont); tw = FntCharsWidth(tail, StrLen(tail));
+    if (nDur && FntCharsWidth(nArtist, StrLen(nArtist)) + tw > W - 258) {   // no room for both times: the length
+      char len[12]; mmss(nDur, len); StrPrintF(tail, " \x95 %s", len); tw = FntCharsWidth(tail, StrLen(tail)); }
+    fitted(nArtist, 26, y + 28, W - 258 - tw, false);
+    { Coord aw = FntCharsWidth(nArtist, StrLen(nArtist)); if (aw > W - 258 - tw) aw = W - 258 - tw; WinDrawChars(tail, StrLen(tail), 26 + aw, y + 28); } }
+  kAdd(64, "", 0, y + 4, W - 232, 46);   // the record and title: the picture, and back
   heart(W - 218, y + 18, nFav);
   kAdd(63, "", W - 228, y + 4, 40, 46);
   k = kAdd(60, "|<", W - 184, y + 8, 50, 38); kDrawButton(k, boldFont);
@@ -239,11 +250,26 @@ static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   k = kAdd(62, ">|", W - 50, y + 8, 44, 38); kDrawButton(k, boldFont);
 }
 
+static Boolean fileThere(const char *p) { FileRef f; if (VFSFileOpen(vol, p, vfsModeRead, &f) != errNone) return false; VFSFileClose(f); return true; }
+// which Bluetooth stack plays (System has the same switch): our own when audio.sh says it has one
+static Boolean btChoice(void) { return fileThere(BASE "/ownstack"); }
+static Boolean btKindle(void) { return fileThere(BASE "/amazon"); }
+static void btSwitch(void) {
+  if (btKindle()) { VFSFileDelete(vol, BASE "/amazon"); request("stack own"); }
+  else { kWriteFile(BASE, BASE "/amazon", "", 0); request("stack kindle"); }
+}
+
 static void drawPopup(void) {   // the source popup under the title
   UInt8 i;
   Coord x = W - 170, y = KTITLE, w = 164, h = 40;
-  kFill(x - 2, y - 2, w + 4, S_N * h + 4, true);
-  kFill(x, y, w, S_N * h, false);
+  Boolean bt = btChoice();
+  Coord tall = S_N * h + (bt ? h + 3 : 0);
+  kFill(x - 2, y - 2, w + 4, tall + 4, true);
+  kFill(x, y, w, tall, false);
+  if (bt) {   // under a rule: the Bluetooth stack, tap to switch
+    kFill(x, y + S_N * h, w, 3, true);
+    kText(btKindle() ? "BT: Kindle's" : "BT: our own", x + 14, y + S_N * h + 13, boldFont, false);
+  }
   for (i = 0; i < S_N; i++) {
     KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);
     (void)k;
@@ -273,6 +299,17 @@ static void draw(void) {
   miniY = by - 56;
   if (source == S_MPD) {
     mDrawAll();
+    if (popup) drawPopup();
+    return;
+  }
+  if (vis) {   // the picture instead of the list: tap it for the next one
+    visDraw(y, miniY - 2, nIndex);
+    drawMini(miniY);
+    kAdd(65, "", 0, y, W, miniY - 2 - y);
+    k = kAdd(84, "-", W - 100, by, 44, 34); kDrawButton(k, largeBoldFont);
+    k = kAdd(85, "+", W - 50, by, 44, 34); kDrawButton(k, largeBoldFont);
+    StrPrintF(t, "%d%%", nVol); kText(t, W - 150, by + 8, stdFont, false);
+    kText(vStyle == V_JUKE ? "Jukebox" : vStyle == V_VINYL ? "Vinyl" : "Night", 10, by + 8, boldFont, false);
     if (popup) drawPopup();
     return;
   }
@@ -379,7 +416,7 @@ static void draw(void) {
 
 // ------------------------------------------------------------------ taps
 static void openSource(UInt8 s) {
-  source = s; view = 0; page = 0; popup = false; nrows = 0; aSig[0] = 0;
+  source = s; view = 0; page = 0; popup = false; nrows = 0; aSig[0] = 0; vis = false; lightBack();
   if (s == S_NC) request("open nc");
   if (s == S_LOCAL) request("open local");
   if (s == S_FAV) request("open fav");
@@ -394,6 +431,7 @@ static void tap(Coord x, Coord y) {
     Coord px = W - 170;
     popup = false;
     if (x >= px && x < px + 164 && y >= KTITLE && y < KTITLE + S_N * 40) openSource((UInt8)((y - KTITLE) / 40));
+    else if (btChoice() && x >= px && x < px + 164 && y >= KTITLE + S_N * 40 && y < KTITLE + S_N * 40 + 43) btSwitch();
     aSig[0] = 0; loadAll(); draw();
     return;
   }
@@ -410,7 +448,8 @@ static void tap(Coord x, Coord y) {
     case 62: request("next"); break;
     case 63: request("fav"); nFav = !nFav; break;
     case 91: request("play 0"); break;
-    case 64: openSource(S_QUEUE); break;
+    case 64: vis = !vis; vShown[0] = 0; if (!vis) lightBack(); break;
+    case 65: vStyle = (UInt8)((vStyle + 1) % V_N); vShown[0] = 0; break;
     case 80: if (askText("Find a station (name):", line, 60)) { char r[80]; StrPrintF(r, "find %s", line); request(r); view = 1; page = 0; nrows = 0; StrCopy(aStatus, "busy"); } break;
     case 81: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
     case 82: request("playall"); break;   // this folder and every folder inside it
@@ -459,12 +498,14 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   if (PrefGetAppPreferences('Kmpd', 0, &source, &size, false) == noPreferenceFound || source >= S_N) source = S_RADIO;
+  { UInt8 v[2]; UInt16 n = sizeof(v);
+    if (PrefGetAppPreferences('Kmpd', 1, v, &n, false) != noPreferenceFound && v[0] < V_N) { vStyle = v[0]; vPulse = v[1]; } }
   VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, BASE); VFSFileCreate(vol, BASE "/active");
   openSource(source);
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, 3 * SysTicksPerSecond());
+    kGetEvent(&e, !vis ? 3 * SysTicksPerSecond() : vLight >= 0 ? SysTicksPerSecond() / 2 : SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -477,7 +518,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
       if (source == S_MPD) { if (mLoad()) draw(); else if (!showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress(); }
+      else if (kMenuOpen()) continue;   // nothing is drawn over an open menu
       else if (loadAll()) draw();
+      else if (vis && !popup) visTick();
       continue;
     }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
@@ -488,12 +531,16 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         case aboutCmd: kAlert(AboutAlert); break;
         case setupCmd: kAlert(SetupAlert); break;
         case stopCmd: request("stop"); break;
+        case pulseOnCmd: vPulse = 1; break;
+        case pulseOffCmd: vPulse = 0; lightBack(); break;
       }
       draw();
       continue;
     }
     FrmDispatchEvent(&e);
   }
+  lightBack();
+  { UInt8 v[2]; v[0] = vStyle; v[1] = vPulse; PrefSetAppPreferences('Kmpd', 1, 1, v, sizeof(v), false); }
   VFSFileDelete(vol, BASE "/active");
   mActive(false);
   PrefSetAppPreferences('Kmpd', 0, 1, &source, sizeof(source), false);

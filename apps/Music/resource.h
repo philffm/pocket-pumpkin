@@ -13,3 +13,5 @@
 #define setupCmd    2
 #define stopCmd     3
 #define FolderAlert 1004
+#define pulseOnCmd  4
+#define pulseOffCmd 5
