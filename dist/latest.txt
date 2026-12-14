@@ -1,5 +1,5 @@
-version 0.38.11
+version 0.38.12
 file pumpkin-kindle-armhf.tar.gz
-size 2820720
-sha256 13a949af359b7579861b36898073882cfd9508dc00468121a7e48f66c7785445
-- Lock screen: what plays, with Pause or Play (no PIN needed); Home: tap the song line to open Music
+size 2823066
+sha256 62e78bcacef4b5cc146f4c2d63e0d76b3e6ae493dc7a8088cf401c85a7253bec
+- Graffiti: the ink follows your finger; keyboard: a key is redrawn once
