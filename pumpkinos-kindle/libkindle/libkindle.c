@@ -1,5 +1,6 @@
 // Kindle e-ink window provider for PumpkinOS: draws through FBInk, scales the
 // logical Palm screen by an integer factor, reads multitouch input.
+#include <time.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -35,6 +36,8 @@ typedef struct {
   int kfd;              // input device with the power key
   int locked;           // lock screen shown
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
+  int64_t used_at;      // the last touch or power event (monotonic ms)
+  int autolock;         // lock after this many idle minutes, 0: never (file vfs/app_card/PALM/autolock)
   int64_t dark_check;   // next time to look for that file (ms)
   int diatop;                  // first panel row of the Graffiti area / keyboard (0: not drawn yet)
   int du, ux0, uy0, ux1, uy1;   // area drawn in DU since the pen went down: redrawn in full quality after
@@ -173,6 +176,12 @@ static void stop_bootui(void) {
   unlink("/tmp/bootui.pid");
 }
 
+static int64_t mono_ms(void) {   // unlike the clock, this does not jump with a time zone or network time
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
 static window_t *window_create(int encoding, int *width, int *height, int xfactor, int yfactor, int rotate, int fullscreen, int software, char *driver, void *data) {
   kfb_t *f = (kfb_t *)data;
   int s;
@@ -192,6 +201,7 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   f->tfd = open_touch(f);
   f->kfd = open_power_key();
   f->first = 1;
+  f->used_at = mono_ms();
   debug(DEBUG_INFO, "KINDLE", "screen %dx%d bpp %d stride %d, logical %dx%d scale %d/1024 at %d,%d",
     f->sw, f->sh, f->bpp, f->stride, f->lw, f->lh, f->scale, f->ox, f->oy);
 
@@ -584,11 +594,18 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
     int fast = stat("vfs/app_card/PALM/fast", &st) == 0;
     f->dark_check = now_ms() + (fast ? 100 : 300);
+    {
+      FILE *af = fopen("vfs/app_card/PALM/autolock", "r");
+      int m = 0;
+      if (af) { if (fscanf(af, "%d", &m) != 1 || m < 0) m = 0; fclose(af); }
+      f->autolock = m;
+    }
     if (f->locked && stat("vfs/app_card/PALM/wake", &st) == 0) {
       // touch wake: the lock screen was swiped up while locked. Wake powerd, light back on; no hard key 8,
       // the Lock app leaves by itself.
       unlink("vfs/app_card/PALM/wake");
       f->locked = 0;
+      f->used_at = mono_ms();
       if (system("(lipc-set-prop com.lab126.powerd wakeUp 1; lipc-set-prop com.lab126.deviced enable_touch 1; "
                  "[ -s /tmp/pumpkin_light ] && lipc-set-prop com.lab126.powerd flIntensity $(cat /tmp/pumpkin_light)) >/dev/null 2>&1 &") != 0)
         debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
@@ -662,7 +679,18 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     }
   }
   if (!c && !f->pend_key && f->pfd >= 0 && read(f->pfd, &c, 1) != 1) c = 0;
+  // auto standby (System > Settings, "Lock after"): as if the power button were pressed
+  if (!c && !f->locked && !f->fast && !f->down && f->autolock > 0 && mono_ms() - f->used_at >= f->autolock * 60000LL) {
+    struct stat st;
+    f->used_at = mono_ms();   // once per period, whatever powerd makes of it
+    if (stat("vfs/app_card/PALM/Alarm/ringing", &st) != 0) {
+      debug(DEBUG_INFO, "KINDLE", "idle for %d min: locking", f->autolock);
+      if (system("lipc-set-prop com.lab126.powerd powerButton 1 >/dev/null 2>&1 &") != 0)
+        debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+    }
+  }
   if (c == 'P' || c == 'L' || c == 'U') {
+    f->used_at = mono_ms();
     int lock = c == 'P' ? !f->locked : c == 'L';
     debug(DEBUG_INFO, "KINDLE", "power event %c: %s", c, lock ? "lock" : "unlock");
     if (lock != f->locked) {
@@ -705,6 +733,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   // PumpkinOS gives the wait in milliseconds; input_event takes microseconds. Waiting only microseconds
   // made this a busy loop that, in an optimized build, left the app thread no time to handle touches.
   ev = input_event(f, wait * 1000, arg1, arg2);
+  if (ev > 0 || f->down) f->used_at = mono_ms();
   if (ev == WINDOW_BUTTONDOWN || ev == WINDOW_BUTTONUP)
     debug(DEBUG_INFO, "KINDLE", "touch %s phys %d,%d logical %d,%d", ev == WINDOW_BUTTONDOWN ? "down" : "up", f->ppx, f->ppy, *arg1, *arg2);
 

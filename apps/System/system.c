@@ -28,7 +28,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -276,6 +276,9 @@ static void drawSettings(void) {
   item(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
   item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
   item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
+  firstLine("/PALM/autolock", k, sizeof(k));
+  if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
+  item(B_IDLE, "Lock after", v);
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
   item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
@@ -402,6 +405,11 @@ static void setting(UInt16 id) {
       break;
     case B_SWIPE: toggle("/PALM/touchwake", "/PALM/powersave"); break;   // a sleeping Kindle feels no touch
     case B_SAVE: toggle("/PALM/powersave", "/PALM/touchwake"); break;
+    case B_IDLE:   // minutes without a touch until the Kindle locks (libkindle); no file: never
+      firstLine("/PALM/autolock", k, sizeof(k));
+      if (!StrCompare(k, "30")) VFSFileDelete(vol, "/PALM/autolock");
+      else writeText("/PALM", "/PALM/autolock", !k[0] ? "1" : !StrCompare(k, "1") ? "5" : !StrCompare(k, "5") ? "10" : "30");
+      break;
     case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
     case B_KBD:
       firstLine("/PALM/keyboard", k, sizeof(k));
@@ -570,7 +578,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if (b->id >= B_DARK && b->id <= B_SETUP) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id >= 900 && b->id < 900 + AROWS) { dockChoose(apps[atop + b->id - 900].creator); openPage(5); draw(); return; }
   switch (b->id) {
