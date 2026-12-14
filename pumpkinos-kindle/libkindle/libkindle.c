@@ -372,6 +372,13 @@ static void flush(kfb_t *f) {
       for (i = 0; i < n; i++) refresh(f, b[i].y0, b[i].x0, b[i].x1 - b[i].x0, b[i].y1 - b[i].y0, &f->cfg);
     }
   }
+  // a pressed key drawn in DU and now redrawn in full quality needs no second pass: it would only make the panel
+  // refresh the same place again, and wait for the refresh just sent before it can start
+  if (f->du && !f->down && f->cfg.wfm_mode != WFM_DU)
+    for (i = 0; i < n; i++) {
+      band_t *r = f->cfg.is_flashing ? &(band_t){ f->dx0, f->dy0, f->dx1, f->dy1 } : &b[i];
+      if (r->x0 <= f->ux0 && r->y0 <= f->uy0 && r->x1 >= f->ux1 && r->y1 >= f->uy1) { f->du = 0; break; }
+    }
   f->dirty = 0;
   f->first = 0;
 }
