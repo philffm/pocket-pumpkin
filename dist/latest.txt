@@ -1,5 +1,8 @@
-version 0.38.13
+version 0.39
 file pumpkin-kindle-armhf.tar.gz
-size 2820745
-sha256 51cfef5c57e19724ddd59c158ca7cfac31541abf7db98f6241eff2059c4aacaa
-- The screen driver from 0.38.11 is back (0.38.12's crashed at start)
+size 2827834
+sha256 044eb00692e916eaf79fadc405cd3dfff92d35b666a1fb0226d459380be96b06
+- System > Wi-Fi: see the network and address, switch saved networks
+- Lock after 1 to 30 minutes (System > Settings)
+- Keys type as you touch them; writing draws no line
+- Other screen widths: the dock is scaled, not cut

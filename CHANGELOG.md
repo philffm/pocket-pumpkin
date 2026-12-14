@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39: Wi-Fi in System, Lock after, typing on touch
+
+- System > Wi-Fi: see the network and address, switch saved networks
+- Lock after 1 to 30 minutes (System > Settings)
+- Keys type as you touch them; writing draws no line
+- Other screen widths: the dock is scaled, not cut
+
 ## 0.38.13: fixes Palm OS not starting after 0.38.12
 
 - The screen driver from 0.38.11 is back (0.38.12's crashed at start)
