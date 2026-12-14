@@ -556,12 +556,14 @@ static void draw(void) {
 }
 
 static void openWanted(void);
+// Collecting what changed for Nextcloud starts that app and takes a moment: not before Home is on the screen
+static Boolean pushDue = true;
 static void launch(UInt16 i) {
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
   openWanted();        // System > Settings asked for one of Home's dialogs
   scanApps();          // the app may have installed, updated or removed apps (Shelf): their databases are new
-  ncPushIfChanged();   // back home: send a new or changed event or contact to Nextcloud now
+  pushDue = true;      // back home: send a new or changed event or contact, once Home is drawn
   updGo();             // System asked to close Palm OS
 }
 
@@ -1120,13 +1122,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     pinAtStart();
     firstStart();
     FrmGotoForm(MainForm);
-    ncPushIfChanged();   // changes made before the last sync that never went out
     do {
-      EvtGetEvent(&e, netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);   // the clock in the title; the modem panel
+      // the clock in the title, the modem panel; a short wait when changes are still to be collected
+      EvtGetEvent(&e, pushDue ? SysTicksPerSecond() / 2 : netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);
       // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
       if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) continue;
-      if (SysHandleEvent(&e)) { ncPushIfChanged(); continue; }   // a hard button may have run an app
-      if (e.eType == nilEvent) ncPushIfChanged();
+      if (SysHandleEvent(&e)) { pushDue = true; continue; }   // a hard button may have run an app
+      if (e.eType == nilEvent) { pushDue = false; ncPushIfChanged(); }
       if (MenuHandleEvent(NULL, &e, &err)) continue;
       if (AppHandleEvent(&e)) continue;
       FrmDispatchEvent(&e);
