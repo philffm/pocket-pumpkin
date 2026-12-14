@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.7: Phone can do HD voice
+
+- Phone: G.722 (HD voice), when the server and the other phone allow it too. Phone downloads its new program once (1.9 MB)
+- Phone: with the Bluetooth headset's microphone, calls stay telephone quality
+
 ## 0.38.6: Phone says why a call failed
 
 - Phone: a call that doesn't get through shows the reason on the main screen for a minute, such as "number not found (404)"

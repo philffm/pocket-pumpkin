@@ -131,7 +131,8 @@ wifi_rest() { [ -f /tmp/phone-wifi ] && { iw dev wlan0 set power_save on 2>/dev/
 start_baresip() {
   [ -f "$CONF" ] || { status setup; return 1; }
   . "$CONF"
-  tool baresip || return 1
+  # baresip2 adds G.722 (HD): a new name, so it is fetched even where the older one is already there
+  BS=baresip2; tool $BS || { [ -x "$CACHE/baresip" ] && BS=baresip; } || return 1
   [ -x "$CACHE/ffmpeg" ] || tool ffmpeg || return 1
   umask 077; mkdir -p "$B"
   src="alsa,null"; [ "$(mic)" = usb ] && src="alsa,plughw:$(grep -i usb /proc/asound/cards | head -1 | awk '{print $1}'),0"
@@ -151,6 +152,7 @@ module			menu.so
 module			srtp.so
 module			account.so
 module			contact.so
+module			g722.so
 module			g711.so
 module			aufile.so
 module			alsa.so
@@ -178,10 +180,10 @@ EOF
     "${server:+;outbound=\"sip:$server$tp\"}" "$enc" > "$B/accounts"
   : > "$B/contacts"; umask 022
   # one left over from before (frozen, it ignores a normal kill) would still hold the SIP port
-  pkill -9 -f "baresip -f $B" 2>/dev/null && { log "stopped a phone left over from before"; sleep 1; }
+  pkill -9 -f "baresip[0-9]* -f $B" 2>/dev/null && { log "stopped a phone left over from before"; sleep 1; }
   rm -f /tmp/phone-in; mkfifo /tmp/phone-in
   ( tail -f /dev/null > /tmp/phone-in & echo $! > /tmp/phone-hold ) 2>/dev/null   # keeps the FIFO open
-  "$CACHE/baresip" -f "$B" < /tmp/phone-in > /tmp/phone-out.log 2>&1 &
+  "$CACHE/$BS" -f "$B" < /tmp/phone-in > /tmp/phone-out.log 2>&1 &
   BPID=$!
   exec 3> /tmp/phone-in
   REG=registering REGT=$(date +%s) SEEN=0 BACK=0
