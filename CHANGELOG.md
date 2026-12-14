@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.13: fixes Palm OS not starting after 0.38.12
+
+- The screen driver from 0.38.11 is back (0.38.12's crashed at start)
+
 ## 0.38.12: writing and typing keep up better
 
 - Graffiti: the ink follows your finger; keyboard: a key is redrawn once. New screen driver: if Palm OS does not start, put the old bin/libkindle.so back over USB
