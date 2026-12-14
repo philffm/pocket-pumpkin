@@ -6,6 +6,24 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 *The Intro app: a floppy disk travels from 1996 to 2026 and finds the same system on an e-reader, with before and after and how to use it. Nine 1-bit pixel pictures, 37 KB.*
 
+## Before you try it
+
+- **Tested on one device only:** the Kindle 11th gen (2022). Others may work, none has been tried.
+- **You need a jailbroken Kindle** with KUAL. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk.
+- **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. The two Bluetooth programs for that are not shipped (the BTstack licence allows personal, non-commercial use only), so you build them yourself.
+
+## What came out of it
+
+- **A Bluetooth headset microphone on a Kindle.** The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. A small kernel module and our own hands-free program get the earbuds' microphone working, for voice input and phone calls ([docs/BLUETOOTH.md](docs/BLUETOOTH.md)).
+- **Complete apps in a few dozen kilobytes.** Most apps in the built-in store are between 13 and 45 KB. The music player, with radio, offline library and animated "now playing" pictures, is 42 KB.
+- **Palm OS got a lot right.** Ideas from the 1990s that fit e-ink remarkably well:
+  - The most frequent task takes the fewest taps. Palm's designers counted them.
+  - No save button and no file manager: what you write is kept.
+  - No "quit": you switch apps and come back to where you were.
+  - One screen, one job. Few menus and dialogs.
+  - The device does a few things fast and syncs with the computer (here: your Nextcloud) for the rest.
+  - Leaving things out is a feature ("The Zen of Palm": you can't fit a mountain into a teacup, so pick the diamonds).
+
 ## In real life
 
 ![Photos: Palm OS on a Kindle in a teal case, running Claude, FreeCell, MineHunt, Phone, Shelf and a software update](docs/photos/collage.jpg)
@@ -57,7 +75,7 @@ The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([d
 - **News** (*Shelf*): RSS and Atom feeds without any server, or your FreshRSS or Miniflux; articles open as pages to turn ([docs/NEWS.md](docs/NEWS.md)).
 - **Mastodon** (*Shelf*): home timeline and mentions, favourite, boost, reply and write; sign in by QR code ([docs/MASTODON.md](docs/MASTODON.md)).
 - **Home Control** (*Shelf*): Home Assistant room by room: lights, switches, covers, sensors, scenes ([docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md)).
-- **Phone** (*Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with a USB-C headset ([docs/PHONE.md](docs/PHONE.md)).
+- **Phone** (*Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with your Bluetooth headset or a USB-C headset ([docs/PHONE.md](docs/PHONE.md)).
 
 ### Claude
 
@@ -77,7 +95,7 @@ The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. A 
 
 - **Mic** in the Claude app: speak, your computer turns it into text. Works.
 - **Call** in the Claude app: a spoken conversation with Claude. Built, not yet tried end to end.
-- **Phone** with the Bluetooth headset and a level meter. Built, not yet tried in a real call.
+- **Phone** with the Bluetooth headset and a level meter. Used for calls on one Kindle with one headset; narrowband sound, and long calls can stutter.
 
 Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the pieces yourself: they are not in the package or the store yet.
 
@@ -340,7 +358,7 @@ stateDiagram-v2
 
 ## Licenses
 
-PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here. Bundled apps keep their own licenses, which are listed in `pumpkin/licenses/`:
+PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here ([LICENSE](LICENSE)). Bundled apps keep their own licenses, which are listed in `pumpkin/licenses/`:
 
 - Vexed: GPL-2.0
 - Simon Tatham's Puzzles: MIT
