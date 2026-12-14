@@ -8,8 +8,8 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ## Before you try it
 
-- **Tested on one device only:** the Kindle 11th gen (2022). Others may work, none has been tried.
-- **You need a jailbroken Kindle** with KUAL. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk.
+- **Tested on one device only:** the Kindle 11th gen (2022, the basic model, not the Paperwhite). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
+- **You need a jailbroken Kindle** with KUAL. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk; see the [disclaimer](#disclaimer).
 - **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. The two Bluetooth programs for that are not shipped (the BTstack licence allows personal, non-commercial use only), so you build them yourself.
 
 ## What came out of it
@@ -38,7 +38,7 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ![Home launcher](docs/home-launcher.png)
 
-Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a jailbreak and KUAL should work; they're untested.
+Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a jailbreak and KUAL may work; they're untested. See [docs/PORTING.md](docs/PORTING.md) for other models and e-readers.
 
 ## What's in it
 
@@ -338,6 +338,7 @@ stateDiagram-v2
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md): the optional data encryption.
 - [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md): how the sync works, what maps to what, limits.
 - [docs/BUILDING.md](docs/BUILDING.md): toolchain, cross-build, simulator, packaging.
+- [docs/PORTING.md](docs/PORTING.md): other Kindle models and other e-readers (untested).
 - [docs/DESIGN.md](docs/DESIGN.md): the design system: principles, tokens, layout.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
@@ -356,6 +357,16 @@ stateDiagram-v2
 - [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.
 - [docs/INTERNALS.md](docs/INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
 - [CHANGELOG.md](CHANGELOG.md)
+
+## Disclaimer
+
+This is an unofficial hobby project. You use it **at your own risk**.
+
+- **No warranty.** The software and documentation are provided "as is", without warranty of any kind, express or implied, including fitness for a particular purpose (see sections 15 and 16 of the [GPL-3.0](LICENSE)).
+- **No liability.** To the extent permitted by applicable law, the authors and contributors are not liable for any damage or loss arising from installing or using it. That includes a bricked or damaged device, data loss or leaked data, battery drain, lost warranty or account restrictions, costs from calls or online services, and missed alarms, appointments or connections.
+- **Your device, your decision.** Jailbreaking and modifying an e-reader may breach the maker's terms of use and may void your warranty. Check what applies to you, and back up your data first.
+- **Don't rely on it where it matters.** It is not a medical device: the Body cards and the Emergency pass are no substitute for professional help. Phone is experimental and must not be counted on for emergency calls. Alarm, timetables and travel information can be wrong or fail.
+- **Third parties.** Not affiliated with, endorsed by or supported by Amazon, Palm, Kobo, PocketBook, reMarkable, Anthropic or any other company named here. Names and trademarks belong to their owners.
 
 ## Licenses
 
