@@ -1,9 +1,6 @@
-version 0.38.6
+version 0.38.7
 file pumpkin-kindle-armhf.tar.gz
-size 2814891
-sha256 1f8aecc7b70177fec386f891138a39384f6d07471c74724ddeae1100d651ea1d
-- Phone: a call that doesn't get through shows the reason on the main screen for a minute, such as "number not found (404)"
-- Phone: "connecting" says what's wrong after 45 seconds at the latest
-- Phone: for a provider with TLS but no encrypted audio, end the Proxy with ;srtp
-- Phone: less stuttering in longer calls (Wi-Fi stays awake during a call, more incoming audio is held)
-- Phone: "Calling" no longer goes on for ever: it gives up after 40 seconds without ringing, 90 when nobody answers
+size 2814888
+sha256 7adf4f6c18346af6b0b13e62751323c7d0f7e0d2e0a29f6665d55d760be48ccf
+- Phone: G.722 (HD voice), when the server and the other phone allow it too
+- Phone: with the Bluetooth headset's microphone, calls stay telephone quality
