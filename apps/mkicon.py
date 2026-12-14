@@ -84,6 +84,11 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
     elif kind == 'emergency':   # a cross in a rounded square
         d.rounded_rectangle(L(4, 2, 21, 20), radius=3 * k, outline=0, width=w)
         d.rectangle(L(10.8, 5.5, 14.2, 16.5), fill=0); d.rectangle(L(7, 9.3, 18, 12.7), fill=0)
+    elif kind == 'reader':   # a closed book with a bookmark hanging out
+        d.rounded_rectangle(L(5, 1, 20, 18), radius=2 * k, outline=0, width=w)
+        d.line(L(8.5, 1, 8.5, 18), fill=0, width=w)
+        d.polygon(L(12.5, 2, 16.5, 2, 16.5, 11, 14.5, 9, 12.5, 11), fill=0)
+        d.line(L(6, 20.5, 20, 20.5), fill=0, width=w)
     elif kind == 'ride':   # a turn arrow to the right
         d.line(L(7, 20, 7, 9, 16, 9), fill=0, width=int(w * 1.8), joint='curve')
         d.polygon(L(15, 3.5, 22, 9, 15, 14.5), fill=0)

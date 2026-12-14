@@ -24,7 +24,7 @@ vault_rundir() {
   mkdir -p "$RUN/vfs"
   chmod 700 "$RAM"
   mkdir -p "$P/audio"
-  for f in bin script licenses pumpkin VERSION sounds audio "$P"/*.sh "$P"/*.awk; do f=${f##*/}; [ -e "$P/$f" ] && ln -sfn "$P/$f" "$RUN/$f"; done
+  for f in bin script licenses pumpkin VERSION sounds audio "$P"/*.sh "$P"/*.awk "$P"/*.lua ride; do f=${f##*/}; [ -e "$P/$f" ] && ln -sfn "$P/$f" "$RUN/$f"; done
   ln -sfn "$P/vfs/app_install" "$RUN/vfs/app_install"
 }
 

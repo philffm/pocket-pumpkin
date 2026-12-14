@@ -1,0 +1,152 @@
+#!/bin/sh
+# books.sh: the Reader app's helper. Started by run.sh. Finds the books on the Kindle (TXT, HTML, EPUB) and turns the
+# one you open into small Windows-1252 pieces. The books, and KOReader's .sdr folders beside them, are only read.
+#   PALM/Reader/request   "list" or "open <key>", written by the app
+#   PALM/Reader/books     key|percent|title|author|read      read ones first, newest first
+#   PALM/Reader/book      "key<TAB>title<TAB>start", then books.lua split's lines
+#   PALM/Reader/marks     what KOReader has highlighted in the open book, one a line
+#   PALM/Reader/cache/    c1.txt ..: the open book
+#   PALM/Reader/pos/<key> "offset length", written by the app; where you are
+#   PALM/Reader/status    "ok list", "ok open", "busy ...", "error: ...", written last
+cd "$(dirname "$0")"
+D=${RDDIR:-vfs/app_card/PALM/Reader}
+KO=${KODIR_:-/mnt/us/koreader}
+ROOTS=${RDROOTS:-/mnt/us/documents /mnt/us/books}
+T=${RDTMP:-/tmp/reader}
+log() { echo "$(date '+%F %T') $*" >> ./books.log; }
+status() { echo "$*" > "$D/status"; }
+lu() { lua ./books.lua "$@" 2>>./books.log; }
+TAB=$(printf '\t')
+
+UNZIP=
+if command -v unzip >/dev/null 2>&1; then UNZIP=unzip; elif busybox unzip 2>&1 | grep -q '^Usage'; then UNZIP="busybox unzip"; fi
+unz() { $UNZIP -p "$1" "$(printf %s "$2" | sed 's/[][*?\\]/\\&/g')" 2>/dev/null; }   # one file of a zip, to stdout
+
+key() { printf %s "$1" | cksum | cut -d' ' -f1; }
+mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
+sidecar() {   # KOReader's notes about a book: beside it, or in its docsettings folder
+  e=${1##*.}; b=${1%.*}
+  for f in "$b.sdr/metadata.$e.lua" "$KO/docsettings$b.sdr/metadata.$e.lua"; do [ -f "$f" ] && { echo "$f"; return 0; }; done
+  return 1
+}
+meta() {   # meta BOOK KEY -> the file with what books.lua reads from the sidecar (kept until it changes)
+  m=$(sidecar "$1") || return 1
+  c=$T/meta/$2
+  if [ ! -f "$c" ] || [ "$m" -nt "$c" ]; then lu meta "$m" > "$c" || { rm -f "$c"; return 1; }; fi
+  echo "$c"
+}
+# how far: sets PCT (0..1, or empty) and AT (when last read, 0 never), from our place or KOReader's, the newer one
+progress() {   # progress BOOK KEY
+  PCT= AT=0 MINE= MF=
+  p=$D/pos/$2
+  if s=$(sidecar "$1"); then
+    MF=$(meta "$1" "$2") && { PCT=$(head -n 1 "$MF" | cut -f1); [ "$PCT" = - ] && PCT=; AT=$(mtime "$s"); }
+  fi
+  if [ -f "$p" ] && [ "$(mtime "$p")" -ge "$AT" ]; then
+    read -r off len < "$p"
+    AT=$(mtime "$p"); MINE=$off
+    PCT=$(awk -v o="${off:-0}" -v l="${len:-0}" 'BEGIN { if (l > 0) printf "%.4f", o / l }')
+  fi
+}
+
+roots() {
+  h=$(sed -n 's/.*\["home_dir"\] *= *"\([^"]*\)".*/\1/p' "$KO/settings.reader.lua" 2>/dev/null | head -n 1)
+  { for r in $ROOTS; do echo "$r"; done; [ -n "$h" ] && echo "$h"; } | awk '{ sub(/\/$/, "") } $0 != "" && !seen[$0]++'
+}
+books() {
+  roots | while read -r r; do
+    [ -d "$r" ] || continue
+    find "$r" -type f 2>/dev/null
+  done | awk '!seen[$0]++' | while IFS= read -r f; do
+    case $f in */.*|*.sdr/*|*/system/*|*/koreader/*|*/pumpkin/*|*/extensions/*|*/palm/*|*"/My Clippings.txt") continue ;; esac
+    case $f in *.[eE][pP][uU][bB]|*.[tT][xX][tT]|*.[hH][tT][mM]|*.[hH][tT][mM][lL]|*.[xX][hH][tT][mM][lL]) echo "$f" ;; esac
+  done
+}
+
+list() {
+  status "busy looking for books"
+  began=$(date +%s)
+  mkdir -p "$T/meta" "$D/pos"
+  : > "$T/all"
+  books | head -n 300 | while IFS= read -r f; do
+    k=$(key "$f"); name=${f##*/}; name=${name%.*}
+    progress "$f" "$k"
+    title= who=
+    [ -n "$MF" ] && { title=$(head -n 1 "$MF" | cut -f2); who=$(head -n 1 "$MF" | cut -f3); }
+    [ -z "$title" ] && [ -f "$D/pos/$k.title" ] && IFS="$TAB" read -r title who < "$D/pos/$k.title"
+    [ -z "$title" ] && title=$(printf %s "$name" | tr '_|' '  ' | lu txt)
+    pc=; [ -n "$PCT" ] && pc=$(awk -v p="$PCT" 'BEGIN { printf "%d", p * 100 + 0.5 }')
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AT" "$title" "$who" "$pc" "$f" "$k" >> "$T/all"
+  done
+  sort -t "$TAB" -k1,1nr -k2,2f "$T/all" > "$D/index"
+  awk -F'\t' '{ printf "%s|%s|%s|%s|%d\n", $6, $4, $2, $3, ($1 > 0) }' "$D/index" > "$D/books"
+  log "list: $(grep -c . "$D/books") books in $(( $(date +%s) - began )) s"
+  status "ok list"
+}
+
+epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2: protected, 1: unreadable
+  [ -n "$UNZIP" ] || return 3
+  if unz "$1" META-INF/encryption.xml | tr '>' '\n' | grep 'Algorithm=' | grep -qv -e 'idpf.org/2008/embedding' -e 'ns.adobe.com/pdf/enc#RC'; then return 2; fi
+  opf=$(unz "$1" META-INF/container.xml | lu container) || return 1
+  unz "$1" "$opf" | lu opf > "$T/opf" || return 1
+  dir=${opf%/*}; [ "$dir" = "$opf" ] && dir= || dir=$dir/
+  printf '%s\t%s\n' "$(sed -n 's/^t\t//p' "$T/opf" | head -n 1)" "$(sed -n 's/^a\t//p' "$T/opf" | head -n 1)" > "$T/title"
+  total=0
+  sed -n 's/^s\t//p' "$T/opf" | while IFS= read -r h; do
+    path=$dir$h
+    while :; do case $path in */../*|*/..) path=$(printf %s "$path" | sed 's#[^/]*/\.\./##') ;; *) break ;; esac; done
+    unz "$1" "$path" | lu html; printf '\f'
+    total=$((total + 1)); [ $((total % 10)) = 0 ] && status "busy converting, part $total"
+  done
+  return 0
+}
+
+open() {   # open KEY (not a row: the list may have been reordered since the app read it)
+  line=$(awk -F'\t' -v k="$1" '$6 == k { print; exit }' "$D/index" 2>/dev/null)
+  f=$(printf %s "$line" | cut -f5); title=$(printf %s "$line" | cut -f2)
+  [ -f "$f" ] || { status "error: the book is gone"; return; }
+  status "busy opening"
+  k=$(key "$f"); mkdir -p "$T/meta" "$D/pos" "$D/cache"
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }')"
+  if [ "$(cat "$D/cache/stamp" 2>/dev/null)" != "$stamp" ]; then
+    rm -f "$D/cache/"*
+    rm -f "$T/title"
+    case $f in
+      *.[eE][pP][uU][bB])
+        epub "$f" > "$D/cache/text"; r=$?
+        case $r in 2) status "error: this book is copy protected"; return ;; 3) status "error: no unzip on this Kindle"; return ;; 1) status "error: can't read this EPUB"; return ;; esac ;;
+      *)
+        [ "$(wc -c < "$f")" -le 4000000 ] || { status "error: the file is too big"; return; }
+        case $f in *.[tT][xX][tT]) lu txt < "$f" > "$D/cache/text" ;; *) lu html < "$f" > "$D/cache/text" ;; esac ;;
+    esac
+    [ -s "$D/cache/text" ] || { status "error: no text in this book"; return; }
+    lu split "$D/cache" < "$D/cache/text" > "$D/cache/parts" || { status "error: could not convert"; return; }
+    [ -s "$T/title" ] && cp "$T/title" "$D/pos/$k.title"
+    rm -f "$D/cache/text"
+    echo "$stamp" > "$D/cache/stamp"
+  fi
+  [ -s "$D/pos/$k.title" ] && { t=$(cut -f1 "$D/pos/$k.title"); [ -n "$t" ] && title=$t; }
+  progress "$f" "$k"
+  len=$(sed -n 's/^l\t//p' "$D/cache/parts")
+  start=$MINE
+  [ -n "$start" ] || start=$(awk -v p="${PCT:-0}" -v l="${len:-0}" 'BEGIN { printf "%d", p * l }')   # KOReader counts pages: about there
+  if [ -n "$MF" ]; then sed -n 's/^m\t//p' "$MF" > "$D/marks"; else : > "$D/marks"; fi
+  { printf '%s\t%s\t%s\n' "$k" "$title" "${start:-0}"; cat "$D/cache/parts"; } > "$D/book"
+  status "ok open"
+}
+
+[ "$1" = source ] && return 0 2>/dev/null
+mkdir -p "$D"; rm -f "$D/request"
+log "start, unzip: ${UNZIP:-none}"
+while :; do
+  if [ -f "$D/request" ]; then
+    mv "$D/request" "$D/request.run"
+    read -r verb n < "$D/request.run"
+    case $verb in
+      list) list 2>>./books.log ;;
+      open) case $n in ''|*[!0-9]*) ;; *) open "$n" 2>>./books.log ;; esac ;;
+    esac
+    rm -f "$D/request.run"
+  fi
+  sleep 1
+done

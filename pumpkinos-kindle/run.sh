@@ -146,7 +146,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $USPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $USPID $AUPID $PHPID 2>/dev/null
   stop_sound
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
@@ -236,6 +236,7 @@ if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
 
 while :; do
   # where Palm OS runs: pumpkin/ itself, or the unlocked copy in RAM
+  encrypted && vault_rundir   # also after an update in place, which brings new helpers the RAM folder lacks
   if encrypted; then cd "$RUN"; export NC_CONF="$RUN/vfs/nextcloud.conf"; else cd "$P"; export NC_CONF="$CONF_PLAIN"; fi
   mkdir -p vfs/app_card/PALM/Security
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
@@ -307,6 +308,9 @@ while :; do
   # Ride: the bike display for RideLink on the phone (PALM/Ride)
   ./ride.sh &
   RDPID=$!
+  # Reader: books on this Kindle, read where they are (PALM/Reader)
+  ./books.sh &
+  BKPID=$!
   # a cable goes in: ask whether to mount the drive
   ./usb.sh &
   USPID=$!
@@ -335,7 +339,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $USPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -350,6 +354,7 @@ while :; do
   pkill -f highlights.sh 2>/dev/null
   pkill -f wifi.sh 2>/dev/null
   pkill -f ride.sh 2>/dev/null
+  pkill -f books.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
   pkill -f audio.sh 2>/dev/null; stop_sound

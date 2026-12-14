@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.42: Reader
+
+- Reader: read the TXT, HTML and EPUB books on your Kindle where they are (get it in Shelf)
+- It picks up where you or KOReader left off and changes neither the books nor KOReader's notes
+- Fixes Departures, Wiki and Ride when encryption is on
+
 ## 0.41: mount the drive from Palm OS, addresses in Departures
 
 - Plug in a cable and Palm OS asks whether to mount the drive; it starts again by itself afterwards

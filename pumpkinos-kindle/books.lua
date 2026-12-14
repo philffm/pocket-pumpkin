@@ -1,0 +1,182 @@
+-- books.lua: the Reader app's converter. Books and KOReader's files are only read.
+--   meta FILE          a KOReader metadata.<ext>.lua -> "percent<TAB>title<TAB>author" then "m<TAB>highlight" lines
+--   container          (stdin: META-INF/container.xml) -> the path of the OPF
+--   opf                (stdin: the OPF) -> "t<TAB>title", "a<TAB>author", "s<TAB>href" in reading order
+--   html | txt         (stdin) -> the text in Windows-1252; a heading is a line starting with byte 1
+--   split DIR          (stdin: that text, byte 12 between chapters) -> DIR/c1.txt ..; "c<TAB>start" for each piece,
+--                      "h<TAB>offset<TAB>heading" for the chapter list, "l<TAB>length"
+-- Lua 5.1 (the Kindle's).
+local mode, arg2 = arg[1], arg[2]
+
+local function utf8char(u)
+  if u < 128 then return string.char(u) end
+  if u < 2048 then return string.char(192 + math.floor(u / 64), 128 + u % 64) end
+  if u < 65536 then return string.char(224 + math.floor(u / 4096), 128 + math.floor(u / 64) % 64, 128 + u % 64) end
+  return "?"
+end
+local win = { [8364] = 128, [8218] = 130, [402] = 131, [8222] = 132, [8230] = 133, [8224] = 134, [8225] = 135, [710] = 136,
+  [8240] = 137, [352] = 138, [8249] = 139, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146, [8220] = 147, [8221] = 148,
+  [8226] = 149, [8211] = 150, [8212] = 151, [732] = 152, [8482] = 153, [353] = 154, [8250] = 155, [339] = 156, [382] = 158, [376] = 159,
+  [8208] = 45, [8209] = 45, [8210] = 150, [8213] = 151, [8722] = 45, [160] = 32, [8201] = 32, [8202] = 32, [8239] = 32,
+  [173] = false, [8203] = false, [65279] = false }
+local function palm(t)   -- UTF-8 -> Windows-1252
+  return (tostring(t or ""):gsub("[\192-\255][\128-\191]*", function(ch)
+    local b = { ch:byte(1, -1) }
+    local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
+    for i = 2, #b do u = u * 64 + b[i] % 64 end
+    local w = win[u]
+    if w == false then return "" end
+    if w then return string.char(w) end
+    if u >= 160 and u < 256 then return string.char(u) end
+    return "?"
+  end))
+end
+local function field(t) return (palm(t):gsub("[\1-\31|]", " "):gsub("^ +", ""):gsub(" +$", "")) end
+
+local named = { amp = 38, lt = 60, gt = 62, quot = 34, apos = 39, ndash = 8211, mdash = 8212, hellip = 8230, lsquo = 8216,
+  rsquo = 8217, sbquo = 8218, ldquo = 8220, rdquo = 8221, bdquo = 8222, bull = 8226, euro = 8364, trade = 8482, OElig = 338,
+  oelig = 339, Scaron = 352, scaron = 353, lsaquo = 8249, rsaquo = 8250, thinsp = 8201, ensp = 32, emsp = 32 }
+do   -- the Latin-1 names, in the order of their codes from 160
+  local u = 160
+  for n in ([[nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute
+    micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig
+    Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash
+    Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc
+    euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml
+    yacute thorn yuml]]):gmatch("%S+") do named[n] = u; u = u + 1 end
+end
+local function entities(t)
+  return (t:gsub("&(#?)([xX]?)(%w+);", function(hash, x, w)
+    local u
+    if hash == "#" then u = tonumber(w, x ~= "" and 16 or 10) else u = named[x .. w] end
+    return u and utf8char(u) or " "
+  end))
+end
+
+local function html(s)
+  s = s:gsub("^\239\187\191", "")
+  if s:find('charset=["\']?[Ii][Ss][Oo]%-8859') or s:find('charset=["\']?[Ww]indows%-125') or s:find('encoding=["\'][Ii][Ss][Oo]%-8859') then
+    s = s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(b) end)
+  end
+  s = s:gsub("<!%-%-.-%-%->", ""):gsub("<(/?)(%a[%w:]*)", function(a, n) return "<" .. a .. n:lower() end)
+  for _, t in ipairs({ "head", "script", "style", "svg" }) do
+    s = s:gsub("<" .. t .. "[%s>].-</" .. t .. "%s*>", " "):gsub("<" .. t .. ">.-</" .. t .. "%s*>", " ")
+  end
+  s = s:gsub("<[?!][^>]*>", ""):gsub("[\1-\32]+", " ")
+  s = s:gsub("<h[1-6][^>]*>", "\n\1"):gsub("</h[1-6]%s*>", "\n")
+  s = s:gsub("<li[%s>/][^>]*>", "\n\226\128\162 "):gsub("<li>", "\n\226\128\162 ")
+  local block = { p = true, div = true, br = true, tr = true, blockquote = true, section = true, article = true, table = true,
+    ul = true, ol = true, li = true, hr = true, dt = true, dd = true, pre = true, figure = true, figcaption = true, body = true }
+  s = s:gsub("</?([%a][%w:]*)[^>]*>", function(n) return block[n] and "\n" or "" end)
+  s = palm(entities(s))
+  s = s:gsub(" *\n[ \n]*", "\n"):gsub("  +", " "):gsub("\1 +", "\1")
+  s = s:gsub("\n\1\n", "\n"):gsub("^[ \n]+", ""):gsub("[ \n]+$", "")
+  return s
+end
+
+local function txt(s)
+  s = s:gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\t", " "):gsub("[%z\1-\8\11-\31]", "")
+  local rest = s:gsub("[\194-\223][\128-\191]", ""):gsub("[\224-\239][\128-\191][\128-\191]", "")
+    :gsub("[\240-\244][\128-\191][\128-\191][\128-\191]", "")
+  if not rest:find("[\128-\255]") then s = palm(s) end   -- else it is Windows-1252 already
+  local _, lines = s:gsub("\n", "")
+  local _, blank = s:gsub("\n *\n", "")
+  if blank > lines / 40 and #s / (lines + 1) < 80 then   -- wrapped by hand: join the lines of a paragraph
+    s = s:gsub("\n *\n[ \n]*", "\2"):gsub(" *\n *", " "):gsub("\2", "\n")
+  end
+  return (s:gsub("\n\n\n+", "\n\n"):gsub("^[ \n]+", ""):gsub("[ \n]+$", ""))
+end
+
+local SIZE = 30000
+local function split(s, dir)
+  local out, toc, pos, start, n = {}, {}, 1, 0, 0
+  local buf = {}
+  local size = 0
+  local function flush()
+    if size == 0 then return end
+    n = n + 1
+    local f = assert(io.open(dir .. "/c" .. n .. ".txt", "w"))
+    f:write(table.concat(buf)); f:close()
+    out[#out + 1] = "c\t" .. start
+    start = start + size
+    buf, size = {}, 0
+  end
+  while pos <= #s do
+    local i = s:find("[\n\12]", pos)
+    local line = s:sub(pos, i and i - 1 or #s)
+    local mark = i and s:sub(i, i) or ""
+    pos = i and i + 1 or #s + 1
+    while #line > SIZE - 2 do   -- a paragraph longer than a piece: cut at a space
+      flush()
+      local cut = line:sub(1, SIZE - 2):match(".*() ") or SIZE - 2
+      buf, size = { line:sub(1, cut) }, cut
+      line = line:sub(cut + 1)
+    end
+    if size + #line + 1 > SIZE then flush() end
+    if line:byte() == 1 and #toc < 100 and #line > 1 then toc[#toc + 1] = "h\t" .. (start + size) .. "\t" .. line:sub(2, 60) end
+    if #line > 0 then buf[#buf + 1] = line; buf[#buf + 1] = "\n"; size = size + #line + 1 end
+    if mark == "\12" and size > 4000 then flush() end   -- a chapter starts a new piece, unless tiny
+  end
+  flush()
+  for _, l in ipairs(out) do io.write(l, "\n") end
+  for _, l in ipairs(toc) do io.write(l, "\n") end
+  io.write("l\t", start, "\n")
+end
+
+local function load_meta(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local code = f:read("*a"); f:close()
+  if code:byte() == 27 then return nil end   -- compiled code is not KOReader's and can't be boxed in
+  local chunk = loadstring(code)
+  if not chunk then return nil end
+  setfenv(chunk, {})
+  local ok, t = pcall(chunk)
+  return ok and type(t) == "table" and t or nil
+end
+
+if mode == "meta" then
+  local t = load_meta(arg2)
+  if not t then os.exit(1) end
+  local p = type(t.doc_props) == "table" and t.doc_props or {}
+  local pct = tonumber(t.percent_finished)
+  io.write(pct and string.format("%.4f", math.max(0, math.min(1, pct))) or "-", "\t", field(p.title or ""):sub(1, 60), "\t",
+    field((tostring(p.authors or ""):gsub("\n.*", ""))):sub(1, 40), "\n")
+  local n = 0
+  for _, a in ipairs(type(t.annotations) == "table" and t.annotations or {}) do
+    if type(a) == "table" and a.drawer and type(a.text) == "string" and n < 200 then
+      for part in a.text:gmatch("[^\n]+") do
+        local m = field(part)
+        if #m > 3 then io.write("m\t", m:sub(1, 300), "\n"); n = n + 1 end
+      end
+    end
+  end
+  os.exit(0)
+end
+
+local s = io.read("*a")
+if mode == "container" then
+  local path = s:match('full%-path%s*=%s*"([^"]*)"') or s:match("full%-path%s*=%s*'([^']*)'")
+  if not path then os.exit(1) end
+  io.write(entities(path), "\n")
+elseif mode == "opf" then
+  s = s:gsub("<!%-%-.-%-%->", "")
+  local function attr(tag, name) return tag:match("%s" .. name .. '%s*=%s*"([^"]*)"') or tag:match("%s" .. name .. "%s*=%s*'([^']*)'") end
+  local title, who = s:match("<dc:title[^>]*>([^<]*)"), s:match("<dc:creator[^>]*>([^<]*)")
+  io.write("t\t", field(entities(title or "")):sub(1, 60), "\n", "a\t", field(entities(who or "")):sub(1, 40), "\n")
+  local items = {}
+  for tag in s:gmatch("<[%w]*:?item%s[^>]*>") do
+    local id, href = attr(tag, "id"), attr(tag, "href")
+    if id and href then items[id] = href end
+  end
+  for tag in s:gmatch("<[%w]*:?itemref%s[^>]*>") do
+    local href = items[attr(tag, "idref") or ""]
+    if href then
+      href = entities(href):gsub("#.*", ""):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+      io.write("s\t", href, "\n")
+    end
+  end
+elseif mode == "html" then io.write(html(s))
+elseif mode == "txt" then io.write(txt(s))
+elseif mode == "split" then split(s, arg2)
+else os.exit(2) end
