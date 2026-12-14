@@ -1,6 +1,5 @@
-version 0.38.8
+version 0.38.9
 file pumpkin-kindle-armhf.tar.gz
-size 2815756
-sha256 dc5ec9d517a762dc7858251faec848907c9764d6fac871840dac5705fb0211db
-- New in Shelf: Highlights, what you marked in books on this Kindle and the words you looked up (only read)
-- Home appears right away; your changes go to Nextcloud a moment later
+size 2815912
+sha256 da8b30f85678c29c498980df76e3e2a018caa1be96b1400d3ecaf39f40174113
+- Music: Sound: Flat, Bass, Treble or Voice in the source menu (update Music from Shelf too)
