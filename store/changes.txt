@@ -1,0 +1,25 @@
+# What Shelf shows under "What's new", newest first: id|system release|one short sentence.
+# Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+monitor|0.43|New: how busy your Kindle is, now and over the last week
+reader|0.42|New: read your TXT, HTML and EPUB books where they are
+departures|0.41|Keeping an address now saves its nearest stop
+departures|0.40|Tap a connection for changes, platforms and stops; Search button
+departures|0.38|New: trains and buses to your places and calendar
+ride|0.40|New: a bike display for RideLink on your phone
+wiki|0.40|Hold a sentence to highlight it
+wiki|0.38|New: Wikipedia and Wikivoyage, kept for offline
+highlights|0.40|Also shows what you highlight in Palm apps
+highlights|0.38.8|New: what you marked in books and the words you looked up
+travel|0.38.11|For China: phrases in Chinese characters and a Good to know page
+travel|0.38|New: a country on one page
+emergency|0.38|New: your emergency pass, opened from the lock screen
+music|0.38.9|Sound presets: Flat, Bass, Treble or Voice
+music|0.38|Favorites, Up next, and our own Bluetooth stack
+phone|0.38.7|HD voice (G.722) when the other side allows it
+phone|0.38.6|A failed call shows the reason
+clock|0.38|New: an alarm with front light and speaker
+deck|0.35.1|Card descriptions drawn as Markdown; check boxes tick with a tap
+claude|0.37|Chat and your Claude Code sessions, live
+body|0.38.3|The CPR beat keeps time; a stiff back asks when to see a doctor
+body|0.38.3|New: first aid cards, neck and back pain by urgency
+nextcloud|0.38|Lists what the last sync could not fetch

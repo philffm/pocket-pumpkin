@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.44: updates on top in Shelf
+
+- Shelf shows app updates in a box on top, with Update all; an updated app leaves the box
+- Tap an app in Shelf to see what is new in it
+- An app that needs a newer system says so and leads to System
+
 ## 0.43: Monitor
 
 - Monitor: how busy your Kindle is, now and over the last week, and which processes cause it (get it in Shelf)

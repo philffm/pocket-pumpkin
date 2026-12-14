@@ -86,7 +86,7 @@ KINDLE_POWER_FIFO=/tmp/pp SIM_TAPS=/tmp/taps.txt LD_LIBRARY_PATH=$PWD/bin TZ=Eur
 
 ## Shelf (the app store)
 
-The package ships the core apps only; the rest are in `store/apps/` as armhf PRCs (and Vexed's level packs). `store/apps.txt` lists them (id, name, category, files, creator, text); `python3 store/make_index.py` adds sizes and SHA-256 sums and writes `store/index.txt`. After rebuilding an app, copy its `.prc` to `store/apps/`, run `make_index.py` and commit both: Shelf on the Kindle offers an update when an app's checksum changed.
+The package ships the core apps only; the rest are in `store/apps/` as armhf PRCs (and Vexed's level packs). `store/apps.txt` lists them (id, name, category, files, creator, text); `python3 store/make_index.py` adds sizes and SHA-256 sums and writes `store/index.txt`. After rebuilding an app, copy its `.prc` to `store/apps/`, run `make_index.py` and commit both: Shelf on the Kindle offers an update when an app's checksum changed. Add a line to `store/changes.txt` too: Shelf shows it under **What's new** on the app's page and in the box of updates. An app that needs a newer system says "(needs 0.43)" in its text (or has that release as a seventh column in `apps.txt`); Shelf then offers **System** instead of **Update**.
 
 To add an app: put its files in `store/apps/` (no spaces in the names), add a line to `apps.txt`, run `make_index.py`. For a test against a local server, put `SHELF_URL=http://...` in `pumpkin/shelf.conf`.
 

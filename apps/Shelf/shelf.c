@@ -2,9 +2,11 @@
 // The network side is shelf.sh (started by run.sh). They talk through files in /PALM/Shelf:
 //   request   written here: "index" (fetch the list) or "get <id>" (download an app's files)
 //   done      written by shelf.sh when a request is finished; status: "ok ..." or "error ..."
-//   index.txt the list: id|Name|Category|KB|files|sha256s|creator|description   (files and sums: comma lists)
+//   index.txt the list: id|Name|Category|KB|files|sha256s|creator|description|changed|needs|news
+//             (files and sums: comma lists; news: "0.41: text" entries with ~ between them)
 //   dl/       downloaded and checked files; imported here with VFSImportDatabaseFromFile, then deleted
 //   installed "id sha" lines: what Shelf installed, to offer updates when the repository has a newer file
+// Apps with an update stand in a box above the list (and leave it once updated); tapping an app opens its page.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -15,7 +17,7 @@
 #define MAXAPPS 48
 #define NCAT 5
 
-typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[80], changed[12]; } App;
+typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[100], changed[12], needs[10], news[260]; } App;
 static App apps[MAXAPPS];
 static UInt16 napps, shown[MAXAPPS], nshown, page;
 static char status[64];
@@ -25,6 +27,13 @@ static struct { UInt16 cat; char checked[8]; } prefs;
 static UInt16 vol = 0xffff;
 static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Mine" };   // Mine: installed
 static Coord listTop, rowH = 64, tabY;
+static UInt16 upd[MAXAPPS], nupd;      // the apps with an update
+static char sysVersion[12];            // from PALM/System/info (shelf.sh writes it)
+static App *detail;                    // the app whose page is open
+static Boolean allUpd;                 // the page with every update
+static Coord boxY, boxH;               // the box of updates on the list, boxH 0: none
+static UInt16 boxRows;
+enum { B_UPDALL = 204, B_MORE, B_BACK, B_REMOVE, B_MAIN, B_SYSTEM = 300 };
 
 // ------------------------------------------------------------------ files
 static Boolean findVol(void) {
@@ -77,8 +86,10 @@ static void loadIndex(void) {
     p = field(p, a->id, sizeof(a->id)); p = field(p, a->name, sizeof(a->name)); p = field(p, a->category, sizeof(a->category));
     p = field(p, a->kb, sizeof(a->kb)); p = field(p, a->files, sizeof(a->files)); p = field(p, a->shas, sizeof(a->shas));
     p = field(p, a->creator, sizeof(a->creator)); p = field(p, a->desc, sizeof(a->desc));
-    a->changed[0] = 0;
+    a->changed[0] = a->needs[0] = a->news[0] = 0;
     if (*p && *p != '\n' && *p != '\r') p = field(p, a->changed, sizeof(a->changed));   // newer index: when the files changed
+    if (*p && *p != '\n' && *p != '\r') p = field(p, a->needs, sizeof(a->needs));       // the system release it needs
+    if (*p && *p != '\n' && *p != '\r') p = field(p, a->news, sizeof(a->news));         // what is new
     while (*p && *p != '\n') p++;
     if (*p) p++;
     if (a->id[0] && a->files[0]) napps++;
@@ -148,6 +159,46 @@ static State stateOf(const App *a) {
         changed > mod + 2 * 3600UL) return stUpdate;   // two hours of slack for the time zone
   }
   return stOpen;
+}
+
+// ------------------------------------------------------------------ what needs a newer system
+static void loadSystem(void) {   // "version 0.43" in PALM/System/info
+  char *data = readAll("/PALM/System/info", NULL), *p;
+  UInt16 i = 0;
+  sysVersion[0] = 0;
+  if (!data) return;
+  if ((p = StrStr(data, "version ")) != NULL)
+    for (p += 8; *p && *p != '\n' && i < sizeof(sysVersion) - 1; ) sysVersion[i++] = *p++;
+  sysVersion[i] = 0;
+  MemPtrFree(data);
+}
+static Boolean newerThan(const char *a, const char *b) {   // "0.40" is newer than "0.38.13"
+  while (*a || *b) {
+    UInt32 x = 0, y = 0;
+    while (*a >= '0' && *a <= '9') x = x * 10 + (*a++ - '0');
+    while (*b >= '0' && *b <= '9') y = y * 10 + (*b++ - '0');
+    if (x != y) return x > y;
+    if (*a) a++;
+    if (*b) b++;
+  }
+  return false;
+}
+static Boolean needsSystem(const App *a) { return a->needs[0] && sysVersion[0] && newerThan(a->needs, sysVersion); }
+
+// what can be installed now comes first, then the newest change
+static Boolean comesBefore(const App *a, const App *b) {
+  Boolean x = needsSystem(a), y = needsSystem(b);
+  return x != y ? y : StrAToI(a->changed) > StrAToI(b->changed);
+}
+static void findUpdates(void) {
+  UInt16 i, j;
+  nupd = 0;
+  for (i = 0; i < napps; i++) {
+    if (stateOf(&apps[i]) != stUpdate) continue;
+    for (j = nupd; j > 0 && comesBefore(&apps[i], &apps[upd[j - 1]]); j--) upd[j] = upd[j - 1];
+    upd[j] = i;
+    nupd++;
+  }
 }
 
 // ------------------------------------------------------------------ progress on the app's own button
@@ -239,6 +290,8 @@ static void checkNow(void) {
     TimSecondsToDateTime(TimGetSeconds(), &dt);
     StrPrintF(checked, "%02u:%02u", dt.hour % 100, dt.minute % 100);
     loadIndex();
+    loadSystem();
+    detail = NULL;
   }
 }
 
@@ -262,7 +315,13 @@ static void getApp(App *a) {
     VFSFileDelete(vol, path);
   }
   if (fails) StrPrintF(status, "%s: %u files could not be installed", a->name, fails);
-  else { StrPrintF(status, "%s is installed.", a->name); rememberSha(a); }
+  else {
+    Boolean was = nupd > 0;
+    StrPrintF(status, "%s is installed.", a->name);
+    rememberSha(a);
+    findUpdates();
+    if (was && !nupd) StrCopy(status, "All apps are up to date.");
+  }
 }
 
 // your own Palm files from /mnt/us/palm (shelf.sh copies them to dl/usb and lists them in usb.txt)
@@ -328,88 +387,262 @@ static Boolean inCat(const App *a) {
   return !StrCaselessCompare(a->category, cats[cat]);
 }
 
-static Coord perPage(void) { return (H - listTop - 46) / rowH; }
+static Coord perPage(void) { Coord n = (H - listTop - 46) / rowH; return n < 0 ? 0 : n; }
+static void dotted(Coord y) { Coord x; for (x = 12; x < W - 12; x += 6) WinDrawPixel(x, y); }
+// the newest "what is new" entry, else the description
+static const char *headline(const App *a, char *out, UInt16 max) {
+  const char *p = a->news[0] ? a->news : a->desc, *colon;
+  UInt16 i;
+  if (a->news[0] && (colon = StrStr(p, ": ")) != NULL) p = colon + 2;   // without the release number
+  for (i = 0; p[i] && p[i] != '~' && i < max - 1; i++) out[i] = p[i];
+  out[i] = 0;
+  return out;
+}
+
+// Get / Open / Update, or System when the app needs a newer one. The button's id is the app.
+static void actionButton(UInt16 i, Coord x, Coord y) {
+  App *a = &apps[i];
+  State s = stateOf(a);
+  Boolean sys = s != stOpen && needsSystem(a);
+  KButton *b = kAdd(sys ? B_SYSTEM + i : i, sys ? "System" : s == stGet ? "Get" : s == stUpdate ? "Update" : "Open", x, y, 92, 34);
+  b->inv = !sys && s != stOpen;
+  kDrawButton(b, boldFont);
+}
+
+// the updates, above the list: up to two with their own buttons, the rest behind "+N more"
+static void drawBox(void) {
+  UInt16 i, n;
+  Coord y = boxY, more;
+  char t[64], sub[200];
+  KButton *b;
+  n = nupd < boxRows ? nupd : boxRows;
+  more = nupd - n;
+  kFrame(6, boxY, W - 12, boxH, 3);
+  StrPrintF(t, nupd == 1 ? "%u update" : "%u updates", nupd);
+  kText(t, 16, y + 10, largeBoldFont, false);
+  if (nupd > 1) { b = kAdd(B_UPDALL, "Update all", W - 146, y + 6, 130, 32); kDrawButton(b, boldFont); }
+  y += 44;
+  for (i = 0; i < n; i++, y += 50) {
+    App *a = &apps[upd[i]];
+    dotted(y);
+    kText(a->name, 16, y + 4, boldFont, false);
+    if (needsSystem(a)) { StrPrintF(sub, "Needs the system update %s", a->needs); textFit(sub, 16, y + 28, W - 130); }
+    else textFit(headline(a, sub, sizeof(sub)), 16, y + 28, W - 130);
+    actionButton(upd[i], W - 108, y + 8);
+  }
+  if (more > 0) {
+    dotted(y);
+    StrPrintF(t, more == 1 ? "+%d more app with an update \x9B" : "+%d more apps with updates \x9B", more);
+    kTextC(t, W / 2, y + 8, boldFont);
+    kAdd(B_MORE, "", 8, y + 2, W - 16, 30);      // the whole line is the button: found by kHit, not drawn
+  }
+}
+
+static void drawPager(UInt16 pages) {
+  KButton *b;
+  char pg[12];
+  if (pages <= 1) return;
+  StrPrintF(pg, "%u/%u", page + 1, pages);
+  b = kAdd(201, "<", W - 230, H - 40, 36, 32); kDrawButton(b, boldFont);
+  kText(pg, W - 188, H - 34, boldFont, false);
+  b = kAdd(202, ">", W - 140, H - 40, 36, 32); kDrawButton(b, boldFont);
+}
+
+static UInt16 updRows(void) { Coord n = (H - KTITLE - 46 - 36) / rowH; return n < 1 ? 1 : n; }
+static void drawAllUpdates(void) {
+  UInt16 i, pages, per = updRows();
+  Coord y = KTITLE + 40;
+  char t[48], sub[200];
+  KButton *b;
+  StrPrintF(t, nupd == 1 ? "%u update" : "%u updates", nupd);
+  kText(t, 12, KTITLE + 8, largeBoldFont, false);
+  pages = (nupd + per - 1) / per;
+  if (page >= pages) page = pages - 1;
+  for (i = page * per; i < nupd && i < (page + 1) * per; i++, y += rowH) {
+    App *a = &apps[upd[i]];
+    kText(a->name, 12, y + 6, boldFont, false);
+    if (needsSystem(a)) { StrPrintF(sub, "Needs the system update %s", a->needs); textFit(sub, 12, y + 32, W - 130); }
+    else textFit(headline(a, sub, sizeof(sub)), 12, y + 32, W - 130);
+    actionButton(upd[i], W - 104, y + 14);
+    dotted(y + rowH - 2);
+  }
+  b = kAdd(B_BACK, "Back", 8, H - 40, 70, 32); kDrawButton(b, boldFont);
+  drawPager(pages);
+  b = kAdd(B_UPDALL, "Update all", W - 138, KTITLE + 4, 130, 32); kDrawButton(b, boldFont);
+}
+
+// one wrapped paragraph from y; returns the y after it (stops above the buttons)
+static Coord wrapped(const char *s, UInt16 len, Coord y, FontID f) {
+  FontID old = FntSetFont(f);
+  Coord lh = FntLineHeight();
+  while (len && y + lh < H - 46) {
+    UInt16 n = FntWordWrap(s, W - 24), k;
+    if (!n || n > len) n = len;
+    for (k = n; k && s[k - 1] == ' '; k--) ;
+    WinDrawChars(s, k, 12, y);
+    s += n; len -= n; y += lh;
+    while (len && *s == ' ') { s++; len--; }
+  }
+  FntSetFont(old);
+  return y;
+}
+static void drawDetail(void) {
+  App *a = detail;
+  State s = stateOf(a);
+  char t[64];
+  const char *p;
+  Coord y = KTITLE + 8;
+  KButton *b;
+  kText(a->name, 12, y, largeBoldFont, false);
+  y += 30;
+  StrPrintF(t, "%s \xB7 %s KB%s", a->category, a->kb, s == stUpdate ? " \xB7 update ready" : s == stOpen ? " \xB7 installed" : "");
+  kText(t, 12, y, stdFont, false);
+  y += 30;
+  y = wrapped(a->desc, StrLen(a->desc), y, stdFont);
+  if (needsSystem(a) && s != stOpen) {
+    StrPrintF(t, "Needs the system update %s (System)", a->needs);
+    y = wrapped(t, StrLen(t), y + 6, boldFont);
+  }
+  if (a->news[0]) {
+    y += 8;
+    dotted(y);
+    kText("What's new", 12, y + 8, boldFont, false);
+    y += 36;
+    for (p = a->news; *p && y < H - 66; ) {
+      const char *e = StrChr(p, '~');
+      UInt16 n = e ? (UInt16)(e - p) : StrLen(p);
+      y = wrapped(p, n, y, stdFont) + 4;
+      p += e ? n + 1 : n;
+    }
+  }
+  b = kAdd(B_BACK, "Back", 8, H - 40, 70, 32); kDrawButton(b, boldFont);
+  if (s != stGet) { b = kAdd(B_REMOVE, "Remove", 86, H - 40, 100, 32); kDrawButton(b, boldFont); }
+  actionButton((UInt16)(a - apps), W - 100, H - 40);
+  if (status[0]) textFit(status, 12, H - 62, W - 24);
+}
 
 static void draw(void) {
-  UInt16 i, pages;
+  UInt16 i, j, pages, per;
   Coord x, y, w;
-  char top[48], pg[12];
+  char top[48];
   kScreen();
   kFill(0, 0, W, H, false);
-  nshown = 0;
-  for (i = 0; i < napps; i++) if (inCat(&apps[i])) shown[nshown++] = i;
+  findUpdates();
+  if (allUpd && !nupd) { allUpd = false; page = 0; }
   if (checked[0]) StrPrintF(top, "checked %s", checked); else StrCopy(top, "");
-  kTitle("Shelf", top);
+  kTitle("Shelf", status[0] && !detail ? NULL : top);
+  if (status[0] && !detail) textFit(status, 100, KRULE + 5, W - 108);   // the footer is too narrow beside the pages
   kClear();
+  if (detail) { drawDetail(); return; }
+  if (allUpd) { drawAllUpdates(); return; }
   // category tabs: a segmented row under the title
   tabY = KTITLE + 8;
   w = (W - 16) / NCAT;
   for (i = 0; i < NCAT; i++) { KButton *b = kAdd(100 + i, cats[i], 8 + i * w, tabY, w - 4, 30); b->on = i == cat; kDrawButton(b, boldFont); }
   listTop = tabY + 40;
-  pages = nshown ? (nshown + perPage() - 1) / perPage() : 1;
+  // the updates, on All and Mine: their apps are not repeated in the list
+  boxH = 0;
+  if (nupd && (cat == 0 || cat == 4)) {
+    boxY = listTop;
+    boxRows = H < 420 ? 1 : 2;
+    boxH = 44 + 50 * (nupd < boxRows ? nupd : boxRows) + (nupd > boxRows ? 34 : 6);
+    listTop = boxY + boxH + 6;
+  }
+  nshown = 0;
+  for (i = 0; i < napps; i++) {
+    if (!inCat(&apps[i])) continue;
+    for (j = 0; boxH && j < nupd && upd[j] != i; j++) ;
+    if (boxH && j < nupd) continue;
+    shown[nshown++] = i;
+  }
+  per = perPage();
+  pages = nshown && per ? (nshown + per - 1) / per : 1;
   if (page >= pages) page = pages - 1;
   y = listTop;
   if (napps == 0) {
     kText("Nothing on the shelf yet.", 12, y + 10, boldFont, false);
     kText("Tap Check to look at the repository", 12, y + 40, stdFont, false);
     kText("(needs Wi-Fi).", 12, y + 62, stdFont, false);
-  } else if (nshown == 0) kText(cat == 4 ? "Nothing installed from here yet." : "No apps in this category.", 12, y + 10, stdFont, false);
-  for (i = page * perPage(); i < nshown && i < (page + 1) * perPage(); i++) {
+  } else if (nshown == 0 && !boxH) kText(cat == 4 ? "Nothing installed from here yet." : "No apps in this category.", 12, y + 10, stdFont, false);
+  for (i = page * per; i < nshown && i < (page + 1) * per; i++) {
     App *a = &apps[shown[i]];
-    State s = stateOf(a);
-    char sub[110];
-    KButton *b;
+    char sub[130];
     StrPrintF(sub, "%s \xB7 %s KB", a->desc, a->kb);
     kText(a->name, 12, y + 6, boldFont, false);
     textFit(sub, 12, y + 32, W - 130);
-    b = kAdd(shown[i], s == stGet ? "Get" : s == stUpdate ? "Update" : "Open", W - 104, y + 14, 92, 34);
-    b->inv = s != stOpen;
-    kDrawButton(b, boldFont);
+    actionButton(shown[i], W - 104, y + 14);
     for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + rowH - 2);
     y += rowH;
   }
+  if (boxH) drawBox();
   // footer: status, Check, pages
   { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }   // your own files
-  textFit(status, 80, H - 34, W - 318);
   { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
-  if (pages > 1) {
-    KButton *b;
-    StrPrintF(pg, "%u/%u", page + 1, pages);
-    b = kAdd(201, "<", W - 230, H - 40, 36, 32); kDrawButton(b, boldFont);
-    kText(pg, W - 188, H - 34, boldFont, false);
-    b = kAdd(202, ">", W - 140, H - 40, 36, 32); kDrawButton(b, boldFont);
+  drawPager(pages);
+}
+
+// every update that can be installed, one after the other; stops at the first that fails
+static void updateAll(void) {
+  UInt16 i;
+  for (;;) {
+    draw();
+    for (i = 0; i < nupd && needsSystem(&apps[upd[i]]); i++) ;
+    if (i == nupd) break;
+    { App *a = &apps[upd[i]];
+      if (!kFind(upd[i])) { allUpd = true; page = 0; draw(); }   // its button must be on screen for the progress
+      getApp(a);
+      if (stateOf(a) == stUpdate) break;
+    }
   }
 }
 
-static void tapRow(App *a) {
-  char what[120];
-  State s = stateOf(a);
-  StrPrintF(what, "%s, %s KB", a->category, a->kb);
-  if (s == stGet) { if (kCustomAlert(GetAlert, a->name, a->desc, what) == 0) getApp(a); return; }
-  switch (kCustomAlert(HaveAlert, a->name, a->desc, what)) {
-    case 0: { LocalID id = installedApp(a); if (id) SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); break; }
-    case 1: if (kCustomAlert(InfoAlert, "Remove deletes the app and everything it saved.", NULL, NULL) == 0) removeApp(a); break;
-  }
+static void openSystem(void) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id = 0;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Ksys', true, &card, &id) == errNone && id)
+    SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
+static void openApp(App *a) { LocalID id = installedApp(a); if (id) SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); }
 
 static void pen(Coord x, Coord y) {
   KButton *b = kHit(x, y);
-  if (b && b->id >= 100 && b->id < 100 + NCAT) { cat = b->id - 100; page = 0; draw(); return; }
-  if (b && b->id == 200) { checkNow(); draw(); return; }
-  if (b && b->id == 203) { installUsb(); draw(); return; }
-  if (b && b->id == 201) { if (page) page--; draw(); return; }
-  if (b && b->id == 202) { page++; draw(); return; }
-  if (b && b->id < MAXAPPS) {   // the Get / Open / Update button
-    App *a = &apps[b->id];
-    State s = stateOf(a);
-    if (s == stOpen) { LocalID id = installedApp(a); if (id) SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); return; }
-    getApp(a);
-    draw();
-    return;
+  if (b) {
+    UInt16 id = b->id;
+    if (id >= B_SYSTEM) { openSystem(); return; }
+    if (id >= 100 && id < 100 + NCAT) { cat = id - 100; page = 0; status[0] = 0; draw(); return; }
+    switch (id) {
+      case 200: checkNow(); draw(); return;
+      case 203: installUsb(); draw(); return;
+      case 201: if (page) page--; draw(); return;
+      case 202: page++; draw(); return;
+      case B_UPDALL: updateAll(); draw(); return;
+      case B_MORE: allUpd = true; page = 0; draw(); return;
+      case B_BACK: if (detail) detail = NULL; else { allUpd = false; page = 0; } status[0] = 0; draw(); return;
+      case B_REMOVE:
+        if (kCustomAlert(InfoAlert, "Remove deletes the app and everything it saved.", NULL, NULL) == 0) { removeApp(detail); detail = NULL; }
+        draw(); return;
+    }
+    if (id < MAXAPPS) {   // the Get / Open / Update button
+      App *a = &apps[id];
+      if (stateOf(a) == stOpen) { openApp(a); return; }
+      getApp(a);
+      draw();
+      return;
+    }
   }
-  if (y >= listTop && y < listTop + perPage() * rowH) {   // the rest of a row: details, Remove
+  if (detail) return;
+  // the rest of a row opens the app's page
+  if (allUpd) {
+    Coord top = KTITLE + 40;
+    UInt16 i = page * updRows() + (y - top) / rowH;
+    if (y >= top && i < nupd && i < (page + 1) * updRows()) { detail = &apps[upd[i]]; status[0] = 0; draw(); }
+  } else if (boxH && y >= boxY + 44 && y < boxY + boxH) {
+    UInt16 i = (y - boxY - 44) / 50;
+    if (i < boxRows && i < nupd) { detail = &apps[upd[i]]; status[0] = 0; draw(); }
+  } else if (y >= listTop && y < listTop + perPage() * rowH) {
     UInt16 i = page * perPage() + (y - listTop) / rowH;
-    if (i < nshown) { tapRow(&apps[shown[i]]); draw(); }
+    if (i < nshown) { detail = &apps[shown[i]]; status[0] = 0; draw(); }
   }
 }
 
@@ -420,6 +653,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (!findVol()) return 0;
   if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs) || cat >= NCAT) MemSet(&prefs, sizeof(prefs), 0);
   loadIndex();
+  loadSystem();
+  detail = NULL; allUpd = false; boxH = 0;
   StrCopy(status, napps ? "" : "Tap Check to see what's there.");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

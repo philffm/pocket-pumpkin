@@ -21,24 +21,8 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Shelf"
-  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; Shelf downloads one when you tap Get, checks it and installs it. Remove takes it off again.\n\nYour own Palm apps: put .prc files in the palm folder of the Kindle's USB drive and tap USB.\n\nGPL-3.0."
+  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; Shelf downloads one when you tap Get, checks it and installs it. Updates stand on top. Tap an app to see what is new, or to remove it.\n\nYour own Palm apps: put .prc files in the palm folder of the Kindle's USB drive and tap USB.\n\nGPL-3.0."
   BUTTONS "OK"
-END
-
-ALERT ID GetAlert
-CONFIRMATION
-BEGIN
-  TITLE "Shelf"
-  MESSAGE "^1\n\n^2\n^3"
-  BUTTONS "Get" "Cancel"
-END
-
-ALERT ID HaveAlert
-CONFIRMATION
-BEGIN
-  TITLE "Shelf"
-  MESSAGE "^1\n\n^2\n^3"
-  BUTTONS "Open" "Remove" "Cancel"
 END
 
 ALERT ID InfoAlert
