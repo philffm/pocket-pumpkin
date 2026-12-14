@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.11: the current song on the lock screen and Home
+
+- Lock screen: what plays, with Pause or Play (no PIN needed); Home: tap the song line to open Music
+
 ## 0.38.10: choose what the dock buttons open
 
 - System > Settings > Dock buttons: any app on each of the four buttons; they keep their pictures for now

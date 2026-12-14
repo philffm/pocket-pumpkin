@@ -11,6 +11,7 @@
 #include "../wxquote.h"
 #include "../agenda.h"
 #include "../depline.h"
+#include "../nowline.h"
 #include "qrcodegen.h"
 #include "../emergency.h"
 
@@ -145,6 +146,8 @@ static Boolean touchWake;      // Home menu ▸ Wake by swipe: the touchscreen s
 static Boolean powerSave;      // Home menu ▸ Power saving: the Kindle really sleeps; no clock, no Unlock button
 static UInt32 lockedAt;        // shown instead of the clock
 static Coord swipeY = -1;      // where a swipe from the bottom started (standard coordinates), -1: none
+static Coord nowY = -1;        // top of the Pause/Play row (double coordinates), -1: not shown
+static Boolean nowSoon;        // tapped: draw again in a moment, when audio.sh has done it
 static Int16 openApp = -1;     // the app to open once unlocked (dock swipe), -1: back to where we were
 
 static Boolean fileExists(const char *path) {
@@ -185,6 +188,20 @@ static void swallowPenUp(void) {   // the tap that unlocked must not reach the a
   EventType e;
   UInt32 until = TimGetTicks() + SysTicksPerSecond();
   do { EvtGetEvent(&e, 10); } while (e.eType != penUpEvent && TimGetTicks() < until);
+}
+
+static void toggleMusic(void) {   // a line for audio.sh
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, size = 0;
+  FileRef f;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  if (VFSFileOpen(vol, "/PALM/Audio/request", vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, "/PALM/Audio/request") != errNone || VFSFileOpen(vol, "/PALM/Audio/request", vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, 7, "toggle\n", NULL);
+  VFSFileClose(f);
 }
 
 // ------------------------------------------------------------------ drawing (double-density coordinates)
@@ -259,10 +276,12 @@ static void drawNight(Coord w, Coord h) {
   digit(x, y, dw, dh, t, now.minute % 10);
   y = 250;
   if (depLine(s)) { center(s, largeBoldFont, lw, y); y += 36; }
-  if (nextEvents(next)) {
+  { char song[140];
+    if (nowLine(song, 128)) { FntSetFont(boldFont); nowFit(song, lw - 40); center(song, boldFont, lw, y); }
+  else if (nextEvents(next)) {
     FntSetFont(stdFont);
     WinDrawTruncChars(next[0].title, StrLen(next[0].title), (lw - (FntCharsWidth(next[0].title, StrLen(next[0].title)) < lw - 40 ? FntCharsWidth(next[0].title, StrLen(next[0].title)) : lw - 40)) / 2, y, lw - 40);
-  }
+  } }
   { char on[4], who[100], line[130];   // one line here: the number is what counts
     if (emGet(emText, 'O', 0, on, sizeof(on)) && emGet(emText, 'P', 0, who, sizeof(who))) {
       char *tab = StrChr(who, '\t');
@@ -314,6 +333,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
   WinSetBounds(FrmGetWindowHandle(FrmGetActiveForm()), &r);
   WinEraseRectangle(&r, 0);
   readNight();
+  nowY = -1;
   if (night) {
     WinScreenLock(winLockCopy);
     drawNight(w, h);
@@ -361,6 +381,20 @@ static void draw(void) {   // with power saving the picture is made once and sta
   y += drawWeather(w, y, fmt);
   { char dep[96];   // the next train to work, or home (Departures)
     if (!powerSave && depLine(dep)) { center(dep, boldFont, w, y); y += 30; } }
+  { char song[140];   // what Music plays, with Pause or Play while the screen takes taps
+    UInt16 playing = powerSave ? 0 : nowLine(song, 128);
+    if (playing && (awake || touchWake)) {
+      const char *what = playing == 1 ? "Pause" : "Play";
+      RectangleType b;
+      FntSetFont(boldFont);
+      RctSetRectangle(&b, 16, y + 2, 96, 34);
+      WinDrawRectangleFrame(roundFrame, &b);
+      WinDrawChars(what, StrLen(what), 64 - FntCharsWidth(what, StrLen(what)) / 2, y + 19 - FntCharHeight() / 2);
+      nowFit(song, w - 140);
+      WinDrawChars(song, StrLen(song), 126, y + 19 - FntCharHeight() / 2);
+      nowY = y; y += 46;
+    } else if (playing) { FntSetFont(boldFont); nowFit(song, w - 32); center(song, boldFont, w, y); y += 30; }
+  }
 
   // the footer, then the quote above it: the events get what is left between
   footY = h - 2 * FntLineHeight() - (!powerSave && (awake || touchWake) ? 88 : 14);
@@ -488,7 +522,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   area = PINGetInputAreaState();
   FrmGotoForm(LockForm);
   for (;;) {
-    EvtGetEvent(&e, entering || showPass ? 5 * SysTicksPerSecond() : powerSave ? evtWaitForever : 60 * SysTicksPerSecond());
+    EvtGetEvent(&e, entering || showPass ? 5 * SysTicksPerSecond() : powerSave ? evtWaitForever : (nowSoon ? 2 : 60) * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
       if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again): wait for the swipe
@@ -538,6 +572,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;                                     // every other key is ignored while locked
     }
     if (e.eType == nilEvent) {                      // keep the clock right until the Kindle sleeps
+      nowSoon = false;
       if (showPass) {
         if (TimGetSeconds() - lastTouch <= 120) continue;
         showPass = false; lastTouch = TimGetSeconds();   // left open: back to where it was opened
@@ -576,6 +611,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         Coord w, h;
         WinGetDisplayExtent(&w, &h);
         Boolean sos = emHas && !powerSave && e.screenY >= h - 40 && e.screenX < w / 2 - 45;   // Emergency, left of Unlock
+        if (!night && nowY >= 0 && e.screenX < 60 && e.screenY >= nowY / 2 - 2 && e.screenY < nowY / 2 + 21) {
+          swallowPenUp(); toggleMusic(); nowSoon = true; swipeY = -1; lastTouch = TimGetSeconds(); continue;
+        }
         if (night || (!powerSave && e.screenY >= h - 40 && (e.screenX > w / 2 + 70 || sos))) {   // sideways buttons, Turn, or Emergency
           UInt16 hit = sos ? 3 : 2;
           swipeY = -1;

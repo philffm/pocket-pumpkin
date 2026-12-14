@@ -8,6 +8,7 @@
 #include "../ncpush.h"
 #include "../depline.h"
 #include "../dock.h"
+#include "../nowline.h"
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -28,6 +29,7 @@ static const UInt32 cloud[] = { 'date', 'addr', 'todo', 'memo', 'NCdk', 'NCsy', 
 
 static char title[16];
 static Coord gridY, cellW, cellH = 38, rows, dockY;
+static Boolean nowOnHome;   // the footer shows what Music plays
 static Int16 lastMinute = -1;
 
 static Boolean inList(const UInt32 *l, UInt32 c) {
@@ -519,7 +521,7 @@ static void draw(void) {
     FntSetFont(old);
   }
   { // sync state written by ncsync.sh: "ok 12:05: ..." or "error ..."
-    char line[64], *p;
+    char line[160], *p;
     UInt16 vol;
     UInt32 it = vfsIteratorStart, got = 0;
     FileRef f;
@@ -540,9 +542,14 @@ static void draw(void) {
         StrPrintF(line, "Nextcloud: %s", buf);
       }
     }
+    { char song[140];   // what plays takes the line (a sync error keeps it); a tap opens Music
+      UInt16 playing = nowLine(song, 128);
+      nowOnHome = playing && !StrStr(line, "error");
+      if (nowOnHome) { StrCopy(line, playing == 1 ? "Playing: " : "Paused: "); StrCat(line, song); } }
     { Coord room = gW - 8 - (pages > 1 ? 60 : 0);   // never into the page number
       FontID old = FntSetFont(stdFont);
-      WinDrawTruncChars(line, StrLen(line), 4, footY + 3, room);
+      nowFit(line, room);
+      WinDrawChars(line, StrLen(line), 4, footY + 3);
       FntSetFont(old); }
   }
   if (pages > 1) {   // < 1/2 >: tap an arrow, swipe across the icons, or use the dock's up/down
@@ -586,6 +593,7 @@ static void tap(Coord x, Coord y) {
   }
   if (cardY >= 0 && y >= cardY && y < cardY + 20) { updTap(); return; }
   if (y >= dockY) {   // the footer: the arrows next to the page number, elsewhere next page
+    if (nowOnHome && x < (((nshown + per - 1) / per) > 1 ? gW - 70 : gW)) { launchCreator('Kmpd'); return; }
     if (x >= gW - 58 && x < gW - 38) turn(-1); else turn(1);
   } else if (y >= gridY) {
     i = ((y - gridY) / cellH) * 4 + x / cellW;
@@ -1022,6 +1030,9 @@ static Boolean MainHandler(EventType *e) {
       { static char shownDep[96]; char t[96];   // the next connection moved on
         if (!depLine(t)) t[0] = 0;
         if (StrCompare(t, shownDep)) { StrCopy(shownDep, t); draw(); } }
+      { static char shownSong[140]; static UInt16 shownState; char t[140];   // another song, or stopped
+        UInt16 playing = nowLine(t, 128);
+        if (playing != shownState || StrCompare(t, shownSong)) { shownState = playing; StrCopy(shownSong, t); draw(); } }
       return true;
     }
     case keyDownEvent:

@@ -31,6 +31,9 @@ The heart on what plays keeps a song or a station under **Favorites** (there: **
 ## Now playing pictures
 Tap the title of what plays (the small record) for a picture, and again to get the list back. Tap the picture for the next one: **Jukebox** (the songs before and after on title strips), **Vinyl** (the tone arm moves in as the song goes on) or **Night** (a linocut drawn from the artist's name, so each artist keeps their own) or **Spin** (rings that seem to turn although nothing moves; look beside them). Vinyl and Night stay the right way round in dark mode. A new song pulses the front light; turn that off in the menu (**Backlight pulse off**).
 
+## Lock screen and Home
+While something plays or is paused, the lock screen shows it with a **Pause** or **Play** button, which works without the PIN. Home shows it on its bottom line in place of the Nextcloud status (a sync error stays); tap it for Music.
+
 ## Sound
 The last line of the source menu steps through **Flat**, **Bass**, **Treble** and **Voice**; the song carries on where it was. Choosing one of the last three downloads a second player tool (1.4 MB) once. These presets need system update 0.38.9.
 
