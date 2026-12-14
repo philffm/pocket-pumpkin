@@ -3,7 +3,7 @@
 ## 0.38.8: Highlights, and Home is quicker
 
 - New in Shelf: Highlights, what you marked in books on this Kindle and the words you looked up (only read)
-- Home: shows first, then collects changes for Nextcloud, so leaving Date Book is quicker
+- Home appears right away; your changes go to Nextcloud a moment later
 
 ## 0.38.7: Phone can do HD voice
 

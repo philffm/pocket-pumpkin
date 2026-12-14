@@ -5,11 +5,12 @@
 #   PALM/Highlights/books     n|highlights|title|author          newest first
 #   PALM/Highlights/b<n>      place|text                         in the book's order of marking
 #   PALM/Highlights/words     word|book|sentence                 newest first
-#   PALM/Highlights/status    "ok <books> <words>", written last
+#   PALM/Highlights/status    "ok <books> <words> <time>", written last: the app reloads when it changes
 CLIPS=${CLIPS:-"/mnt/us/documents/My Clippings.txt"}
 VOCAB=${VOCAB:-/mnt/us/system/vocabulary/vocab.db}
 D=${HLDIR:-vfs/app_card/PALM/Highlights}
 TMP=${HLTMP:-/tmp/highlights}
+LOG=${HLLOG:-/tmp/highlights.log}
 
 latin() {  # UTF-8 -> Windows-1252 for the letters Palm fonts have
   LC_ALL=C awk 'BEGIN { split("8364 8218 402 8222 8230 8224 8225 710 8240 352 8249 338 381 8216 8217 8220 8221 8226 8211 8212 732 8482 353 8250 339 382 376", u, " ")
@@ -76,7 +77,7 @@ words() {
   q="replace(replace(replace(coalesce(%s,''), char(10), ' '), char(13), ' '), '|', '/')"
   sqlite3 -separator '|' "$TMP/vocab.db" "select $(printf "$q" w.word), $(printf "$q" b.title), $(printf "$q" l.usage)
       from LOOKUPS l join WORDS w on w.id = l.word_key left join BOOK_INFO b on b.id = l.book_key
-      order by l.timestamp desc limit 3000;" 2>/dev/null | latin > "$TMP/words"
+      order by l.timestamp desc limit 3000;" 2>>"$LOG" | latin > "$TMP/words"
   rm -f "$TMP/vocab.db"
 }
 
@@ -86,20 +87,21 @@ convert() {
   clips; words
   rm -f "$D"/b[0-9]* "$D/books" "$D/words" "$D/status"
   for f in "$TMP"/b[0-9]* "$TMP/books" "$TMP/words"; do [ -f "$f" ] && cp "$f" "$D/"; done
-  echo "ok $(grep -c . "$D/books") $(grep -c . "$D/words")" > "$D/status"
+  echo "ok $(grep -c . "$D/books") $(grep -c . "$D/words") $(date +%s)" > "$D/status"
+  stamp > "$D/.stamp"
   rm -rf "$TMP"
 }
 
 stamp() { ls -ln "$CLIPS" "$VOCAB" 2>/dev/null | awk '{ print $5, $6, $7, $8 }'; }   # changes when either file does
 
-if [ "$1" = once ]; then convert; exit; fi
-seen=
+if [ "$1" = once ]; then convert 2>>"$LOG"; exit; fi
+renice -n 19 $$ >/dev/null 2>&1   # a large clippings file must not get in the way of music
 while :; do
   if [ -f "$D/request" ]; then
-    now=$(stamp)
-    if [ "$now" != "$seen" ] || [ ! -f "$D/status" ]; then
+    # converted again only when one of the Kindle's two files has changed, also after a restart
+    if [ "$(stamp)" != "$(cat "$D/.stamp" 2>/dev/null)" ] || [ ! -f "$D/status" ]; then
       rm -f "$D/status" "$D/request"   # in this order: the app takes "request gone, status there" as done
-      convert; seen=$now
+      convert 2>>"$LOG"
     else rm -f "$D/request"; fi
   fi
   sleep 2

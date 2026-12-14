@@ -17,8 +17,10 @@ static UInt16 vol;
 static char *books, *words, *entries;   // the files as read, split into lines in place
 static char **bookAt, **wordAt;
 static UInt16 nbooks, nwords, page, cur;   // page of the list or the text; the book or word that is open
+static UInt16 *uniq, nunique;              // the rows of wordAt where a word comes first
 static UInt16 listPage[2];                 // where the two lists were left
-static Boolean waiting;
+static Boolean waiting, noHelper;   // noHelper: the system is too old to have highlights.sh
+static char seenStatus[48];          // what was loaded: a new status means new files
 static UInt32 since;
 
 // the open book or word, wrapped to the screen once: each line is a piece of the text or a gap
@@ -51,14 +53,6 @@ static char **split(char *b, UInt16 *n) {   // the lines of b, ended in place
   *n = i;
   return at;
 }
-// field k of a line whose fields are separated by |, copied to out; returns out
-static char *field(const char *s, UInt16 k, char *out, UInt16 max) {
-  UInt16 i = 0;
-  while (k && *s) if (*s++ == '|') k--;
-  while (*s && *s != '|' && i + 1 < max) out[i++] = *s++;
-  out[i] = 0;
-  return out;
-}
 // text cut to fit w, with ".." (WinDrawTruncChars does not cut in double density)
 static void fitted(const char *s, Coord x, Coord y, Coord w, FontID f) {
   char cut[104];
@@ -74,10 +68,46 @@ static void fitted(const char *s, Coord x, Coord y, Coord w, FontID f) {
 }
 
 static void drop(void **p) { if (*p) MemPtrFree(*p); *p = NULL; }
+// field k of a line whose fields are separated by |, copied to out; returns out
+static char *field(const char *s, UInt16 k, char *out, UInt16 max) {
+  UInt16 i = 0;
+  while (k && *s) if (*s++ == '|') k--;
+  while (*s && *s != '|' && i + 1 < max) out[i++] = *s++;
+  out[i] = 0;
+  return out;
+}
+static Boolean requested(void) {
+  FileRef f;
+  if (VFSFileOpen(vol, BASE "/request", vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+// true when the helper has written something that is not loaded yet
+static Boolean fresh(void) {
+  char *s = readAll(BASE "/status");
+  Boolean is = s && StrNCompare(s, seenStatus, sizeof(seenStatus) - 1);
+  if (s) MemPtrFree(s);
+  return is;
+}
 static void load(void) {
+  char *st = readAll(BASE "/status");
+  MemSet(seenStatus, sizeof(seenStatus), 0);
+  if (st) { StrNCopy(seenStatus, st, sizeof(seenStatus) - 1); MemPtrFree(st); }
   drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words);
   books = readAll(BASE "/books"); bookAt = split(books, &nbooks);
   words = readAll(BASE "/words"); wordAt = split(words, &nwords);
+  nunique = 0;
+  if (uniq) MemPtrFree(uniq);
+  uniq = nwords ? MemPtrNew(nwords * sizeof(UInt16)) : NULL;
+  if (uniq) {
+    UInt16 i, k;
+    for (i = 0; i < nwords; i++) {
+      char a[64], b[64];
+      field(wordAt[i], 0, a, sizeof(a));
+      for (k = 0; k < nunique && StrCompare(field(wordAt[uniq[k]], 0, b, sizeof(b)), a); k++);
+      if (k == nunique) uniq[nunique++] = i;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ one book or word as pages of lines
@@ -176,20 +206,26 @@ static void draw(void) {
   char t[120], a[104], b[40];
   kClear();
   kFill(0, 0, W, H, false);
+  if (noHelper) {
+    kTitle("Highlights", NULL);
+    kTextC("Needs the system update 0.38.8", W / 2, H / 2 - 20, boldFont);
+    kTextC("System > Software", W / 2, H / 2 + 4, stdFont);
+    return;
+  }
   if (waiting) {
     kTitle("Highlights", NULL);
     kTextC("Reading what you marked...", W / 2, H / 2 - 10, boldFont);
     return;
   }
   if (view == V_BOOKS || view == V_WORDS) {
-    n = view == V_BOOKS ? nbooks : nwords;
+    n = view == V_BOOKS ? nbooks : nunique;
     per = perPage();
     if (page * per >= n) page = 0;
-    StrPrintF(t, view == V_BOOKS ? "%u books" : "%u look-ups", n);
+    StrPrintF(t, view == V_BOOKS ? "%u books" : "%u words", n);
     kTitle("Highlights", t);
     if (!n) kTextC(view == V_BOOKS ? "No highlights on this Kindle yet." : "No looked-up words yet.", W / 2, TOP + 40, stdFont);
     for (i = 0; i < per && page * per + i < n; i++) {
-      char *row = view == V_BOOKS ? bookAt[page * per + i] : wordAt[page * per + i];
+      char *row = view == V_BOOKS ? bookAt[page * per + i] : wordAt[uniq[page * per + i]];
       y = TOP + i * ROWH;
       if (view == V_BOOKS) {   // n|highlights|title|author
         fitted(field(row, 2, a, sizeof(a)), TEXTX, y + 4, W - 2 * TEXTX, boldFont);
@@ -226,7 +262,7 @@ static void draw(void) {
 // ------------------------------------------------------------------ taps, the helper, the loop
 static void leave(void) { view = view == V_BOOK ? V_BOOKS : V_WORDS; page = listPage[view == V_WORDS]; }
 static void turn(Int16 d) {
-  UInt16 of = view == V_BOOKS || view == V_WORDS ? ((view == V_BOOKS ? nbooks : nwords) + perPage() - 1) / perPage() : npages;
+  UInt16 of = view == V_BOOKS || view == V_WORDS ? ((view == V_BOOKS ? nbooks : nunique) + perPage() - 1) / perPage() : npages;
   if (of < 2) return;
   if (d < 0 ? page > 0 : page + 1 < of) page += d; else return;
   draw();
@@ -244,16 +280,10 @@ static void tap(Coord x, Coord y) {
       if (k->id >= 100) {
         UInt16 i = page * perPage() + k->id - 100;
         if (view == V_BOOKS && i < nbooks) { listPage[0] = page; openBook(i); }
-        else if (view == V_WORDS && i < nwords) { listPage[1] = page; openWord(i); }
+        else if (view == V_WORDS && i < nunique) { listPage[1] = page; openWord(uniq[i]); }
       }
   }
   draw();
-}
-static Boolean ready(void) {   // the helper writes status last
-  char *s = readAll(BASE "/status");
-  if (!s) return false;
-  MemPtrFree(s);
-  return true;
 }
 static Boolean handler(EventType *e) {
   if (e->eType == frmOpenEvent || e->eType == winDisplayChangedEvent || e->eType == frmUpdateEvent) {
@@ -274,25 +304,23 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   lines = MemPtrNew(MAXLINES * sizeof(Line));
   starts = MemPtrNew(1000 * sizeof(UInt16));
   if (!lines || !starts) return 0;
-  view = V_BOOKS; page = 0; listPage[0] = listPage[1] = 0; entries = books = words = NULL; bookAt = wordAt = NULL;
+  view = V_BOOKS; page = 0; listPage[0] = listPage[1] = 0; entries = books = words = NULL; bookAt = wordAt = NULL; uniq = NULL;
   kWriteFile(BASE, BASE "/request", "read\n", 5);   // the helper looks whether there is something new
   load();
-  waiting = !ready();
+  noHelper = false;
+  waiting = !seenStatus[0];
   since = TimGetSeconds();
   FrmGotoForm(MainForm);
   do {
     // the first two minutes: the helper may be bringing something new (a large clippings file takes a while)
     kGetEvent(&e, waiting || TimGetSeconds() - since < 120 ? SysTicksPerSecond() : evtWaitForever);
     if (e.eType == nilEvent) {
+      // lists only: an open book keeps pointing at what it was opened from
       if (!kMenuOpen() && (waiting || view == V_BOOKS || view == V_WORDS)) {
-        FileRef f;   // the request is gone: the helper has seen it; status is there: it is done
-        Boolean taken = VFSFileOpen(vol, BASE "/request", vfsModeRead, &f) != errNone;
-        if (!taken) VFSFileClose(f);
-        if (taken && ready()) {
-          UInt16 nb = nbooks, nw = nwords;
-          load();
-          if (waiting || nb != nbooks || nw != nwords) { waiting = false; draw(); }
-        } else if (waiting && TimGetSeconds() - since > 300) { waiting = false; draw(); }
+        Boolean pending = requested();
+        if (pending && TimGetSeconds() - since > 10 && !noHelper) { noHelper = true; waiting = false; draw(); }   // nobody takes it
+        else if (!pending && fresh()) { load(); waiting = false; noHelper = false; draw(); }
+        else if (waiting && TimGetSeconds() - since > 300) { waiting = false; draw(); }
       }
       continue;
     }
@@ -314,7 +342,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   } while (e.eType != appStopEvent);
-  drop((void **)&entries); drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words);
+  drop((void **)&entries); drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words); drop((void **)&uniq);
   MemPtrFree(lines); MemPtrFree(starts);
   FrmCloseAllForms();
   return 0;
