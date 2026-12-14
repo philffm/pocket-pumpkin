@@ -37,7 +37,7 @@ This produces `Release/libfbink.so.1`, which ships in `pumpkin/bin/`. The libkin
 
 ## Apps
 
-Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders.
+Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders. Home and System use `apps/dock.h`: copy it one level up, next to `common.h`.
 
 **Lock** and **Emergency** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into both folders, and `apps/emergency.h` next to them in `src/`.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.10: choose what the dock buttons open
+
+- System > Settings > Dock buttons: any app on each of the four buttons; they keep their pictures for now
+
 ## 0.38.9: sound presets for Music
 
 - Music: Sound: Flat, Bass, Treble or Voice in the source menu (update Music from Shelf too)

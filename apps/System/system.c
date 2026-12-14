@@ -7,6 +7,7 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+#include "../dock.h"
 
 #define MAXN 6
 static UInt16 vol = 0xffff;
@@ -27,7 +28,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_SETUP };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -154,6 +155,9 @@ static void drawBT(void);
 static void drawAdd(void);
 static void drawSounds(void);
 static void drawSettings(void);
+static void drawDock(void);
+static void drawPick(void);
+static void openPage(UInt8 p);
 static void draw(void) {
   char v[48];
   KButton *b;
@@ -165,6 +169,8 @@ static void draw(void) {
   if (page == 2) { drawAdd(); return; }
   if (page == 3) { drawSounds(); return; }
   if (page == 4) { drawSettings(); return; }
+  if (page == 5) { drawDock(); return; }
+  if (page == 6) { drawPick(); return; }
   kTitle("System", NULL);
   b = kAdd(B_SET, "Settings", W - 248, 4, 90, 26);
   kDrawButton(b, boldFont);
@@ -290,6 +296,7 @@ static void drawSettings(void) {
   firstLine("/PALM/Weather/place", v, 20);
   if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
   item(B_WEATHER, "Weather", v);
+  item(B_DOCK, "Dock buttons", ">");
   item(B_SETUP, "Set up, step by step", ">");
   back();
 }
@@ -304,6 +311,87 @@ static void inHome(const char *what) {   // these dialogs belong to Home: go the
   stop.eType = appStopEvent;
   EvtAddEventToQueue(&stop);
 }
+// ------------------------------------------------------------------ dock buttons (pages 5 and 6)
+#define MAXA 64
+#define AROWS 11
+static struct { UInt32 creator; char name[32]; } apps[MAXA];
+static UInt16 napps, atop, slot;
+static void scanApps(void) {   // the apps Home shows, by name
+  DmSearchStateType st;
+  UInt16 card, attr, i;
+  LocalID id;
+  UInt32 creator;
+  Boolean first = true;
+  char name[dmDBNameLength];
+  DmOpenRef ref;
+  MemHandle h;
+  char *p;
+  napps = 0;
+  while (napps < MAXA && DmGetNextDatabaseByTypeCreator(first, &st, sysFileTApplication, 0, false, &card, &id) == errNone) {
+    first = false;
+    if (DmDatabaseInfo(card, id, name, &attr, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &creator) != errNone) continue;
+    if ((attr & dmHdrAttrHidden) || creator == sysFileCLauncher || creator == 'Klck' || creator == 'Khom') continue;
+    if ((ref = DmOpenDatabase(card, id, dmModeReadOnly)) != NULL) {
+      if ((h = DmGet1Resource(ainRsc, 1000)) != NULL) {
+        if ((p = MemHandleLock(h)) != NULL) { StrNCopy(name, p, 31); name[31] = 0; MemHandleUnlock(h); }
+        DmReleaseResource(h);
+      }
+      DmCloseDatabase(ref);
+    }
+    for (i = napps; i && StrCaselessCompare(apps[i - 1].name, name) > 0; i--) apps[i] = apps[i - 1];
+    apps[i].creator = creator; StrNCopy(apps[i].name, name, 31); apps[i].name[31] = 0;
+    napps++;
+  }
+}
+static UInt32 dockNow(UInt16 i) {
+  UInt32 c = PrefGetPreference(prefHard1CharAppCreator + i);
+  return c ? c : kDockDefault[i];
+}
+static const char *appName(UInt32 creator) {
+  UInt16 i;
+  for (i = 0; i < napps; i++) if (apps[i].creator == creator) return apps[i].name;
+  for (i = 0; i < 4; i++) if (kDockDefault[i] == creator) return i == 0 ? "Date Book" : i == 1 ? "Contacts" : i == 2 ? "To Do List" : "Memo Pad";
+  return "-";
+}
+static void drawDock(void) {
+  UInt16 i;
+  char label[12];
+  kTitle("System", "Dock");
+  y = KTITLE + 4;
+  for (i = 0; i < 4; i++) { StrPrintF(label, "Button %d", i + 1); item(800 + i, label, appName(dockNow(i))); }
+  kText("Left to right; the page keys sit between.", 14, y + 8, stdFont, false);
+  kText("The buttons keep their pictures for now.", 14, y + 28, stdFont, false);
+  { KButton *b = kAdd(B_STANDARD, "Standard", W - 116, H - 42, 110, 34); kDrawButton(b, boldFont); }
+  back();
+}
+static void drawPick(void) {
+  UInt16 i;
+  char head[24];
+  Coord x;
+  StrPrintF(head, "Button %d opens", slot + 1);
+  kTitle("System", head);
+  y = KTITLE + 4;
+  for (i = atop; i < napps && i < atop + AROWS; i++) {
+    Boolean on = apps[i].creator == dockNow(slot);
+    kAdd(900 + i - atop, "", 0, y, W, 32);
+    if (on) kFill(6, y, W - 12, 30, true);
+    kText(apps[i].name, 14, y + 6, on ? boldFont : stdFont, on);
+    for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 30);
+    y += 32;
+  }
+  if (atop) { KButton *b = kAdd(B_PREV, "<", W - 110, H - 42, 48, 34); kDrawButton(b, boldFont); }
+  if (atop + AROWS < napps) { KButton *b = kAdd(B_NEXT, ">", W - 56, H - 42, 48, 34); kDrawButton(b, boldFont); }
+  back();
+}
+static void dockChoose(UInt32 creator) {
+  UInt32 c[4];
+  UInt16 i;
+  for (i = 0; i < 4; i++) c[i] = dockNow(i);
+  c[slot] = creator;
+  kDockSet(c);
+  kDockWrite(vol, c);
+}
+
 static void setting(UInt16 id) {
   char k[8], n[2];
   switch (id) {
@@ -330,6 +418,7 @@ static void setting(UInt16 id) {
     case B_PIN: inHome("pin"); return;
     case B_ENC: inHome("enc"); return;
     case B_WEATHER: inHome("weather"); return;
+    case B_DOCK: scanApps(); openPage(5); break;
     case B_SETUP: inHome("setup"); return;
   }
   draw();
@@ -482,11 +571,19 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
   if (b->id >= B_DARK && b->id <= B_SETUP) { setting(b->id); return; }
+  if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
+  if (b->id >= 900 && b->id < 900 + AROWS) { dockChoose(apps[atop + b->id - 900].creator); openPage(5); draw(); return; }
   switch (b->id) {
     case B_BT: openPage(1); draw(); break;
     case B_SOUNDS: openPage(3); draw(); break;
     case B_SET: openPage(4); draw(); break;
-    case B_BACK: if (page == 2) { audio("bt done"); openPage(1); } else openPage(0); load(); draw(); break;
+    case B_BACK:
+      if (page == 2) { audio("bt done"); openPage(1); }
+      else openPage(page == 6 ? 5 : page == 5 ? 4 : 0);   // the dock pages sit under Settings
+      load(); draw(); break;
+    case B_STANDARD: kDockSet(kDockDefault); kDockWrite(vol, kDockDefault); draw(); break;
+    case B_PREV: atop = atop > AROWS ? atop - AROWS : 0; draw(); break;
+    case B_NEXT: atop += AROWS; draw(); break;
     case B_ADD: openPage(2); draw(); break;
     case B_SCANAGAIN: audio("bt scan"); break;
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;

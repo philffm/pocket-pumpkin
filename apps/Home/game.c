@@ -7,6 +7,7 @@
 #include "pin.h"
 #include "../ncpush.h"
 #include "../depline.h"
+#include "../dock.h"
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -1119,6 +1120,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   Err err;
   if (cmd == sysAppLaunchCmdNormalLaunch) {
     loadPrefs();
+    { UInt16 vol; UInt32 it = vfsIteratorStart; if (VFSVolumeEnumerate(&vol, &it) == errNone) kDockApply(vol); }   // System > Settings > Dock
     pinAtStart();
     firstStart();
     FrmGotoForm(MainForm);
