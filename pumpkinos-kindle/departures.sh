@@ -45,12 +45,18 @@ hereplace() {  # where you are: the chosen place, else the main Home
   if [ -s "$D/here" ]; then l=$(byKey "$(head -n 1 "$D/here")"); [ -n "$l" ] && { echo "$l"; return; }; rm -f "$D/here"; fi
   first Home
 }
+# travelling: you are at a place labelled Travel, or more than about 150 km from Work: no way to work then
+away() {  # away HERE-LINE WORK-LINE
+  case ",$(col "$1" 1)," in *,Travel,*) return 0;; esac
+  awk -v a="$(col "$1" 6)" -v b="$(col "$2" 6)" 'BEGIN { if (split(a, p, ",") < 2 || split(b, q, ",") < 2) exit 1
+    y = (p[1] - q[1]) * 111; x = (p[2] - q[2]) * 111 * cos((p[1] + q[1]) / 2 * 0.0174533); exit !(x * x + y * y > 22500) }'
+}
 dest() {  # dest HERE-LINE: where the line on Home leads from there
   if [ -s "$D/next" ]; then
     IFS="$TAB" read -r k until < "$D/next"
     if [ "$(now)" -lt "$until" ] 2>/dev/null; then l=$(byKey "$k"); [ -n "$l" ] && [ "$(col "$l" 2)" != "$(col "$1" 2)" ] && { echo "$l"; return; }; fi
   fi
-  w=$(first Work); [ -n "$w" ] && [ "$(col "$w" 2)" != "$(col "$1" 2)" ] && { echo "$w"; return; }
+  w=$(first Work); [ -n "$w" ] && [ "$(col "$w" 2)" != "$(col "$1" 2)" ] && ! away "$1" "$w" && { echo "$w"; return; }
   h=$(first Home); [ -n "$h" ] && [ "$(col "$h" 2)" != "$(col "$1" 2)" ] && echo "$h"
 }
 short() { nick "$1" | sed 's/ *[,(].*//' | cut -c1-12; }
@@ -59,6 +65,7 @@ nick() { n=$(col "$1" 4); [ -n "$n" ] && echo "$n" || col "$1" 3; }
 put() {  # put FILE [header fields]: what is in $T.new, headed by the time it was fetched
   f=$1; shift
   { printf '#%s' "$(now)"; for h; do printf '\t%s' "$h"; done; echo; cat $T.new; } > "$D/.new" && mv "$D/.new" "$D/$f"
+  case $f in trip_*.off) ;; trip_*) cp $T.legs "$D/$f.legs" 2>/dev/null;; esac   # the connections' legs
 }
 board() {  # board PLACE SUFFIX COUNT
   id=$(col "$1" 2); [ -n "$id" ] || return 0
@@ -68,7 +75,7 @@ board() {  # board PLACE SUFFIX COUNT
 plan() {  # plan FROM TO [name=value ...]: connections from one place to another, into stdout
   a=$(col "$1" 2); b=$(col "$2" 2); shift 2
   get $T.json /v5/plan "fromPlace=$a" "toPlace=$b" "$@" || return 1
-  parse plan < $T.json
+  parse plan "$T.legs" < $T.json
 }
 refresh() {  # the one trip the line on Home shows
   A=$(hereplace); B=$(dest "$A")

@@ -1,6 +1,6 @@
 // Departures: trains and buses from where you are (kindle-palmos).
-// Start: where to? A chip each for your calendar and your places, and "Other..." to type it; only what you tap
-// is fetched. The top right says where you are and changes it. Places keeps your stops, each with any labels you
+// Start: where to? A chip each for your calendar and your places, and Search to type it; only what you tap is
+// fetched; tap a connection for its changes, platforms and stops. The top right says where you are and changes it. Places keeps your stops, each with any labels you
 // like (Home and Work are where the automatic choices come from),
 // Map shows them. departures.sh does the network: it takes the lines in PALM/Departures/request and writes the
 // files read here. The calendar is Date Book, read with its own record code (DateDB.c).
@@ -22,7 +22,12 @@
 
 typedef struct { char *cat, *stop, *nick, *key; float lat, lon; Boolean placed; } Fav;
 typedef struct { UInt32 leaves, arrives; Int16 delay; char line[8], to[41], flag; } Dep;
-typedef struct { Dep d[MAXROW]; UInt16 n; Boolean live; UInt32 fetched; char label[30], from[26], to[26]; } List;
+typedef struct { Dep d[MAXROW]; UInt16 n; Boolean live; UInt32 fetched; char label[30], from[26], to[26], file[32]; } List;
+#define MAXLEG 14
+typedef struct { char type, flag, line[8], head[41], from[41], to[41], track[8]; UInt32 dep, arr; UInt16 stops; Int16 delay; } Leg;
+static Leg leg[MAXLEG];              // the connection tapped, step by step
+static UInt16 nleg, legPage, legPages;
+static UInt32 conLeaves, conArrives;
 // an event that names a place: "Workshop in Chiva", or with a location
 typedef struct { char word[28], title[40]; UInt32 when; DateType date; TimeType start; Int16 place; } Sug;
 
@@ -47,9 +52,10 @@ static UInt16 bySug;
 static UInt32 asked, sent, scanned;   // when data was last asked for, a request sent, the calendar read
 static UInt32 shownHash;
 
-enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP };
+enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_CHIP = 20, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160 };
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_CHIP = 20, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_EARLIER = 190, B_LATER, B_CONN = 200 };
 // every label there is: the common ones, then yours
 #define MAXLABEL 14
 static char labels[MAXLABEL][20];
@@ -189,6 +195,7 @@ static void collectLabels(const char *also) {
   }
 }
 static Int16 mainOf(const char *label) { UInt16 i; for (i = 0; i < nfav; i++) if (hasLabel(fav[i].cat, label)) return i; return -1; }
+static float cosDeg(float d);
 // your places in the order they are offered: home, work, then the rest
 static UInt16 inOrder(UInt16 *out) {
   UInt16 i, n = 0;
@@ -214,6 +221,19 @@ static Int16 here(void) {
   UInt16 i;
   if (hereKey[0]) for (i = 0; i < nfav; i++) if (!StrCompare(fav[i].key, hereKey)) return i;
   return mainOf("Home");
+}
+
+// travelling: you are at a place labelled Travel, or more than about 150 km from Work (departures.sh has the same
+// rule for the line on Home)
+static Boolean away(void) {
+  Int16 h = here(), w = mainOf("Work");
+  float x, y;
+  if (h < 0 || w == h) return false;
+  if (hasLabel(fav[h].cat, "Travel")) return true;
+  if (w < 0 || !fav[h].placed || !fav[w].placed) return false;
+  y = (fav[h].lat - fav[w].lat) * 111;
+  x = (fav[h].lon - fav[w].lon) * 111 * cosDeg((fav[h].lat + fav[w].lat) / 2);
+  return x * x + y * y > 22500;
 }
 
 // ------------------------------------------------------------------ the calendar
@@ -399,13 +419,14 @@ static void loadList(const char *file, List *l) {
   char path[80];
   StrPrintF(path, BASE "/%s", file);
   parseList(path, l);
+  StrNCopy(l->file, file, sizeof(l->file) - 1);
   l->live = l->n && now() - l->fetched < 600;
   if (!l->live) {
     List *off = MemPtrNew(sizeof(List));
     if (!off) return;
     StrPrintF(path, BASE "/%s.off", file);
     parseList(path, off);
-    if (off->n) MemMove(l, off, sizeof(List));
+    if (off->n) { MemMove(l, off, sizeof(List)); StrNCopy(l->file, file, sizeof(l->file) - 1); }
     MemPtrFree(off);
   }
 }
@@ -440,9 +461,18 @@ static void load(void) {
 }
 
 // ------------------------------------------------------------------ drawing
+// text cut to fit w, with ".." (WinDrawTruncChars does not cut in double density)
 static void trunc(const char *s, Coord x, Coord y, Coord w, FontID f) {
   FontID old = FntSetFont(f);
-  WinDrawTruncChars(s, StrLen(s), x, y, w);
+  char cut[104];
+  UInt16 len = StrLen(s);
+  if (FntCharsWidth(s, len) > w) {
+    if (len > sizeof(cut) - 3) len = sizeof(cut) - 3;
+    while (len && FntCharsWidth(s, len) + FntCharsWidth("..", 2) > w) len--;
+    MemMove(cut, s, len); StrCopy(cut + len, "..");
+    s = cut; len = StrLen(cut);
+  }
+  WinDrawChars(s, len, x, y);
   FntSetFont(old);
 }
 static void rule(Coord y) { Coord x; for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y); }
@@ -532,7 +562,7 @@ static void drawMain(void) {
         char *comma;
         const char *t = name(&fav[ord[k]]);
         i = ord[k];
-        if ((Int16)i == h) continue;
+        if ((Int16)i == h || (away() && (Int16)i == mainOf("Work"))) continue;
         if (!fav[i].nick[0]) { if ((Int16)i == mainOf("Home")) t = "Home"; else if ((Int16)i == mainOf("Work")) t = "Work"; }
         StrNCopy(chipText[n], t, 22); chipText[n][22] = 0;
         if ((comma = StrChr(chipText[n], ',')) != NULL) *comma = 0;
@@ -541,7 +571,6 @@ static void drawMain(void) {
         n++;
       }
     }
-    chip(B_OTHER, "Other...", pick == P_GO, &x, &y);
     y += 40;
     rule(y); y += 6;
     if (pick == P_NONE) kTextC("Tap where you want to go.", W / 2, y + 30, stdFont);
@@ -563,14 +592,117 @@ static void drawMain(void) {
         else if (d->delay > 0) StrPrintF(s + StrLen(s), "  (+%d)", d->delay);
         trunc(s, 156, y + 9, W - 164, stdFont);
         rule(y + 39);
+        rowTap(B_CONN + k, y, 40);
       }
       if (!trip.n) kTextC(busy() ? "asking..." : !StrNCompare(statusText, "offline", 7) ? "No connection" : "Nothing found", W / 2, y + 30, boldFont);
     }
     footer(trip.live, trip.fetched);
   }
   button(B_PLACES, "Places", 8, H - 40, 92, 34);
-  button(B_MAP, "Map", 108, H - 40, 76, 34);
+  button(B_MAP, "Map", 106, H - 40, 68, 34);
+  if (nfav) button(B_OTHER, "Search", 180, H - 40, 96, 34);
   if (pick != P_NONE) button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
+}
+
+// the legs of the connection tapped, from the file beside its list
+static void loadLegs(void) {
+  char path[80], *buf, *p, *line;
+  FileRef f;
+  UInt32 size = 0, got = 0;
+  nleg = 0; legPage = 0; legPages = 1;
+  StrPrintF(path, BASE "/%s.legs", trip.file);
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return;
+  VFSFileSize(f, &size);
+  if (size < 60000 && (buf = MemPtrNew(size + 1)) != NULL) {
+    VFSFileRead(f, size, buf, &got);
+    buf[got] = 0;
+    for (p = buf; nleg < MAXLEG && (line = nextLine(&p)); ) {
+      Leg *l = &leg[nleg];
+      UInt32 leaves = StrAToI(field(&line)), arrives = StrAToI(field(&line));
+      if (leaves != conLeaves || arrives != conArrives) continue;
+      MemSet(l, sizeof(Leg), 0);
+      l->type = field(&line)[0];
+      l->dep = StrAToI(field(&line));
+      l->arr = StrAToI(field(&line));
+      StrNCopy(l->line, field(&line), sizeof(l->line) - 1);
+      StrNCopy(l->head, field(&line), sizeof(l->head) - 1);
+      StrNCopy(l->from, field(&line), sizeof(l->from) - 1);
+      StrNCopy(l->to, field(&line), sizeof(l->to) - 1);
+      StrNCopy(l->track, field(&line), sizeof(l->track) - 1);
+      l->stops = StrAToI(field(&line));
+      l->delay = StrAToI(field(&line));
+      l->flag = field(&line)[0];
+      nleg++;
+    }
+    MemPtrFree(buf);
+  }
+  VFSFileClose(f);
+}
+static void span(UInt32 secs, char *out) {
+  UInt32 m = (secs + 30) / 60;
+  if (m >= 60) StrPrintF(out, "%lu h %lu min", m / 60, m % 60); else StrPrintF(out, "%lu min", m);
+}
+static void stopLine(UInt32 t, const char *name, const char *track, Coord y) {
+  char s[16];
+  Coord rw = 0;
+  hhmm(t, s);
+  kText(s, 8, y, boldFont, false);
+  if (track[0]) { StrPrintF(s, "Pl. %s", track); rw = kTextW(s, boldFont) + 6; kText(s, W - 2 - rw, y, boldFont, false); }
+  trunc(name, 72, y, W - 80 - rw, boldFont);
+}
+static void drawLegs(void) {
+  Coord y = KTITLE + 30, last = H - 46;
+  char s[96], d[24];
+  UInt16 i, page = 0, changes = 0;
+  kTitle("Connection", NULL);
+  for (i = 0; i < nleg; i++) if (leg[i].type == 'T') changes++;
+  span(conArrives - conLeaves, d);
+  { char a[8], b[8]; hhmm(nleg ? leg[0].dep : conLeaves, a); hhmm(conArrives, b);
+    StrPrintF(s, "%s - %s", a, b); }
+  if (nleg) { span(conArrives - leg[0].dep, d); StrPrintF(s + StrLen(s), ", %s", d); }
+  if (changes > 1) StrPrintF(s + StrLen(s), ", %u change%s", changes - 1, changes > 2 ? "s" : "");
+  trunc(s, 8, KTITLE + 4, W - 16, boldFont);
+  rule(KTITLE + 25);
+  if (!nleg) {
+    kTextC("No details saved for this one.", W / 2, 130, boldFont);
+    kTextC("They come with live times: tap Refresh.", W / 2, 154, stdFont);
+  }
+  for (i = 0; i < nleg; i++) {
+    Leg *l = &leg[i];
+    Boolean walk = l->type == 'W';
+    Coord need = walk ? 32 : 106;
+    if (y + need > last) { page++; y = KTITLE + 30; }
+    if (page == legPage) {
+      if (walk) {
+        span(l->arr - l->dep, d);
+        if (!StrCompare(l->from, l->to)) StrPrintF(s, "Change, %s walk", d);
+        else {
+          StrPrintF(s, "Walk %s", d);
+          if (l->to[0]) { StrNCat(s, " to ", sizeof(s)); StrNCat(s, l->to, sizeof(s)); }
+        }
+        trunc(s, 72, y + 4, W - 80, stdFont);
+      } else {
+        stopLine(l->dep, l->from[0] ? l->from : trip.from, l->track, y + 2);
+        kFrame(72, y + 27, 58, 24, 2);
+        trunc(l->line, 76, y + 29, 52, boldFont);
+        trunc(l->head, 138, y + 29, W - 146, stdFont);
+        span(l->arr - l->dep, d);
+        if (l->flag == 'C') StrCopy(s, "Cancelled");
+        else {
+          StrCopy(s, d);
+          if (l->stops) StrPrintF(s + StrLen(s), ", %u stop%s", l->stops, l->stops > 1 ? "s" : "");
+          if (l->delay > 0) StrPrintF(s + StrLen(s), ", %d min late", l->delay);
+        }
+        trunc(s, 72, y + 55, W - 80, stdFont);
+        stopLine(l->arr, l->to[0] ? l->to : trip.to, "", y + 79);
+      }
+      rule(y + need - 1);
+    }
+    y += need;
+  }
+  legPages = page + 1;
+  button(B_BACK, "Back", 8, H - 40, 92, 34);
+  if (legPages > 1) { button(B_EARLIER, "<", W - 116, H - 40, 50, 34); button(B_LATER, ">", W - 58, H - 40, 50, 34); }
 }
 
 static void drawBoard(void) {
@@ -810,6 +942,7 @@ static void draw(void) {
     case V_PLACE: drawPlace(); break;
     case V_LABELS: drawLabels(); break;
     case V_FOUND: drawFound(); break;
+    case V_LEGS: drawLegs(); break;
   }
   WinScreenUnlock();
 }
@@ -879,6 +1012,14 @@ static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
   if (!k) return;
+  if (k->id >= B_CONN) {
+    UInt16 i = k->id - B_CONN;
+    if (i >= trip.n) return;
+    conLeaves = trip.d[i].leaves; conArrives = trip.d[i].arrives;
+    loadLegs();
+    open(V_LEGS);
+    return;
+  }
   if (k->id >= B_CHIP && k->id < B_CHIP + MAXFAV) { pick = P_FAV; pickN = k->id - B_CHIP; show(V_MAIN); return; }
   if (k->id >= B_SUG && k->id < B_SUG + MAXSUG) {   // a calendar entry: the way there in time, or find the place first
     UInt16 i = k->id - B_SUG;
@@ -911,6 +1052,8 @@ static void tap(Coord x, Coord y) {
   }
   switch (k->id) {
     case B_HERE: back = view; open(V_HERE); break;
+    case B_EARLIER: if (legPage) { legPage--; refreshScreen(true); } break;
+    case B_LATER: if (legPage + 1 < legPages) { legPage++; refreshScreen(true); } break;
     case B_AUTO: setHere(-1); pick = P_NONE; open(back); break;
     case B_OTHER:
       if (askText("Where to?", text, sizeof(text))) { goBy = 0; search(text, true); }

@@ -7,6 +7,9 @@
 --   board and plan: "leaves<TAB>delay<TAB>line<TAB>to<TAB>arrives<TAB>changes<TAB>flag"
 --     leaves, arrives: Unix seconds, UTC (arrives 0 on a board); delay in minutes;
 --     flag: L live, C cancelled, - timetable
+--   plan with a file name as arg 3 also writes the legs of each connection there, for the detail view:
+--     "leaves<TAB>arrives<TAB>T|W<TAB>dep<TAB>arr<TAB>line<TAB>headsign<TAB>from<TAB>to<TAB>track<TAB>stops<TAB>delay<TAB>flag"
+--     (the first two name the connection)
 -- Lua 5.1 (the Kindle's).
 local mode, offset = arg[1], tonumber(arg[2]) or 0
 local s = io.read("*a")
@@ -32,7 +35,7 @@ local function str()   -- at the opening quote
   end
 end
 -- only what is needed is kept: route shapes and stop lists are most of an answer
-local skip = { legGeometry = true, intermediateStops = true, steps = true, tokens = true, alerts = true, alternatives = true }
+local skip = { legGeometry = true, steps = true, tokens = true, alerts = true, alternatives = true }
 local function value()
   pos = s:find("[^ \t\r\n]", pos)
   local c = s:sub(pos, pos)
@@ -128,14 +131,35 @@ elseif mode == "board" then
     if t then line(t, epoch(p.scheduledDeparture), x.routeShortName, x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled) end
   end
 else
+  local out = arg[3] and io.open(arg[3], "w")
+  local function detail(it, leaves, arrives)
+    for _, leg in ipairs(it.legs or {}) do
+      local f, t = leg.from or {}, leg.to or {}
+      local dep, arr = epoch(f.departure or leg.startTime), epoch(t.arrival or leg.endTime)
+      local walk = leg.mode == "WALK"
+      if dep and arr then
+        local sched = epoch(f.scheduledDeparture or leg.scheduledStartTime)
+        local function place(x) local n = x.name or ""; return (n == "START" or n == "END") and "" or palm(n):sub(1, 40) end
+        out:write(table.concat({ leaves, arrives, walk and "W" or "T", dep + offset, arr + offset,
+          walk and "" or palm(leg.routeShortName):sub(1, 7), walk and "" or palm(leg.headsign):sub(1, 40), place(f), place(t),
+          palm(f.track or f.scheduledTrack or ""):sub(1, 7), leg.intermediateStops and #leg.intermediateStops + 1 or 0,
+          sched and math.floor((dep - sched) / 60 + 0.5) or 0, leg.cancelled and "C" or leg.realTime and "L" or "-" }, "\t"), "\n")
+      end
+    end
+  end
   for _, it in ipairs(j.itineraries or {}) do
     for _, leg in ipairs(it.legs or {}) do
       if leg.mode ~= "WALK" then
         local f = leg.from or {}
         local t = epoch(f.departure or leg.startTime)
-        if t then line(t, epoch(f.scheduledDeparture or leg.scheduledStartTime), leg.routeShortName, leg.headsign, epoch(it.endTime), it.transfers or 0, leg.realTime, leg.cancelled) end
+        if t then
+          local arrives = epoch(it.endTime)
+          line(t, epoch(f.scheduledDeparture or leg.scheduledStartTime), leg.routeShortName, leg.headsign, arrives, it.transfers or 0, leg.realTime, leg.cancelled)
+          if out then detail(it, t + offset, arrives and arrives + offset or 0) end
+        end
         break
       end
     end
   end
+  if out then out:close() end
 end
