@@ -1421,7 +1421,7 @@ index 54f1245..f0657c8 100644
      c = getPattern(module, module->drawWindow, x, y, pattern);
      d = getPattern(module, module->displayWindow, x, y, pattern);
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
-index aec0fe6b..3384e8bf 100644
+index aec0fe6b6f593c623b7b87bdcd37beb8d99af8e9..66e7d83e02cf63c3c76a3a1a50f6c5406113663f 100644
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -1,3 +1,4 @@
@@ -1458,8 +1458,12 @@ index aec0fe6b..3384e8bf 100644
    int graffiti_height;
    int alpha_width;
    int alpha_height;
-@@ -56,9 +65,11 @@ struct dia_t {
+@@ -54,11 +63,15 @@ struct dia_t {
+   uint64_t last;
+   int graffiti_drawn;
    int stroke_dirty;
++  int sent;      // kindle-palmos: the character typed when the key was touched
++  int replace;   // kindle-palmos: a held key typed its plain character; a picked variant replaces it
    int graffiti_dirty;
    int graffiti_state;
 +  int hidden;          // kindle-palmos: StatHide: no strip at all, the app gets the whole screen
@@ -1470,7 +1474,7 @@ index aec0fe6b..3384e8bf 100644
    uint32_t fg, bg;
    surface_t *surface;
    WinHandle graffiti_wh;
-@@ -72,6 +83,11 @@ struct dia_t {
+@@ -72,6 +85,11 @@ struct dia_t {
    RectangleType bounds_lower[256];
    RectangleType bounds_upper[256];
    RectangleType bounds_number[256];
@@ -1482,7 +1486,7 @@ index aec0fe6b..3384e8bf 100644
    RectangleType *bounds;
  };
  
-@@ -85,10 +101,129 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
+@@ -85,10 +103,129 @@ static void update_area(dia_t *dia, RectangleType *r, UInt16 y0) {
    dia->wp->draw_texture_rect(dia->w, dia->graffiti,
      r->topLeft.x, r->topLeft.y,
      r->extent.x,  r->extent.y,
@@ -1613,7 +1617,7 @@ index aec0fe6b..3384e8bf 100644
  static void dia_invert_button(dia_t *dia, int i) {
    RectangleType rect;
    UInt16 prev;
-@@ -108,8 +243,14 @@ static void dia_invert_hard_button(dia_t *dia, int i) {
+@@ -108,8 +245,14 @@ static void dia_invert_hard_button(dia_t *dia, int i) {
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
@@ -1630,7 +1634,7 @@ index aec0fe6b..3384e8bf 100644
    WinSetDrawWindow(old);
    WinSetCoordinateSystem(prev);
    update_area(dia, &rect, dia->height - dia->graffiti_height);
-@@ -121,7 +262,8 @@ static void dia_invert_updown_button(dia_t *dia, int i) {
+@@ -121,7 +264,8 @@ static void dia_invert_updown_button(dia_t *dia, int i) {
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
@@ -1640,7 +1644,7 @@ index aec0fe6b..3384e8bf 100644
    WinInvertRectangle(&rect, 0);
    WinSetDrawWindow(old);
    WinSetCoordinateSystem(prev);
-@@ -151,12 +293,13 @@ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int
+@@ -151,12 +295,13 @@ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int
      dia->wp = wp;
      dia->w = w;
      dia->dbl = dbl;
@@ -1655,7 +1659,7 @@ index aec0fe6b..3384e8bf 100644
      if (dbl) {
        dia->width *= 2;
        dia->height *= 2;
-@@ -215,17 +358,25 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
+@@ -215,17 +360,25 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
  
    switch (mode) {
      case DIA_MODE_LOWER:
@@ -1681,7 +1685,7 @@ index aec0fe6b..3384e8bf 100644
    }
  
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
-@@ -233,6 +384,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
+@@ -233,6 +386,7 @@ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds) {
      if ((dia->wh = WinCreateOffscreenWindow(dia->width, dia->graffiti_height, nativeFormat, &err)) != NULL) {
        old = WinSetDrawWindow(dia->wh);
        dia_draw_bmp(32501, 0, dia->alpha_height);
@@ -1689,7 +1693,7 @@ index aec0fe6b..3384e8bf 100644
        WinSetDrawWindow(old);
      }
    }
-@@ -264,9 +416,17 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -264,9 +418,17 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
    uint8_t *raw;
    int x, y, len;
  
@@ -1707,7 +1711,7 @@ index aec0fe6b..3384e8bf 100644
    WinSetTextColorRGB(&fg, NULL);
    WinSetBackColorRGB(&bg, NULL);
    if (dia->dbl) WinSetCoordinateSystem(kCoordinatesDouble);
-@@ -287,7 +447,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
+@@ -287,7 +449,7 @@ static void draw_symbol(dia_t *dia, int cond, int s, int i) {
  
    raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
    dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, x, y, fw, fh);
@@ -1716,7 +1720,7 @@ index aec0fe6b..3384e8bf 100644
  }
  
  static void draw_graffiti_state(dia_t *dia) {
-@@ -296,9 +456,53 @@ static void draw_graffiti_state(dia_t *dia) {
+@@ -296,9 +458,53 @@ static void draw_graffiti_state(dia_t *dia) {
  
  static void draw_trigger(dia_t *dia) {
    draw_symbol(dia, dia->trigger, dia->state ? TRIGGER_DOWN : TRIGGER_UP, ICON_UP_DOWN);
@@ -1770,7 +1774,7 @@ index aec0fe6b..3384e8bf 100644
    switch (mode) {
      case DIA_MODE_GRAF:
        dia->bounds = NULL;
-@@ -312,6 +516,9 @@ static void dia_set_mode(dia_t *dia, int mode) {
+@@ -312,6 +518,9 @@ static void dia_set_mode(dia_t *dia, int mode) {
      case DIA_MODE_NUMBER:
        dia->bounds = dia->bounds_number;
        break;
@@ -1780,7 +1784,7 @@ index aec0fe6b..3384e8bf 100644
    }
  
    dia->mode = mode;
-@@ -329,6 +536,20 @@ void dia_refresh(dia_t *dia) {
+@@ -329,6 +538,22 @@ void dia_refresh(dia_t *dia) {
    dia->first = 1;
  }
  
@@ -1791,6 +1795,8 @@ index aec0fe6b..3384e8bf 100644
 +  if (sys_get_clock() - dia->key_t0 <= KBD_HOLD_US || ++dia->hold_polls < 3) return;
 +  dia->key_t0 = 0;
 +  if (pumpkin_kbd_hold(dia->sel, dia->mode == DIA_MODE_UPPER)) {
++    dia->replace = dia->sent != 0;
++    dia->sent = 0;
 +    dia->alt_from = dia->mode;
 +    dia->alt_fresh = 1;
 +    dia->sel = -1;
@@ -1801,7 +1807,7 @@ index aec0fe6b..3384e8bf 100644
  int dia_update(dia_t *dia) {
    uint64_t now;
    uint8_t *raw;
-@@ -337,12 +558,10 @@ int dia_update(dia_t *dia) {
+@@ -337,12 +562,10 @@ int dia_update(dia_t *dia) {
    BitmapType *bmp;
    int len, r = 0;
  
@@ -1816,7 +1822,7 @@ index aec0fe6b..3384e8bf 100644
  
    if (dia->first) {
      dia->stroke_dirty = 0;
-@@ -360,6 +579,9 @@ int dia_update(dia_t *dia) {
+@@ -360,6 +583,9 @@ int dia_update(dia_t *dia) {
        case DIA_MODE_NUMBER:
          bmp = WinGetBitmap(dia->number_wh);
          break;
@@ -1826,7 +1832,7 @@ index aec0fe6b..3384e8bf 100644
        default:
          bmp = NULL;
          break;
-@@ -382,10 +604,10 @@ int dia_update(dia_t *dia) {
+@@ -382,10 +608,10 @@ int dia_update(dia_t *dia) {
      dia->wp->update_texture(dia->w, dia->graffiti, raw);
      if (dia->state) {
        // show whole DIA
@@ -1839,7 +1845,7 @@ index aec0fe6b..3384e8bf 100644
      }
      dia->first = 0;
      r = 1;
-@@ -395,7 +617,7 @@ int dia_update(dia_t *dia) {
+@@ -395,7 +621,7 @@ int dia_update(dia_t *dia) {
      if (dia->xmax > dia->xmin && dia->ymax > dia->ymin) {
        raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
        dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, dia->xmin, dia->ymin, dia->xmax-dia->xmin+1, dia->ymax-dia->ymin+1);
@@ -1848,7 +1854,7 @@ index aec0fe6b..3384e8bf 100644
        dia->xmin = dia->width;
        dia->ymin = dia->height;
        dia->xmax = dia->ymax = 0;
-@@ -425,6 +647,7 @@ int dia_finish(dia_t *dia) {
+@@ -425,6 +651,7 @@ int dia_finish(dia_t *dia) {
      if (dia->lower_wh) WinDeleteWindow(dia->lower_wh, false);
      if (dia->upper_wh) WinDeleteWindow(dia->upper_wh, false);
      if (dia->number_wh) WinDeleteWindow(dia->number_wh, false);
@@ -1856,7 +1862,7 @@ index aec0fe6b..3384e8bf 100644
      if (dia->graffiti_wh) WinDeleteWindow(dia->graffiti_wh, false);
      if (dia->wh) WinDeleteWindow(dia->wh, false);
  
-@@ -435,13 +658,37 @@ int dia_finish(dia_t *dia) {
+@@ -435,13 +662,37 @@ int dia_finish(dia_t *dia) {
    return r;
  }
  
@@ -1895,7 +1901,7 @@ index aec0fe6b..3384e8bf 100644
  
      switch (i) {
        case ICON_HARD1:
-@@ -456,6 +703,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -456,6 +707,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
  
      if (down) {
@@ -1903,7 +1909,7 @@ index aec0fe6b..3384e8bf 100644
        switch (i) {
          case ICON_HARD1:
            pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F1, 0, 0);
-@@ -488,6 +736,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -488,6 +740,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
          dia_invert_key(dia, dia->sel);
          dia->sel = -1;
        }
@@ -1911,7 +1917,7 @@ index aec0fe6b..3384e8bf 100644
  
        switch (i) {
          case ICON_HARD1:
-@@ -519,6 +768,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -519,6 +772,10 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
      }
      r = 0;
  
@@ -1922,7 +1928,7 @@ index aec0fe6b..3384e8bf 100644
    } else if (y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
      // taskbar area
      i = x / dia->icon_width;
-@@ -572,10 +825,12 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -572,10 +829,12 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
          case ICON_KBD:
            switch (dia->mode) {
              case DIA_MODE_GRAF:
@@ -1935,7 +1941,7 @@ index aec0fe6b..3384e8bf 100644
                dia_set_mode(dia, DIA_MODE_NUMBER);
                break;
              case DIA_MODE_NUMBER:
-@@ -585,7 +840,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -585,7 +844,7 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
            break;
          case ICON_UP_DOWN:
            if (dia->trigger) {
@@ -1944,12 +1950,20 @@ index aec0fe6b..3384e8bf 100644
            }
            break;
        }
-@@ -643,13 +898,22 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -643,13 +902,38 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
            if (dia->bounds[i].extent.x && RctPtInRectangle(x, y, &dia->bounds[i])) {
              dia_invert_key(dia, i);
              dia->sel = i;
 +            dia->key_t0 = sys_get_clock();
 +            dia->hold_polls = 0;
++            // kindle-palmos: a character is typed on touch, so key and letter show together. Shift, caps, 123
++            // and the keys of the hold panel act when the pen lifts, as before.
++            dia->sent = 0;
++            if (dia->mode != DIA_MODE_ALT && i != CODE_CAPS && i != CODE_SHIFT && i != CODE_NUM) {
++              dia->replace = 0;
++              dia->sent = i;
++              if (current_task >= 0) pumpkin_forward_msg(current_task, MSG_KEY, i, 0, 0);
++            }
              break;
            }
          }
@@ -1958,6 +1972,14 @@ index aec0fe6b..3384e8bf 100644
          if (dia->sel != -1) {
            dia_invert_key(dia, dia->sel);
          }
++        if (dia->sent) {   // kindle-palmos: typed already, wherever the pen lifts; only one-shot shift is left
++          dia->sent = 0;
++          dia->sel = -1;
++          if (dia->graffiti_state == GRAFFITI_SHIFT) {
++            KbdGrfSetState(0);
++            dia_set_mode(dia, DIA_MODE_LOWER);
++          }
++        }
 +        if (dia->alt_fresh) {   // the pen that held the key: slid up to a variant, or let go to tap one
 +          dia->alt_fresh = 0;
 +          dia->sel = -1;
@@ -1967,7 +1989,7 @@ index aec0fe6b..3384e8bf 100644
  
          for (i = 0; i < 256; i++) {
            if (dia->bounds[i].extent.x && RctPtInRectangle(x, y, &dia->bounds[i]) && i == dia->sel) {
-@@ -661,12 +925,22 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -661,12 +945,27 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
                  dia_set_mode(dia, dia->graffiti_state == GRAFFITI_CAPS ? DIA_MODE_UPPER : DIA_MODE_LOWER);
                  break;
                case CODE_SHIFT:
@@ -1984,6 +2006,11 @@ index aec0fe6b..3384e8bf 100644
 +                dia_set_mode(dia, dia->mode == DIA_MODE_NUMBER ? (dia->graffiti_state ? DIA_MODE_UPPER : DIA_MODE_LOWER) : DIA_MODE_NUMBER);
                  break;
                default:
++                if (dia->replace && dia->mode == DIA_MODE_ALT && dia->bounds[i].topLeft.y < 4) {
++                  // kindle-palmos: a variant or layout was picked: take back what the held key typed
++                  if (current_task >= 0) pumpkin_forward_msg(current_task, MSG_KEY, 8, 0, 0);
++                }
++                dia->replace = 0;
 +                if (i >= CODE_LAYOUT && i < CODE_LAYOUT + 5 && dia->mode == DIA_MODE_ALT) {
 +                  pumpkin_kbd_layout(i - CODE_LAYOUT);
 +                  dia_set_mode(dia, dia->graffiti_state ? DIA_MODE_UPPER : DIA_MODE_LOWER);
@@ -1992,7 +2019,7 @@ index aec0fe6b..3384e8bf 100644
                  c = i;
                  if (current_task >= 0) {
                    pumpkin_forward_msg(current_task, MSG_KEY, c, 0, 0);
-@@ -674,6 +948,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -674,6 +973,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
                  if (dia->graffiti_state == GRAFFITI_SHIFT) {
                    KbdGrfSetState(0);
                    dia_set_mode(dia, DIA_MODE_LOWER);
@@ -2001,7 +2028,7 @@ index aec0fe6b..3384e8bf 100644
                  }
                  break;
              }
-@@ -723,7 +999,7 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -723,7 +1024,7 @@ int dia_set_state(dia_t *dia, int state) {
          raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
          surface_rectangle(dia->surface, 0, 0, dia->width - 1, dia->graffiti_height - dia->taskbar_height - 1, 1, dia->bg);
          dia->wp->update_texture_rect(dia->w, dia->graffiti, raw, 0, 0, dia->width, dia->graffiti_height - dia->taskbar_height);
@@ -2010,7 +2037,7 @@ index aec0fe6b..3384e8bf 100644
        }
        debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
        dia->first = 1;
-@@ -734,6 +1010,20 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -734,6 +1035,20 @@ int dia_set_state(dia_t *dia, int state) {
    return r;
  }
  
@@ -2031,7 +2058,7 @@ index aec0fe6b..3384e8bf 100644
  int dia_get_state(dia_t *dia) {
    return dia ? dia->state : -1;
  }
-@@ -742,8 +1032,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+@@ -742,8 +1057,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
    if (dia && width && height) {
@@ -2042,7 +2069,7 @@ index aec0fe6b..3384e8bf 100644
      r = 0;
    }
  
-@@ -762,6 +1052,13 @@ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height) {
+@@ -762,6 +1077,13 @@ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height) {
    return r;
  }
  
@@ -2056,7 +2083,7 @@ index aec0fe6b..3384e8bf 100644
  int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
-@@ -777,7 +1074,11 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+@@ -777,7 +1099,11 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
  int dia_stroke(dia_t *dia, int x, int y) {
    int r = 0;
  
@@ -2069,7 +2096,17 @@ index aec0fe6b..3384e8bf 100644
        y >= (dia->height - dia->graffiti_height) &&
        y <  (dia->height - dia->taskbar_height) && x < dia->width) {
  
-@@ -811,14 +1112,15 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -805,20 +1131,25 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+   uint32_t c;
+   int dx, rx, ry;
+ 
++  // kindle-palmos: no line while writing: every piece of it was one more e-ink refresh. Recognition reads the
++  // pen's points (grail_stroke), not the picture.
++  return;
++
+   dx = alpha ? 0 : dia->alpha_width;
+   rx = x2 - x1;
+   ry = y2 - y1;
    if (rx < 0) rx = -rx;
    if (ry < 0) ry = -ry;
  
@@ -2088,7 +2125,7 @@ index aec0fe6b..3384e8bf 100644
    }
    if (dx+x1 < dia->xmin) dia->xmin = dx+x1;
    else if (dx+x1 > dia->xmax) dia->xmax = dx+x1;
-@@ -833,3 +1135,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -833,3 +1164,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    dia->graffiti_drawn = 1;
    dia->stroke_dirty = 1;
  }

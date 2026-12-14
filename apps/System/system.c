@@ -28,7 +28,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -157,6 +157,7 @@ static void drawSounds(void);
 static void drawSettings(void);
 static void drawDock(void);
 static void drawPick(void);
+static void drawWifi(void);
 static void openPage(UInt8 p);
 static void draw(void) {
   char v[48];
@@ -171,6 +172,7 @@ static void draw(void) {
   if (page == 4) { drawSettings(); return; }
   if (page == 5) { drawDock(); return; }
   if (page == 6) { drawPick(); return; }
+  if (page == 7) { drawWifi(); return; }
   kTitle("System", NULL);
   b = kAdd(B_SET, "Settings", W - 248, 4, 90, 26);
   kDrawButton(b, boldFont);
@@ -233,7 +235,8 @@ static void draw(void) {
   row("Storage", storage[0] ? v : "...");
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   row("Battery", v);
-  row("Wi-Fi", !wifi[0] ? "..." : !StrCompare(wifi, "CONNECTED") ? "connected" : !StrCompare(wifi, "unknown") ? "?" : "not connected");
+  kAdd(B_WIFI, "", 0, y, W, 36);
+  row("Wi-Fi  >", !wifi[0] ? "..." : !StrCompare(wifi, "CONNECTED") ? "connected" : !StrCompare(wifi, "unknown") ? "?" : "not connected");
   kAdd(B_BT, "", 0, y, W, 36);
   row("Bluetooth  >", btOn == 0 ? "off" : btConn[0] ? btConn : btOn < 0 ? "..." : "nothing connected");
   StrPrintF(v, "%d %%", sndVol);
@@ -558,8 +561,83 @@ static void saveSounds(void) {
   writeText("/PALM/Audio", "/PALM/Audio/sounds", t);
   writeText("/PALM/Audio", "/PALM/Audio/quiet", quiet ? "on 22:00 07:00\n" : "off 22:00 07:00\n");
 }
+// ------------------------------------------------------------------ Wi-Fi (wifi.sh does the work)
+#define MAXW 40
+typedef struct { UInt16 n; Boolean in; char name[34]; } Net;
+static Net nets[MAXW];
+static UInt16 nnets, wtop, wrows;
+static char wnow[34], wip[20], wsig[4], wpick[34], wsigOld[600];
+static void wifiLoad(void) {   // "now|name|address|signal", then "n|number|in range|name"
+  char *p = readAll("/PALM/Wifi/state"), *q, *f[4];
+  UInt16 pass, i, k;
+  Net got;
+  nnets = 0; wnow[0] = wip[0] = wsig[0] = 0;
+  if (!p) return;
+  for (pass = 1; pass <= 2; pass++) {   // the ones in range first
+    for (q = p; *q; ) {
+      char line[80];
+      for (i = 0; *q && *q != '\n'; q++) if (i < sizeof(line) - 1) line[i++] = *q;
+      line[i] = 0;
+      if (*q) q++;
+      for (k = 0, i = 0; k < 4; k++) { f[k] = line + i; while (line[i] && line[i] != '|') i++; if (line[i]) line[i++] = 0; }
+      if (!StrCompare(f[0], "now")) {
+        StrNCopy(wnow, f[1], sizeof(wnow) - 1); StrNCopy(wip, f[2], sizeof(wip) - 1); StrNCopy(wsig, f[3], sizeof(wsig) - 1);
+      } else if (!StrCompare(f[0], "n") && nnets < MAXW) {
+        got.n = (UInt16)StrAToI(f[1]); got.in = f[2][0] == '1';
+        MemSet(got.name, sizeof(got.name), 0); StrNCopy(got.name, f[3], sizeof(got.name) - 1);
+        if (got.in == (pass == 1)) nets[nnets++] = got;
+      }
+    }
+  }
+  MemPtrFree(p);
+}
+static Boolean wifiChanged(void) {
+  char *p = readAll("/PALM/Wifi/state");
+  Boolean diff = StrNCompare(p ? p : "", wsigOld, sizeof(wsigOld) - 1) != 0;
+  if (p) { StrNCopy(wsigOld, p, sizeof(wsigOld) - 1); MemPtrFree(p); } else wsigOld[0] = 0;
+  return diff;
+}
+static void drawWifi(void) {
+  UInt16 i;
+  char v[24];
+  Coord x;
+  wifiLoad();
+  kTitle("System", "Wi-Fi");
+  y = KTITLE + 4;
+  row("Network", wnow[0] ? wnow : wpick[0] ? "connecting..." : "none");
+  row("Address", wip[0] ? wip : "-");
+  StrPrintF(v, "%s of 5", wsig[0] ? wsig : "0");
+  row("Signal", v);
+  head("SAVED NETWORKS");
+  wrows = (H - 46 - y) / 32;
+  if (wtop >= nnets) wtop = 0;
+  if (!nnets) kText("Looking...", 14, y + 6, stdFont, false);
+  for (i = wtop; i < nnets && i < wtop + wrows; i++) {
+    Boolean on = wnow[0] && !StrCompare(nets[i].name, wnow);
+    const char *state = on ? "connected" : !StrCompare(nets[i].name, wpick) ? "connecting..." : nets[i].in ? "in range" : "";
+    kAdd(1000 + i - wtop, "", 0, y, W, 32);
+    kText(nets[i].name, 14, y + 6, on || nets[i].in ? boldFont : stdFont, false);
+    kText(state, W - 14 - kTextW(state, stdFont), y + 6, stdFont, false);
+    for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 30);
+    y += 32;
+  }
+  if (wtop) { KButton *b = kAdd(B_PREV, "<", W - 110, H - 42, 48, 34); kDrawButton(b, boldFont); }
+  if (wtop + wrows < nnets) { KButton *b = kAdd(B_NEXT, ">", W - 56, H - 42, 48, 34); kDrawButton(b, boldFont); }
+  back();
+}
+static void wifiConnect(UInt16 i) {
+  char n[8];
+  if (i >= nnets || (wnow[0] && !StrCompare(nets[i].name, wnow))) return;
+  StrCopy(wpick, nets[i].name);
+  StrPrintF(n, "%u", nets[i].n);
+  writeText("/PALM/Wifi", "/PALM/Wifi/connect", n);
+  wnow[0] = 0;
+}
+
 static void openPage(UInt8 p) {
   page = p;
+  if (p == 7) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Wifi"); VFSFileCreate(vol, "/PALM/Wifi/active"); wtop = 0; wpick[0] = 0; }
+  else VFSFileDelete(vol, "/PALM/Wifi/active");
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
   if (p == 2) audio("bt scan");
@@ -580,6 +658,10 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
+  if (b->id == B_WIFI) { openPage(7); draw(); return; }
+  if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }
+  if (page == 7 && (b->id == B_PREV || b->id == B_NEXT)) {
+    wtop = b->id == B_NEXT ? wtop + wrows : wtop > wrows ? wtop - wrows : 0; draw(); return; }
   if (b->id >= 900 && b->id < 900 + AROWS) { dockChoose(apps[atop + b->id - 900].creator); openPage(5); draw(); return; }
   switch (b->id) {
     case B_BT: openPage(1); draw(); break;
@@ -650,7 +732,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
-      if (load()) {
+      if (page == 7 && wifiChanged()) draw();
+      if (page != 7 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart) askRestart();
@@ -669,6 +752,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   VFSFileDelete(vol, "/PALM/Audio/active");
+  VFSFileDelete(vol, "/PALM/Wifi/active");
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

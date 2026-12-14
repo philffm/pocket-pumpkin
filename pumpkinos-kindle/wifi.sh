@@ -1,0 +1,59 @@
+#!/bin/sh
+# System ▸ Wi-Fi: which network the Kindle is on, the ones it has saved, and switching between them. New networks
+# are joined on the Kindle's own screen. Passwords are never read.
+#   PALM/Wifi/active    exists while the page is open
+#   PALM/Wifi/connect   written by the app: the number of a saved network in PALM/Wifi/state
+#   PALM/Wifi/state     "now|name|address|signal 0-5" and one "n|<number>|<1 in range>|name" per saved network
+D=${WIFIDIR:-vfs/app_card/PALM/Wifi}
+NAMES=/tmp/wifi.names   # the names as wpa_cli prints them (\xNN for anything not ASCII), one per line
+
+latin() {  # UTF-8 -> Latin-1 for the letters Palm fonts have, anything else "?"
+  LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i }
+    { o = ""; n = length($0)
+      for (i = 1; i <= n; i++) { b = ord[substr($0, i, 1)]
+        if (b < 128) { o = o substr($0, i, 1); continue }
+        if (b >= 240) { i += 3; v = 63 } else if (b >= 224) { i += 2; v = 63 }
+        else if (b >= 192) { v = (b - 192) * 64 + ord[substr($0, i + 1, 1)] - 128; i += 1 } else v = 63
+        o = o (v >= 160 && v < 256 ? sprintf("%c", v) : "?") }
+      gsub(/\|/, "/", o); print o }'
+}
+shown() { printf '%b\n' "$1" | latin; }
+
+state() {
+  now=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p')
+  ip=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+  sig=$(lipc-get-prop com.lab126.wifid signalStrength 2>/dev/null)
+  wpa_cli -i wlan0 list_networks 2>/dev/null | awk -F'\t' 'NR > 1 { s = $2; if (s ~ /^\[.*\]$/) s = substr(s, 2, length(s) - 2)   # the Kindle prints [name]
+    if (s != "" && !seen[s]++) print s }' > $NAMES
+  wpa_cli -i wlan0 scan_results 2>/dev/null | awk -F'\t' 'NR > 1 && $5 != "" { print $5 }' > /tmp/wifi.seen
+  {
+    echo "now|$([ -n "$now" ] && shown "$now")|$ip|${sig%%/*}"
+    i=0
+    while IFS= read -r name; do
+      i=$((i + 1)); in=0
+      grep -qxF -- "$name" /tmp/wifi.seen && in=1
+      echo "n|$i|$in|$(shown "$name")"
+    done < $NAMES
+  } > $D/state.new
+  mv $D/state.new $D/state
+}
+
+n=0
+while :; do
+  if [ -f $D/connect ]; then
+    i=$(cat $D/connect); rm -f $D/connect
+    case $i in *[!0-9]*|'') ;; *)
+      name=$(sed -n "${i}p" $NAMES 2>/dev/null)
+      [ -n "$name" ] && lipc-set-prop com.lab126.cmd ensureConnection "wifi:$(printf '%b' "$name")" 2>>/tmp/wifi.log ;;
+    esac
+    n=0
+  fi
+  if [ -f $D/active ]; then
+    [ $((n % 10)) = 0 ] && wpa_cli -i wlan0 scan >/dev/null 2>&1   # every 20 s: what is in range
+    [ $((n % 2)) = 0 ] && state
+    n=$((n + 1))
+  else
+    n=0
+  fi
+  sleep 2
+done
