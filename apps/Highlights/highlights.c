@@ -16,6 +16,7 @@ static UInt8 view;
 static UInt16 vol;
 static char *books, *words, *entries;   // the files as read, split into lines in place
 static char **bookAt, **wordAt;
+static char *palm, *palmRows;            // what was marked in Palm OS apps (PALM/Highlights/palm), and its list rows
 static UInt16 nbooks, nwords, page, cur;   // page of the list or the text; the book or word that is open
 static UInt16 *uniq, nunique;              // the rows of wordAt where a word comes first
 static UInt16 listPage[2];                 // where the two lists were left
@@ -89,6 +90,34 @@ static Boolean fresh(void) {
   if (s) MemPtrFree(s);
   return is;
 }
+// Texts marked in Palm OS apps: "source|title|sentence" lines. One list row per title, in front of the books,
+// as "p|count|title|source".
+static void addPalm(void) {
+  char **at, *out;
+  char src[40], title[80], s2[40], t2[80];
+  UInt16 n = 0, i, k, count, extra = 0;
+  char **all;
+  drop((void **)&palm); drop((void **)&palmRows);
+  if ((palm = readAll(BASE "/palm")) == NULL) return;
+  { char *copy = readAll(BASE "/palm"); at = split(copy, &n);
+    if (!n || (palmRows = MemPtrNew(n * 140)) == NULL) { if (at) MemPtrFree(at); if (copy) MemPtrFree(copy); return; }
+    if ((all = MemPtrNew((n + nbooks) * sizeof(char *))) != NULL) {
+      out = palmRows;
+      for (i = 0; i < n; i++) {
+        field(at[i], 0, src, sizeof(src)); field(at[i], 1, title, sizeof(title));
+        for (k = 0; k < i; k++) if (!StrCompare(field(at[k], 1, t2, sizeof(t2)), title) && !StrCompare(field(at[k], 0, s2, sizeof(s2)), src)) break;
+        if (k < i) continue;   // counted with its first line
+        for (count = 0, k = i; k < n; k++) if (!StrCompare(field(at[k], 1, t2, sizeof(t2)), title) && !StrCompare(field(at[k], 0, s2, sizeof(s2)), src)) count++;
+        all[extra++] = out;
+        StrPrintF(out, "p|%u|%s|%s", count, title, src);
+        out += StrLen(out) + 1;
+      }
+      for (i = 0; i < nbooks; i++) all[extra + i] = bookAt[i];
+      if (bookAt) MemPtrFree(bookAt);
+      bookAt = all; nbooks += extra;
+    }
+    MemPtrFree(at); MemPtrFree(copy); }
+}
 static void load(void) {
   char *st = readAll(BASE "/status");
   MemSet(seenStatus, sizeof(seenStatus), 0);
@@ -96,6 +125,7 @@ static void load(void) {
   drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words);
   books = readAll(BASE "/books"); bookAt = split(books, &nbooks);
   words = readAll(BASE "/words"); wordAt = split(words, &nwords);
+  addPalm();
   nunique = 0;
   if (uniq) MemPtrFree(uniq);
   uniq = nwords ? MemPtrNew(nwords * sizeof(UInt16)) : NULL;
@@ -148,8 +178,29 @@ static void openBook(UInt16 i) {
   char path[40], n[8];
   char *p;
   drop((void **)&entries);
-  StrPrintF(path, BASE "/b%s", field(bookAt[i], 0, n, sizeof(n)));
-  entries = readAll(path);
+  field(bookAt[i], 0, n, sizeof(n));
+  if (n[0] == 'p') {   // marked in Palm OS: its sentences, made into the same "place|text" lines
+    char title[80], src[40], t2[80], s2[40];
+    const char *q = palm;
+    char *o;
+    field(bookAt[i], 2, title, sizeof(title)); field(bookAt[i], 3, src, sizeof(src));
+    o = entries = MemPtrNew(StrLen(palm) + 2);
+    while (o && *q) {
+      const char *e = StrChr(q, '\n'), *text = q;
+      UInt16 len = e ? (UInt16)(e - q) : StrLen(q), bars = 0;
+      if (!StrCompare(field(q, 1, t2, sizeof(t2)), title) && !StrCompare(field(q, 0, s2, sizeof(s2)), src)) {
+        while (text < q + len && bars < 2) if (*text++ == '|') bars++;
+        *o++ = '|';
+        MemMove(o, text, q + len - text); o += q + len - text;
+        *o++ = '\n';
+      }
+      q = e ? e + 1 : q + len;
+    }
+    if (o) *o = 0;
+  } else {
+    StrPrintF(path, BASE "/b%s", n);
+    entries = readAll(path);
+  }
   nlines = 0; cur = i; view = V_BOOK;
   for (p = entries; p && *p; ) {   // place|text, one per line
     char *place = p, *text;
@@ -206,7 +257,7 @@ static void draw(void) {
   char t[120], a[104], b[40];
   kClear();
   kFill(0, 0, W, H, false);
-  if (noHelper) {
+  if (noHelper && !nbooks) {   // highlights made in Palm OS show without the helper
     kTitle("Highlights", NULL);
     kTextC("Needs the system update 0.38.8", W / 2, H / 2 - 20, boldFont);
     kTextC("System > Software", W / 2, H / 2 + 4, stdFont);
@@ -221,9 +272,9 @@ static void draw(void) {
     n = view == V_BOOKS ? nbooks : nunique;
     per = perPage();
     if (page * per >= n) page = 0;
-    StrPrintF(t, view == V_BOOKS ? "%u books" : "%u words", n);
+    StrPrintF(t, view == V_BOOKS ? "%u titles" : "%u words", n);
     kTitle("Highlights", t);
-    if (!n) kTextC(view == V_BOOKS ? "No highlights on this Kindle yet." : "No looked-up words yet.", W / 2, TOP + 40, stdFont);
+    if (!n) kTextC(view == V_BOOKS ? "Nothing marked yet." : "No looked-up words yet.", W / 2, TOP + 40, stdFont);
     for (i = 0; i < per && page * per + i < n; i++) {
       char *row = view == V_BOOKS ? bookAt[page * per + i] : wordAt[uniq[page * per + i]];
       y = TOP + i * ROWH;
@@ -304,11 +355,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   lines = MemPtrNew(MAXLINES * sizeof(Line));
   starts = MemPtrNew(1000 * sizeof(UInt16));
   if (!lines || !starts) return 0;
-  view = V_BOOKS; page = 0; listPage[0] = listPage[1] = 0; entries = books = words = NULL; bookAt = wordAt = NULL; uniq = NULL;
+  view = V_BOOKS; page = 0; listPage[0] = listPage[1] = 0; entries = books = words = NULL; bookAt = wordAt = NULL; uniq = NULL; palm = palmRows = NULL;
   kWriteFile(BASE, BASE "/request", "read\n", 5);   // the helper looks whether there is something new
   load();
   noHelper = false;
-  waiting = !seenStatus[0];
+  waiting = !seenStatus[0] && !nbooks;
   since = TimGetSeconds();
   FrmGotoForm(MainForm);
   do {
@@ -342,7 +393,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   } while (e.eType != appStopEvent);
-  drop((void **)&entries); drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words); drop((void **)&uniq);
+  drop((void **)&entries); drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words); drop((void **)&uniq); drop((void **)&palm); drop((void **)&palmRows);
   MemPtrFree(lines); MemPtrFree(starts);
   FrmCloseAllForms();
   return 0;

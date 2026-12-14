@@ -6,6 +6,7 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+#include "../ksel.h"
 
 #define BASE "/PALM/Wiki"
 #define MAXL 40
@@ -129,6 +130,7 @@ static Boolean openArticle(UInt16 n) {
   StrNCopy(artSite, a + 1, sizeof(artSite) - 1); artSite[sizeof(artSite) - 1] = 0;
   body = b + 1;
   artNo = n; rpage = 0; view = V_READ;
+  ksOpen(body, StrNCompare(artSite, "wikivoyage", 10) ? "Wikipedia" : "City guide", artTitle);
   paginate();
   return true;
 }
@@ -201,13 +203,16 @@ static void drawRead(void) {
   line(artTitle, 10, 4, W - 80, largeBoldFont);
   kText(top, W - 8 - kTextW(top, boldFont), 9, boldFont, false);
   kFill(0, KTITLE - 4, W, 4, true);
+  ksBegin();
   while (*p && p < end) {
     Coord lh = lineFont(p);
+    FontID f = *p == 1 ? largeBoldFont : largeFont;
     const char *s = *p == 1 ? p + 1 : p;
     p = nextLine(p, &len);
-    WinDrawChars(s, len, 12, y + (lh - FntLineHeight()));
+    ksLine(s, len, 12, y + (lh - FntLineHeight()), f);
     y += lh;
   }
+  if (ksActive()) { ksBar(); return; }
   button(B_BACK, "Back", 8, H - 40, 70, false);
   button(B_DEL, "Remove", 86, H - 40, 90, false);
   button(B_PREV, "<", W - 130, H - 40, 50, false);
@@ -334,7 +339,12 @@ static Boolean handler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); kScreen(); wanted(); draw(); return true;
     case frmUpdateEvent: case winDisplayChangedEvent: if (view == V_READ) { kScreen(); paginate(); if (rpage >= rpages) rpage = rpages - 1; } draw(); return true;
-    case penDownEvent: { KButton *b = kHit(e->screenX, e->screenY); if (b) { tapped(b); return true; } return false; }
+    case penDownEvent: {
+      KButton *b = kHit(e->screenX, e->screenY);
+      if (b && b->id >= KS_ID) { ksButton(b->id); draw(); return true; }
+      if (b) { tapped(b); return true; }
+      if (view == V_READ && ksPen(e->screenX, e->screenY)) { draw(); return true; }
+      return false; }
     default: return false;
   }
 }

@@ -36,6 +36,7 @@ Palm (later PalmSource) published its interface rules in the *Palm OS Programmer
 
 - Frequent commands are **buttons along the bottom edge**; everything else goes into the **menu** (tap the title or the menu icon), with a shortcut letter where possible, unique among the commands shown at that moment.
 - **One way per function**: not a button and a menu item for the same thing.
+- **Highlighting** is the same in every reading screen (`apps/ksel.h`): hold a sentence and it turns black, a tap adds more, and the bottom buttons become Highlight (or Remove), Copy, Cancel. A kept sentence is underlined; all of them are listed in Highlights.
 - Text fields get the keyboard, Graffiti, and cut, copy, paste and undo.
 
 **Dialogs and alerts**
