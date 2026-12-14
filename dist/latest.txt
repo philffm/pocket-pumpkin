@@ -1,8 +1,8 @@
-version 0.40
+version 0.41
 file pumpkin-kindle-armhf.tar.gz
-size 2850211
-sha256 830c5da86ada83195fdafdfd592f4c029665e886df8d2ce2266a5125aa9824d6
-- Ride: a bike display for RideLink on your phone (get it in Shelf)
-- Hold a sentence in Wiki to highlight it (update Wiki and Highlights in Shelf)
-- Departures: tap a connection for changes, platforms and stops; Search button (update it in Shelf)
-- Departures: no way to work suggested while you travel
+size 2875802
+sha256 ab93a0dcd25beb42acbfb08cf82525e00cb5a73d49e164443306ddd1eb38b5dd
+- Plug in a cable and Palm OS asks whether to mount the drive; it starts again by itself afterwards
+- If Palm OS does not come back, start it from KUAL
+- Departures: keeping an address now saves its nearest stop (update it in Shelf)
+- Departures: each address is listed once

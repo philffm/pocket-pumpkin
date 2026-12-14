@@ -8,6 +8,8 @@
 //   bootui [-d] -u VERSION [FILE]      software update: Diskette installs VERSION. The bar follows the percent
 //                                      in FILE until it reads 100 (run.sh's unpacking writes it); without FILE
 //                                      it fills by itself (the update is already unpacked). Then it exits.
+//   bootui [-d] -m                     asks "mount the drive?" over what is on screen and puts the screen back.
+//                                      Exit 0 = mount, 1 = not now (or no answer in 30 s). usb.sh runs it.
 //
 // Built with -DSIM for the desktop: refreshes are saved as PGM in $BOOTUI_SIM, taps come from $SIM_TAPS.
 #include <stdio.h>
@@ -297,6 +299,57 @@ static void updateScreen(const char *version, const char *file) {
   usleep(900000);
 }
 
+// ------------------------------------------------------------------ a cable went in: mount the drive?
+static void frame(int x0, int y0, int x1, int y1, int t) {
+  fillr(x0, y0, x1, y0 + t, 0); fillr(x0, y1 - t, x1, y1, 0); fillr(x0, y0, x0 + t, y1, 0); fillr(x1 - t, y0, x1, y1, 0);
+}
+static void label(const char *s, int cx, int y) { text(s, cx - (int)strlen(s) * CW / 2, y); }
+static int askMount(void) {   // a Palm alert: title bar, two lines, two buttons
+  const int x0 = 60, x1 = W - 60, y0 = H / 2 - 210, y1 = H / 2 + 210;
+  const int by0 = y1 - 130, by1 = y1 - 40, a0 = x0 + 40, a1 = W / 2 - 20, b0 = W / 2 + 20, b1 = x1 - 40;
+  size_t len = (size_t)stride * H;
+  uint8_t *save = malloc(len);
+  int x, y, answer = 1, d = dark;
+  time_t until = time(NULL) + 30;
+  if (!save) return 1;
+  memcpy(save, fb, len);
+#ifndef SIM
+  // the taps are ours: the app underneath must not get them (stderr goes to usb.log)
+  if (tfd < 0) fprintf(stderr, "usbask: no touchscreen found\n");
+  else if (ioctl(tfd, EVIOCGRAB, 1) != 0) perror("usbask: touch grab");
+#endif
+  signal(SIGTERM, onterm);
+  fillr(x0, y0, x1, y1, 255);
+  frame(x0, y0, x1, y1, 5);
+  fillr(x0, y0, x1, y0 + 84, 0);
+  dark = !d; label("Cable plugged in", W / 2, y0 + 18); dark = d;   // white on the title bar
+  label("Mount the Kindle drive?", W / 2, y0 + 124);
+  label("Palm OS closes until then.", W / 2, y0 + 190);
+  frame(a0, by0, a1, by1, 4); label("Mount", (a0 + a1) / 2, by0 + 21);
+  frame(b0, by0, b1, by1, 4); label("Not now", (b0 + b1) / 2, by0 + 21);
+  refresh(x0, y0, x1, y1, 1);
+  while (!done && time(NULL) < until) {
+    if (!wait_tap(&x, &y, 1000)) continue;
+    if (y < by0 - 20 || y > by1 + 20) continue;
+    if (x >= a0 && x < a1) { answer = 0; break; }
+    if (x >= b0 && x < b1) break;
+  }
+  if (answer == 0) {
+    fillr(x0 + 5, y0 + 84, x1 - 5, y1 - 5, 255);
+    label("Closing Palm OS...", W / 2, y0 + 190);
+    refresh(x0, y0, x1, y1, 1);
+  } else {
+    memcpy(fb, save, len);
+    refresh(x0, y0, x1, y1, 1);
+  }
+#ifndef SIM
+  usleep(200000);   // a finger still on the glass stays with us
+  if (tfd >= 0) ioctl(tfd, EVIOCGRAB, 0);
+#endif
+  free(save);
+  return answer;
+}
+
 int main(int argc, char **argv) {
   char s[64];
   const char *version = "0.13";
@@ -305,6 +358,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[i], "-t")) test = 1;
     else if (!strcmp(argv[i], "-d")) dark = 1;
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) version = argv[++i];
+    else if (!strcmp(argv[i], "-m")) return open_screen() < 0 ? 1 : askMount();
     else if (!strcmp(argv[i], "-u") && i + 1 < argc) {
       const char *v = argv[++i], *file = i + 1 < argc ? argv[i + 1] : NULL;
       if (open_screen() < 0) return 1;

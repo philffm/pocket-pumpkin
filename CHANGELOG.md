@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.41: mount the drive from Palm OS, addresses in Departures
+
+- Plug in a cable and Palm OS asks whether to mount the drive; it starts again by itself afterwards
+- If Palm OS does not come back, start it from KUAL
+- Departures: keeping an address now saves its nearest stop (update it in Shelf)
+- Departures: each address is listed once
+
 ## 0.40: Ride, highlighting, connection details
 
 - Ride: a bike display for RideLink on your phone (get it in Shelf)

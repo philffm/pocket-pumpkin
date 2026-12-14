@@ -100,7 +100,7 @@ For sync tests, run `ncsync.sh` from the PumpkinOS folder against a fake DAV ser
 
 ## Start screen and encryption helpers
 
-`pumpkinos-kindle/bootui/` is the start screen (a 90s self test with a touch test on the first start, then a loading bar until Palm OS draws; libkindle tells it to finish). `pumpkinos-kindle/vault/` holds `vault` and `vaultui` for the data encryption. Both draw with FBInk and build with `make` (set `T` to the toolchain prefix and `FBINK` to the FBInk tree); `make sim` builds desktop versions that save PGM frames. The pixel font is GNU Unifont, made into `font8x16.h` by `gen_font.py`.
+`pumpkinos-kindle/bootui/` is the start screen (a 90s self test with a touch test on the first start, then a loading bar until Palm OS draws; libkindle tells it to finish). `bootui -m` is the "mount the drive?" dialog that `usb.sh` shows when a cable goes in; it ships as `bin/usbask`, built in the VM with `tools/build-usbask.sh`. `pumpkinos-kindle/vault/` holds `vault` and `vaultui` for the data encryption. Both draw with FBInk and build with `make` (set `T` to the toolchain prefix and `FBINK` to the FBInk tree); `make sim` builds desktop versions that save PGM frames. The pixel font is GNU Unifont, made into `font8x16.h` by `gen_font.py`.
 
 ## Package
 
@@ -109,7 +109,7 @@ The tarball holds two folders that unpack into `/mnt/us`:
 ```
 pumpkin/
   run.sh  kual.sh  ncsync.sh  nextcloud.conf.example  pumpkin
-  bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1 bootui vault vaultui
+  bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1 bootui usbask vault vaultui
   script/   pumpkin_kindle.lua
   vfs/app_install/   *.prc (apps), *.pdb (Vexed levels)
   licenses/

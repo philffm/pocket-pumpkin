@@ -1,0 +1,85 @@
+#!/bin/sh
+# usb.sh: when a cable goes in, asks on top of whatever is open whether to mount the drive. Palm OS runs from that
+# drive, so "Mount" closes it (launch "usb"); run.sh then hands over to usbwatch.sh, which starts Palm OS again
+# once the drive is back. Started by run.sh. What it sees is logged to usb.log.
+S=${USBSYS:-/sys/class/power_supply}
+U=${USBUDC:-/sys/class/udc}
+LOG=${USBLOG:-/tmp/usb.log}
+D=vfs/app_card/PALM
+BOOTUI=${USBUI:-${PUMPKIN_HOME:-.}/bin/usbask}
+[ "$(cat "$LOG" 2>/dev/null | wc -c)" -gt 60000 ] && mv "$LOG" "$LOG.old"
+keep() { [ -n "$USBLOG" ] || cp "$LOG" "${PUMPKIN_HOME:-.}/usb.log" 2>/dev/null; }
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; keep; }
+
+# external power: a supply that isn't the battery is online, the battery charges, or powerd says so
+plugged() {
+  for b in "$S"/*; do
+    case "$(cat "$b/type" 2>/dev/null)" in
+      Battery) [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && return 0 ;;
+      ?*) [ "$(cat "$b/online" 2>/dev/null)" = 1 ] && return 0 ;;
+    esac
+  done
+  [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" = 1 ]
+}
+# everything that might tell a computer from a charger
+state() {
+  for b in "$S"/*; do
+    printf '%s=%s/%s/%s/%s ' "${b##*/}" "$(cat "$b/type" 2>/dev/null)" "$(cat "$b/online" 2>/dev/null)" \
+      "$(cat "$b/status" 2>/dev/null)" "$(cat "$b/usb_type" 2>/dev/null)"
+  done
+  for u in "$U"/*; do [ -e "$u/state" ] && printf 'udc:%s=%s ' "${u##*/}" "$(cat "$u/state" 2>/dev/null)"; done
+  printf 'isCharging=%s drive=%s volumd=%s' "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" \
+    "$(grep -c ' /mnt/us ' /proc/mounts 2>/dev/null)" "$(ps 2>/dev/null | awk '/[v]olumd/ { print $3; exit }')"
+}
+
+ask() {
+  [ -x "$BOOTUI" ] || { log "no usbask"; return; }
+  app=$(pidof pumpkin 2>/dev/null)
+  [ -n "$app" ] && kill -STOP $app
+  "$BOOTUI" $([ -e $D/dark ] && echo -d) -m 2>>"$LOG"
+  r=$?
+  [ -n "$app" ] && kill -CONT $app
+  log "asked, answer $r"
+  [ $r = 0 ] || return
+  mkdir -p $D/Kindle && echo usb > $D/Kindle/launch
+  [ -n "$app" ] && kill $app
+}
+
+EVPIDS=
+for s in com.lab126.hal com.lab126.volumd com.lab126.powerd; do   # for the log: what the Kindle announces
+  command -v lipc-wait-event >/dev/null 2>&1 || break
+  ( cd / && exec lipc-wait-event -m $s '*' 2>/dev/null ) | while read -r ev; do echo "$(date '+%F %T') $s $ev" >> "$LOG"; done &
+  EVPIDS=1
+done
+bye() {
+  [ -n "$EVPIDS" ] && for s in hal volumd powerd; do pkill -f "lipc-wait-event -m com.lab126.$s \*" 2>/dev/null; done
+  app=$(pidof pumpkin 2>/dev/null); [ -n "$app" ] && kill -CONT $app 2>/dev/null
+  keep
+  exit 0
+}
+trap bye TERM INT
+
+# ask once per plugging in; a cable that is already in at the start doesn't count
+if plugged; then was=1; else was=0; fi
+old=$(state)
+log "start plugged=$was $old"
+while :; do
+  sleep ${USBPOLL:-1}
+  if plugged; then now=1; else now=0; fi
+  new=$(state)
+  [ "$new" = "$old" ] || { log "plugged=$now $new"; old=$new; }
+  if [ $now = 1 ] && [ $was = 0 ] && [ -e $D/asleep ]; then   # locked: the PIN stays in charge; ask after unlocking
+    [ -n "$held" ] || log "cable in while locked: asking later"
+    held=1
+    [ -n "$USBONCE" ] && break
+    continue
+  fi
+  if [ $now = 1 ] && [ $was = 0 ]; then
+    sleep ${USBPOLL:-1}    # settle: the computer enumerates the Kindle
+    log "cable in $(state)"
+    ask
+  fi
+  was=$now
+  held=
+  [ -n "$USBONCE" ] && [ $now = 1 ] && break
+done

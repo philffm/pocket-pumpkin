@@ -55,7 +55,7 @@ if [ -n "${PUMPKIN_KODIR+x}" ] && [ -z "$PUMPKIN_UPDATED" ] && [ -x ./bin/bootui
 fi
 unset PUMPKIN_UPDATED
 if [ -n "$KO" ]; then
-  KODIR=$(readlink /proc/$KO/cwd)
+  [ "$KO" = update ] || KODIR=$(readlink /proc/$KO/cwd)
   SSHD=$(pgrep dropbear | head -1)
   [ -n "$SSHD" ] && SSHCMD=$(tr '\0' ' ' < /proc/$SSHD/cmdline) && SSHCWD=$(readlink /proc/$SSHD/cwd)
   [ -n "$SSHCMD" ] && printf '%s\n%s\n' "$SSHCWD" "$SSHCMD" > /tmp/pumpkin-ssh   # System can start it again the same way
@@ -68,6 +68,7 @@ if [ -n "$KO" ]; then
   echo "$(date '+%F %T') closed KOReader in $KODIR; ssh: ${SSHCMD:-none}" >> kual.log
 fi
 killall -STOP cvm awesome 2>/dev/null
+killall -STOP volumd 2>/dev/null   # no USB drive under Palm OS (it runs from there): usb.sh asks instead
 
 # Power button -> lock screen: powerd's sleep/wake events go to PumpkinOS through a FIFO (libkindle reads it)
 FIFO=/tmp/pumpkin_power
@@ -145,7 +146,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $USPID $AUPID $PHPID 2>/dev/null
   stop_sound
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
@@ -153,7 +154,9 @@ cleanup() {
   vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   killall -CONT cvm awesome 2>/dev/null
+  [ "$LAUNCH" = usb ] || killall -CONT volumd 2>/dev/null   # for usb, usb_handover wakes it once the drive is free
   case "$LAUNCH" in
+    usb) usb_handover ;;                                                                        # chosen when plugging in
     koreader) (cd "$(ko_dir)" && nohup ./koreader.sh >/dev/null 2>&1 &) ;;                     # chosen in Home
     kual) lipc-set-prop com.lab126.appmgrd start app://com.mobileread.ixtab.kindlelauncher 2>/dev/null ;;
     home) lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null ;;
@@ -164,6 +167,22 @@ cleanup() {
         lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null   # Kindle home screen
       fi ;;
   esac
+}
+# "Mount the drive": the Kindle gets the screen, nothing stays open on the drive, and usbwatch.sh (from RAM)
+# starts Palm OS again when the drive is back
+usb_handover() {
+  for p in $(pidof dropbear 2>/dev/null); do   # KOReader's SSH server lives on the drive
+    ls -l /proc/$p/cwd /proc/$p/exe 2>/dev/null | grep -q ' /mnt/us' && kill $p
+  done
+  # what the helpers left running (a sleep they were in) would keep the drive busy
+  (cd / && for p in /proc/[0-9]*; do
+    p=${p#/proc/}
+    [ $p != $$ ] && case "$(readlink /proc/$p/cwd 2>/dev/null)" in "$P"|"$P"/*) kill $p 2>/dev/null ;; esac
+  done)
+  killall -CONT volumd 2>/dev/null
+  lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
+  cp "$P/usbwatch.sh" /tmp/usbwatch.sh &&
+    (cd / && PUMPKIN_KODIR="$KODIR" nohup sh /tmp/usbwatch.sh "$P" </dev/null >/tmp/usbwatch.out 2>&1 &)
 }
 # KOReader: where it ran before Palm OS, else the usual place
 ko_dir() { if [ -n "$KODIR" ] && [ -x "$KODIR/koreader.sh" ]; then echo "$KODIR"; else echo /mnt/us/koreader; fi; }
@@ -288,6 +307,9 @@ while :; do
   # Ride: the bike display for RideLink on the phone (PALM/Ride)
   ./ride.sh &
   RDPID=$!
+  # a cable goes in: ask whether to mount the drive
+  ./usb.sh &
+  USPID=$!
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
   ./claude.sh &
   CLPID=$!
@@ -313,7 +335,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
