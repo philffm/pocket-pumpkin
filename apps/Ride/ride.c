@@ -15,6 +15,8 @@ enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_RE
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
+static UInt32 started;
+static Boolean noHelper;              // nothing wrote a model: the system is older than 0.40
 // the model, pointing into buf
 static const char *mode_, *title, *icon, *dist, *unit, *banner, *stale, *progress;
 static const char *head[4], *detail[4], *instr[3], *cellL[4], *cellV[4], *cellA[4], *place[MAXPL], *note[2];
@@ -51,6 +53,11 @@ static void parse(void) {
   mode_ = "message"; title = "Connecting..."; icon = dist = unit = banner = stale = progress = "";
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
+  if (noHelper) {   // Shelf brings only this app; ride.sh comes with the system update
+    title = "Needs the system update 0.40";
+    detail[ndetail++] = "System > Software, then start";
+    detail[ndetail++] = "Palm OS again.";
+  }
   MemMove(buf, raw, MAXL);
   for (p = buf; *p; p = e) {
     char *line = p;
@@ -277,8 +284,11 @@ static void draw(void) {
 static void refresh(Boolean always) {
   static UInt32 minute;
   UInt32 m = TimGetSeconds() / 60;
+  Boolean none;
   readFile(BASE "/model", raw, MAXL);
-  if (!always && m == minute && !StrCompare(raw, shown)) return;
+  none = !raw[0] && TimGetSeconds() - started > 15;
+  if (!always && m == minute && none == noHelper && !StrCompare(raw, shown)) return;
+  noHelper = none;
   minute = m;
   MemMove(shown, raw, MAXL);
   parse();
@@ -347,6 +357,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   raw[0] = shown[0] = 0;
+  started = TimGetSeconds();
+  noHelper = false;
   VFSFileDelete(vol, BASE "/request");
   kWriteFile(BASE, BASE "/active", "1\n", 2);
   FrmGotoForm(MainForm);
