@@ -1,7 +1,6 @@
-version 0.44
+version 0.45
 file pumpkin-kindle-armhf.tar.gz
-size 2884270
-sha256 5742758c11f99360eee2c8ffac8ed914c53c3f6e34c6a01707411c61680606af
-- Shelf shows app updates in a box on top, with Update all; an updated app leaves the box
-- Tap an app in Shelf to see what is new in it
-- An app that needs a newer system says so and leads to System
+size 2884331
+sha256 d95cabde81b8865936b81b482378e0abafae2c64326f977449195969672cfbb3
+- Departures: while you travel, neither the way to work nor home is suggested (update it in Shelf too)
+- Nextcloud: a new screen with one big button with two arrows, a Sync / Set up switch, What to sync, Log and Help (update it in Shelf)

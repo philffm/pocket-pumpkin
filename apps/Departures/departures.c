@@ -563,7 +563,7 @@ static void drawMain(void) {
         char *comma;
         const char *t = name(&fav[ord[k]]);
         i = ord[k];
-        if ((Int16)i == h || (away() && (Int16)i == mainOf("Work"))) continue;
+        if ((Int16)i == h || (away() && ((Int16)i == mainOf("Work") || (Int16)i == mainOf("Home")))) continue;   // travelling
         if (!fav[i].nick[0]) { if ((Int16)i == mainOf("Home")) t = "Home"; else if ((Int16)i == mainOf("Work")) t = "Work"; }
         StrNCopy(chipText[n], t, 22); chipText[n][22] = 0;
         if ((comma = StrChr(chipText[n], ',')) != NULL) *comma = 0;

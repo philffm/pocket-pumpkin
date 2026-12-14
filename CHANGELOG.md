@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.45: no way home while travelling, Nextcloud with a sync button like the old Palms
+
+- Departures: while you travel, neither the way to work nor home is suggested (update it in Shelf too)
+- Nextcloud: a new screen with one big button with two arrows, a Sync / Set up switch, What to sync, Log and Help (update it in Shelf)
+
 ## 0.44: updates on top in Shelf
 
 - Shelf shows app updates in a box on top, with Update all; an updated app leaves the box

@@ -14,10 +14,19 @@ NOFRAME
 USABLE
 MENUID MainMenu
 BEGIN
-  TITLE "Nextcloud"
-  BUTTON "Sync now" ID SyncButton AT (1 147 46 12) USABLE
-  BUTTON "Set up" ID SetupButton AT (PREVRIGHT+5 PREVTOP 36 12) USABLE
-  BUTTON "What to sync" ID WhatButton AT (PREVRIGHT+5 PREVTOP 62 12) USABLE
+END
+
+BITMAPFAMILYEX ID SyncBitmap
+BEGIN
+  BITMAP "sync.bmp" BPP 8 DENSITY 144
+END
+
+ALERT ID HelpAlert
+INFORMATION
+BEGIN
+  TITLE "Help"
+  MESSAGE "Tap the arrows to sync with your Nextcloud, both ways.\n\nSet up: scan a code with your phone. What to sync: pick what goes. Log: the last sync."
+  BUTTONS "OK"
 END
 
 FORM ID SetupForm AT (0 0 160 160)

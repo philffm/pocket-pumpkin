@@ -24,6 +24,7 @@
 #include "MemoDB.h"
 #include "MemoMain.h"
 #include "deckdb.h"
+#include "../kui.h"
 Err ApptAppInfoInit(DmOpenRef dbP);
 
 #define CREATOR   'NCsy'
@@ -116,50 +117,131 @@ static void firstLine(const char *path, char *out, UInt16 max) {
 
 // ---------------------------------------------------------------- UI
 static Boolean quiet;   // running in the background for Home (ncPushCmd): draw nothing
-static void show(const char *a, const char *b) {
-  if (quiet) return;
-  RectangleType r;
-  Coord w, h;
-  FormType *frm = FrmGetActiveForm();
-  WinGetDisplayExtent(&w, &h);
-  RctSetRectangle(&r, 0, 0, w, h);
-  if (frm) WinSetBounds(FrmGetWindowHandle(frm), &r);
-  RctSetRectangle(&r, 0, 16, w, h - 34);
-  WinEraseRectangle(&r, 0);
-  FntSetFont(boldFont);
-  WinDrawChars("Calendar, Contacts, Notes, Deck", 31, 4, 22);
+// The main screen is Palm's HotSync screen: a welcome, a switch, one big button with the two arrows, what goes
+// below it, and Log and Help at the bottom. It is drawn in double coordinates; the forms stay in standard ones.
+static char msg1[80], msg2[80];                 // the two lines under the button
+static Boolean syncing, synced, logView;
+static Coord btnY, btnSize, segY, popY;
+
+static void middle(const char *t, Coord y, FontID f) {   // centred, cut to the screen
+  char buf[80];
+  UInt16 n;
+  FontID old = FntSetFont(f);
+  StrNCopy(buf, t, sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
+  for (n = StrLen(buf); n && FntCharsWidth(buf, n) > W - 16; n--) ;
+  WinDrawChars(buf, n, (W - FntCharsWidth(buf, n)) / 2, y);
+  FntSetFont(old);
+}
+static void segment(const char *t, Coord x, Coord w, Boolean on) {   // Palm's push buttons, square and joined
+  if (on) kFill(x, segY, w, 30, true); else kFrame(x, segY, w, 30, 2);
+  kText(t, x + (w - kTextW(t, boldFont)) / 2, segY + 6, boldFont, on);
+}
+static void footButton(UInt16 id, const char *t, Coord x) {
+  KButton *b = kAdd(id, t, x, H - 40, 76, 32);
+  kDrawButton(b, boldFont);
+}
+
+static void drawLog(void) {
+  char *t, *p, *nl;
+  Coord y = KTITLE + 40;
+  UInt16 i;
+  const char *file[2] = { BASE "/log", BASE "/failed" };
+  kText("Sync log", 10, KTITLE + 8, largeBoldFont, false);
   FntSetFont(stdFont);
-  WinDrawChars("Date Book, Address, Memo Pad, Deck", 34, 4, 36);
-  WinDrawChars("Status:", 7, 4, 56);
-  WinDrawChars(a, StrLen(a), 44, 56);
-  if (b) WinDrawChars(b, StrLen(b), 44, 68);
-  { char *acc = readFile(BASE "/account", NULL);
-    WinDrawChars("Account:", 8, 4, 88);
-    if (acc) {
-      char *nl = StrChr(acc, '\n');
-      if (nl) *nl = 0;
-      WinDrawChars(acc, StrLen(acc), 44, 88);
-      MemPtrFree(acc);
-    } else {
-      WinDrawChars("not set up: tap Set up", 22, 44, 88);
+  WinDrawChars(statusLine, StrLen(statusLine), 10, y);
+  y += 26;
+  for (i = 0; i < 2 && vol != 0xffff; i++) {
+    if ((t = readFile(file[i], NULL)) == NULL) continue;
+    if (i == 1 && *t) { kText("Not synced:", 10, y + 8, boldFont, false); y += 34; }
+    FntSetFont(stdFont);
+    for (p = t; *p && y < H - 70; y += 22) {
+      UInt16 n;
+      if ((nl = StrChr(p, '\n')) != NULL) *nl = 0;
+      for (n = StrLen(p); n && FntCharsWidth(p, n) > W - 20; n--) ;
+      WinDrawChars(p, n, 10, y);
+      if (!nl) { y += 22; break; }
+      p = nl + 1;
     }
+    MemPtrFree(t);
   }
-  if (!b) {   // what the last sync could not do (ncsync.sh); Home only says "synced"
-    char *bad = readFile(BASE "/failed", NULL), *p = bad, *nl;
-    Coord y = 104;
-    if (bad && *bad) {
-      FntSetFont(boldFont);
-      WinDrawChars("Not synced:", 11, 4, y);
-      FntSetFont(stdFont);
-      for (y += 12; *p && y < 140; y += 11) {
-        if ((nl = StrChr(p, '\n')) != NULL) *nl = 0;
-        WinDrawChars(p, StrLen(p), 4, y);
-        if (!nl) break;
-        p = nl + 1;
-      }
-    }
+  footButton(B_DONE, "Done", 8);
+}
+
+static void drawMessages(void) {
+  Boolean small = H < 420;
+  if (msg1[0]) middle(msg1, popY + (small ? 22 : 34), stdFont);
+  if (msg2[0] && !small) middle(msg2, popY + 58, stdFont);
+  if (!syncing && vol != 0xffff) {                // what the last sync could not do (ncsync.sh)
+    char *bad = readFile(BASE "/failed", NULL);
+    if (bad && *bad) middle("Not everything synced: see Log", popY + (small ? 44 : 82), boldFont);
     if (bad) MemPtrFree(bad);
   }
+}
+
+static void drawMain(void) {
+  Boolean small = H < 420;                      // the Graffiti area is open
+  char *acc = vol != 0xffff ? readFile(BASE "/account", NULL) : NULL;
+  Boolean set = acc != NULL;
+  Coord x, i;
+  MemHandle bm;
+  kText(syncing ? "Synchronizing..." : synced ? "Sync complete." : "Welcome.", 10, KTITLE + 6, largeBoldFont, false);
+  segY = KTITLE + (small ? 36 : 70);
+  if (!small) {
+    if (acc) { char *nl = StrChr(acc, '\n'); if (nl) *nl = 0; }
+    FntSetFont(stdFont);
+    WinDrawChars(set ? acc : "Not set up yet.", StrLen(set ? acc : "Not set up yet."), 10, KTITLE + 36);
+  }
+  if (acc) MemPtrFree(acc);
+  segment("Sync", W / 2 - 100, 100, set);
+  segment("Set up", W / 2, 100, !set);
+  btnSize = small ? 108 : 136;
+  btnY = segY + (small ? 36 : 48);
+  x = (W - btnSize) / 2;
+  { UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard);
+    RectangleType r;
+    RctSetRectangle(&r, x / 2 + 1, btnY / 2 + 1, btnSize / 2 - 2, btnSize / 2 - 2);
+    WinDrawRectangleFrame(roundFrame, &r);
+    if (syncing) { RctInsetRectangle(&r, 2); WinDrawRectangleFrame(roundFrame, &r); }
+    WinSetCoordinateSystem(prev);
+  }
+  if ((bm = DmGetResource(bitmapRsc, SyncBitmap)) != NULL) {
+    WinDrawBitmap(MemHandleLock(bm), x + (btnSize - 96) / 2, btnY + (btnSize - 96) / 2);
+    MemHandleUnlock(bm);
+    DmReleaseResource(bm);
+  }
+  popY = btnY + btnSize + (small ? 4 : 12);
+  { const char *t = "What to sync";
+    Coord tw = kTextW(t, boldFont), left = (W - tw - 24) / 2;
+    for (i = 0; i < 7; i++) kFill(left + i, popY + 7 + i, 15 - 2 * i, 1, true);   // the popup triangle
+    kText(t, left + 24, popY, boldFont, false);
+  }
+  drawMessages();
+  footButton(B_LOG, "Log", 8);
+  footButton(B_HELP, "Help", 92);
+}
+
+static void draw(void) {
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  kScreen();
+  kFill(0, 0, W, H, false);
+  kClear();
+  kTitle("Nextcloud", NULL);
+  if (logView) drawLog(); else drawMain();
+  WinSetCoordinateSystem(prev);
+}
+
+static Boolean onlyMessages;                    // while a sync runs: repaint just the lines that change
+static void show(const char *a, const char *b) {
+  if (quiet) return;
+  StrNCopy(msg1, a, sizeof(msg1) - 1); msg1[sizeof(msg1) - 1] = 0;
+  if (b) { StrNCopy(msg2, b, sizeof(msg2) - 1); msg2[sizeof(msg2) - 1] = 0; } else msg2[0] = 0;
+  if (onlyMessages && !logView) {
+    UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+    Coord top = popY + (H < 420 ? 20 : 28);
+    kFill(0, top, W, H - 44 - top, false);
+    drawMessages();
+    WinSetCoordinateSystem(prev);
+  } else draw();
 }
 
 // redraw the status at most every 2 seconds while a long step runs (e-ink: each redraw costs a refresh)
@@ -168,7 +250,9 @@ static void progress(const char *a, const char *b) {
   UInt32 now = TimGetTicks();
   if (lastProgress && now - lastProgress < 2 * SysTicksPerSecond()) return;
   lastProgress = now;
+  onlyMessages = syncing;
   show(a, b);
+  onlyMessages = false;
   SysTaskDelay(1);   // let PumpkinOS put the new status on the e-ink screen before the work goes on
 }
 
@@ -1790,7 +1874,11 @@ static void syncNow(void) {
   memoDB = openMemo();
   if (openMap()) pull();
   closeDBs();
-  StrPrintF(line, "In: %u events, %u contacts, %u notes, %u cards. Out: %u.", nIn, nCIn, nNIn, nDeck, nOut + nCOut + nNOut);
+  StrPrintF(line, "In: %u events, %u contacts, %u notes, %u cards.\nOut: %u.", nIn, nCIn, nNIn, nDeck, nOut + nCOut + nNOut);
+  writeFile(BASE "/log", line, StrLen(line));
+  StrPrintF(line, "In: %u, out: %u.", nIn + nCIn + nNIn + nDeck, nOut + nCOut + nNOut);   // the Log has it by kind
+  syncing = false;
+  synced = StrNCompare(statusLine, "error", 5) != 0;
   show(statusLine, line);
 }
 
@@ -1998,30 +2086,57 @@ static void whatToSync(void) {
 }
 
 // ---------------------------------------------------------------- app
+static void redraw(void) { FrmDrawForm(FrmGetActiveForm()); draw(); }
+
+static void startSync(void) {
+  if (vol == 0xffff && !findVolume()) { show("No card volume", NULL); return; }
+  if (!exists(BASE "/account")) { show("Set up your Nextcloud first.", NULL); return; }
+  syncing = true; synced = false;
+  draw();
+  syncNow();
+  if (syncing) { syncing = false; draw(); }       // it gave up on the way
+}
+
+static void tap(Coord x, Coord y) {
+  KButton *b;
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  b = kHit(x, y);
+  WinSetCoordinateSystem(prev);
+  if (b) {
+    if (b->id == B_LOG) { logView = true; draw(); }
+    else if (b->id == B_DONE) { logView = false; draw(); }
+    else if (b->id == B_HELP) { FrmAlert(HelpAlert); redraw(); }
+    return;
+  }
+  if (logView) return;
+  if (y >= segY && y < segY + 30 && x >= W / 2 - 100 && x < W / 2 + 100) {
+    if (x < W / 2) startSync(); else FrmGotoForm(SetupForm);
+  } else if (y >= btnY && y < btnY + btnSize && x >= (W - btnSize) / 2 && x < (W + btnSize) / 2) {
+    if (exists(BASE "/account")) startSync(); else FrmGotoForm(SetupForm);
+  } else if (y >= popY - 4 && y < popY + 28 && x >= W / 2 - 100 && x < W / 2 + 100) {
+    whatToSync();
+    redraw();
+  }
+}
+
 static Boolean MainHandler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent:
-      FrmDrawForm(FrmGetActiveForm());
+      logView = syncing = synced = false;
       if (findVolume()) loadStatus();
+      FrmDrawForm(FrmGetActiveForm());
       show(statusLine, NULL);
       return true;
-    case ctlSelectEvent:
-      if (e->data.ctlSelect.controlID == SyncButton) { syncNow(); return true; }
-      if (e->data.ctlSelect.controlID == SetupButton) { FrmGotoForm(SetupForm); return true; }
-      if (e->data.ctlSelect.controlID == WhatButton) { whatToSync(); FrmDrawForm(FrmGetActiveForm()); show(statusLine, NULL); return true; }
-      if (e->data.ctlSelect.controlID == DoneButton) {
-        EventType q;
-        MemSet(&q, sizeof(q), 0);
-        q.eType = keyDownEvent;
-        q.data.keyDown.chr = vchrLaunch;
-        q.data.keyDown.modifiers = commandKeyMask;
-        EvtAddEventToQueue(&q);
-        return true;
-      }
-      break;
+    case frmUpdateEvent: case winDisplayChangedEvent:
+      redraw();
+      return true;
+    case penDownEvent:
+      if (e->screenY * 2 < KTITLE) break;
+      tap(e->screenX * 2, e->screenY * 2);
+      return true;
     case menuEvent:
-      if (e->data.menu.itemID == aboutCmd) FrmAlert(AboutAlert);
-      if (e->data.menu.itemID == whatCmd) { whatToSync(); FrmDrawForm(FrmGetActiveForm()); show(statusLine, NULL); }
+      if (e->data.menu.itemID == aboutCmd) { FrmAlert(AboutAlert); redraw(); }
+      if (e->data.menu.itemID == whatCmd) { whatToSync(); redraw(); }
       return true;
     default: break;
   }

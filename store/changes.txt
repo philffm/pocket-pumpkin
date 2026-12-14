@@ -2,6 +2,8 @@
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
 monitor|0.43|New: how busy your Kindle is, now and over the last week
 reader|0.42|New: read your TXT, HTML and EPUB books where they are
+nextcloud|0.45|New screen: one big sync button, as on the old Palms; Log and Help
+departures|0.45|Travelling: the way home is no longer offered
 departures|0.41|Keeping an address now saves its nearest stop
 departures|0.40|Tap a connection for changes, platforms and stops; Search button
 departures|0.38|New: trains and buses to your places and calendar

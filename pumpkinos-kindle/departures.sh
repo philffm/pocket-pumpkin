@@ -45,18 +45,21 @@ hereplace() {  # where you are: the chosen place, else the main Home
   if [ -s "$D/here" ]; then l=$(byKey "$(head -n 1 "$D/here")"); [ -n "$l" ] && { echo "$l"; return; }; rm -f "$D/here"; fi
   first Home
 }
-# travelling: you are at a place labelled Travel, or more than about 150 km from Work: no way to work then
+# travelling: you are at a place labelled Travel, or more than about 150 km from Work: no way to work or home is
+# suggested then (only where the calendar sends you)
 away() {  # away HERE-LINE WORK-LINE
   case ",$(col "$1" 1)," in *,Travel,*) return 0;; esac
   awk -v a="$(col "$1" 6)" -v b="$(col "$2" 6)" 'BEGIN { if (split(a, p, ",") < 2 || split(b, q, ",") < 2) exit 1
-    y = (p[1] - q[1]) * 111; x = (p[2] - q[2]) * 111 * cos((p[1] + q[1]) / 2 * 0.0174533); exit !(x * x + y * y > 22500) }'
+    r = (p[1] + q[1]) / 2 * 0.0174533; c = 1 - r * r / 2 + r * r * r * r / 24 - r * r * r * r * r * r / 720   # cos: not every awk has it
+    y = (p[1] - q[1]) * 111; x = (p[2] - q[2]) * 111 * c; exit !(x * x + y * y > 22500) }'
 }
 dest() {  # dest HERE-LINE: where the line on Home leads from there
   if [ -s "$D/next" ]; then
     IFS="$TAB" read -r k until < "$D/next"
     if [ "$(now)" -lt "$until" ] 2>/dev/null; then l=$(byKey "$k"); [ -n "$l" ] && [ "$(col "$l" 2)" != "$(col "$1" 2)" ] && { echo "$l"; return; }; fi
   fi
-  w=$(first Work); [ -n "$w" ] && [ "$(col "$w" 2)" != "$(col "$1" 2)" ] && ! away "$1" "$w" && { echo "$w"; return; }
+  w=$(first Work); away "$1" "$w" && return
+  [ -n "$w" ] && [ "$(col "$w" 2)" != "$(col "$1" 2)" ] && { echo "$w"; return; }
   h=$(first Home); [ -n "$h" ] && [ "$(col "$h" 2)" != "$(col "$1" 2)" ] && echo "$h"
 }
 short() { nick "$1" | sed 's/ *[,(].*//' | cut -c1-12; }

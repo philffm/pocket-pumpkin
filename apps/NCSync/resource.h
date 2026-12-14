@@ -19,3 +19,8 @@
 #define WhatOK        1306
 #define WhatCancel    1307
 #define whatCmd       3
+#define HelpAlert     1001
+#define SyncBitmap    2000
+#define B_LOG         1
+#define B_HELP        2
+#define B_DONE        3
