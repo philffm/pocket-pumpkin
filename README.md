@@ -55,6 +55,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 - **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
 - **Emergency pass** (*Shelf*): blood type, allergies, medication and who to call, readable from the locked Kindle; you choose what shows ([docs/EMERGENCY.md](docs/EMERGENCY.md)).
 - **Travel** (*Shelf*): a country on one page, offline ([docs/TRAVEL.md](docs/TRAVEL.md)).
+- **Highlights** (*Shelf*): what you marked in your Kindle books and the words you looked up ([docs/HIGHLIGHTS.md](docs/HIGHLIGHTS.md)).
 - **Wiki** (*Shelf*): Wikipedia and the Wikivoyage travel guide, kept for reading without a network ([docs/WIKI.md](docs/WIKI.md)).
 - **Body** (*Shelf*): first aid cards with a CPR counter, and neck and back pain sorted by how urgent; not medical advice ([docs/BODY.md](docs/BODY.md)).
 - **Departures** (*Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](docs/DEPARTURES.md)). The next connection shows on Home and the lock screen.

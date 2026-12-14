@@ -32,6 +32,12 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.ellipse(L(5, 16, 8, 19), fill=0)
         d.arc(L(-3, 4, 15, 22), 270, 360, fill=0, width=w)
         d.arc(L(-9, -2, 21, 28), 270, 360, fill=0, width=w)
+    elif kind == 'highlights':   # an open book with one line marked
+        d.line(L(12.5, 6, 12.5, 19), fill=0, width=w)
+        d.line(L(12.5, 6, 8, 4, 3, 5, 3, 18, 8, 17, 12.5, 19, 17, 17, 22, 18, 22, 5, 17, 4, 12.5, 6), fill=0, width=w, joint='curve')
+        d.rectangle(L(5, 8.5, 10.5, 11), fill=0)
+        for y in (13.5,): d.line(L(5, y, 10, y), fill=0, width=w)
+        for y in (9, 12, 15): d.line(L(15, y, 20, y), fill=0, width=w)
     elif kind == 'music':   # two eighth notes
         d.ellipse(L(4, 15, 9, 19), fill=0); d.ellipse(L(15, 13, 20, 17), fill=0)
         d.line(L(8.5, 17, 8.5, 5), fill=0, width=w); d.line(L(19.5, 15, 19.5, 3), fill=0, width=w)

@@ -139,7 +139,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $AUPID $PHPID 2>/dev/null
   stop_sound
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
@@ -220,7 +220,7 @@ while :; do
   # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
   # them again at every start (apps already installed stay; Shelf can remove them)
   for f in T2048.prc FourRow.prc LightsOut.prc MineHunt.prc puzzles.prc vexed-hires.prc Mainhattan.prc Synergy.prc \
-           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc Departures.prc Phone.prc Music.prc Nextcloud.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
+           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc Departures.prc Phone.prc Music.prc Nextcloud.prc Highlights.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
            "Childrens Pack.pdb" "Variety Pack.pdb"; do rm -f "vfs/app_install/$f"; done
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch
@@ -274,6 +274,9 @@ while :; do
   # Wiki: Wikipedia and Wikivoyage, kept for reading offline (PALM/Wiki)
   ./wiki.sh &
   WKPID=$!
+  # Highlights: what was marked in books here, and the looked-up words (only read), for that app
+  ./highlights.sh &
+  HLPID=$!
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
   ./claude.sh &
   CLPID=$!
@@ -299,7 +302,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -311,6 +314,7 @@ while :; do
   pkill -f mastodon.sh 2>/dev/null
   pkill -f departures.sh 2>/dev/null
   pkill -f wiki.sh 2>/dev/null
+  pkill -f highlights.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
   pkill -f audio.sh 2>/dev/null; stop_sound
