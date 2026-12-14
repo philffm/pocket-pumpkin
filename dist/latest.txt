@@ -1,5 +1,5 @@
-version 0.38.9
+version 0.38.10
 file pumpkin-kindle-armhf.tar.gz
-size 2815912
-sha256 da8b30f85678c29c498980df76e3e2a018caa1be96b1400d3ecaf39f40174113
-- Music: Sound: Flat, Bass, Treble or Voice in the source menu (update Music from Shelf too)
+size 2818816
+sha256 96e0ba78e42c9cfaa24dc8c3c332972773c969deb2caf5b7488876fefb385faf
+- System > Settings > Dock buttons: any app on each of the four buttons; they keep their pictures for now
