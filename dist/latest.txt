@@ -1,5 +1,5 @@
-version 0.38.10
+version 0.38.11
 file pumpkin-kindle-armhf.tar.gz
-size 2818816
-sha256 96e0ba78e42c9cfaa24dc8c3c332972773c969deb2caf5b7488876fefb385faf
-- System > Settings > Dock buttons: any app on each of the four buttons; they keep their pictures for now
+size 2820720
+sha256 13a949af359b7579861b36898073882cfd9508dc00468121a7e48f66c7785445
+- Lock screen: what plays, with Pause or Play (no PIN needed); Home: tap the song line to open Music
