@@ -1,7 +1,6 @@
-version 0.42
+version 0.43
 file pumpkin-kindle-armhf.tar.gz
-size 2881764
-sha256 ba4676b47ae87be18a7bbe1dd543057b77a7cfc613256e14afe1266bdc0c2251
-- Reader: read the TXT, HTML and EPUB books on your Kindle where they are (get it in Shelf)
-- It picks up where you or KOReader left off and changes neither the books nor KOReader's notes
-- Fixes Departures, Wiki and Ride when encryption is on
+size 2880337
+sha256 b42c737ed724bce35d4d9b89a893b6f91696f7d62b2d9d430f7192fdbe418b3c
+- Monitor: how busy your Kindle is, now and over the last week, and which processes cause it (get it in Shelf)
+- Palm OS notes CPU, memory, battery and the app in front once a minute, on the Kindle only

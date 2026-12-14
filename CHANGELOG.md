@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43: Monitor
+
+- Monitor: how busy your Kindle is, now and over the last week, and which processes cause it (get it in Shelf)
+- Palm OS notes CPU, memory, battery and the app in front once a minute, on the Kindle only
+
 ## 0.42: Reader
 
 - Reader: read the TXT, HTML and EPUB books on your Kindle where they are (get it in Shelf)

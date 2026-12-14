@@ -105,6 +105,10 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.ellipse(L(7.5, 12.5, 10, 15), fill=0); d.ellipse(L(15, 12.5, 17.5, 15), fill=0)
         d.line(L(8, 17, 6, 21), fill=0, width=w); d.line(L(17, 17, 19, 21), fill=0, width=w)
         d.line(L(12.5, 1, 12.5, 3), fill=0, width=w)
+    elif kind == 'monitor':   # a screen with a pulse across it
+        d.rounded_rectangle(L(3, 2, 22, 17), radius=3 * k, outline=0, width=w)
+        d.line(L(5.5, 10, 8.5, 10, 10.5, 5.5, 13.5, 14, 15.5, 10, 19.5, 10), fill=0, width=w, joint='curve')
+        d.line(L(9, 20.5, 16, 20.5), fill=0, width=w); d.line(L(12.5, 17, 12.5, 20), fill=0, width=w)
     elif kind == 'clock':
         d.ellipse(L(4, 2, 21, 19), outline=0, width=w)
         d.line(L(12.5, 10.5, 12.5, 5.5), fill=0, width=w); d.line(L(12.5, 10.5, 16, 12.5), fill=0, width=w)

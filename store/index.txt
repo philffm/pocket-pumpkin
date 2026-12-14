@@ -29,4 +29,5 @@ wiki|Wiki|Cloud|22|Wiki.prc|c53854a15bf4d0c1f1b9683ea1ffe7c93c6171fc65660a2c76cc
 body|Body|Tools|30|Body.prc|7f5ea5c876814fd5f03a5be6995c985034c22654ae21dbd981df8de3a7cc8fbe|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice|1797185144
 highlights|Highlights|Tools|17|Highlights.prc|972dc90bbf96cb886462f7f536468a78a86a6e776e3592121bbc58ecbcb972cb|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)|1797252892
 ride|Ride|Tools|22|Ride.prc|3dfad3f6fecda27b29be7e5bd189634c5abbafccf7612540ab4c5dcc151b3bc4|Krid|Bike display for RideLink on your phone: turns, music, calls (needs 0.40)|1797253122
-reader|Reader|Tools|21|Reader.prc|7c21d854433272fbc88e4b8495790b5a0edd53ccc78dcc941c0447f592bb7095|Kbks|Read the TXT, HTML and EPUB books on your Kindle, where they are (needs 0.42)|1797265037
+reader|Reader|Tools|21|Reader.prc|7c21d854433272fbc88e4b8495790b5a0edd53ccc78dcc941c0447f592bb7095|Kbks|Read the TXT, HTML and EPUB books on your Kindle, where they are (needs 0.42)|1797270983
+monitor|Monitor|Tools|17|Monitor.prc|76c16bbd244c3e043fb6d903cd373c4025d3866771dc15c7cd2a700b8aad8934|Kbtm|How busy your Kindle is: CPU, memory and battery over time, and the processes (needs 0.43)|1797281235

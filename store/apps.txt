@@ -32,3 +32,4 @@ body|Body|Tools|Body.prc|Kbdy|First aid and CPR, neck and back pain by urgency; 
 highlights|Highlights|Tools|Highlights.prc|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)
 ride|Ride|Tools|Ride.prc|Krid|Bike display for RideLink on your phone: turns, music, calls (needs 0.40)
 reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML and EPUB books on your Kindle, where they are (needs 0.42)
+monitor|Monitor|Tools|Monitor.prc|Kbtm|How busy your Kindle is: CPU, memory and battery over time, and the processes (needs 0.43)
