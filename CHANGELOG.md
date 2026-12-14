@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.12: writing and typing keep up better
+
+- Graffiti: the ink follows your finger; keyboard: a key is redrawn once. New screen driver: if Palm OS does not start, put the old bin/libkindle.so back over USB
+
 ## 0.38.11: the current song on the lock screen and Home
 
 - Lock screen: what plays, with Pause or Play (no PIN needed); Home: tap the song line to open Music

@@ -275,16 +275,19 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
 
 // One refresh on top of another that is still running (e-ink takes about half a second) can leave both
 // pictures on the panel, the old one ghosting through the new. A refresh that overlaps one sent less than
-// 600 ms ago waits for that one to finish first.
+// 600 ms ago waits for that one to finish first. Except ink: a DU on top of a DU while the pen is down only adds
+// black, and waiting there held up the pen (the line trailed the finger, touch events piled up).
 static int lastX0, lastY0, lastX1, lastY1;
 static int64_t lastAt;
+static int lastDu;
 static int64_t now_ms(void);
 static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
   int full = w == 0 && h == 0, x1 = full ? f->sw : x + w, y1 = full ? f->sh : y + h, x0 = full ? 0 : x, y0 = full ? 0 : y;
-  if (lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
+  int ink = f->down && cfg->wfm_mode == WFM_DU && !cfg->is_flashing;
+  if (!(ink && lastDu) && lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
     fbink_wait_for_complete(f->fbfd, LAST_MARKER);
   fbink_refresh(f->fbfd, y, x, w, h, cfg);
-  lastX0 = x0; lastY0 = y0; lastX1 = x1; lastY1 = y1; lastAt = now_ms();
+  lastX0 = x0; lastY0 = y0; lastX1 = x1; lastY1 = y1; lastAt = now_ms(); lastDu = ink;
 }
 
 #define MAXBANDS 6
