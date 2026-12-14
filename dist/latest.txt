@@ -1,8 +1,8 @@
-version 0.39
+version 0.40
 file pumpkin-kindle-armhf.tar.gz
-size 2827834
-sha256 044eb00692e916eaf79fadc405cd3dfff92d35b666a1fb0226d459380be96b06
-- System > Wi-Fi: see the network and address, switch saved networks
-- Lock after 1 to 30 minutes (System > Settings)
-- Keys type as you touch them; writing draws no line
-- Other screen widths: the dock is scaled, not cut
+size 2850211
+sha256 830c5da86ada83195fdafdfd592f4c029665e886df8d2ce2266a5125aa9824d6
+- Ride: a bike display for RideLink on your phone (get it in Shelf)
+- Hold a sentence in Wiki to highlight it (update Wiki and Highlights in Shelf)
+- Departures: tap a connection for changes, platforms and stops; Search button (update it in Shelf)
+- Departures: no way to work suggested while you travel

@@ -30,3 +30,4 @@ travel|Travel|Tools|Travel.prc|Ktrv|A country on one page: numbers, plugs, phras
 wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline
 body|Body|Tools|Body.prc|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice
 highlights|Highlights|Tools|Highlights.prc|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)
+ride|Ride|Tools|Ride.prc|Krid|Bike display for RideLink on your phone: turns, music, calls (needs 0.40)

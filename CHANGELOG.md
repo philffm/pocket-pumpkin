@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40: Ride, highlighting, connection details
+
+- Ride: a bike display for RideLink on your phone (get it in Shelf)
+- Hold a sentence in Wiki to highlight it (update Wiki and Highlights in Shelf)
+- Departures: tap a connection for changes, platforms and stops; Search button (update it in Shelf)
+- Departures: no way to work suggested while you travel
+
 ## 0.39: Wi-Fi in System, Lock after, typing on touch
 
 - System > Wi-Fi: see the network and address, switch saved networks
