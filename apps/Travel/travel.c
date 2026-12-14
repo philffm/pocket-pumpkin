@@ -5,6 +5,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "countries.h"
+#include "zh.h"
 
 #define NNOTE 3
 #define VMAX 82
@@ -12,8 +13,10 @@ static const char *noteName[NNOTE] = { "Embassy", "Where you sleep", "Note" };
 static char note[NNOTE][VMAX];
 static UInt16 cur;
 static Boolean picking;
+static UInt8 china;     // 0 the country page, 1 the phrases, 2 one phrase full screen, 3 good to know
+static UInt16 shown;    // which phrase
 
-enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_NOTE = 10, B_COUNTRY = 100 };
+enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_PHRASES, B_KNOW, B_DONE, B_NOTE = 10, B_PHRASE = 20, B_COUNTRY = 100 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   UInt16 v;
@@ -91,6 +94,75 @@ static void drawPicker(void) {
   }
 }
 
+// ------------------------------------------------------------------ China: phrases to show, and good to know
+static void glyph(Int16 g, Coord x0, Coord y0) {
+  const unsigned char *d = zhGlyph + (UInt32)g * (ZH_SIZE * ZH_SIZE / 8);
+  Int16 x, y, from;
+  for (y = 0; y < ZH_SIZE; y++) {
+    for (x = 0, from = -1; x <= ZH_SIZE; x++) {
+      Boolean on = x < ZH_SIZE && (d[(y * ZH_SIZE + x) >> 3] & (0x80 >> ((y * ZH_SIZE + x) & 7)));
+      if (on && from < 0) from = x;
+      if (!on && from >= 0) { kFill(x0 + from, y0 + y, x - from, 1, true); from = -1; }
+    }
+  }
+}
+static void done(void) { kDrawButton(kAdd(B_DONE, "Done", 8, H - 38, 90, 32), boldFont); }
+static void drawPhrases(void) {
+  UInt16 i;
+  Coord y = KTITLE + 2;
+  kTitle("China", "tap to show");
+  for (i = 0; i < ZH_N; i++) {
+    kText(zhEnglish[i], 12, y + 2, boldFont, false);
+    kText(zhSay[i], 12, y + 20, stdFont, false);
+    rule(y + 40);
+    kAdd(B_PHRASE + i, "", 0, y, W, 41);
+    y += 41;
+  }
+  done();
+}
+static void drawShow(void) {
+  const Int8 *t = zhText[shown];
+  Int16 i, n = 0, lines = 1, at = 0;
+  Coord y;
+  for (i = 0; t[i] != -2; i++) if (t[i] == -1) lines++;
+  kTitle("China", NULL);
+  y = KTITLE + 40 + (2 - lines) * ZH_SIZE / 2;
+  for (i = 0;; i++) {
+    if (t[i] >= 0) { n++; continue; }
+    { Coord x = (W - n * (ZH_SIZE - 2)) / 2;
+      Int16 k;
+      for (k = at; k < i; k++, x += ZH_SIZE - 2) glyph(t[k], x, y); }
+    if (t[i] == -2) break;
+    at = i + 1; n = 0; y += ZH_SIZE + 6;
+  }
+  y = KTITLE + 40 + 2 * ZH_SIZE + 34;
+  kTextC(zhSay[shown], W / 2, y, largeBoldFont);
+  kTextC(zhEnglish[shown], W / 2, y + 30, stdFont);
+  done();
+  kDrawButton(kAdd(B_PREV, "<", W - 116, H - 38, 50, 32), boldFont);
+  kDrawButton(kAdd(B_NEXT, ">", W - 58, H - 38, 50, 32), boldFont);
+}
+static void drawKnow(void) {
+  static const char *know[][3] = {
+    { "Paying", "Phones pay for almost all: add your card to", "Alipay before you go. Keep some cash." },
+    { "Internet", "Google, WhatsApp and Wikipedia are blocked.", "Save the Wiki pages you want beforehand." },
+    { "Passport", "Keep it with you: train tickets are tied to it,", "and hotels ask for it." },
+    { "Water", "Boil tap water or buy bottled.", "" },
+  };
+  UInt16 i;
+  Coord y = KTITLE + 8;
+  kTitle("China", "good to know");
+  for (i = 0; i < 4; i++) {
+    kText(know[i][0], 12, y, boldFont, false);
+    kText(know[i][1], 12, y + 22, stdFont, false);
+    kText(know[i][2], 12, y + 40, stdFont, false);
+    rule(y + 66);
+    y += 76;
+  }
+  kText("As of December 2026; rules change.", 12, y, stdFont, false);
+  done();
+}
+
 static void draw(void) {
   const Country *c;
   Coord y, x, bw;
@@ -100,6 +172,9 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   if (picking) { drawPicker(); return; }
+  if (china == 1) { drawPhrases(); return; }
+  if (china == 2) { drawShow(); return; }
+  if (china == 3) { drawKnow(); return; }
   c = &country[cur];
   StrPrintF(s, "%s  >", c->name);
   kTitle("Travel", s);
@@ -107,7 +182,8 @@ static void draw(void) {
   y = KTITLE + 4;
   // the number to call, first and big
   kFill(8, y, W - 16, 40, true);
-  kText("Emergency", 16, y + 12, boldFont, true);
+  // long numbers need the room: then the label is short
+  kText(kTextW(c->sos, stdFont) <= W - 40 - kTextW("Emergency", boldFont) ? "Emergency" : "SOS", 16, y + 12, boldFont, true);
   { FontID f = kTextW(c->sos, largeBoldFont) < W - 130 ? largeBoldFont : stdFont;
     kText(c->sos, W - 16 - kTextW(c->sos, f), y + (f == largeBoldFont ? 9 : 13), f, true); }
   y += 46;
@@ -122,7 +198,13 @@ static void draw(void) {
   y += 66;
   StrPrintF(s, "%s  \xB7  %s", c->drive == 'L' ? "on the left" : "on the right", c->dial);
   y = fact("Driving, dialling", s, y);
-  if (c->lang >= 0) {
+  if (!StrCompare(c->name, "China")) {
+    y += 8;
+    kDrawButton(kAdd(B_PHRASES, "Phrases to show", 8, y, W - 16, 40), boldFont);
+    y += 48;
+    kDrawButton(kAdd(B_KNOW, "Good to know", 8, y, W - 16, 40), boldFont);
+    y += 50;
+  } else if (c->lang >= 0) {
     y = section("SAY IT", y);
     for (i = 0; i < NPHRASE && y < H - 62 - (NNOTE * 24 + 22); i++) {
       kText(phrase[c->lang][i][0], 12, y + 1, boldFont, false);
@@ -183,6 +265,12 @@ static Boolean handler(EventType *e) {
       KButton *b = kHit(e->screenX, e->screenY);
       if (!b) return false;
       if (b->id == B_PICK) picking = true;
+      else if (b->id == B_PHRASES) china = 1;
+      else if (b->id == B_KNOW) china = 3;
+      else if (b->id == B_DONE) china = china == 2 ? 1 : 0;
+      else if (b->id == B_PREV) shown = (shown + ZH_N - 1) % ZH_N;
+      else if (b->id == B_NEXT) shown = (shown + 1) % ZH_N;
+      else if (b->id >= B_PHRASE && b->id < B_PHRASE + ZH_N) { shown = b->id - B_PHRASE; china = 2; }
       else if (b->id == B_ABOUT) { readMore("wikipedia"); return true; }
       else if (b->id == B_GUIDE) { readMore("wikivoyage"); return true; }
       else if (b->id >= B_COUNTRY) { choose(b->id - B_COUNTRY); picking = false; }
