@@ -216,9 +216,18 @@ start() {  # start <offset seconds>: the queue entry $IDX
   kind=${line%%|*}; rest=${line#*|}; ref=${rest%%|*}; rest=${rest#*|}; TITLE=${rest%%|*}; ARTIST=${rest#*|}
   [ -x "$CACHE/ffmpeg" ] || tool ffmpeg || { STATE=stop; now; return; }
   [ -n "$GST" ] || { status "error: this Kindle has no gst-launch"; STATE=stop; now; return; }
-  ff="$CACHE/ffmpeg -v error -nostdin"
+  ff="$CACHE/ffmpeg -v error -nostdin"; tone=
+  # tone presets need the newer ffmpeg: fetched once one is chosen; without it the sound stays flat
+  case $(cat "$D/eq" 2>/dev/null) in
+    bass) tone="bass=g=7:f=110,volume=0.65";;
+    treble) tone="treble=g=6:f=3500,volume=0.7";;
+    voice) tone="highpass=f=150,equalizer=f=2500:t=q:w=1:g=5,volume=0.75";;
+  esac
+  if [ -n "$tone" ]; then
+    if [ -x "$CACHE/ffmpeg2" ] || tool ffmpeg2; then ff="$CACHE/ffmpeg2 -v error -nostdin"; tone=,$tone; else tone=; fi
+  fi
   own_open; if own_up; then AR=44100; vf=1.00; echo "$VOL" > $OWNGAIN; else AR=48000; vf=$(gain); fi   # ours sets the volume itself
-  dec="-af volume=$vf -ac 2 -ar $AR -f s16le pipe:1"
+  dec="-af volume=$vf$tone -ac 2 -ar $AR -f s16le pipe:1"
   DUR=0
   case $kind in
     radio) SRC=radio; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -i pipe:0 $dec";;
@@ -639,6 +648,7 @@ while :; do
         prev) if [ "$STATE" = play ] && [ $(( $(date +%s) - T0 )) -gt 5 ]; then start 0; elif [ "$IDX" -gt 0 ]; then IDX=$((IDX - 1)); start 0; fi;;
         stop) halt; STATE=stop; now;;
         volume) case $a in *[!0-9]*|'') ;; *) [ "$a" -le 100 ] && volume "$a";; esac;;
+        eq) if [ "$STATE" = play ]; then if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; fi;;   # applies at once
         release) [ "$STATE" = play ] && { halt; STATE=stop; now; }; own_close;;     # btvoice.sh wants the chip
         sound) sound "$a" $b;;          # b: event and percent
         bt) set -- $a $b; bt "$@";;

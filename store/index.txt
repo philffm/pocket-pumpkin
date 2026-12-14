@@ -22,9 +22,9 @@ phone|Phone|Cloud|22|Phone.prc|7ada55eb11feda443216274b151ce2fa009c790d5a3dc5f3a
 homectl|Home Control|Cloud|17|HomeCtl.prc|1526546df52c19fac469340b6b51fbe6a7bdb55ce25a299a520dc1a092ce4633|Khct|Home Assistant room by room: lights, scenes, sensors|1797029839
 news|News|Cloud|26|News.prc|efc972ff96719ae67e8f4248fd8cda13427a5a6ef9e789f041f4bd4bf06a83e0|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux|1797032036
 departures|Departures|Cloud|62|Departures.prc|f97665d72fc2460a1fd2d7a5f95df1b446f1848df3ce7495cb3d62ed63ebd553|Kdep|Trains and buses to your places and calendar, map, offline|1797135092
-music|Music|Cloud|42|Music.prc|7c28a8179f1f71ec15b99e0f2f7aedc82b33dc57dc11cd516309ef2501034a43|Kmpd|Radio, Nextcloud music offline, MPD remote; now playing pictures; over Bluetooth|1797208726
+music|Music|Cloud|46|Music.prc|3f8de99565a6f64fca78eff3775edd517f52b637dcf80fa4c2efa163665ef794|Kmpd|Radio, Nextcloud music offline, MPD remote; now playing pictures; over Bluetooth|1797214399
 emergency|Emergency|Tools|30|Emergency.prc|0b351c204a564ac84f3e824e11f42028c41d8d4dbe2a52d4cdd1cc46caace801|Kemg|Your emergency pass, opened from the lock screen|1797158211
 travel|Travel|Tools|22|Travel.prc|a9b8b3b8e9d055bb8367cd0b766039a2072a11df906116653a09d0d5cc2936d2|Ktrv|A country on one page: numbers, plugs, phrases|1797158211
 wiki|Wiki|Cloud|18|Wiki.prc|713dae089e248956ff0ad85b0161e57339204abbf1d24bbbbd6cc17ff71a99bc|Kwik|Wikipedia and travel guides, kept for offline|1797158211
 body|Body|Tools|30|Body.prc|7f5ea5c876814fd5f03a5be6995c985034c22654ae21dbd981df8de3a7cc8fbe|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice|1797185144
-highlights|Highlights|Tools|17|Highlights.prc|213d8b7c1661010279a11d6af512cb863474b1f6f201f2e6a2902649a7148dce|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)|1797210739
+highlights|Highlights|Tools|17|Highlights.prc|213d8b7c1661010279a11d6af512cb863474b1f6f201f2e6a2902649a7148dce|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)|1797210742

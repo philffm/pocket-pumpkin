@@ -3,7 +3,7 @@
 // (the app is linked without libm). Moving parts repaint only their own patch: e-ink.
 // Included by music.c after its files and state.
 
-enum { V_JUKE, V_VINYL, V_NIGHT, V_N };
+enum { V_JUKE, V_VINYL, V_NIGHT, V_SPIN, V_N };
 static UInt8 vStyle = V_JUKE, vPulse = 1;   // saved as preference 'Kmpd' 1
 static Boolean vis;                         // the picture is on the screen instead of the list
 static char vShown[48];                     // the song the picture was last drawn for
@@ -12,7 +12,11 @@ static Coord vY0, vY1;                      // the picture's area
 static Int16 vLight = -1;                   // the level to put back after a pulse
 static UInt32 vLightAt;
 
+static Boolean darkPic;   // the picture on screen is drawn as a negative
+static Boolean neg;   // dark mode (libkindle inverts every pixel): draw Vinyl and Night as negatives, so they come out right
+
 // ------------------------------------------------------------------ shapes
+static void vFill(Coord x, Coord y, Coord w, Coord h, Boolean black) { kFill(x, y, w, h, black != neg); }
 static const Int16 kSin[19] = { 0, 89, 178, 265, 350, 433, 512, 587, 658, 724, 784, 839, 887, 928, 962, 989, 1008, 1020, 1024 };   // 0..90 deg in 5s
 static Int32 isin(Int16 deg) {   // times 1024
   Int16 a;
@@ -28,7 +32,7 @@ static void span(Coord x0, Coord x1, Coord y, Boolean black) {   // one row, kep
   if (y < vY0 || y >= vY1) return;
   if (x0 < 0) x0 = 0;
   if (x1 > W) x1 = W;
-  if (x1 > x0) kFill(x0, y, x1 - x0, 1, black);
+  if (x1 > x0) vFill(x0, y, x1 - x0, 1, black);
 }
 static void disc(Coord cx, Coord cy, Int16 r, Boolean black) {
   Int16 dy;
@@ -46,7 +50,7 @@ static void arc(Coord cx, Coord cy, Int16 r, Int16 from, Int16 to, Int16 t, Bool
   Int16 a;
   for (a = from; a <= to; a++) {
     Coord x = cx + (Coord)(r * icos(a) / 1024), y = cy - (Coord)(r * isin(a) / 1024);
-    if (y >= vY0 && y < vY1) kFill(x - t / 2, y - t / 2, t, t, black);
+    if (y >= vY0 && y < vY1) vFill(x - t / 2, y - t / 2, t, t, black);
   }
 }
 static void thick(Coord x0, Coord y0, Coord x1, Coord y1, Int16 t, Boolean black) {
@@ -54,7 +58,7 @@ static void thick(Coord x0, Coord y0, Coord x1, Coord y1, Int16 t, Boolean black
   if (!n) n = 1;
   for (i = 0; i <= n; i++) {
     Coord x = x0 + (Int32)dx * i / n, y = y0 + (Int32)dy * i / n;
-    if (y - t / 2 >= vY0 && y + t / 2 < vY1) kFill(x - t / 2, y - t / 2, t, t, black);
+    if (y - t / 2 >= vY0 && y + t / 2 < vY1) vFill(x - t / 2, y - t / 2, t, t, black);
   }
 }
 static void polygon(const Coord *px, const Coord *py, UInt16 n, Boolean black) {   // filled, row by row
@@ -113,7 +117,7 @@ static void fitted(const char *s, Coord x, Coord y, Coord w, Boolean centre) {
     MemMove(cut, s, len); StrCopy(cut + len, "..");
     s = cut; len = StrLen(cut); tw = FntCharsWidth(s, len);
   }
-  WinDrawChars(s, len, centre ? x + (w - tw) / 2 : x, y);
+  if (neg) WinDrawInvertedChars(s, len, centre ? x + (w - tw) / 2 : x, y); else WinDrawChars(s, len, centre ? x + (w - tw) / 2 : x, y);
 }
 static void centred(const char *s, Coord x, Coord y, Coord w, FontID f) { FntSetFont(f); fitted(s, x, y, w, true); }
 static void jukeStrip(UInt16 i, Coord y, Coord h, Boolean on) {
@@ -210,11 +214,11 @@ static void ridge(Coord base, Int16 amp, Int16 step, Int16 slope, Int16 gap, Boo
     if (x >= x1) { x0 = x1; y0 = y1; x1 = x0 + step + rnd(step / 2); y1 = base + rnd(2 * amp) - amp; }
     y = y0 + (Int32)(y1 - y0) * (x - x0) / (x1 - x0);
     if (y >= waterY) continue;
-    kFill(x, y, 1, waterY - y, !white);
+    vFill(x, y, 1, waterY - y, !white);
     for (hy = y + (gap - (Int16)((x * slope / 2 + y + 1000 * gap) % gap)) % gap; hy + 2 < waterY; hy += gap)
-      if (hy > y + 4) kFill(x, hy, 1, white ? 3 : 2, white);
-    kFill(x, y, 1, 4, white);              // the cut edge
-    kFill(x, y > vY0 ? y - 2 : y, 1, 2, !white);
+      if (hy > y + 4) vFill(x, hy, 1, white ? 3 : 2, white);
+    vFill(x, y, 1, 4, white);              // the cut edge
+    vFill(x, y > vY0 ? y - 2 : y, 1, 2, !white);
   }
 }
 static void pine(Coord x, Coord foot, Int16 h) {
@@ -227,7 +231,7 @@ static void pine(Coord x, Coord foot, Int16 h) {
     polygon(wx, wy, 3, false);
     polygon(bx, by, 3, true);
   }
-  kFill(x - 3, foot - h / 6, 7, h / 6 + 6, true);
+  vFill(x - 3, foot - h / 6, 7, h / 6 + 6, true);
 }
 static Coord pineX[6];
 static Int16 pineH[6];
@@ -236,7 +240,7 @@ static void nightWater(void) {   // the record's light on the water: the part th
   Int16 k, n = (vY1 - waterY - 10) / 8;
   UInt32 keep = vSeed;
   vSeed = 77 + (UInt32)(vStep & 3) * 13;
-  kFill(sunX - 110, waterY + 4, 220, vY1 - waterY - 4, true);
+  vFill(sunX - 110, waterY + 4, 220, vY1 - waterY - 4, true);
   for (k = 0; k < n; k++) {
     Coord y = waterY + 10 + k * 8, half = 104 - k * (80 / (n ? n : 1)), x = sunX - half + rnd(13) - 6, end = x + half * 2;
     while (x < end) { Int16 len = 12 + rnd(18); span(x, x + len < end ? x + len : end, y, false); span(x, x + len < end ? x + len : end, y + 1, false);
@@ -251,7 +255,7 @@ static void drawNight(void) {
   vSeed = 2166136261UL;
   for (s = nArtist[0] && StrCompare(nArtist, "Radio") ? nArtist : nTitle; *s; s++) vSeed = (vSeed ^ (UInt8)*s) * 16777619UL;
   sunX = W / 2 + rnd(61) - 30; sunY = vY0 + h * 4 / 10 + rnd(21) - 10; waterY = vY0 + h * 78 / 100;
-  kFill(0, vY0, W, h, true);
+  vFill(0, vY0, W, h, true);
   { Int16 step = 10 + rnd(3) * 2, turn = rnd(step);   // the engraved sky
     for (a = turn; a < 360; a += step) {
       Coord x[3], y[3];
@@ -264,19 +268,74 @@ static void drawNight(void) {
   for (i = 0; i < 40; i++) {   // stars
     Int16 ang = rnd(181), r = 108 + rnd(22);
     Coord x = sunX + (Coord)(r * icos(ang) / 1024), y = sunY - (Coord)(r * isin(ang) / 1024), d = 2 + rnd(3);
-    if (y >= vY0) kFill(x, y, d, d, false);
+    if (y >= vY0) vFill(x, y, d, d, false);
   }
   disc(sunX, sunY, 98, false);   // the record rising
   for (i = 90; i > 46; i -= 7) ring(sunX, sunY, i, 1 + (i % 3), true);
   disc(sunX, sunY, 38, true); ring(sunX, sunY, 29, 2, false); disc(sunX, sunY, 5, false);
   ridge(vY0 + h * 57 / 100, 14 + rnd(12), 52 + rnd(30), 3, 10, true);
   ridge(vY0 + h * 66 / 100, 14 + rnd(14), 70 + rnd(30), -3, 12, false);
-  kFill(0, waterY, W, vY1 - waterY, true);
-  kFill(0, waterY, W, 3, false);
+  vFill(0, waterY, W, vY1 - waterY, true);
+  vFill(0, waterY, W, 3, false);
   for (i = 0; i < 24; i++) { Coord x = rnd(W - 20), y = waterY + 8 + rnd(vY1 - waterY - 12); if (x + 30 < sunX - 110 || x > sunX + 110) span(x, x + 8 + rnd(18), y, false); }
   nightWater();
   for (i = 0; i < 6; i++) { Int16 in = (i % 3) * 30 + rnd(10); pineX[i] = i < 3 ? 22 + in : W - 22 - in; pineH[i] = 64 + rnd(70); }
   pines();
+}
+
+// ------------------------------------------------------------------ 4 spin: rings that seem to turn and do not
+// Peripheral drift (after A. Kitaoka's "rotating snakes"): steps of black, dark gray, white, light gray around
+// a ring make it seem to turn towards the dark-to-light side when you look next to it. Drawn once: no refreshes.
+static const UInt8 kGray[4] = { 0, 85, 255, 170 };
+static Int16 angle(Int16 dx, Int16 dy) {   // 0..4095 round the circle, close enough for segments
+  Int32 ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, a;
+  if (!ax && !ay) return 0;
+  a = ax > ay ? 512 * ay / ax : 1024 - 512 * ax / ay;
+  if (dx < 0) a = 2048 - a;
+  if (dy < 0) a = 4096 - a;
+  return (Int16)(a & 4095);
+}
+static void wheel(Coord cx, Coord cy, Int16 r, Int16 way, const IndexedColorType *ink) {
+  Int16 ringW = r / 4 < 14 ? r / 4 : r / 4 > 30 ? 30 : r / 4, dy;
+  for (dy = -r; dy <= r; dy++) {
+    Int16 half = isqrt((Int32)r * r - (Int32)dy * dy), dx, from = -half;
+    UInt8 run = 255;
+    if (cy + dy < vY0 || cy + dy >= vY1) continue;
+    for (dx = -half; dx <= half + 1; dx++) {
+      UInt8 c = 255;
+      if (dx <= half) {
+        Int16 d = isqrt((Int32)dx * dx + (Int32)dy * dy), ring = d / ringW;
+        Int16 n = (ring * 2 + 1) * ringW / 7;   // groups of four round this ring, each about as long as wide
+        if (n < 4) n = 4;
+        {
+          Int32 a = (Int32)angle(dx, dy) * n * 4 / 4096 + (ring & 1) * 2;   // neighbouring rings set off by half
+          c = (UInt8)(((ring & 1) ^ (way < 0) ? 3 - (a & 3) : a) & 3);
+        }
+        if (d % ringW == 0 || d >= r - 1) c = 2;   // a thin white line between rings
+      }
+      if (c != run) {
+        if (run != 255 && dx > from) {
+          RectangleType rc;
+          RctSetRectangle(&rc, cx + from, cy + dy, dx - from, 1);
+          WinSetForeColor(ink[run]);
+          WinDrawRectangle(&rc, 0);
+        }
+        run = c; from = dx;
+      }
+    }
+  }
+}
+static void drawSpin(void) {
+  IndexedColorType ink[4], old;
+  Int16 i, h = vY1 - vY0, big, small;
+  for (i = 0; i < 4; i++) { RGBColorType c; c.r = c.g = c.b = kGray[i]; c.index = 0; ink[i] = WinRGBToIndex(&c); }
+  old = WinSetForeColor(ink[0]);
+  big = (h < W ? h : W) / 2 - 34;
+  small = (W / 2 - big) / 2 + 28;
+  wheel(W / 2, vY0 + h / 2, big, 1, ink);
+  for (i = 0; i < 4; i++)
+    wheel(i & 1 ? W - small - 2 : small + 2, i & 2 ? vY1 - small - 2 : vY0 + small + 2, small, -1, ink);
+  WinSetForeColor(old);
 }
 
 // ------------------------------------------------------------------ the backlight
@@ -302,10 +361,19 @@ static void lightPulse(void) {
 // ------------------------------------------------------------------ the view
 static void visDraw(Coord y0, Coord y1, UInt16 index) {
   Boolean fresh = StrCompare(vShown, nTitle) != 0 && nTitle[0];
+  FileRef f;
   vY0 = y0; vY1 = y1;
+  neg = false;
+  if ((vStyle == V_VINYL || vStyle == V_NIGHT) && VFSFileOpen(vol, "/PALM/dark", vfsModeRead, &f) == errNone) {
+    VFSFileClose(f);
+    neg = true;
+    vFill(0, y0, W, y1 - y0, false);   // the paper of the picture, so it stays paper
+  }
   if (vStyle == V_JUKE) { jukeLoad(index); if (fresh && vShown[0]) { kFill(0, y0, W, y1 - y0, false); drawJuke(); jukeRoll(); } else drawJuke(); }
   else if (vStyle == V_VINYL) drawVinyl();
-  else drawNight();
+  else if (vStyle == V_NIGHT) drawNight();
+  else drawSpin();
+  darkPic = neg; neg = false;   // only the picture: the song under it is inverted by the screen as usual
   if (fresh) { if (vShown[0]) lightPulse(); StrNCopy(vShown, nTitle, sizeof(vShown) - 1); vShown[sizeof(vShown) - 1] = 0; }
 }
 // while the picture is up: every few seconds, only the patch that moves (each repaint brings the next
@@ -317,8 +385,10 @@ static void visTick(void) {
   if (vLight >= 0 && TimGetTicks() - vLightAt >= SysTicksPerSecond()) lightBack();
   if (now - last < 6 || StrCompare(nState, "play")) return;
   last = now;
+  neg = darkPic;
   if (vStyle == V_VINYL) {
-    if (armStep() != vArm) { kFill(0, vY0, W, vY1 - vY0, false); vStep++; drawVinyl(); return; }
+    if (armStep() != vArm) { vFill(0, vY0, W, vY1 - vY0, false); vStep++; drawVinyl(); neg = false; return; }
     vinylGlint(vStep, true); vStep++; vinylGlint(vStep, false); vinylArm();
   } else if (vStyle == V_NIGHT) { vStep++; nightWater(); pines(); }   // the trees stand in front
+  neg = false;
 }

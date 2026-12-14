@@ -259,10 +259,26 @@ static void btSwitch(void) {
   else { kWriteFile(BASE, BASE "/amazon", "", 0); request("stack kindle"); }
 }
 
+// bass and treble presets (audio.sh applies them; PALM/Audio/eq names the chosen one)
+static const char *kEqKey[] = { "flat", "bass", "treble", "voice" }, *kEqName[] = { "Sound: Flat", "Sound: Bass", "Sound: Treble", "Sound: Voice" };
+static UInt16 eqNow(void) {
+  char t[12];
+  UInt16 i;
+  firstLine(BASE "/eq", t, sizeof(t));
+  for (i = 1; i < 4; i++) if (!StrCompare(t, kEqKey[i])) return i;
+  return 0;
+}
+static void eqNext(void) {
+  UInt16 i = (eqNow() + 1) % 4;
+  char line[20];
+  StrPrintF(line, "%s\n", kEqKey[i]);
+  kWriteFile(BASE, BASE "/eq", line, StrLen(line));
+  request("eq");
+}
 static void drawPopup(void) {   // the source popup under the title
   UInt8 i;
   Coord x = W - 170, y = KTITLE, w = 164, h = 40;
-  Coord tall = S_N * h + h + 3;
+  Coord tall = S_N * h + 2 * h + 3;
   kFill(x - 2, y - 2, w + 4, tall + 4, true);
   kFill(x, y, w, tall, false);
   {   // under a rule: the Bluetooth stack, tap to switch
@@ -275,6 +291,7 @@ static void drawPopup(void) {   // the source popup under the title
     kFill(x, y + S_N * h, w, 3, true);
     kText(s, x + 14, y + S_N * h + 13, boldFont, false);
   }
+  kText(kEqName[eqNow()], x + 14, y + S_N * h + h + 13, boldFont, false);
   for (i = 0; i < S_N; i++) {
     KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);
     (void)k;
@@ -314,7 +331,7 @@ static void draw(void) {
     k = kAdd(84, "-", W - 100, by, 44, 34); kDrawButton(k, largeBoldFont);
     k = kAdd(85, "+", W - 50, by, 44, 34); kDrawButton(k, largeBoldFont);
     StrPrintF(t, "%d%%", nVol); kText(t, W - 150, by + 8, stdFont, false);
-    kText(vStyle == V_JUKE ? "Jukebox" : vStyle == V_VINYL ? "Vinyl" : "Night", 10, by + 8, boldFont, false);
+    kText(vStyle == V_JUKE ? "Jukebox" : vStyle == V_VINYL ? "Vinyl" : vStyle == V_NIGHT ? "Night" : "Spin", 10, by + 8, boldFont, false);
     if (popup) drawPopup();
     return;
   }
@@ -437,6 +454,7 @@ static void tap(Coord x, Coord y) {
     popup = false;
     if (x >= px && x < px + 164 && y >= KTITLE && y < KTITLE + S_N * 40) openSource((UInt8)((y - KTITLE) / 40));
     else if (btChoice() && x >= px && x < px + 164 && y >= KTITLE + S_N * 40 && y < KTITLE + S_N * 40 + 43) btSwitch();
+    else if (x >= px && x < px + 164 && y >= KTITLE + S_N * 40 + 43 && y < KTITLE + S_N * 40 + 83) eqNext();
     aSig[0] = 0; loadAll(); draw();
     return;
   }

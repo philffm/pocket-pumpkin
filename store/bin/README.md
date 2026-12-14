@@ -21,6 +21,12 @@ No GPL or non-free parts. Configure line:
 
 The source is the unchanged FFmpeg n7.1 tree at the address above.
 
+## ffmpeg2-armhf.gz (Music's sound presets)
+
+The same FFmpeg 7.1 tree with four more filters (bass, treble, equalizer, highpass), static with musl (MIT), built
+with zig. `audio.sh` fetches it only once a sound preset other than Flat is chosen.
+[`tools/audio/build-ffmpeg.sh`](../../tools/audio/build-ffmpeg.sh) has the configure line and builds the file.
+
 ## baresip2-armhf.gz (Phone, experimental)
 
 What `phone.sh` runs since 0.38.7: baresip 4.14.0 (BSD-3-Clause) with libre 4.14.0 (BSD-3-Clause), statically linked

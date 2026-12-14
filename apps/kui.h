@@ -34,14 +34,21 @@ static Coord kTextW(const char *s, FontID f) { FontID old = FntSetFont(f); Coord
 static void kTextC(const char *s, Coord cx, Coord y, FontID f) { kText(s, cx - kTextW(s, f) / 2, y, f, false); }
 
 // the title tab: black label on the left, text on the right, a thick rule under both (as in Home)
-#define KTITLE 34
+// the design tokens of docs/DESIGN.md, in points. Change a value there and here, not in the apps.
+#define KTITLE 34        // title.height
+#define KRULE 4          // the thick rule under the title
+#define KPAD 10          // the title text from the tab's edges
+#define KMARGIN 8        // the title's right text from the screen edge
+#define KGAP 8           // gap-button
+#define KBTNPAD 26       // a button: this much wider than its label
+#define KRADIUS 4        // radius-4, in standard coordinates: Palm's round frame
 static void kTitle(const char *t, const char *right) {
-  Coord w = kTextW(t, largeBoldFont) + 20;
+  Coord w = kTextW(t, largeBoldFont) + 2 * KPAD;
   kFill(0, 0, W, KTITLE, false);
-  kFill(0, 0, w, KTITLE - 4, true);
-  kText(t, 10, 4, largeBoldFont, true);
-  kFill(0, KTITLE - 4, W, 4, true);
-  if (right) kText(right, W - 8 - kTextW(right, boldFont), 9, boldFont, false);
+  kFill(0, 0, w, KTITLE - KRULE, true);
+  kText(t, KPAD, KRULE, largeBoldFont, true);
+  kFill(0, KTITLE - KRULE, W, KRULE, true);
+  if (right) kText(right, W - KMARGIN - kTextW(right, boldFont), KRULE + 5, boldFont, false);
 }
 
 // rounded buttons: added in layout order, drawn, then found by kHit
@@ -61,7 +68,7 @@ static void kDrawButton(KButton *b, FontID f) {
   WinEraseRectangle(&r, 0);
   prev = WinSetCoordinateSystem(kCoordinatesStandard);
   RctSetRectangle(&rs, r.topLeft.x / 2 + 1, r.topLeft.y / 2 + 1, r.extent.x / 2 - 2, r.extent.y / 2 - 2);
-  if (dark) WinDrawRectangle(&rs, 4);
+  if (dark) WinDrawRectangle(&rs, KRADIUS);
   WinDrawRectangleFrame(roundFrame, &rs);
   WinSetCoordinateSystem(prev);
   {
@@ -81,7 +88,7 @@ static KButton *kFind(UInt16 id) { UInt16 i; for (i = 0; i < nkb; i++) if (kb[i]
 // a row of buttons sized to their labels, left to right from x; returns the x after the last
 static Coord kRow(Coord x, Coord y, Coord h, FontID f, const UInt16 *ids, const char **labels, UInt16 n) {
   UInt16 i;
-  for (i = 0; i < n; i++) { Coord w = kTextW(labels[i], f) + 26; kAdd(ids[i], labels[i], x, y, w, h); x += w + 8; }
+  for (i = 0; i < n; i++) { Coord w = kTextW(labels[i], f) + KBTNPAD; kAdd(ids[i], labels[i], x, y, w, h); x += w + KGAP; }
   return x;
 }
 

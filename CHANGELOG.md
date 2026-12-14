@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.9: sound presets for Music
+
+- Music: Sound: Flat, Bass, Treble or Voice in the source menu (update Music from Shelf too)
+
 ## 0.38.8: Highlights, and Home is quicker
 
 - New in Shelf: Highlights, what you marked in books on this Kindle and the words you looked up (only read)
