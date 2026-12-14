@@ -435,7 +435,8 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       continue;
     }
     int dockRow = -1, hy = -1;
-    if (t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8) {
+    // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
+    if (t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_W) <= 8) {
       int tr = ty + ly - y, top = t->height - DOCK_H;
       if (tr >= top) {
         dockRow = tr - top;
@@ -564,7 +565,7 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
 #ifdef KINDLE_SIM
 static int open_touch(kfb_t *f) {
   char *fn = getenv("SIM_TAPS");
-  f->xmin = 0; f->xmax = 1071; f->ymin = 0; f->ymax = 1447;
+  f->xmin = 0; f->xmax = SIM_W - 1; f->ymin = 0; f->ymax = SIM_H - 1;
   sim_taps = fn ? fopen(fn, "r") : NULL;
   return 5;
 }

@@ -4,7 +4,7 @@
 
 Researched on 2026-12-14. Jailbreaks and firmware change quickly: check [kindlemodding.org](https://kindlemodding.org) before you do anything, and read the [disclaimer](../README.md#disclaimer).
 
-The package here is built for hard-float Kindle firmware (**5.16.3 and later**), and its dock and start screens are drawn for a panel 1072 px wide.
+The package here is built for hard-float Kindle firmware (**5.16.3 and later**), and its dock and start screens are drawn for a panel 1072 px wide. To try your own device, see [Getting started](#getting-started-on-another-kindle).
 
 ## Kindle
 
@@ -13,14 +13,34 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 | **Basic 11th gen (2022)** | 1072×1448 | yes | ✅ **Tested** | The device this is developed on |
 | Paperwhite 4 (2018) | 1072×1448 | yes | ❔ Untested, might run | Same screen size. Needs firmware 5.16.3 or later |
 | Basic (2024) | 1072×1448 | yes | ❔ Untested, might run | Same screen size |
-| Paperwhite 5 (2021) | 1236×1648 | yes | ❔ Untested | Dock artwork and start screens need adjusting |
-| Paperwhite 12th gen (2024) | 1272×1696 | yes | ❔ Untested | Dock artwork and start screens need adjusting |
-| Oasis 3 (2019) | 1264×1680 | yes | ❔ Untested | Dock artwork and start screens need adjusting; page buttons are not used |
-| Basic 10th gen (2019) | 600×800 | yes | ❔ Untested, expect layout problems | Dock too wide, some first-start touch targets off screen. Needs firmware 5.16.3 or later |
+| Paperwhite 5 (2021) | 1236×1648 | yes | ❔ Untested | The start screens may be misplaced |
+| Paperwhite 12th gen (2024) | 1272×1696 | yes | ❔ Untested | The start screens may be misplaced |
+| Oasis 3 (2019) | 1264×1680 | yes | ❔ Untested | The start screens may be misplaced; page buttons are not used |
+| Basic 10th gen (2019) | 600×800 | yes | ❔ Untested, expect layout problems | Some first-start touch targets are off screen; small tap targets. Needs firmware 5.16.3 or later |
 | Scribe (2022, 2024) | 1860×2480 | yes | ❔ Untested | Much larger screen; the pen is not supported on purpose and was not looked into |
 | Colorsoft (2024) | 1264×1680, color | yes | ❔ Untested | Color screen: the display code expects 8-bit gray |
 | Touch, Paperwhite 1–3, Basic 7th and 8th gen, Voyage, Oasis 1 and 2 | 600×800 to 1264×1680 | yes | 🔧 Needs a rebuild | Their firmware ends before 5.16.3 (soft-float): the package won't run |
 | Scribe 3, Scribe Colorsoft, Basic, Paperwhite and Colorsoft (2025/2026 models) | various | none found yet | ⛔ Not possible yet | No jailbreak found at the time of writing |
+
+Releases up to 0.38.13 copy the 1072 px dock artwork onto every screen, so on other widths the dock is likely to look wrong. This is fixed in the source (the dock is scaled there instead) and comes with the next release. In the simulator the fixed version draws Home and the dock correctly at 600×800 and 1264×1680; that says nothing about e-ink refresh, touch or sleep on a real device.
+
+## Getting started on another Kindle
+
+You are the first on your model: expect problems, and have a way back before you start.
+
+1. **Jailbreak** your Kindle and install KUAL, following [kindlemodding.org](https://kindlemodding.org). Note your firmware version first.
+2. **Set up SSH** (KOReader has a server) and check that you can log in. It is your way in if the screen freezes.
+3. **Check your device.** It only reads and changes nothing:
+   ```sh
+   cd /mnt/us && curl -fsSLO https://raw.githubusercontent.com/philffm/kindle-palmos/main/tools/device-report.sh && sh device-report.sh
+   ```
+4. **If it says hard-float**, install the package as in the [README](../README.md) and start it from KUAL. **If it says soft-float**, the package won't run: build it yourself ([PORTING.md](PORTING.md), [BUILDING.md](BUILDING.md)).
+5. **Check in this order:** the screen draws; taps land where you tap; the power button locks and unlocks; **Exit to Kindle** (in the ☰ menu) brings the Kindle screen back.
+6. **Report what happened**, also if it failed: open a [device report](https://github.com/philffm/kindle-palmos/issues/new?template=device-report.md).
+
+**If it hangs:** over SSH run `killall pumpkin; killall -CONT cvm awesome`, or hold the power button until the Kindle restarts.
+
+**To remove it:** delete the folders `pumpkin` and `extensions/palmos` from the Kindle. That also deletes your Palm data.
 
 ## Other e-readers
 
@@ -36,4 +56,4 @@ None of these has been tried, and **the Kindle package does not run on any of th
 
 ## Tried it on something else?
 
-Please open an issue with the model, the firmware version, what worked and what didn't, and `pumpkin/pumpkin.log` and `pumpkin/kual.log`. Look through the logs first: they can contain names of your files and places. Keep SSH open while testing, and don't turn on encryption until the passphrase screen works on your device.
+Please open a [device report](https://github.com/philffm/kindle-palmos/issues/new?template=device-report.md), with the output of `tools/device-report.sh`. Look through logs before posting them: they can contain names of your files and places. Don't turn on encryption until the passphrase screen works on your device.

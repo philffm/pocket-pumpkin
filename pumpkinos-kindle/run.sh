@@ -4,6 +4,12 @@
 # If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; then start KOReader from KUAL
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
+# A build for another kind of firmware cannot start (the package here needs hard-float, 5.16.3 and later): say so
+# before the Kindle screen is paused
+if ! LD_TRACE_LOADED_OBJECTS=1 ./pumpkin >/dev/null 2>&1; then
+  echo "Palm OS cannot run on this Kindle: this build needs firmware 5.16.3 or later. See docs/COMPATIBILITY.md" >&2
+  exit 1
+fi
 # Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
 [ -s ./tz ] && export TZ="$(cat ./tz)"
 # Country for Palm's time zone and formats, from the Kindle's zone name (Europe/Madrid -> ES); logged to tz.log
