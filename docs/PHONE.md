@@ -5,7 +5,7 @@ Phone makes and takes calls over a SIP account: your Fritz!Box at home, sipgate,
 | | |
 |---|---|
 | **You hear** | over Bluetooth, the same way as Music. |
-| **You speak** | with a USB-C headset or audio adapter with a microphone, or (experimental) with your Bluetooth headset: see below. |
+| **You speak** | (experimental) with your Bluetooth headset: see below. A USB-C headset or audio adapter is untested: the 11th gen did not switch its port to host mode for one. |
 | **Without a microphone** | calls still connect and you listen; the screen says so, and the other side hears silence. |
 
 ![The Phone app in a call, with the headset level meter](phone-headset.png)

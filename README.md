@@ -15,14 +15,14 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 ## What came out of it
 
 - **A Bluetooth headset microphone on a Kindle.** The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. A small kernel module and our own hands-free program get the earbuds' microphone working, for voice input and phone calls ([docs/BLUETOOTH.md](docs/BLUETOOTH.md)).
-- **Complete apps in a few dozen kilobytes.** Most apps in the built-in store are between 13 and 45 KB. The music player, with radio, offline library and animated "now playing" pictures, is 42 KB.
+- **Complete apps in a few dozen kilobytes.** Most apps in the built-in store are between 13 and 45 KB. The music player's screen, with radio, offline library and animated "now playing" pictures, is 42 KB. They stand on the Palm OS API that PumpkinOS provides, and heavy work such as decoding audio runs in separate helpers.
 - **Palm OS got a lot right.** Ideas from the 1990s that fit e-ink remarkably well:
   - The most frequent task takes the fewest taps. Palm's designers counted them.
   - No save button and no file manager: what you write is kept.
   - No "quit": you switch apps and come back to where you were.
   - One screen, one job. Few menus and dialogs.
   - The device does a few things fast and syncs with the computer (here: your Nextcloud) for the rest.
-  - Leaving things out is a feature ("The Zen of Palm": you can't fit a mountain into a teacup, so pick the diamonds).
+  - Leaving things out is a feature: pick the few things that matter and do those well.
 
 ## In real life
 
@@ -75,7 +75,7 @@ The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([d
 - **News** (*Shelf*): RSS and Atom feeds without any server, or your FreshRSS or Miniflux; articles open as pages to turn ([docs/NEWS.md](docs/NEWS.md)).
 - **Mastodon** (*Shelf*): home timeline and mentions, favourite, boost, reply and write; sign in by QR code ([docs/MASTODON.md](docs/MASTODON.md)).
 - **Home Control** (*Shelf*): Home Assistant room by room: lights, switches, covers, sensors, scenes ([docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md)).
-- **Phone** (*Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with your Bluetooth headset or a USB-C headset ([docs/PHONE.md](docs/PHONE.md)).
+- **Phone** (*Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with your Bluetooth headset ([docs/PHONE.md](docs/PHONE.md)).
 
 ### Claude
 
