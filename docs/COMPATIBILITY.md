@@ -1,6 +1,6 @@
 # Which e-readers work?
 
-**Only one device has been tested: the basic Kindle 11th gen (2022, 1072×1448).** Every other line below is a reading of public specifications and of this code, not a test. "Might run" is not a promise.
+**Only one device has been tested: the basic Kindle 11th gen, 2022 release (1072×1448).** The screen library names it `Basic 4 (Cava)`; `pumpkin/pumpkin.log` shows that name for your Kindle. Every other line below is a reading of public specifications and of this code, not a test. "Might run" is not a promise.
 
 Researched on 2026-12-14. Jailbreaks and firmware change quickly: check [kindlemodding.org](https://kindlemodding.org) before you do anything, and read the [disclaimer](../README.md#disclaimer).
 
@@ -12,7 +12,7 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 |---|---|---|---|---|
 | **Basic 11th gen (2022)** | 1072×1448 | yes | ✅ **Tested** | The device this is developed on |
 | Paperwhite 4 (2018) | 1072×1448 | yes | ❔ Untested, might run | Same screen size. Needs firmware 5.16.3 or later |
-| Basic (2024) | 1072×1448 | yes | ❔ Untested, might run | Same screen size |
+| Basic 11th gen, 2024 release | 1072×1448 | yes | ❔ Untested, might run | Same screen size. A different device from the 2022 one, although both are called 11th gen |
 | Paperwhite 5 (2021) | 1236×1648 | yes | ❔ Untested | The start screens may be misplaced |
 | Paperwhite 12th gen (2024) | 1272×1696 | yes | ❔ Untested | The start screens may be misplaced |
 | Oasis 3 (2019) | 1264×1680 | yes | ❔ Untested | The start screens may be misplaced; page buttons are not used |
