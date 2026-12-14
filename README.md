@@ -342,7 +342,7 @@ stateDiagram-v2
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.
 - [docs/MASTODON.md](docs/MASTODON.md): Mastodon, signing in with a QR code.
-- [docs/PHONE.md](docs/PHONE.md): Phone (experimental), SIP calls over Bluetooth and a USB-C headset.
+- [docs/PHONE.md](docs/PHONE.md): Phone (experimental), SIP calls over Bluetooth.
 - [docs/MAHJONG.md](docs/MAHJONG.md): Mahjong, Hong Kong rules, the coach.
 - [docs/AUDIO.md](docs/AUDIO.md): sound over Bluetooth: radio, Nextcloud music offline, system sounds, pairing.
 - [docs/BLUETOOTH.md](docs/BLUETOOTH.md): the Bluetooth headset microphone (experimental), how it works, which Kindles.
