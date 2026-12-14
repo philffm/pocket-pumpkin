@@ -262,13 +262,18 @@ static void btSwitch(void) {
 static void drawPopup(void) {   // the source popup under the title
   UInt8 i;
   Coord x = W - 170, y = KTITLE, w = 164, h = 40;
-  Boolean bt = btChoice();
-  Coord tall = S_N * h + (bt ? h + 3 : 0);
+  Coord tall = S_N * h + h + 3;
   kFill(x - 2, y - 2, w + 4, tall + 4, true);
   kFill(x, y, w, tall, false);
-  if (bt) {   // under a rule: the Bluetooth stack, tap to switch
+  {   // under a rule: the Bluetooth stack, tap to switch
+    const char *s = !btChoice() ? "BT: Kindle's only" : btKindle() ? "BT: Kindle's" : "BT: our own";
+    if (btChoice() && !btKindle()) {   // chosen, but what plays now went to the Kindle's
+      char *n = readAll(BASE "/now");
+      if (n && StrStr(n, "state: play") && !StrStr(n, "via: own")) s = "BT: now Kindle's";
+      if (n) MemPtrFree(n);
+    }
     kFill(x, y + S_N * h, w, 3, true);
-    kText(btKindle() ? "BT: Kindle's" : "BT: our own", x + 14, y + S_N * h + 13, boldFont, false);
+    kText(s, x + 14, y + S_N * h + 13, boldFont, false);
   }
   for (i = 0; i < S_N; i++) {
     KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);
@@ -505,7 +510,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, !vis ? 3 * SysTicksPerSecond() : vLight >= 0 ? SysTicksPerSecond() / 2 : SysTicksPerSecond());
+    kGetEvent(&e, !vis ? 3 * SysTicksPerSecond() : SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {

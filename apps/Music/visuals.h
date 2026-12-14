@@ -308,15 +308,17 @@ static void visDraw(Coord y0, Coord y1, UInt16 index) {
   else drawNight();
   if (fresh) { if (vShown[0]) lightPulse(); StrNCopy(vShown, nTitle, sizeof(vShown) - 1); vShown[sizeof(vShown) - 1] = 0; }
 }
-// about once a second while the picture is up: only the patch that moves
+// while the picture is up: every few seconds, only the patch that moves (each repaint brings the next
+// full-screen flash closer)
 static void visTick(void) {
   static UInt32 last;
   UInt32 now = TimGetSeconds();
-  if (vLight >= 0 && TimGetTicks() - vLightAt >= SysTicksPerSecond() / 2) lightBack();
-  if (now == last || StrCompare(nState, "play")) return;
+  // at least a second: two lipc calls close together could finish in the wrong order
+  if (vLight >= 0 && TimGetTicks() - vLightAt >= SysTicksPerSecond()) lightBack();
+  if (now - last < 6 || StrCompare(nState, "play")) return;
   last = now;
   if (vStyle == V_VINYL) {
     if (armStep() != vArm) { kFill(0, vY0, W, vY1 - vY0, false); vStep++; drawVinyl(); return; }
     vinylGlint(vStep, true); vStep++; vinylGlint(vStep, false); vinylArm();
-  } else if (vStyle == V_NIGHT && !(now % 4)) { vStep++; nightWater(); pines(); }   // the trees stand in front
+  } else if (vStyle == V_NIGHT) { vStep++; nightWater(); pines(); }   // the trees stand in front
 }
