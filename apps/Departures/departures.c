@@ -47,6 +47,7 @@ static UInt32 goBy;                   // ... arriving by then (a calendar entry)
 static char goLine[120];
 static UInt16 view, back, sel;        // sel: the place shown (board, place and trip views)
 static UInt16 addN;                    // the thing found being added (0: the labels of place sel are changed)
+static Boolean nearest;                // waiting for the stops near a chosen address
 static char editLabels[64], filter[20];
 static UInt16 bySug;
 static UInt32 asked, sent, scanned;   // when data was last asked for, a request sent, the calendar read
@@ -779,6 +780,15 @@ static void drawLabels(void) {
   collectLabels(editLabels);
   for (k = 0; k < nlabels; k++) chip(B_LABEL + k, labels[k], hasLabel(editLabels, labels[k]), &x, &y);
   chip(B_NEW, "New...", false, &x, &y);
+  if (addN && addN <= nfound) {   // what is being saved: after an address, the stop that was picked for it
+    char t[48], *tab = StrChr(found[addN - 1], '\t'), *end;
+    if (tab) {
+      StrNCopy(t, tab + 1, sizeof(t) - 1); t[sizeof(t) - 1] = 0;
+      if ((end = StrChr(t, '\t')) != NULL) *end = 0;
+      kText("Saving this stop:", 10, H - 100, stdFont, false);
+      trunc(t, 10, H - 80, W - 20, boldFont);
+    }
+  }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   button(B_SAVE, "Save", W - 100, H - 40, 92, 34);
 }
@@ -918,7 +928,7 @@ static void drawFound(void) {
       if ((end = StrChr(t, '\t')) != NULL) *end = 0;
       rowTap(B_ROW + i, y, 46);
       trunc(t, 10, y + 4, W - 20, boldFont);
-      kText(found[i][0] != '@' ? "stop" : going ? "address" : "address: show stops near it", 10, y + 23, stdFont, false);
+      kText(found[i][0] != '@' ? "stop" : going ? "address" : "address: save its nearest stop", 10, y + 23, stdFont, false);
       rule(y + 45);
     }
     if (!nfound) kTextC(!StrNCompare(statusText, "offline", 7) ? "No connection" : "Nothing found", W / 2, 120, boldFont);
@@ -958,6 +968,11 @@ static void refreshScreen(Boolean always) {
   Boolean b;
   if (now() - scanned >= 300) scanCalendar();
   load();
+  // an address to keep: its stops have come, nearest first; take that one and ask for its labels
+  if (nearest && view == V_FOUND && !busy() && !(nfound && found[0][0] == '@')) {
+    nearest = false;
+    if (nfound) { addN = 1; editLabels[0] = 0; view = V_LABELS; always = true; }
+  }
   minute = view == V_MAP ? 0 : now() / 60; b = busy();
   h = hash(&minute, 4, h); h = hash(&b, sizeof(b), h); h = hash(&view, 2, h);
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
@@ -1000,6 +1015,7 @@ static Boolean askText(const char *label, char *out, UInt16 max) {
 
 static void search(const char *text, Boolean toGo) {
   char line[96];
+  nearest = false;
   VFSFileDelete(vol, BASE "/found");
   StrPrintF(line, "find %s", text);
   request(line);
@@ -1045,7 +1061,7 @@ static void tap(Coord x, Coord y) {
       pick = P_GO;
       open(V_MAIN);
     } else if (view == V_FOUND && i < nfound) {
-      if (found[i][0] == '@') { requestN("near", i + 1); VFSFileDelete(vol, BASE "/found"); refreshScreen(true); }
+      if (found[i][0] == '@') { requestN("near", i + 1); nearest = true; refreshScreen(true); }   // the helper reads "found": leave it
       else { addN = i + 1; editLabels[0] = 0; open(V_LABELS); }
     }
     return;

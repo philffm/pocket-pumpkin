@@ -99,13 +99,19 @@ if mode == "utf8" then
 end
 local j = value()
 if mode == "find" then
-  for i = 1, math.min(#j, 6) do
-    local x, area = j[i], nil
+  local seen, n = {}, 0
+  for _, x in ipairs(j) do
+    local area = nil
     for _, a in ipairs(x.areas or {}) do if a.default then area = a.name end end
     local name = x.name
     if area and not name:find(area, 1, true) then name = name .. ", " .. area end
-    local id = x.type == "STOP" and x.id or string.format("@%.6f,%.6f", x.lat, x.lon)
-    io.write(id, "\t", palm(name):sub(1, 40), "\t", x.lat and string.format("%.4f,%.4f", x.lat, x.lon) or "", "\n")
+    local stop = x.type == "STOP"
+    local key = (stop and "s " or "a ") .. name   -- a house number often comes several times: once is enough
+    if n < 6 and not seen[key] then
+      seen[key], n = true, n + 1
+      local id = stop and x.id or string.format("@%.6f,%.6f", x.lat, x.lon)
+      io.write(id, "\t", palm(name):sub(1, 40), "\t", x.lat and string.format("%.4f,%.4f", x.lat, x.lon) or "", "\n")
+    end
   end
 elseif mode == "near" then
   local lat, lon, list = tonumber(arg[3]), tonumber(arg[4]), {}
