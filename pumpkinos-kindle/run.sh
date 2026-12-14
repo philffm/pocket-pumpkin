@@ -145,7 +145,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $AUPID $PHPID 2>/dev/null
   stop_sound
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
@@ -285,6 +285,9 @@ while :; do
   HLPID=$!
   ./wifi.sh &
   WFPID=$!
+  # Ride: the bike display for RideLink on the phone (PALM/Ride)
+  ./ride.sh &
+  RDPID=$!
   # Claude: talks to the Claude bridge on your computer once /mnt/us/claude.conf exists (PALM/Claude)
   ./claude.sh &
   CLPID=$!
@@ -310,7 +313,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -324,6 +327,7 @@ while :; do
   pkill -f wiki.sh 2>/dev/null
   pkill -f highlights.sh 2>/dev/null
   pkill -f wifi.sh 2>/dev/null
+  pkill -f ride.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null
   pkill -f audio.sh 2>/dev/null; stop_sound
