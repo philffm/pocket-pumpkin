@@ -269,7 +269,7 @@ static void drawPopup(void) {   // the source popup under the title
     const char *s = !btChoice() ? "BT: Kindle's only" : btKindle() ? "BT: Kindle's" : "BT: our own";
     if (btChoice() && !btKindle()) {   // chosen, but what plays now went to the Kindle's
       char *n = readAll(BASE "/now");
-      if (n && StrStr(n, "state: play") && !StrStr(n, "via: own")) s = "BT: now Kindle's";
+      if (n && StrStr(n, "state: play") && !StrStr(n, "via: own")) s = "BT: Kindle now";
       if (n) MemPtrFree(n);
     }
     kFill(x, y + S_N * h, w, 3, true);

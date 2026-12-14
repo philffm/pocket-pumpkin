@@ -32,4 +32,4 @@ The heart on what plays keeps a song or a station under **Favorites** (there: **
 Tap the title of what plays (the small record) for a picture, and again to get the list back. Tap the picture for the next one: **Jukebox** (the songs before and after on title strips), **Vinyl** (the tone arm moves in as the song goes on) or **Night** (a linocut drawn from the artist's name, so each artist keeps their own). A new song pulses the front light; turn that off in the menu (**Backlight pulse off**).
 
 ## Bluetooth
-The last line of the source menu switches between our own Bluetooth stack and the Kindle's, the same setting as **Bluetooth sound** in System. "Now Kindle's" means ours is chosen but this song went through the Kindle's.
+The last line of the source menu switches between our own Bluetooth stack and the Kindle's, the same setting as **Bluetooth sound** in System. "Kindle now" means ours is chosen but this song went through the Kindle's.
