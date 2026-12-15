@@ -174,6 +174,30 @@ static void paginate(void) {   // page starts, by the height of the lines
     y += h;
   }
 }
+// Knowledge: what is open becomes a note (PALM/Knowledge/<title>.txt): its sentences, one a line. Built while
+// the page is opened; an existing note with that title is left alone.
+static char noteBuf[1900], noteTitle[36], noteLabel[8] = "Note";
+static void noteStart(const char *title) {
+  UInt16 n = 0;
+  for (; title[n] && n < 34; n++) noteTitle[n] = (title[n] == '/' || title[n] == '\\' || title[n] == ':') ? ' ' : title[n];
+  while (n && noteTitle[n - 1] == ' ') n--;
+  noteTitle[n] = 0; noteBuf[0] = 0; StrCopy(noteLabel, "Note");
+}
+static void noteAdd(const char *text, const char *place) {
+  UInt16 have = StrLen(noteBuf), need = StrLen(text) + StrLen(place) + 8;
+  if (have + need >= sizeof(noteBuf)) return;
+  StrPrintF(noteBuf + have, "- %s%s%s%s\n", text, *place ? " (" : "", place, *place ? ")" : "");
+}
+static void noteSave(void) {
+  char path[80];
+  FileRef f;
+  if (!noteTitle[0] || !noteBuf[0]) return;
+  StrPrintF(path, "/PALM/Knowledge/%s.txt", noteTitle);
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); StrCopy(noteLabel, "Exists"); return; }
+  VFSDirCreate(vol, "/PALM");
+  kWriteFile("/PALM/Knowledge", path, noteBuf, StrLen(noteBuf));
+  StrCopy(noteLabel, "Saved");
+}
 static void openBook(UInt16 i) {
   char path[40], n[8];
   char *p;
@@ -202,12 +226,14 @@ static void openBook(UInt16 i) {
     entries = readAll(path);
   }
   nlines = 0; cur = i; view = V_BOOK;
+  { char bt[80]; noteStart(field(bookAt[i], 2, bt, sizeof(bt))); }
   for (p = entries; p && *p; ) {   // place|text, one per line
     char *place = p, *text;
     while (*p && *p != '\n') p++;
     if (*p) *p++ = 0;
     if ((text = StrChr(place, '|')) == NULL) continue;
     *text++ = 0;
+    noteAdd(text, place);
     if (nlines) addLine("", 0, 2);
     addText(text, 0);
     if (*place) addText(place, 1);
@@ -225,6 +251,7 @@ static void openWord(UInt16 i) {
     for (k = i; k < nwords; k++) if (!StrCompare(field(wordAt[k], 0, other, sizeof(other)), word)) size += StrLen(wordAt[k]) + 2;
     entries = MemPtrNew(size); }
   nlines = 0; cur = i; view = V_WORD;
+  noteStart(word);
   if (entries) {
     char *o = entries;
     for (k = i; k < nwords; k++) {
@@ -232,6 +259,7 @@ static void openWord(UInt16 i) {
       if (StrCompare(field(wordAt[k], 0, other, sizeof(other)), word)) continue;
       book = o; field(wordAt[k], 1, book, StrLen(wordAt[k]) + 1); o += StrLen(book) + 1;
       sentence = o; field(wordAt[k], 2, sentence, StrLen(wordAt[k]) + 1); o += StrLen(sentence) + 1;
+      if (*sentence) noteAdd(sentence, book);
       if (nlines) addLine("", 0, 2);
       if (*sentence) addText(sentence, 0);
       if (*book) addText(book, 1);
@@ -307,6 +335,7 @@ static void draw(void) {
     y += lineH(l->style);
   }
   k = kAdd(5, "Back", 6, by, 74, 34); kDrawButton(k, boldFont);
+  k = kAdd(6, noteLabel, 88, by, 74, 34); kDrawButton(k, boldFont);
   pager(by, page, npages);
 }
 
@@ -327,6 +356,7 @@ static void tap(Coord x, Coord y) {
     case 3: turn(-1); return;
     case 4: turn(1); return;
     case 5: leave(); break;
+    case 6: noteSave(); break;
     default:
       if (k->id >= 100) {
         UInt16 i = page * perPage() + k->id - 100;

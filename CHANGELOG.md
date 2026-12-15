@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.63: Wiki and Highlights keep notes in Knowledge (not yet tried on a device)
+
+- Wiki: a "Note" button on an article saves a note in Knowledge with its title, where it is from and its first paragraph; an existing note with that title is left alone ("Remove" is now "Del" to make room)
+- Highlights: a "Note" button on a book saves its highlights, and on a word the sentences it was looked up in, as a note in Knowledge
+- Any app can do the same: a note is a text file in PALM/Knowledge, and [[Title]] in a note links to another
+
 ## 0.62: a locked Kindle is quieter (not yet tried on a device)
 
 - While the screen is locked, the helpers that only answer the apps (Reader, Wiki, Mastodon, News, Highlights, Shelf, Wi-Fi) hold after their wait and carry on within 3 seconds of unlocking; USB, alarm, power, weather, Departures, Home Control and Ride keep running

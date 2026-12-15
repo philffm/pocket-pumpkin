@@ -30,6 +30,7 @@ static const char *siteId[2] = { "wikipedia", "wikivoyage" };
 static const char *siteName[2] = { "Wikipedia", "City guide" };
 static const char *langId[4] = { "en", "de", "es", "fr" };
 static char message[64];
+static char noteLabel[8] = "Note";   // the button turns into Saved / Exists
 static UInt32 waiting;               // when a request went out, 0: none
 static Boolean wantList;             // waiting for search results (else for an article)
 static char typed[62];
@@ -39,7 +40,7 @@ static UInt16 nrel;
 static Boolean wantRel;              // waiting for the related list of the open article
 enum { V_HOME, V_FOUND, V_READ, V_REL };
 static UInt16 view;
-enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_REL, B_SAVED = 100, B_FOUND = 200, B_ROW = 300 };
+enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_REL, B_NOTE, B_SAVED = 100, B_FOUND = 200, B_ROW = 300 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -146,7 +147,7 @@ static Boolean openArticle(UInt16 n) {
   artTitle = art;
   StrNCopy(artSite, a + 1, sizeof(artSite) - 1); artSite[sizeof(artSite) - 1] = 0;
   body = b + 1;
-  artNo = n; rpage = 0; view = V_READ;
+  artNo = n; rpage = 0; view = V_READ; StrCopy(noteLabel, "Note");
   ksOpen(body, StrNCompare(artSite, "wikivoyage", 10) ? "Wikipedia" : "City guide", artTitle);
   paginate();
   return true;
@@ -235,10 +236,11 @@ static void drawRead(void) {
     y += lh;
   }
   if (ksActive()) { ksBar(); return; }
-  button(B_BACK, "Back", 8, H - 40, 62, false);
-  button(B_REL, "Links", 76, H - 40, 62, false);
-  button(B_DEL, "Remove", 144, H - 40, 84, false);
-  button(B_SIZE, "Aa", 234, H - 40, 44, false);
+  button(B_BACK, "Back", 8, H - 40, 54, false);
+  button(B_REL, "Links", 66, H - 40, 56, false);
+  button(B_DEL, "Del", 126, H - 40, 44, false);
+  button(B_SIZE, "Aa", 174, H - 40, 40, false);
+  button(B_NOTE, noteLabel, 218, H - 40, 60, false);
   pager(B_PREV, "<", W - 120, rpage > 0);
   pager(B_NEXT, ">", W - 58, rpage + 1 < rpages);
 }
@@ -345,6 +347,34 @@ static Boolean ask(const char *label) {   // a line of text from the reader, int
   return ok;
 }
 
+// Knowledge: the article becomes a note (PALM/Knowledge/<title>.txt) with its first paragraph and where it is from.
+// An existing note with that title is left alone.
+static void makeNote(void) {
+  char title[36], path[80], *note;
+  const char *p = body, *e;
+  UInt16 n = 0, len = 0;
+  FileRef f;
+  for (; artTitle[n] && n < 34; n++) title[n] = (artTitle[n] == '/' || artTitle[n] == '\\' || artTitle[n] == ':') ? ' ' : artTitle[n];
+  while (n && title[n - 1] == ' ') n--;
+  title[n] = 0;
+  if (!n) return;
+  StrPrintF(path, "/PALM/Knowledge/%s.txt", title);
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); StrCopy(noteLabel, "Exists"); return; }
+  while (*p) {   // the first paragraph: a line that isn't a heading and is long enough to say something
+    e = StrChr(p, '\n'); if (!e) e = p + StrLen(p);
+    if (*p != 1 && e - p > 60) break;
+    p = *e ? e + 1 : e;
+  }
+  if (*p) { e = StrChr(p, '\n'); len = e ? (UInt16)(e - p) : StrLen(p); if (len > 700) len = 700; }
+  if (!(note = MemPtrNew(len + 160))) return;
+  StrPrintF(note, "%s, %s.\n\n", artTitle, StrNCompare(artSite, "wikivoyage", 10) ? "from Wikipedia" : "from the city guide");
+  if (len) { UInt16 k = StrLen(note); MemMove(note + k, p, len); note[k + len] = '\n'; note[k + len + 1] = 0; }
+  VFSDirCreate(vol, "/PALM");
+  kWriteFile("/PALM/Knowledge", path, note, StrLen(note));
+  MemPtrFree(note);
+  StrCopy(noteLabel, "Saved");
+}
+
 static void tapped(KButton *b) {
   if (b->id == B_SEARCH) { if (ask(site ? "City or region" : "Look up")) fetch("find", site, typed); }
   else if (b->id == B_SITE) site = !site;
@@ -364,6 +394,7 @@ static void tapped(KButton *b) {
     UInt16 n;
     if (t) { *t = 0; n = StrAToI(rel[b->id - B_ROW]); *t = '\t'; if (!openArticle(n)) StrCopy(message, "Couldn't open it."); }
   }
+  else if (b->id == B_NOTE) makeNote();
   else if (b->id == B_SIZE) {   // the same place in the article, in the new size
     UInt16 at = rstart[rpage];
     rfNext();

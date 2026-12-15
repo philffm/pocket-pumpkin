@@ -40,3 +40,5 @@ monitor|0.53|Sensors: Signal page with the Wi-Fi level and a list of places to m
 travel|0.57|Trip: leave and back dates, a countdown and a packing list you tick off
 travel|0.59|Trip: Leave and Back are picked in the calendar, an x clears a date
 knowledge|0.60|New: notes with [[links]], backlinks, search and a graph of the neighbours
+wiki|0.63|Note: keeps the article as a note in Knowledge (title, source, first paragraph); "Remove" is now "Del"
+highlights|0.63|Note: keeps a book's highlights, or a word's sentences, as a note in Knowledge

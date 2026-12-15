@@ -7,4 +7,6 @@ Notes that link to each other. *Shelf* ▸ Tools. One text file a note in `PALM/
 - **Graph**: the note in the middle, the notes it is linked with around it, and with *2 steps* the notes linked with those. Tap a dot to put it in the middle; *Open* shows that note. It is drawn once, no animation.
 - **Edit**: the whole text in one field, up to 2,000 characters; *Delete* asks first.
 
-Limits of this first version: 60 notes, 22 dots in the graph, the list is sorted newest first only, titles up to 34 characters without `/ \ :`. Notes don't yet pin Wiki articles, highlights or trips, and there is no whole-graph view or Nextcloud sync; the design for those is the "Knowledge" board. Not tried on a Kindle yet.
+**From other apps.** *Note* on a Wiki article saves it as a note (title, source, first paragraph); *Note* on a book or a word in Highlights saves the highlights or the sentences. An existing note with that title is never overwritten. Write `[[Title]]` in them to tie them to your own notes.
+
+Limits of this first version: 60 notes, 22 dots in the graph, the list is sorted newest first only, titles up to 34 characters without `/ \ :`. Trips are not notes yet, and there is no whole-graph view or Nextcloud sync; the design for those is the "Knowledge" board. Not tried on a Kindle yet.
