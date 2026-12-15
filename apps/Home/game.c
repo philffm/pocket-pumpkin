@@ -402,6 +402,8 @@ static void bytesText(UInt32 b, char *out) {   // "812 KB", "12.4 MB", "1.03 GB"
 }
 
 // a button of the panel
+static RectangleType setBtn;   // the panel's way to System
+static Boolean setWanted;
 static void panelButton(RectangleType *r, const char *label, Coord x, Coord y) {
   Coord w = G_TextW(label, boldFont) + 14;
   RctSetRectangle(r, x, y, w, 13);
@@ -418,7 +420,7 @@ static void drawNetPanel(void) {
   static const char *lbl[3] = { "Wi-Fi", "Internet", "Sound" };
   Boolean lit[3];
   RectangleType r;
-  Coord x0 = 8, w = gW - 16, y0 = 18, h = 160, y, i, cell;
+  Coord x0 = 8, w = gW - 16, y0 = 18, h = 170, y, i, cell;
   char t[80], a[16], b[16];
   Boolean on = StrCompare(net.state, "off") != 0, online = !StrCompare(net.state, "online");
   lit[0] = on && net.ssid[0]; lit[1] = online; lit[2] = bt.on && bt.name[0];
@@ -454,7 +456,8 @@ static void drawNetPanel(void) {
   if (btAsked && (bt.on != btWas || (bt.name[0] != 0) != btHad || TimGetTicks() - btAsked > SysTicksPerSecond() * 10)) btAsked = 0;
   panelButton(&btBtn, btAsked ? "One moment..." : bt.on ? "Bluetooth off" : "Bluetooth on", 14, y);
   if (!btAsked && bt.on && !bt.name[0] && bt.mac[0]) panelButton(&conBtn, "Connect", btBtn.topLeft.x + btBtn.extent.x + 6, y);
-  G_TextC("Tap elsewhere to close", gW / 2, y0 + h - 12, stdFont, false);
+  G_Text("Tap elsewhere to close", 14, y0 + h - 15, stdFont, false);
+  panelButton(&setBtn, "Settings", x0 + w - G_TextW("Settings", boldFont) - 20, y0 + h - 17);
 }
 
 // read /PALM/net again; true when what the title bar shows changed (RD/SD: the counters moved)
@@ -1097,6 +1100,8 @@ static Boolean MainHandler(EventType *e) {
         char line[40];
         if (RctPtInRectangle(e->screenX, e->screenY, &btBtn)) { StrCopy(line, bt.on ? "bt off" : "bt on"); }
         else if (conBtn.extent.x && RctPtInRectangle(e->screenX, e->screenY, &conBtn)) StrPrintF(line, "bt connect %s", bt.mac);
+        else if (RctPtInRectangle(e->screenX, e->screenY, &setBtn)) {   // opened on pen up, or System gets the pen
+          netShow(false); setWanted = true; downX = -1; netSwallow = true; return true; }
         else { netShow(false); draw(); downX = -1; netSwallow = true; return true; }
         writeLine("/PALM/Audio", "/PALM/Audio/request", line);
         btAsked = TimGetTicks(); btWas = bt.on; btHad = bt.name[0] != 0;
@@ -1113,7 +1118,15 @@ static Boolean MainHandler(EventType *e) {
     case popSelectEvent:
       if (e->data.popSelect.listID == CatList) { s.cat = e->data.popSelect.selection; s.page = 0; draw(); }
       return true;
-    case penUpEvent: if (netSwallow) { netSwallow = false; return true; }
+    case penUpEvent: if (netSwallow) {
+        netSwallow = false;
+        if (setWanted) {
+          Int16 i = findCreator('Ksys');
+          setWanted = false;
+          draw();
+          if (i >= 0) launch(i);
+        }
+        return true; }
       if (e->screenY > 15) { tap(e->screenX, e->screenY); return true; } break;
     case nilEvent: {
       DateTimeType dt;

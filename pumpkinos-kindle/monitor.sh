@@ -1,7 +1,8 @@
 #!/bin/sh
 # monitor.sh: once a minute, writes down how busy the Kindle is (CPU, memory, battery, the Palm app in front, the
 # largest consumer) and, while the Monitor app is open, lays out what it draws. Started by run.sh.
-#   PALM/Monitor/active   written by the app: "overview 24", "overview 7" or "procs"; gone when it closes
+#   PALM/Monitor/active   written by the app: "overview 24", "overview 7", "procs", "sens now", "sens batt" or
+#                         "sens this"; gone when it closes
 #   PALM/Monitor/view     what to draw
 # The history stays in /tmp and is added to pumpkin/monitor.log every 10 minutes; a week is kept. A line is
 # "time cpu*10 used-MB battery charging app largest its-cpu*10", or "time S seconds" for a sleep.
@@ -14,6 +15,7 @@ KEEP=${MONKEEP:-${PUMPKIN_HOME:-.}/monitor.log}
 LOG=${MONLOG:-${PUMPKIN_HOME:-.}/pumpkin.log}
 PARENT=${MONPARENT:-$PPID}                           # run.sh: what runs under it and isn't a helper is its own
 EVERY=${MONEVERY:-60}
+SYS=${MONSYS:-/sys}                                  # the Sensors pages read from here, and only read
 WEEK=604800
 
 # one reading of the processes against the one before ($1): "cpu <percent*10>" (not on the first),
@@ -118,8 +120,153 @@ trim() {     # a week, in /tmp and on the drive
   cp $HIST "$KEEP.tmp" 2>/dev/null && mv "$KEEP.tmp" "$KEEP" && : > $NEW
 }
 
+# ------------------------------------------------------------------ the Sensors pages
+# Nothing here is assumed about this Kindle: it looks at what /sys offers, reads it (never writes, never talks to a
+# bus) and leaves a line out when the file isn't there or the value can't be right. Each answer starts "sen|<page>",
+# so the app can tell it from an overview (a helper without these pages answers every request with an overview).
+rd() { v=; { read -r v; } 2>/dev/null < "$1" || v=; }          # first line of a file, or nothing
+isnum() { case $1 in ''|-|*[!0-9-]*|?*-*) return 1;; esac; return 0; }
+clean() { printf %s "$1" | tr -cd 'A-Za-z0-9 _.:-' | cut -c1-${2:-24}; }   # a name that is safe in a view line
+tenths() {     # $1: a temperature as thermal zones give it (milli-degrees, but some drivers give whole degrees)
+  isnum "$1" || return 1
+  if [ "$1" -ge 1200 ] || [ "$1" -le -1200 ]; then t=$(($1 / 100))
+  elif [ "$1" -ge 200 ]; then t=$1
+  else t=$(($1 * 10)); fi
+  [ "$t" -ge -200 ] && [ "$t" -le 1200 ] && [ "$t" -ne 0 ]
+}
+
+sens_now() {
+  gotcpu= gotbat= nextra=0
+  for z in $SYS/class/thermal/thermal_zone*; do
+    [ -d "$z" ] || continue
+    rd $z/temp; tenths "$v" || continue
+    tt=$t; rd $z/type; ty=$v
+    case $ty in
+      *[Cc][Pp][Uu]*|*[Ss][Oo][Cc]*|*[Cc][Oo][Rr][Ee]*) [ -n "$gotcpu" ] && continue; gotcpu=1; lab=Processor;;
+      *[Bb][Aa][Tt]*) [ -n "$gotbat" ] && continue; gotbat=1; lab=Battery;;
+      *) nextra=$((nextra + 1)); [ $nextra -gt 4 ] && continue         # the page has room for a few
+         lab=$(clean "$ty" 20); [ -n "$lab" ] || lab=Sensor;;
+    esac
+    echo "t|$lab|$tt"
+  done
+  for d in $SYS/class/power_supply/*; do
+    [ -d "$d" ] || continue
+    rd $d/type; [ "$v" = Battery ] || continue
+    rd $d/temp                                       # tenths of a degree
+    if [ -z "$gotbat" ] && isnum "$v" && [ "$v" -ge -200 ] && [ "$v" -le 1200 ] && [ "$v" -ne 0 ]; then echo "t|Battery|$v"; fi
+    rd $d/voltage_now                                # micro-volts (some drivers: milli-volts)
+    if isnum "$v"; then
+      [ "$v" -ge 100000 ] && v=$((v / 1000))
+      [ "$v" -ge 2500 ] && [ "$v" -le 5500 ] && echo "b|volt|$v"
+    fi
+    rd $d/current_now                                # micro-amps (some drivers: milli-amps); the sign is left out
+    if isnum "$v"; then
+      v=${v#-}; [ "$v" -ge 10000 ] && v=$((v / 1000))
+      [ "$v" -le 3000 ] && echo "b|cur|$v"
+    fi
+    rd $d/charge_full; f=$v; rd $d/charge_full_design; g=$v
+    if ! isnum "$f" || ! isnum "$g"; then rd $d/energy_full; f=$v; rd $d/energy_full_design; g=$v; fi
+    if isnum "$f" && isnum "$g" && [ "$f" -gt 0 ] && [ "$g" -gt 0 ]; then
+      v=$((f * 100 / g)); [ "$v" -ge 20 ] && [ "$v" -le 120 ] && echo "b|health|$v"
+    fi
+    rd $d/cycle_count
+    isnum "$v" && [ "$v" -ge 0 ] && [ "$v" -le 9999 ] && echo "b|cycles|$v"
+    break                                            # the first battery
+  done
+  return 0
+}
+
+sens_batt() {   # the last week from the history that is kept anyway: battery steps, sleeps, charging
+  batt
+  awk -v hist="$HIST" -v now="$(date +%s)" -v span="$WEEK" -v n=42 -v every="$EVERY" -v bl="${bl:--}" -v bc="${bc:-0}" '
+    BEGIN {
+      width = span / n; from = now - span; lastcharge = ""; pb = ""; slept = 0
+      while ((getline line < hist) > 0) {
+        split(line, f, " "); t = f[1]
+        if (f[2] == "S") { if (lok) { sb = lb; ss = f[3]; spend = 1 } slept += f[3]; continue }
+        b = f[4]; c = f[5]
+        if (c == 1) lastcharge = t
+        if (spend) { if (c == 0 && b != "-" && ss >= 1800 && sb - b >= 0) { sdrop += sb - b; ssec += ss } spend = 0 }
+        lok = (c == 0 && b != "-"); lb = b
+        # the drain over wall-clock time, sleep included: from one reading to the next when the time between them is
+        # asleep (a sleep line) or a few minutes; a charge, a gap nobody watched or a rise of the level starts afresh
+        if (c == 1 || b == "-") pb = ""
+        else {
+          if (pb != "" && pt >= from && t <= now && t - pt - slept <= 3 * every && b - pb <= 2) { if (pb > b) drop += pb - b; el += t - pt }
+          pb = b; pt = t
+        }
+        slept = 0
+        if (t <= from || t > now) continue
+        i = int((t - from) / width); if (i >= n) i = n - 1
+        if (b != "-") bt[i] = b
+      }
+      bars = "bat|"
+      for (i = 0; i < n; i++) { v = (i in bt) ? bt[i] : "-"; bars = bars v " " }
+      print bars
+      since = bc == 1 ? 0 : (lastcharge == "" ? "-" : int((now - lastcharge) / 60))
+      day = el >= 21600 ? int(drop * 86400 / el * 10 + 0.5) : "-"
+      night = ssec >= 3600 ? int(sdrop * 8 * 3600 / ssec * 10 + 0.5) : "-"
+      print "bx|" since "|" day "|" night
+      print "bn|" bl "|" bc
+    }'
+}
+
+sens_this() {   # which of the parts the board asks about this Kindle reports; "y" or "n", and a name where there is one
+  tch= pwr= cov= lgt= mot= oth= nin=0
+  for n in $SYS/class/input/input*/name $SYS/bus/iio/devices/iio:device*/name; do
+    [ -f "$n" ] || continue
+    rd $n; nm=$(clean "$v" 28); [ -n "$nm" ] || continue
+    lc=$(printf %s "$nm" | tr 'A-Z' 'a-z')
+    case $lc in
+      *touch*|*zforce*|*cyttsp*|*ft5*|*elan*|*goodix*|*hynitron*|*himax*|*pixcir*|*atmel_mxt*) [ -n "$tch" ] || tch=$nm;;
+      *power*|*pwrkey*|*pwr-key*) [ -n "$pwr" ] || pwr=$nm;;
+      *hall*|*lid*|*cover*|*magnet*) [ -n "$cov" ] || cov=$nm;;
+      *accel*|*gyro*|*lis3*|*bma*|*mpu*|*orient*|*kxtj*|*kx0*|*mma*|*lsm*|*icm*) [ -n "$mot" ] || mot=$nm;;
+      *lux*|*ambient*|*light*sensor*|*isl29*|*tsl2*|*opt300*|*apds9*|*ltr5*|*veml*) [ -n "$lgt" ] || lgt=$nm;;
+      *) nin=$((nin + 1)); [ $nin -le 3 ] && oth="${oth:+$oth, }$nm";;
+    esac
+  done
+  gauge= ntemp=0
+  for d in $SYS/class/power_supply/*; do
+    [ -d "$d" ] || continue
+    rd $d/type; [ "$v" = Battery ] && { gauge=${d##*/}; break; }
+  done
+  for z in $SYS/class/thermal/thermal_zone*; do
+    [ -d "$z" ] || continue
+    rd $z/temp; tenths "$v" && ntemp=$((ntemp + 1))
+  done
+  nodrv=0 who=
+  for c in $SYS/bus/i2c/devices/*; do
+    [ -e "$c" ] || continue
+    b=${c##*/}; case $b in [0-9]*-[0-9a-fA-F]*) ;; *) continue;; esac
+    [ -e "$c/driver" ] && continue
+    nodrv=$((nodrv + 1)); [ $nodrv -le 3 ] && who="${who:+$who, }$b"
+  done
+  part() { if [ -n "$2" ]; then echo "d|$1|y|$(clean "$2" 28)"; else echo "d|$1|n|"; fi; }
+  part "Touch screen" "$tch"
+  part "Power button" "$pwr"
+  part "Battery gauge" "$gauge"
+  part "Cover magnet" "$cov"
+  if [ $ntemp -gt 0 ]; then echo "d|Temperature sensors|y|$ntemp found"; else echo "d|Temperature sensors|n|"; fi
+  part "Light sensor" "$lgt"
+  part "Motion sensor" "$mot"
+  if [ $nodrv -gt 0 ]; then echo "d|Chips without a driver|y|$who"; else echo "d|Chips without a driver|n|"; fi
+  [ -n "$oth" ] && echo "d|Other inputs|y|$oth"
+  return 0
+}
+
+sens_view() {   # $1: now, batt or this
+  { echo "sen|$1"; "sens_$1"; } > $D/view.new
+  mv $D/view.new $D/view
+}
+
 # ------------------------------------------------------------------ what the app draws
-view() {     # $1: the request ("overview 24", "overview 7" or "procs")
+view() {     # $1: the request ("overview 24", "overview 7", "procs", "sens now", "sens batt" or "sens this")
+  case $1 in
+    "sens now") sens_view now; return;;
+    "sens batt") sens_view batt; return;;
+    "sens this") sens_view this; return;;
+  esac
   batt
   now=$(date +%s)
   case $1 in *" 7") span=$WEEK n=42 ;; *) span=86400 n=48 ;; esac
@@ -203,7 +350,7 @@ while :; do
   if [ -n "$want" ]; then
     # just opened: two readings a moment apart, so there is a CPU figure at once
     [ -n "$asked" ] || { measure $T/monitor.prevlive > /dev/null; ${MONSLEEP:-sleep} 1; shown=0; }
-    every=20; [ "$want" = procs ] && every=10
+    every=20; case $want in procs|sens*) every=10;; esac
     if [ "$want" != "$asked" ] || [ $((up - shown)) -ge $every ]; then
       measure $T/monitor.prevlive > $T/monitor.live
       view "$want"

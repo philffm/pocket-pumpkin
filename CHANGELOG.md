@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.50: Sensors in Monitor, a Settings button in the connections panel
+
+- Monitor: Sensors, with temperatures and battery values, the battery over a week, and which parts this Kindle reports (update Monitor in Shelf)
+- The connections panel has a Settings button that opens System
+
 ## 0.49: Three more start screens, a calmer dock, bigger text
 
 - Home can look different: System > Settings > Home screen (daily sheet, write line, Kiez; the classic grid stays)

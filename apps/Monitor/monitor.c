@@ -2,6 +2,10 @@
 // says in PALM/Monitor/active which page is open ("overview 24", "overview 7", "procs"). The view has lines
 // "now|cpu*10|free MB|total MB|battery|charging|percent per hour", "sum|awake min|asleep min|battery at first|
 // at last|highest bar", "cpu|<bars>" (z asleep, - no data), "bat|<bars>" and "p|name|cpu*10|MB".
+// The Sensors pages ("sens now", "sens batt", "sens this") are answered with a view that starts "sen|<page>": "t|name|
+// tenths of a degree" and "b|volt|mV", "b|cur|mA", "b|health|%", "b|cycles|n" (a line only for what the Kindle
+// reports); "bat|<42 bars>", "bn|percent|charging", "bx|minutes since charge|tenths of % per day|tenths of % per
+// night"; "d|part|y or n|name" for each part of "This Kindle".
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -15,9 +19,11 @@ static UInt16 vol;
 static char view[MAXV], shown[MAXV], work[MAXV];
 static struct { const char *name; Int32 cpu, mb; } proc[MAXP];
 static UInt16 nproc, procPage;
-static Boolean onProcs, week, byMemory, noHelper;
+static Boolean onProcs, onSens, week, byMemory, noHelper;
+static UInt16 sub;                   // the Sensors page
+enum { S_NOW, S_BATT, S_THIS };
 static UInt32 asked;                 // when this page was asked for, 0 once it has answered
-enum { B_24 = 1, B_7, B_PROCS, B_OVER, B_CPU, B_MEM, B_PREV, B_NEXT };
+enum { B_24 = 1, B_7, B_PROCS, B_OVER, B_CPU, B_MEM, B_PREV, B_NEXT, B_SENS, B_SNOW, B_SBATT, B_STHIS };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -35,22 +41,42 @@ static char *nextField(char **p, char sep) {   // cuts the next field off *p
   return a;
 }
 static Int32 toNum(const char *s) { Int32 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0'); return v; }
+static Int32 toInt(const char *s) { return *s == '-' ? -toNum(s + 1) : toNum(s); }
+static const char *senName(void) { return sub == S_NOW ? "now" : sub == S_BATT ? "batt" : "this"; }
+// does this view answer the page that is open? A Sensors page wants "sen|<its name>"; the others must not get one.
+// (A helper from before the Sensors pages answers any request with an overview.)
+static Boolean answersMe(const char *v) {
+  Boolean sen = v[0] == 's' && v[1] == 'e' && v[2] == 'n' && v[3] == '|';
+  UInt16 n = StrLen(senName());
+  if (!onSens) return !sen;
+  return sen && !StrNCompare(v + 4, senName(), n) && v[4 + n] == '\n';
+}
 
 static void ask(void) {
-  const char *w = onProcs ? "procs\n" : week ? "overview 7\n" : "overview 24\n";
+  const char *w = onSens ? (sub == S_NOW ? "sens now\n" : sub == S_BATT ? "sens batt\n" : "sens this\n")
+                : onProcs ? "procs\n" : week ? "overview 7\n" : "overview 24\n";
   kWriteFile(BASE, BASE "/active", w, StrLen(w));
   asked = TimGetSeconds();
 }
 
 // the parsed view (pointers into work)
 static const char *fNow[6], *fSum[5], *bars, *bats;
+#define MAXT 8
+#define MAXD 12
+static struct { const char *name; Int32 v; } temp[MAXT];
+static UInt16 ntemp, ndev;
+static const char *bval[4], *fBx[3], *fBn[2];            // volt, cur, health, cycles ("" if not reported)
+static struct { const char *name, *detail; Boolean yes; } dev[MAXD];
 static void parse(void) {
   char *p = work, *line, *tag;
   UInt16 i;
   for (i = 0; i < 6; i++) fNow[i] = "-";
   for (i = 0; i < 5; i++) fSum[i] = "0";
   bars = bats = "";
-  nproc = 0;
+  nproc = ntemp = ndev = 0;
+  for (i = 0; i < 4; i++) bval[i] = "";
+  for (i = 0; i < 3; i++) fBx[i] = "-";
+  for (i = 0; i < 2; i++) fBn[i] = "-";
   StrCopy(work, shown);
   while (*p) {
     line = nextField(&p, '\n');
@@ -59,6 +85,17 @@ static void parse(void) {
     else if (!StrCompare(tag, "sum")) for (i = 0; i < 5; i++) fSum[i] = nextField(&line, '|');
     else if (!StrCompare(tag, "cpu")) bars = line;
     else if (!StrCompare(tag, "bat")) bats = line;
+    else if (!StrCompare(tag, "t") && ntemp < MAXT) { temp[ntemp].name = nextField(&line, '|'); temp[ntemp++].v = toInt(line); }
+    else if (!StrCompare(tag, "b")) {
+      const char *k = nextField(&line, '|');
+      i = !StrCompare(k, "volt") ? 0 : !StrCompare(k, "cur") ? 1 : !StrCompare(k, "health") ? 2 : !StrCompare(k, "cycles") ? 3 : 9;
+      if (i < 4) bval[i] = line;
+    }
+    else if (!StrCompare(tag, "bx")) for (i = 0; i < 3; i++) fBx[i] = nextField(&line, '|');
+    else if (!StrCompare(tag, "bn")) for (i = 0; i < 2; i++) fBn[i] = nextField(&line, '|');
+    else if (!StrCompare(tag, "d") && ndev < MAXD) {
+      dev[ndev].name = nextField(&line, '|'); dev[ndev].yes = nextField(&line, '|')[0] == 'y'; dev[ndev++].detail = line;
+    }
     else if (!StrCompare(tag, "p") && nproc < MAXP) {
       proc[nproc].name = nextField(&line, '|');
       proc[nproc].cpu = toNum(nextField(&line, '|'));
@@ -102,9 +139,9 @@ static void chart(Coord y, Coord h, Int32 max) {
   if (best * step >= 56) kTextC("asleep", x0 + (bestEnd + 1) * step - best * step / 2, y + h - 18, stdFont);
 }
 // the battery as a line, 0 to 100 percent of the height between its lowest and highest
-static void batteryLine(Coord y, Coord h) {
+static void batteryLine(UInt16 n, Coord y, Coord h) {
   const char *p = bats;
-  UInt16 n = week ? 42 : 48, i;
+  UInt16 i;
   Int32 lo = 100, hi = 0, v;
   Coord x0 = 12, step = (W - 24) / n, px = -1, py = 0, x, yy;
   x0 += (W - 24 - step * n) / 2;
@@ -151,16 +188,121 @@ static void drawOverview(void) {
   if (bh) {
     kText("Battery", 12, y + 6, boldFont, false);
     if (fSum[2][0] != '-') { StrPrintF(s, "%s to %s%%", fSum[2], fSum[3]); rightText(s, W - 12, y + 8, stdFont); }
-    batteryLine(y + 28, bh - 32);
+    batteryLine(week ? 42 : 48, y + 28, bh - 32);
   }
   StrPrintF(s, "Awake %ld h", (toNum(fSum[0]) + 30) / 60);
   if (toNum(fSum[0]) < 90) StrPrintF(s, "Awake %ld min", toNum(fSum[0]));
   StrPrintF(t, "  asleep %ld h", (toNum(fSum[1]) + 30) / 60);
   if (toNum(fSum[1]) >= 30) StrCat(s, t);
   kText(s, 12, H - 60, stdFont, false);
-  button(B_24, "24 h", 12, 64, !week);
-  button(B_7, "7 days", 84, 82, week);
-  button(B_PROCS, "Processes", W - 130, 118, false);
+  {
+    static const UInt16 ids[4] = { B_24, B_7, B_SENS, B_PROCS };
+    static const char *labels[4] = { "24 h", "7 days", "Sensors", "Processes" };
+    UInt16 i;
+    Coord x = 12, w, gap = 6;
+    for (i = 0; i < 4; i++) {            // sized to the labels so that four fit in a row at any width
+      w = kTextW(labels[i], boldFont) + 18;
+      button(ids[i], labels[i], x, w, i == 0 ? !week : i == 1 ? week : false);
+      x += w + gap;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Sensors: Now, Battery, This Kindle
+static void sensHead(void) {
+  static const UInt16 ids[3] = { B_SNOW, B_SBATT, B_STHIS };
+  static const char *labels[3] = { "Now", "Battery", "This Kindle" };
+  UInt16 i;
+  kTitle("Sensors", NULL);
+  kRow(12, KTITLE + 8, 34, boldFont, ids, labels, 3);
+  for (i = 0; i < 3; i++) { KButton *b = kFind(ids[i]); b->on = (i == sub); kDrawButton(b, boldFont); }
+  button(B_OVER, "Overview", 12, kTextW("Overview", boldFont) + KBTNPAD, false);
+}
+static void tile(const char *val, const char *label, UInt16 i) {
+  Coord cx = (i & 1) ? W * 3 / 4 : W / 4, y = KTITLE + 54 + (i / 2) * 76;
+  kTextC(val, cx, y, largeBoldFont);
+  kTextC(label, cx, y + 32, stdFont);
+}
+static void deg(char *s, Int32 t) {        // tenths of a degree: "-3.5", "47.3"
+  Int32 a = t < 0 ? -t : t;
+  StrPrintF(s, "%s%ld.%ld", t < 0 ? "-" : "", a / 10, a % 10);
+}
+static UInt16 tn, tcap;                     // tiles drawn, and how many rows have room
+static void addTile(const char *val, const char *label) { if (tn < tcap) tile(val, label, tn++); }
+static void tempTiles(Boolean primaryOnes) {
+  char v[24], l[40];
+  UInt16 i;
+  for (i = 0; i < ntemp; i++) {
+    Boolean primary = !StrCompare(temp[i].name, "Processor") || !StrCompare(temp[i].name, "Battery");
+    if (primary != primaryOnes) continue;
+    deg(v, temp[i].v);
+    StrPrintF(l, "%s \260C", temp[i].name);
+    addTile(v, l);
+  }
+}
+static void drawSensNow(void) {
+  char v[24];
+  Coord rows = (H - 66 - 52 - (KTITLE + 54)) / 76 + 1;
+  tn = 0; tcap = (rows < 1 ? 1 : rows) * 2;
+  tempTiles(true);                          // processor and battery, then the battery's values, then other sensors
+  if (bval[0][0]) { Int32 mv = toNum(bval[0]); StrPrintF(v, "%ld.%02ld", mv / 1000, (mv % 1000) / 10); addTile(v, "Voltage V"); }
+  if (bval[1][0]) addTile(bval[1], "Current mA");
+  if (bval[2][0]) addTile(bval[2], "Health %");
+  if (bval[3][0]) addTile(bval[3], "Charge cycles");
+  tempTiles(false);
+  if (!tn) {
+    kTextC("This Kindle reports no", W / 2, KTITLE + 80, boldFont);
+    kTextC("sensor values.", W / 2, KTITLE + 104, boldFont);
+  }
+  kText("Read while this page is open.", 12, H - 62, stdFont, false);
+}
+static void numberAt(const char *s, const char *label, Coord cx, Coord y) {
+  kTextC(s, cx, y, largeBoldFont);
+  kTextC(label, cx, y + 32, stdFont);
+}
+static void drawSensBatt(void) {
+  char s[40];
+  Int32 m = toNum(fBx[0]);
+  Coord y, room;
+  if (fBx[0][0] == '-') StrCopy(s, "-");
+  else if (fBn[1][0] == '1') StrCopy(s, "now");
+  else if (m < 90) StrPrintF(s, "%ld min", m);
+  else if (m < 2880) StrPrintF(s, "%ld h", (m + 30) / 60);
+  else StrPrintF(s, "%ld d", (m + 720) / 1440);
+  numberAt(s, "since charge", W / 6, KTITLE + 52);
+  if (fBx[1][0] == '-') StrCopy(s, "-"); else StrPrintF(s, "%ld.%ld%%", toNum(fBx[1]) / 10, toNum(fBx[1]) % 10);
+  numberAt(s, "used/day", W / 2, KTITLE + 52);
+  if (fBx[2][0] == '-') StrCopy(s, "-"); else StrPrintF(s, "%ld.%ld%%", toNum(fBx[2]) / 10, toNum(fBx[2]) % 10);
+  numberAt(s, "asleep/night", W * 5 / 6, KTITLE + 52);
+  y = KTITLE + 112;
+  dotted(y);
+  room = H - 40 - 28 - y;
+  kText("Battery, last 7 days", 12, y + 6, boldFont, false);
+  if (fBn[0][0] != '-') { StrPrintF(s, "%s%%", fBn[0]); rightText(s, W - 12, y + 8, stdFont); }
+  if (room > 80) batteryLine(42, y + 30, room - 34);
+  kText("Counted from the minute-by-minute record.", 12, H - 62, stdFont, false);
+}
+static void drawSensThis(void) {
+  UInt16 i;
+  Coord y = KTITLE + 52, lw, room;
+  char s[40];
+  for (i = 0; i < ndev; i++, y += 28) {
+    kText(dev[i].name, 12, y, dev[i].yes ? boldFont : stdFont, false);
+    lw = kTextW(dev[i].name, dev[i].yes ? boldFont : stdFont);
+    room = W - 24 - lw - 14;
+    if (dev[i].yes && dev[i].detail[0]) {
+      StrNCopy(s, dev[i].detail, 30); s[30] = 0;
+      while (s[0] && kTextW(s, stdFont) > room) s[StrLen(s) - 1] = 0;
+      rightText(s, W - 12, y, stdFont);
+    } else rightText(dev[i].yes ? "found" : "not reported", W - 12, y, stdFont);
+    dotted(y + 24);
+  }
+  if (!ndev) kTextC("Nothing reported.", W / 2, KTITLE + 80, boldFont);
+  kText("What the Kindle itself lists. Nothing is changed.", 12, H - 62, stdFont, false);
+}
+static void drawSens(void) {
+  sensHead();
+  if (sub == S_NOW) drawSensNow(); else if (sub == S_BATT) drawSensBatt(); else drawSensThis();
 }
 
 static void drawProcs(void) {
@@ -212,16 +354,21 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   parse();
-  if (!shown[0]) {
-    kTitle("Monitor", NULL);
-    kTextC(noHelper ? "Needs the system update 0.43" : "Measuring...", W / 2, H / 2 - 10, boldFont);
+  if (!shown[0] || !answersMe(shown)) {
+    if (onSens) sensHead(); else kTitle("Monitor", NULL);
+    kTextC(noHelper ? (onSens ? "Needs the system update 0.50" : "Needs the system update 0.43") : "Measuring...", W / 2, H / 2 - 10, boldFont);
     return;
   }
-  if (onProcs) drawProcs(); else drawOverview();
+  if (onSens) drawSens(); else if (onProcs) drawProcs(); else drawOverview();
 }
 
 static void open(Boolean procs, Boolean w) {
-  onProcs = procs; week = w; procPage = 0;
+  onProcs = procs; onSens = false; week = w; procPage = 0;
+  ask();
+  draw();                        // what is there already; the answer for this page follows in a few seconds
+}
+static void openSens(UInt16 page) {
+  onSens = true; onProcs = false; sub = page; noHelper = false;
   ask();
   draw();                        // what is there already; the answer for this page follows in a few seconds
 }
@@ -231,9 +378,9 @@ static void poll(void) {
     char *c = StrStr(view, "\ncpu|");
     UInt16 n = 0;
     if (c) for (c += 5; *c && *c != '\n'; c++) if (*c == ' ') n++;
-    if (onProcs || n == (week ? 42 : 48)) { StrCopy(shown, view); asked = 0; noHelper = false; draw(); }
+    if (answersMe(view) && (onProcs || onSens || n == (week ? 42 : 48))) { StrCopy(shown, view); asked = 0; noHelper = false; draw(); }
   }
-  if (!shown[0] && !noHelper && asked && TimGetSeconds() - asked > 15) { noHelper = true; draw(); }
+  if ((!shown[0] || !answersMe(shown)) && !noHelper && asked && TimGetSeconds() - asked > 15) { noHelper = true; draw(); }
 }
 
 static void tap(Coord x, Coord y) {
@@ -243,6 +390,10 @@ static void tap(Coord x, Coord y) {
     case B_24: open(false, false); break;
     case B_7: open(false, true); break;
     case B_PROCS: open(true, week); break;
+    case B_SENS: openSens(S_NOW); break;
+    case B_SNOW: openSens(S_NOW); break;
+    case B_SBATT: openSens(S_BATT); break;
+    case B_STHIS: openSens(S_THIS); break;
     case B_OVER: open(false, week); break;
     case B_CPU: byMemory = false; procPage = 0; draw(); break;
     case B_MEM: byMemory = true; procPage = 0; draw(); break;
@@ -268,7 +419,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
   VFSFileDelete(vol, BASE "/view");    // an old one would pass for now
-  onProcs = week = byMemory = noHelper = false;
+  onProcs = onSens = week = byMemory = noHelper = false;
+  sub = S_NOW;
   view[0] = shown[0] = 0;
   ask();
   FrmGotoForm(MainForm);
