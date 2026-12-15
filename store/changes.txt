@@ -1,12 +1,15 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
 monitor|0.43|New: how busy your Kindle is, now and over the last week
+reader|0.47|Drag to highlight, then stretch or shorten it word by word
 reader|0.42|New: read your TXT, HTML and EPUB books where they are
 nextcloud|0.45|New screen: one big sync button, as on the old Palms; Log and Help
 departures|0.45|Travelling: the way home is no longer offered
 departures|0.41|Keeping an address now saves its nearest stop
 departures|0.40|Tap a connection for changes, platforms and stops; Search button
 departures|0.38|New: trains and buses to your places and calendar
+ride|0.47|The streets now show on the way, with the numbers above the music
+wiki|0.47|Drag to highlight, then stretch or shorten it word by word
 ride|0.46|Now Velin: a street map on the way, and My bike with the nearest stations
 ride|0.40|New: a bike display for RideLink on your phone
 wiki|0.40|Hold a sentence to highlight it

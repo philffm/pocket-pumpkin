@@ -1,7 +1,7 @@
-version 0.46
+version 0.47
 file pumpkin-kindle-armhf.tar.gz
-size 2887026
-sha256 cd390edd3af49b468714bc0db3100461241b970507b79a1766332b858d54e6f8
-- Shelf can read more than one source; yours go in pumpkin/shelf.conf (docs/SHELF-SOURCES.md)
-- Velin, the bike display (the Ride app), comes from its own repository: a street map on the way and My bike
-- After this update, update Ride in Shelf (Shelf itself comes with the update)
+size 2887110
+sha256 6f68f7f989120a6d54787c80b832d3bdfc7e91061593a3c8bfabc923ea478d8b
+- Reader and Wiki: drag to highlight exactly what you want, stretch or shorten it with Start and End (update them in Shelf)
+- Shelf: the category is picked at the top right; arrows with nothing further are grey
+- Velin: the streets show on the way (update Ride in Shelf)

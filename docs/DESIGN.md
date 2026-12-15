@@ -36,7 +36,8 @@ Palm (later PalmSource) published its interface rules in the *Palm OS Programmer
 
 - Frequent commands are **buttons along the bottom edge**; everything else goes into the **menu** (tap the title or the menu icon), with a shortcut letter where possible, unique among the commands shown at that moment.
 - **One way per function**: not a button and a menu item for the same thing.
-- **Highlighting** is the same in every reading screen (`apps/ksel.h`): hold a sentence and it turns black, a tap adds more, and the bottom buttons become Highlight (or Remove), Copy, Cancel. A kept sentence is underlined; all of them are listed in Highlights.
+- A **pager arrow** with nothing further in its direction is grey and does nothing (`KButton.off`), as Palm dims a scroll arrow.
+- **Highlighting** is the same in every reading screen (`apps/ksel.h`), as in KOReader: hold marks a sentence, hold-and-drag or a drag along a line marks exactly the words passed. Another tap or drag, or the Start and End arrows at the top, stretches or shortens it; the bottom buttons are Highlight (Remove or Save), Copy, Cancel. A kept passage is underlined; all of them are listed in Highlights.
 - Text fields get the keyboard, Graffiti, and cut, copy, paste and undo.
 
 **Dialogs and alerts**

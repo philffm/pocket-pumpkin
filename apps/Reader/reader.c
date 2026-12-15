@@ -194,6 +194,11 @@ static void turn(Int16 d) {
 
 // ------------------------------------------------------------------ drawing
 static void rule(Coord y) { Coord x; for (x = 8; x < W - 8; x += 4) WinDrawPixel(x, y); }
+static void pager(UInt16 id, const char *label, Coord x, Boolean more) {   // an arrow, grey at the end
+  KButton *b = kAdd(id, label, x, H - 40, 50, 34);
+  b->off = !more;
+  kDrawButton(b, boldFont);
+}
 static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Boolean on) {
   KButton *b = kAdd(id, label, x, y, w, 34);
   b->inv = on;
@@ -233,7 +238,7 @@ static void drawList(void) {
   }
   if (message[0]) line(message, 10, H - 60, W - 20, boldFont);
   button(B_REFRESH, "Refresh", 8, H - 40, 92, false);
-  if (nbooks > per) { button(B_LPREV, "<", W - 130, H - 40, 50, listPage > 0); button(B_LNEXT, ">", W - 66, H - 40, 50, true); }
+  if (nbooks > per) { pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, (listPage + 1) * per < nbooks); }
 }
 
 static void drawRead(void) {
@@ -272,8 +277,8 @@ static void drawRead(void) {
   if (ksActive()) { ksBar(); return; }
   button(B_BACK, "Books", 8, H - 40, 70, false);
   if (nh) button(B_TOC, "Chapters", 84, H - 40, 108, false);
-  button(B_PREV, "<", W - 130, H - 40, 50, false);
-  button(B_NEXT, ">", W - 66, H - 40, 50, true);
+  pager(B_PREV, "<", W - 130, rpage || piece);
+  pager(B_NEXT, ">", W - 66, rpage + 1 < rpages || piece + 1 < nc);
 }
 
 static void drawToc(void) {
@@ -288,7 +293,7 @@ static void drawToc(void) {
     y += 30;
   }
   button(B_BACK, "Back", 8, H - 40, 80, false);
-  if (nh > per) { button(B_LPREV, "<", W - 130, H - 40, 50, tocPage > 0); button(B_LNEXT, ">", W - 66, H - 40, 50, true); }
+  if (nh > per) { pager(B_LPREV, "<", W - 130, tocPage > 0); pager(B_LNEXT, ">", W - 66, (tocPage + 1) * per < nh); }
 }
 
 static void draw(void) {
@@ -358,10 +363,10 @@ static Boolean handler(EventType *e) {
       return true;
     case penDownEvent: {
       KButton *b = kHit(e->screenX, e->screenY);
-      if (b && b->id >= KS_ID && b->id < KS_ID + 3) { ksButton(b->id); draw(); return true; }
+      if (b && b->id >= KS_ID && b->id < KS_ID + KS_N) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
       if (view != V_READ) return false;
-      if (ksPen(e->screenX, e->screenY)) { draw(); return true; }
+      if (ksPen(e->screenX, e->screenY, draw)) { draw(); return true; }
       // a short tap on the page turns it: right for on, the left third for back
       if (!ksActive() && e->screenY > KTITLE && e->screenY < H - 46) { turn(e->screenX > W / 3 ? 1 : -1); draw(); return true; }
       return false; }

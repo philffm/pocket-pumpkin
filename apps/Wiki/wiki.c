@@ -137,6 +137,11 @@ static Boolean openArticle(UInt16 n) {
 
 // ------------------------------------------------------------------ drawing
 static void rule(Coord y) { Coord x; for (x = 8; x < W - 8; x += 4) WinDrawPixel(x, y); }
+static void pager(UInt16 id, const char *label, Coord x, Boolean more) {   // an arrow, grey at the end
+  KButton *b = kAdd(id, label, x, H - 40, 50, 34);
+  b->off = !more;
+  kDrawButton(b, boldFont);
+}
 static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Boolean on) {
   KButton *b = kAdd(id, label, x, y, w, 34);
   b->inv = on;
@@ -172,7 +177,7 @@ static void drawHome(void) {
     rule(y + 28);
     y += 30;
   }
-  if (nsaved > per) { button(B_LPREV, "<", W - 130, H - 40, 50, listPage > 0); button(B_LNEXT, ">", W - 66, H - 40, 50, true); }
+  if (nsaved > per) { pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, (listPage + 1) * per < nsaved); }
 }
 
 static void drawFound(void) {
@@ -215,8 +220,8 @@ static void drawRead(void) {
   if (ksActive()) { ksBar(); return; }
   button(B_BACK, "Back", 8, H - 40, 70, false);
   button(B_DEL, "Remove", 86, H - 40, 90, false);
-  button(B_PREV, "<", W - 130, H - 40, 50, false);
-  button(B_NEXT, ">", W - 66, H - 40, 50, true);
+  pager(B_PREV, "<", W - 130, rpage > 0);
+  pager(B_NEXT, ">", W - 66, rpage + 1 < rpages);
 }
 
 static void draw(void) {
@@ -343,7 +348,7 @@ static Boolean handler(EventType *e) {
       KButton *b = kHit(e->screenX, e->screenY);
       if (b && b->id >= KS_ID) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
-      if (view == V_READ && ksPen(e->screenX, e->screenY)) { draw(); return true; }
+      if (view == V_READ && ksPen(e->screenX, e->screenY, draw)) { draw(); return true; }
       return false; }
     default: return false;
   }

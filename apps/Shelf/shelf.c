@@ -25,8 +25,9 @@ static struct { UInt16 cat; char checked[8]; } prefs;
 #define cat prefs.cat
 #define checked prefs.checked
 static UInt16 vol = 0xffff;
-static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Mine" };   // Mine: installed
-static Coord listTop, rowH = 64, tabY;
+static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Installed" };
+static Coord listTop, rowH = 64;
+static Boolean popup;                   // the list of categories is open under the title
 static UInt16 upd[MAXAPPS], nupd;      // the apps with an update
 static char sysVersion[12];            // from PALM/System/info (shelf.sh writes it)
 static App *detail;                    // the app whose page is open
@@ -388,7 +389,7 @@ static Boolean inCat(const App *a) {
   return !StrCaselessCompare(a->category, cats[cat]);
 }
 
-static Coord perPage(void) { Coord n = (H - listTop - 46) / rowH; return n < 0 ? 0 : n; }
+static Coord perPage(void) { Coord n = (H - listTop - 70) / rowH; return n < 0 ? 0 : n; }
 static void dotted(Coord y) { Coord x; for (x = 12; x < W - 12; x += 6) WinDrawPixel(x, y); }
 // the newest "what is new" entry, else the description
 static const char *headline(const App *a, char *out, UInt16 max) {
@@ -444,9 +445,9 @@ static void drawPager(UInt16 pages) {
   char pg[12];
   if (pages <= 1) return;
   StrPrintF(pg, "%u/%u", page + 1, pages);
-  b = kAdd(201, "<", W - 230, H - 40, 36, 32); kDrawButton(b, boldFont);
+  b = kAdd(201, "<", W - 230, H - 40, 36, 32); b->off = !page; kDrawButton(b, boldFont);
   kText(pg, W - 188, H - 34, boldFont, false);
-  b = kAdd(202, ">", W - 140, H - 40, 36, 32); kDrawButton(b, boldFont);
+  b = kAdd(202, ">", W - 140, H - 40, 36, 32); b->off = page + 1 >= pages; kDrawButton(b, boldFont);
 }
 
 static UInt16 updRows(void) { Coord n = (H - KTITLE - 46 - 36) / rowH; return n < 1 ? 1 : n; }
@@ -469,6 +470,7 @@ static void drawAllUpdates(void) {
   }
   b = kAdd(B_BACK, "Back", 8, H - 40, 70, 32); kDrawButton(b, boldFont);
   drawPager(pages);
+  if (status[0]) textFit(status, 12, H - 62, W - 24);
   b = kAdd(B_UPDALL, "Update all", W - 138, KTITLE + 4, 130, 32); kDrawButton(b, boldFont);
 }
 
@@ -526,26 +528,43 @@ static void drawDetail(void) {
   if (status[0]) textFit(status, 12, H - 62, W - 24);
 }
 
+// the category at the top right, as Palm apps pick one: a trigger with an arrow, the list under it
+#define POPW 170
+#define POPH 40
+static void drawTrigger(void) {
+  Coord tw = kTextW(cats[cat], boldFont) + 34, x = W - tw - 6;
+  kFill(x, 3, tw, 26, true); kFill(x + 2, 5, tw - 4, 22, false);
+  kFill(x + 8, 12, 11, 2, true); kFill(x + 10, 14, 7, 2, true); kFill(x + 12, 16, 3, 2, true);
+  kText(cats[cat], x + 24, 7, boldFont, false);
+  kAdd(100, "", x - 20, 0, tw + 26, KTITLE);
+}
+static void drawPopup(void) {
+  Coord x = W - POPW - 6, y = KTITLE;
+  UInt16 i;
+  kFill(x - 2, y - 2, POPW + 4, NCAT * POPH + 4, true);
+  kFill(x, y, POPW, NCAT * POPH, false);
+  for (i = 0; i < NCAT; i++) {
+    if (i == cat) kFill(x + 2, y + i * POPH + 2, POPW - 4, POPH - 4, true);
+    kText(cats[i], x + 14, y + i * POPH + 10, boldFont, i == cat);
+  }
+}
+
 static void draw(void) {
   UInt16 i, j, pages, per;
-  Coord x, y, w;
+  Coord x, y;
   char top[48];
   kScreen();
   kFill(0, 0, W, H, false);
   findUpdates();
   if (allUpd && !nupd) { allUpd = false; page = 0; }
   if (checked[0]) StrPrintF(top, "checked %s", checked); else StrCopy(top, "");
-  kTitle("Shelf", status[0] && !detail ? NULL : top);
-  if (status[0] && !detail) textFit(status, 100, KRULE + 5, W - 108);   // the footer is too narrow beside the pages
+  kTitle("Shelf", NULL);
   kClear();
   if (detail) { drawDetail(); return; }
   if (allUpd) { drawAllUpdates(); return; }
-  // category tabs: a segmented row under the title
-  tabY = KTITLE + 8;
-  w = (W - 16) / NCAT;
-  for (i = 0; i < NCAT; i++) { KButton *b = kAdd(100 + i, cats[i], 8 + i * w, tabY, w - 4, 30); b->on = i == cat; kDrawButton(b, boldFont); }
-  listTop = tabY + 40;
-  // the updates, on All and Mine: their apps are not repeated in the list
+  drawTrigger();
+  listTop = KTITLE + 8;
+  // the updates, on All and Installed: their apps are not repeated in the list
   boxH = 0;
   if (nupd && (cat == 0 || cat == 4)) {
     boxY = listTop;
@@ -584,6 +603,8 @@ static void draw(void) {
   { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }   // your own files
   { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
   drawPager(pages);
+  textFit(status[0] ? status : top, 12, H - 62, W - 24);   // what happened, else when the list was fetched
+  if (popup) drawPopup();
 }
 
 // every update that can be installed, one after the other; stops at the first that fails
@@ -612,10 +633,16 @@ static void openApp(App *a) { LocalID id = installedApp(a); if (id) SysUIAppSwit
 
 static void pen(Coord x, Coord y) {
   KButton *b = kHit(x, y);
+  if (popup) {   // the list lies over everything: it takes the tap, wherever it is
+    popup = false;
+    if (x >= W - POPW - 6 && x < W - 6 && y >= KTITLE && y < KTITLE + NCAT * POPH) { cat = (y - KTITLE) / POPH; page = 0; status[0] = 0; }
+    draw();
+    return;
+  }
   if (b) {
     UInt16 id = b->id;
     if (id >= B_SYSTEM) { openSystem(); return; }
-    if (id >= 100 && id < 100 + NCAT) { cat = id - 100; page = 0; status[0] = 0; draw(); return; }
+    if (id == 100) { popup = true; draw(); return; }
     switch (id) {
       case 200: checkNow(); draw(); return;
       case 203: installUsb(); draw(); return;
@@ -659,7 +686,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs) || cat >= NCAT) MemSet(&prefs, sizeof(prefs), 0);
   loadIndex();
   loadSystem();
-  detail = NULL; allUpd = false; boxH = 0;
+  detail = NULL; allUpd = false; popup = false; boxH = 0;
   StrCopy(status, napps ? "" : "Tap Check to see what's there.");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

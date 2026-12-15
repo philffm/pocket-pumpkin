@@ -6,7 +6,7 @@
 
 static Coord W, H;   // the screen in double coordinates (402 x 450 with Graffiti hidden)
 
-typedef struct { RectangleType r; const char *label; UInt16 id; Boolean on, inv; } KButton;
+typedef struct { RectangleType r; const char *label; UInt16 id; Boolean on, inv, off; } KButton;
 #define KMAXB 32
 static KButton kb[KMAXB];
 static UInt16 nkb;
@@ -55,7 +55,7 @@ static void kTitle(const char *t, const char *right) {
 static void kClear(void) { nkb = 0; }
 static KButton *kAdd(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h) {
   KButton *b = &kb[nkb < KMAXB ? nkb++ : KMAXB - 1];
-  RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false;
+  RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false; b->off = false;
   return b;
 }
 // buttons drawn the way Palm draws its own (Done, Details...): a round frame in standard coordinates,
@@ -64,8 +64,10 @@ static void kDrawButton(KButton *b, FontID f) {
   RectangleType r, rs;
   Boolean dark = b->on || b->inv;
   UInt16 prev;
+  RGBColorType grey = { 0, 0xAA, 0xAA, 0xAA }, fore, text;
   RctSetRectangle(&r, b->r.topLeft.x, b->r.topLeft.y, b->r.extent.x, b->r.extent.y);
   WinEraseRectangle(&r, 0);
+  if (b->off) { WinSetForeColorRGB(&grey, &fore); WinSetTextColorRGB(&grey, &text); }
   prev = WinSetCoordinateSystem(kCoordinatesStandard);
   RctSetRectangle(&rs, r.topLeft.x / 2 + 1, r.topLeft.y / 2 + 1, r.extent.x / 2 - 2, r.extent.y / 2 - 2);
   if (dark) WinDrawRectangle(&rs, KRADIUS);
@@ -78,10 +80,11 @@ static void kDrawButton(KButton *b, FontID f) {
     else WinDrawChars(b->label, StrLen(b->label), r.topLeft.x + (r.extent.x - tw) / 2, r.topLeft.y + (r.extent.y - th) / 2);
     FntSetFont(old);
   }
+  if (b->off) { WinSetForeColorRGB(&fore, NULL); WinSetTextColorRGB(&text, NULL); }
 }
 static KButton *kHit(Coord x, Coord y) {
   UInt16 i;
-  for (i = 0; i < nkb; i++) if (RctPtInRectangle(x, y, &kb[i].r)) return &kb[i];
+  for (i = 0; i < nkb; i++) if (!kb[i].off && RctPtInRectangle(x, y, &kb[i].r)) return &kb[i];
   return NULL;
 }
 static KButton *kFind(UInt16 id) { UInt16 i; for (i = 0; i < nkb; i++) if (kb[i].id == id) return &kb[i]; return NULL; }

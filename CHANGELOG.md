@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47: Highlight by dragging, categories at the top right, greyed arrows
+
+- Reader and Wiki: drag to highlight exactly what you want, stretch or shorten it with Start and End (update them in Shelf)
+- Shelf: the category is picked at the top right; arrows with nothing further are grey
+- Velin: the streets show on the way (update Ride in Shelf)
+
 ## 0.46: Shelf reads several sources, Velin from its own repository
 
 - Shelf can read more than one source; yours go in pumpkin/shelf.conf (docs/SHELF-SOURCES.md)

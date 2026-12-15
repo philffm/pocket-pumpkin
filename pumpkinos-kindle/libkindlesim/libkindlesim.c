@@ -635,6 +635,7 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   map_touch(f, sim_phase == 1 ? sim_x : sim_x2, sim_phase == 1 ? sim_y : sim_y2);
   *arg1 = f->x; *arg2 = f->y;
   if (sim_phase == 1) { f->down = 1; sim_phase = 2; sim_next = sim_now() + (sim_hold ? sim_hold : 80); debug(DEBUG_INFO, "SIM", "tap down %d,%d", sim_x, sim_y); return WINDOW_BUTTONDOWN; }
+  if (sim_phase == 2 && sim_hold && (sim_x2 != sim_x || sim_y2 != sim_y)) { sim_phase = 3; sim_next = sim_now() + 300; return WINDOW_MOTION; }   // moved while held
   f->down = 0; sim_phase = 0; return WINDOW_BUTTONUP;
 }
 #endif
