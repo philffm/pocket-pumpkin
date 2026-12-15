@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.55: Quiet hour switches Wi-Fi off for a while
+
+- Settings: Quiet hour, Wi-Fi off (30, 60 or 120 minutes) switches Wi-Fi off and back on when the time is up; while it is off, SSH and the sync, weather, departures and Wiki helpers wait (not yet tried on a device)
+
 ## 0.54: Lock pictures, eight patterns the Kindle draws itself
 
 - Settings: Lock picture picks Waves, Rings, Equalizer, Dots, Spiral, Ridges, Rays or Grid for the lock screen, or a different one each day (Off keeps the usual lock screen with weather and events); a white strip at the bottom keeps the date, time, Unlock, SOS and Turn

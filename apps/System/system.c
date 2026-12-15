@@ -29,7 +29,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -49,6 +49,12 @@ static void firstLine(const char *path, char *out, UInt16 max) {
   if ((nl = StrChr(p, '\n')) != NULL) *nl = 0;
   StrNCopy(out, p, max - 1); out[max - 1] = 0;
   MemPtrFree(p);
+}
+static UInt32 quietEnd(void) {   // PALM/quiet: when the Quiet hour ends, Unix seconds (0: none)
+  char k[16]; UInt32 v = 0; UInt16 i;
+  firstLine("/PALM/quiet", k, sizeof(k));
+  for (i = 0; k[i] >= '0' && k[i] <= '9'; i++) v = v * 10 + (k[i] - '0');
+  return v;
 }
 static void writeText(const char *dir, const char *path, const char *text) {
   kWriteFile(dir, path, text, StrLen(text));
@@ -294,6 +300,10 @@ static void drawSettings(void) {
   if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
   item(B_IDLE, "Lock after", v);
   firstLine("/PALM/lockart", k, sizeof(k));
+  { UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL;   // Quiet hour: Wi-Fi off until then (quiet.sh)
+    if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
+    else StrCopy(v, "Off");
+    item(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
   item(B_ART, "Lock picture", k[0] >= '1' && k[0] <= '8' ? artNames[k[0] - '1'] : k[0] == 'd' ? "Daily" : "Off");
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
@@ -418,6 +428,12 @@ static void setting(UInt16 id) {
       if (!StrCompare(k, "30")) VFSFileDelete(vol, "/PALM/autolock");
       else writeText("/PALM", "/PALM/autolock", !k[0] ? "1" : !StrCompare(k, "1") ? "5" : !StrCompare(k, "5") ? "10" : "30");
       break;
+    case B_QHOUR: {   // Off, 30, 60, 120 minutes, Off: quiet.sh switches Wi-Fi off until the time in PALM/quiet
+      UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL, left = end > now ? end - now : 0;
+      UInt32 mins = !left ? 30 : left <= 31 * 60 ? 60 : left <= 61 * 60 ? 120 : 0;
+      if (!mins) VFSFileDelete(vol, "/PALM/quiet");
+      else { char q[16]; StrPrintF(q, "%lu", now + mins * 60); writeText("/PALM", "/PALM/quiet", q); }
+      break; }
     case B_ART:   // none, the eight patterns of lockart.h, then a different one each day
       firstLine("/PALM/lockart", k, sizeof(k));
       if (k[0] == 'd') VFSFileDelete(vol, "/PALM/lockart");
@@ -655,7 +671,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_ART || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }

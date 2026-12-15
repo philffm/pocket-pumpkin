@@ -146,8 +146,9 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID 2>/dev/null
   stop_sound
+  [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -323,6 +324,9 @@ while :; do
   # the Clock app's alarm: blinks the front light and beeps over Bluetooth
   ./alarm.sh &
   ALPID=$!
+  # Settings > Quiet hour: Wi-Fi off for a while (PALM/quiet holds the end), back on afterwards
+  ./quiet.sh &
+  QTPID=$!
   # sound over Bluetooth: music, radio, system sounds, Bluetooth pairing (PALM/Audio)
   ./audio.sh &
   AUPID=$!
@@ -342,10 +346,11 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
+  pkill -f quiet.sh 2>/dev/null
   pkill btmusic 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
