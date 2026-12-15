@@ -349,7 +349,7 @@ static UInt16 readArt(void) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, "/PALM/lockart", vfsModeRead, &f) != errNone) return 0;
   VFSFileRead(f, 1, &c, &got);
   VFSFileClose(f);
-  if (c >= '1' && c <= '0' + ART_COUNT) return c - '0';
+  if (artFromChar(c)) return artFromChar(c);
   if (c == 'd') return 1 + (TimGetSeconds() / 86400) % ART_COUNT;
   return 0;
 }

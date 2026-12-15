@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.58: Four office lock pictures
+
+- Settings: Lock picture has four more patterns from the office, Cascade (windows on top of each other), Sticky notes, Spreadsheet and Helper (a paperclip with eyes and a speech bubble), so twelve in all (not yet tried on a device)
+
 ## 0.57: Travel plans a trip
 
 - Travel: Trip keeps the day you leave and come back, counts down to it and holds a packing list you tick off, with the plug adapter for the country already on it (not yet tried on a device)

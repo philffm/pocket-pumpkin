@@ -1,11 +1,13 @@
-// Lock pictures: eight patterns that the Kindle draws itself (no picture files). Settings > Lock picture picks one
-// ("/PALM/lockart": 1 to 8, "d" a different one each day, no file: the usual lock screen). Drawn in a 300 x 405
+// Lock pictures: twelve patterns that the Kindle draws itself (no picture files). Settings > Lock picture picks one
+// ("/PALM/lockart": 1 to 9 and a, b, c, "d" a different one each day, no file: the usual lock screen). Drawn in a 300 x 405
 // grid scaled to the screen; whole numbers only. Design: the "Sperrbilder" board.
 #ifndef LOCKART_H
 #define LOCKART_H
 
-#define ART_COUNT 8
-static const char *const artName[ART_COUNT] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid" };
+#define ART_COUNT 12
+static const char *const artName[ART_COUNT] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid", "Cascade", "Sticky notes", "Spreadsheet", "Helper" };
+static UInt16 artFromChar(char c) { return c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'c' ? 10 + c - 'a' : 0; }   // the file holds one character
+static char artToChar(UInt16 n) { return n <= 9 ? '0' + n : 'a' + n - 10; }
 
 static const Int8 artSin[65] = { 0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 51, 54, 57, 60, 63, 65, 68, 71, 73, 76, 78, 81, 83, 85, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116, 117, 118, 120, 121, 122, 122, 123, 124, 125, 125, 126, 126, 126, 127, 127, 127, 127 };
 static Int16 artS(Int32 a) {   // sine, a full turn is 256, the result -127..127
@@ -45,6 +47,23 @@ static void artRing(Int32 cx, Int32 cy, Int32 rad, Coord t) {
     artLineF(x0, y0, x, y, t);
     x0 = x; y0 = y;
   }
+}
+
+static void artFrame(Int32 x, Int32 y, Int32 w, Int32 h, Int32 t) {
+  artRect(x, y, w, t, true); artRect(x, y + h - t, w, t, true); artRect(x, y, t, h, true); artRect(x + w - t, y, t, h, true);
+}
+static void artArc(Int32 cx, Int32 cy, Int32 rad, Int32 a0, Int32 a1, Coord t) {   // a full turn is 256, 0 right, 64 down
+  Int32 i, x0 = cx * 16 + rad * 16 * artC(a0) / 127, y0 = cy * 16 + rad * 16 * artS(a0) / 127, x, y;
+  for (i = a0 + 4; i <= a1; i += 4) {
+    x = cx * 16 + rad * 16 * artC(i) / 127; y = cy * 16 + rad * 16 * artS(i) / 127;
+    artLineF(x0, y0, x, y, t); x0 = x; y0 = y;
+  }
+}
+static void artStadium(Int32 cx, Int32 top, Int32 bottom, Int32 rad, Coord t) {   // a tall rounded loop
+  artArc(cx, top + rad, rad, 128, 256, t);
+  artArc(cx, bottom - rad, rad, 0, 128, t);
+  artLine(cx - rad, top + rad, cx - rad, bottom - rad, t);
+  artLine(cx + rad, top + rad, cx + rad, bottom - rad, t);
 }
 
 static void artDraw(UInt16 n, Coord w, Coord h) {
@@ -112,6 +131,48 @@ static void artDraw(UInt16 n, Coord w, Coord h) {
         artLineF(150 * 16 + r1 * 16 * artC(a) / 127, 200 * 16 + r1 * 16 * artS(a) / 127, 150 * 16 + 255 * 16 * artC(a) / 127, 200 * 16 + 255 * 16 * artS(a) / 127, (i & 1) ? artT : artT * 2);
       }
       artDot(150, 200, 160);
+      break;
+    case 9:   // Cascade: windows stacked one over the other
+      for (i = 0; i < 5; i++) {
+        Int32 wx = 8 + i * 28, wy = 10 + i * 50;
+        artRect(wx, wy, 170, 120, false);
+        artFrame(wx, wy, 170, 120, artT > 1 ? 2 : 1);
+        artRect(wx, wy, 170, 18, true);
+        for (j = 0; j < 3; j++) artRect(wx + 170 - 16 - j * 14, wy + 4, 10, 10, false);
+        artRect(wx + 8, wy + 5, 40, 8, false);
+        for (j = 0; j < 4; j++) artRect(wx + 10, wy + 30 + j * 20 - (j > 2 ? 4 : 0), 150 - ((i * 23 + j * 37) % 70), 5, true);
+      }
+      break;
+    case 10:  // Sticky notes
+      for (j = 0; j < 4; j++)
+        for (i = 0; i < 3; i++) {
+          Int32 nx = 10 + i * 98 + (j & 1) * 8, ny = 14 + j * 98 + (i & 1) * 6, hot = ((i + j * 2) % 5) == 0, k;
+          artRect(nx, ny, 84, 84, hot);
+          artFrame(nx, ny, 84, 84, 2);
+          for (k = 0; k < 14; k++) artRect(nx + 82 - (14 - k), ny + 68 + k, 14 - k, 1, !hot);   // the folded corner
+          for (k = 0; k < 3; k++) artRect(nx + 10, ny + 16 + k * 16, 64 - ((i * 19 + j * 29 + k * 31) % 30), 4, !hot);
+        }
+      break;
+    case 11:  // Spreadsheet
+      for (j = 0; j < 20; j++)
+        for (i = 0; i < 6; i++) {
+          Int32 cx = 12 + i * 46, cy = 12 + j * 19, dark = (!i || !j) ? 1 : (((i * 7 + j * 13) * 37) % 11 < 2);
+          artRect(cx, cy, 46, 19, dark);
+          if (!dark) { artRect(cx, cy, 46, 1, true); artRect(cx, cy, 1, 19, true); }
+          if (dark && i && j) artRect(cx + 4, cy + 7, 12 + ((i + j) % 4) * 6, 4, false);
+        }
+      artRect(12, 12 + 20 * 19, 6 * 46 + 1, 1, true);
+      for (i = 0; i < 6; i++) { Int32 bh = 20 + ((i * 53 + 17) % 70); artRect(22 + i * 46, 400 - bh, 26, bh, true); }
+      break;
+    case 12:  // Helper: a paperclip with eyes, and what it would say (kept in the upper part: a strip covers the foot)
+      artStadium(105, 96, 268, 56, artT * 2);
+      artStadium(105, 140, 232, 30, artT * 2);
+      artRing(84, 128, 17, artT * 2); artRing(126, 128, 17, artT * 2);
+      artDot(88, 132, 70); artDot(130, 132, 70);
+      artLine(62, 104, 98, 98, artT * 2); artLine(112, 98, 148, 104, artT * 2);
+      artRect(176, 14, 114, 74, false); artFrame(176, 14, 114, 74, artT > 1 ? 3 : 2);
+      artLine(184, 88, 150, 104, artT * 2); artLine(208, 88, 150, 104, artT * 2);
+      for (j = 0; j < 3; j++) artRect(188, 28 + j * 18, 90 - ((j * 31) % 36), 5, true);
       break;
     default:  // Grid
       for (j = 0; j < 27; j++)

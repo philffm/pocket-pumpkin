@@ -24,7 +24,8 @@ static UInt16 npaired, nfound;
 static UInt8 page;            // 0 the main page, 1 Bluetooth, 2 add a device, 3 Sounds
 static Boolean evOn[5] = { true, true, true, false, false }, quiet = true;
 static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
-static const char *const artNames[8] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid" };   // as in lockart.h
+static UInt16 artNo(char c) { return c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'c' ? 10 + c - 'a' : 0; }
+static const char *const artNames[12] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid", "Cascade", "Sticky notes", "Spreadsheet", "Helper" };   // as in lockart.h
 static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "Starting Palm OS", "Taps and keys", "Sync done, new posts" };
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
@@ -304,7 +305,7 @@ static void drawSettings(void) {
     if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
     else StrCopy(v, "Off");
     item(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
-  item(B_ART, "Lock picture", k[0] >= '1' && k[0] <= '8' ? artNames[k[0] - '1'] : k[0] == 'd' ? "Daily" : "Off");
+  item(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
   item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
@@ -437,7 +438,7 @@ static void setting(UInt16 id) {
     case B_ART:   // none, the eight patterns of lockart.h, then a different one each day
       firstLine("/PALM/lockart", k, sizeof(k));
       if (k[0] == 'd') VFSFileDelete(vol, "/PALM/lockart");
-      else { n[0] = !k[0] ? '1' : k[0] < '8' ? k[0] + 1 : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
+      else { n[0] = !k[0] ? '1' : artNo(k[0]) && artNo(k[0]) < 12 ? "123456789abc"[artNo(k[0])] : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
       break;
     case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
     case B_KBD:
