@@ -6,6 +6,7 @@
 #   PALM/Highlights/b<n>      place|text                         in the book's order of marking
 #   PALM/Highlights/words     word|book|sentence                 newest first
 #   PALM/Highlights/status    "ok <books> <words> <time>", written last: the app reloads when it changes
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 CLIPS=${CLIPS:-"/mnt/us/documents/My Clippings.txt"}
 VOCAB=${VOCAB:-/mnt/us/system/vocabulary/vocab.db}
 D=${HLDIR:-vfs/app_card/PALM/Highlights}
@@ -104,5 +105,5 @@ while :; do
       convert 2>>"$LOG"
     else rm -f "$D/request"; fi
   fi
-  sleep 2
+  pause 2
 done

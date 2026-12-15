@@ -8,6 +8,7 @@
 #   PALM/Reader/cache/    c1.txt ..: the open book
 #   PALM/Reader/pos/<key> "offset length", written by the app; where you are
 #   PALM/Reader/status    "ok list", "ok open", "busy ...", "error: ...", written last
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=${RDDIR:-vfs/app_card/PALM/Reader}
 KO=${KODIR_:-/mnt/us/koreader}
@@ -148,5 +149,5 @@ while :; do
     esac
     rm -f "$D/request.run"
   fi
-  sleep 1
+  pause 1
 done

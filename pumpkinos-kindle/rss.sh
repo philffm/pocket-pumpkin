@@ -12,6 +12,7 @@
 #   read|unread|saved|unsaved <item id>
 # Both modes write the same files: feeds.json, unread.json, saved.json (Fever's JSON), status ("ok HH:MM" or
 # "error ..."), then touch done.
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/News
 CONF=/mnt/us/rss.conf
@@ -185,5 +186,5 @@ while :; do
     rm -f "$D/request.run"
     touch "$D/done"
   fi
-  sleep 2
+  pause 2
 done

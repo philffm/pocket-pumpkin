@@ -5,6 +5,7 @@
 #                       KOReader's Velin plugin was given is used (its settings are only read)
 #   PALM/Ride/request   commands from the app, one a line: media/toggle, call/answer, place/7, skip/7 ...
 # Meanwhile "Lock after" is held off (the screen must not lock on a ride); it is put back afterwards.
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Ride
 A=./vfs/app_card/PALM/autolock
@@ -61,5 +62,5 @@ while :; do
     else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
     fi
   fi
-  sleep 2
+  pause 2
 done

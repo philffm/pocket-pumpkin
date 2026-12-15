@@ -7,6 +7,7 @@
 #   area|entity_id|name|state|unit   (Windows-1252), lights, switches, fans, covers, scripts and the
 #   temperature, humidity and power sensors of every area, then the scenes under "Scenes".
 # The app's commands arrive as PALM/HomeAssistant/request, one a line: "toggle <entity_id>" or "on <entity_id>".
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/HomeAssistant
 CONF=/mnt/us/homeassistant.conf
@@ -73,5 +74,5 @@ while :; do
   elif [ -f "$D/active" ] && [ ! -f "$CONF" ]; then
     echo "setup" > "$D/status"
   fi
-  sleep 2
+  pause 2
 done

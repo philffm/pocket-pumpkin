@@ -7,6 +7,7 @@
 #   related<TAB>n                          -> related, "related" in status: the kept articles that share a category with
 #                                            article n or link to it or from it (art/<n>.meta holds an article's
 #                                            categories and links, fetched with it)
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 P=$(cd "$(dirname "$0")" && pwd); cd "$P" || exit 1
 D=./vfs/app_card/PALM/Wiki
 T=/tmp/wiki.$$
@@ -85,5 +86,5 @@ serve() {
 mkdir -p "$D/art"
 while :; do
   if [ -s "$D/request" ]; then mv "$D/request" "$D/request.run"; serve; rm -f "$D/request.run" $T.json $T.txt $T.rel; fi
-  sleep 1
+  pause 1
 done

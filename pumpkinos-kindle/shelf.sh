@@ -19,6 +19,7 @@
 #   PALM/Update/state  "current 0.28" | "available 0.29" | "downloading 45" | "ready 0.29" | "error ..."
 #   PALM/Update/auto   "daily" (default), "weekly" or "off": how often to check on its own
 # Nothing is downloaded until "install". UPDATE_URL points at the dist folder (forks, test servers).
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Shelf
 SHELF_URL=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
@@ -257,5 +258,5 @@ while :; do
   fi
   n=$((n + 1))
   [ $((n % 300)) = 30 ] && auto_check   # a minute after start, then every 10 minutes it looks whether a check is due
-  sleep 2
+  pause 2
 done

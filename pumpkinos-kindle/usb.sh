@@ -11,15 +11,23 @@ BOOTUI=${USBUI:-${PUMPKIN_HOME:-.}/bin/usbask}
 keep() { [ -n "$USBLOG" ] || cp "$LOG" "${PUMPKIN_HOME:-.}/usb.log" 2>/dev/null; }
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; keep; }
 
-# external power: a supply that isn't the battery is online, the battery charges, or powerd says so
+# Files are read with the shell's own "read": a "cat" started for each would be 15 to 20 programs a second.
+rd() { RV=; { read -r RV < "$1"; } 2>/dev/null; }
+# external power: a supply that isn't the battery is online, the battery charges, or powerd says so. powerd is a call
+# over D-Bus, so it is asked every fifth look only and its last answer stands in between.
+LIPCV=0 LK=0
 plugged() {
   for b in "$S"/*; do
-    case "$(cat "$b/type" 2>/dev/null)" in
-      Battery) [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && return 0 ;;
-      ?*) [ "$(cat "$b/online" 2>/dev/null)" = 1 ] && return 0 ;;
+    [ -e "$b/type" ] || continue
+    rd "$b/type"
+    case "$RV" in
+      Battery) rd "$b/status"; [ "$RV" = Charging ] && return 0 ;;
+      ?*) rd "$b/online"; [ "$RV" = 1 ] && return 0 ;;
     esac
   done
-  [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)" = 1 ]
+  LK=$((LK + 1))
+  if [ $LK -ge ${USBLIPC:-5} ]; then LK=0; LIPCV=$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null); fi
+  [ "$LIPCV" = 1 ]
 }
 # everything that might tell a computer from a charger
 state() {
@@ -63,11 +71,17 @@ trap bye TERM INT
 if plugged; then was=1; else was=0; fi
 old=$(state)
 log "start plugged=$was $old"
+if [ -n "$USBPOLL" ]; then pause() { sleep "$1"; }; else . "${PUMPKIN_HOME:-.}/pause.sh"; fi   # USBPOLL: a test sets its own pace
+last=$was TICK=0
 while :; do
-  sleep ${USBPOLL:-1}
+  pause ${USBPOLL:-1}
   if plugged; then now=1; else now=0; fi
-  new=$(state)
-  [ "$new" = "$old" ] || { log "plugged=$now $new"; old=$new; }
+  TICK=$((TICK + 1))   # what the Kindle reports is written when the cable changes, and every half minute
+  if [ $now != $last ] || [ $TICK -ge 30 ]; then
+    TICK=0; last=$now
+    new=$(state)
+    [ "$new" = "$old" ] || { log "plugged=$now $new"; old=$new; }
+  fi
   if [ $now = 1 ] && [ $was = 0 ] && [ -e $D/asleep ]; then   # locked: the PIN stays in charge; ask after unlocking
     [ -n "$held" ] || log "cable in while locked: asking later"
     held=1
@@ -75,7 +89,7 @@ while :; do
     continue
   fi
   if [ $now = 1 ] && [ $was = 0 ]; then
-    sleep ${USBPOLL:-1}    # settle: the computer enumerates the Kindle
+    pause ${USBPOLL:-1}    # settle: the computer enumerates the Kindle
     log "cable in $(state)"
     ask
   fi

@@ -23,6 +23,7 @@
 # The line goes from here to the calendar's next place, else to Work, else (you are there) to Home; it is
 # fetched again only when its first departure has left or it is half an hour old (never more than every
 # 5 minutes; not at all while PALM/Departures/quiet exists).
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Departures
 API=https://api.transitous.org/api
@@ -239,5 +240,5 @@ while :; do
   elif [ -s "$D/favs" ] && [ ! -e "$D/quiet" ] && [ $(( $(date +%s) - last )) -ge 300 ] && due && ! { [ -e ./vfs/app_card/PALM/asleep ] && [ -e ./vfs/app_card/PALM/powersave ]; }; then
     refresh; last=$(date +%s)
   fi
-  sleep 2
+  pause 2
 done

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61: helpers wait without starting programs (not yet tried on a device)
+
+- The USB watcher no longer starts 15 to 20 programs a second: it reads the power files with the shell's own `read`, asks powerd every fifth look only and writes its status when the cable changes or every half minute
+- Eleven helpers (Reader, Wiki, Home Control, Mastodon, News, Highlights, Departures, Ride, Shelf, Wi-Fi, USB) wait with a timed read (`pause.sh`) instead of starting `sleep` every second or two; a shell without `read -t` falls back to `sleep`
+- Measured in a VM only: about three program starts in eight seconds while the USB watcher idles; the battery gain on the Kindle is not measured
+
 ## 0.60: Knowledge, notes that link to each other
 
 - New in Shelf: Knowledge keeps notes as text files, follows [[Title]] links in both directions and draws a note with its neighbours as a graph (not yet tried on a device)

@@ -1,5 +1,7 @@
-version 0.60
+version 0.61
 file pumpkin-kindle-armhf.tar.gz
-size 3078267
-sha256 779798f5c6b0460f58d7f6855eb97bab8d845c790acc31786dd3b5f8d9f4663e
-- New in Shelf: Knowledge keeps notes as text files, follows [[Title]] links in both directions and draws a note with its neighbours as a graph (not yet tried on a device)
+size 3079441
+sha256 2f8967070ffef41920c6d4ffd23341ea6f5b3d63ae20a22fc54f4d3da7f0e047
+- The USB watcher no longer starts 15 to 20 programs a second: it reads the power files with the shell's own read, asks powerd every fifth look only and writes its status when the cable changes or every half minute
+- Eleven helpers (Reader, Wiki, Home Control, Mastodon, News, Highlights, Departures, Ride, Shelf, Wi-Fi, USB) wait with a timed read (pause.sh) instead of starting sleep every second or two; a shell without read -t falls back to sleep
+- Measured in a VM only: about three program starts in eight seconds while the USB watcher idles; the battery gain on the Kindle is not measured
