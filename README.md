@@ -9,7 +9,8 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 ## Before you try it
 
 - **Tested on one device only:** the Kindle 11th gen (2022, the basic model, not the Paperwhite). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
-- **You need a jailbroken Kindle** with KUAL. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk; see the [disclaimer](#disclaimer).
+- **You need a jailbroken Kindle** with KUAL (see [kindlemodding.org](https://kindlemodding.org)) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk; see the [disclaimer](#disclaimer).
+- **New releases are often not yet tried on a device**; the [changelog](CHANGELOG.md) lists what changed.
 - **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. The two Bluetooth programs for that are not shipped (the BTstack licence allows personal, non-commercial use only), so you build them yourself.
 
 ## What came out of it
@@ -135,15 +136,17 @@ Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the p
 
 ## Install
 
-You need a jailbroken Kindle with KUAL. For updates over the network, you also need SSH (for example KOReader's SSH server).
+You need what [Before you try it](#before-you-try-it) lists. SSH is optional; KOReader has a server for it (Tools ▸ Network ▸ SSH server, port 2222).
 
 **Over SSH** (on the Kindle):
 
 ```sh
-cd /mnt/us && wget --no-check-certificate -O p.tgz https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist/pumpkin-kindle-armhf.tar.gz && tar xzf p.tgz && rm p.tgz
+cd /mnt/us && curl -fL -o p.tgz https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist/pumpkin-kindle-armhf.tar.gz && tar xzf p.tgz && rm p.tgz
 ```
 
-**Over USB**: download [`dist/pumpkin-kindle-armhf.tar.gz`](dist/pumpkin-kindle-armhf.tar.gz), unpack it, and copy both folders, `pumpkin` and `extensions`, to the root of the Kindle drive.
+**Over USB**: download [`dist/pumpkin-kindle-armhf.tar.gz`](dist/pumpkin-kindle-armhf.tar.gz), unpack it, and copy `pumpkin` to the root of the Kindle drive and `extensions/palmos` **into** the `extensions` folder that is already there.
+
+**Merge, never replace.** Replacing the Kindle's `extensions` folder removes your other KUAL extensions, and replacing `pumpkin` removes all your Palm data. (The Mac's Finder replaces a folder instead of merging it.) Eject the drive before unplugging.
 
 Either way you get `/mnt/us/pumpkin` (Palm OS) and `/mnt/us/extensions/palmos` (the KUAL menu).
 
@@ -159,7 +162,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard: a number row on top, hold a letter for its variants (u: ü ù ú û), hold space to choose one of five layouts.
 - **Settings**: **System ▸ Settings** (also Home menu ▸ **Settings...**) has what follows.
 - **Graffiti**: the writing box stays closed and opens by itself when a text field takes the focus (a memo, an event, a contact), then closes again. Apps use the whole height meanwhile. Open or close it any time with the chevron at the right of the dock; if you close it while typing, it stays closed for that field.
-- **Encryption** (optional): **Settings ▸ Encryption** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+- **Encryption** (experimental: back up first, a forgotten passphrase cannot be reset): **Settings ▸ Encryption** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **PIN lock**: **Settings ▸ PIN lock** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same place changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
 - **Lock**: press the power button. Press it again to wake, then tap **Unlock** (or swipe up from the bottom); with a PIN set, the keypad comes next. You're back in the app you were using.
 - **Today**: the weather for three days, the quote of the day, your next events and open To Dos on one page.
@@ -169,7 +172,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 - **Kindle programs**: Home's **Kindle** category (also under All) shows KOReader and KUAL when they're installed, and the Kindle's own home screen. Tapping one closes Palm OS and opens it; come back with KUAL ▸ Palm OS ▸ Start Palm OS.
 - **Beam as a QR code**: the Beam items in Address, Date Book, To Do and Memo Pad (Record menu) show a QR code instead of using infrared. Your phone's camera reads it: a contact as a vCard, an event as a calendar entry, a to do or memo as text. Long memos are cut at about 2,900 characters.
 - **Night stand**: the lock screen sideways, for a Kindle lying next to the bed: **Settings ▸ Night stand, lying** (turned left or right), or the **Turn** button next to Unlock. New, and not yet tried over a night.
-- **Power saving**: **Settings ▸ Power saving**. The Kindle then really sleeps while locked. The lock screen keeps date, weather and next events (days by name, so they stay right), says when it was locked and has no clock and no Unlock button: the power button unlocks. Waking takes a few seconds. Turns wake by swipe off. New, and not in the download package yet.
+- **Power saving**: **Settings ▸ Power saving**. The Kindle then really sleeps while locked. The lock screen keeps date, weather and next events (days by name, so they stay right), says when it was locked and has no clock and no Unlock button: the power button unlocks. Waking takes a few seconds. Turns wake by swipe off. New, and not yet well tried.
 
   ![lock screen with power saving](docs/lock-powersave.png)
 - **Wake by swipe**: **Settings ▸ Wake by swipe**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
@@ -185,7 +188,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 
 ### Nextcloud
 
-1. Open **Nextcloud** in Home and tap **Set up**.
+1. With Wi-Fi on, open **Shelf** and get **Nextcloud** (and **Deck** for boards), under Cloud. Then open Nextcloud and tap **Set up**.
 2. Enter your server address, for example `cloud.example.com`, and tap **Connect**.
 3. Scan the QR code with your phone, sign in, and tap **Grant access**.
 4. Back on the Kindle, tap **Back** and then the two arrows. The Deck app's menu also has **Sync with Nextcloud**.
@@ -194,13 +197,19 @@ The Kindle receives an app password of its own, stored only on the Kindle in `/m
 
 ## Update
 
-Use the same command as for installing. It replaces the program and keeps your data, which lives in `pumpkin/vfs`.
+On the Kindle, open **System** and install the new release there; it needs only Wi-Fi ([docs/UPDATES.md](docs/UPDATES.md)). Your data, in `pumpkin/vfs`, is kept.
+
+By hand: choose **Exit to Kindle** first, then use the same command as for installing. Over USB, back up `pumpkin` first and copy the new files into it; do not replace the folder.
 
 Right after a push, GitHub's `main` link may serve the old file for a few minutes. In that case, replace `main` with the commit ID.
 
+## Uninstall
+
+Choose **Exit to Kindle**, then delete `pumpkin/` and `extensions/palmos/` from the Kindle, and if you no longer want them `palm/` (your own apps and offline music), any `*.conf` files you or Palm OS put at the top of the drive (they hold app passwords and tokens: revoke those too) and `pumpkin-update.tgz`. To keep your data, copy `pumpkin/vfs` first (with encryption on, also `pumpkin/vault.enc`).
+
 ## Troubleshooting
 
-- **Screen stuck after a crash**: over SSH, run `killall pumpkin; killall -CONT cvm awesome; pkill -CONT -f reader.lua`.
+- **Screen stuck after a crash**: hold the power button until the Kindle restarts; Palm OS does not start by itself. Or, over SSH, run `killall pumpkin; killall -CONT cvm awesome volumd; lipc-set-prop com.lab126.powerd preventScreenSaver 0`.
 - **Logs**: `pumpkin/pumpkin.log` (Palm OS), `pumpkin/ncsync.log` (Nextcloud), `pumpkin/power.log` (sleep and wake, for the lock screen), `pumpkin/weather.log` (weather) and `pumpkin/kual.log` (started from KUAL).
 - **Emoji**: Palm fonts have no emoji, so they're left out on the Kindle. Contacts and events that contain emoji are read-only there, so Nextcloud keeps them.
 - **Sync shows "error"**: see `ncsync.log`. "refused the user or app password" means the app password was revoked; run Set up again.

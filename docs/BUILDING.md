@@ -10,7 +10,7 @@ The PumpkinOS patch in this repo is made against upstream commit `8e21469` (migu
 
 ```sh
 cd src/PumpkinOS
-git apply ../../pumpkinos-kindle/pumpkinos-kindle.patch
+patch -p1 < ../../pumpkinos-kindle/pumpkinos-kindle.patch   # not git apply: inside this repository it skips every file
 cp -r ../../pumpkinos-kindle/libkindle ../../pumpkinos-kindle/libkindlesim src/
 cp ../../pumpkinos-kindle/pumpkin_kindle.lua ../../pumpkinos-kindle/pumpkin_sim.lua script/
 ```
@@ -37,7 +37,7 @@ This produces `Release/libfbink.so.1`, which ships in `pumpkin/bin/`. The libkin
 
 ## Apps
 
-Copy each app folder from `apps/` into PumpkinOS `src/`, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders. Home and System use `apps/dock.h`: copy it one level up, next to `common.h`.
+Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/*.h`) next to them, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders. Home and System use `apps/dock.h`: copy it one level up, next to `common.h`.
 
 **Lock** and **Emergency** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into both folders, and `apps/emergency.h` next to them in `src/`.
 
@@ -61,7 +61,8 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Body" \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Body \
+    Departures FreeCell Highlights HomeCtl Mahjong Mastodon Music News Nonogram Phone" \
   EXTRA_MODULES="libkindle linux"
 ```
 

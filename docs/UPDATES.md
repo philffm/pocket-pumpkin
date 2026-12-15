@@ -1,6 +1,6 @@
 # Software updates
 
-From 0.28 on, Palm OS updates itself; SSH and wget are only needed once, to install 0.28.
+Palm OS updates itself; SSH or USB is only needed for the first install.
 
 ## On the Kindle
 

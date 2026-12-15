@@ -22,7 +22,7 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 | Touch, Paperwhite 1–3, Basic 7th and 8th gen, Voyage, Oasis 1 and 2 | 600×800 to 1264×1680 | yes | 🔧 Needs a rebuild | Their firmware ends before 5.16.3 (soft-float): the package won't run |
 | Scribe 3, Scribe Colorsoft, Basic, Paperwhite and Colorsoft (2025/2026 models) | various | none found yet | ⛔ Not possible yet | No jailbreak found at the time of writing |
 
-Releases up to 0.38.13 copy the 1072 px dock artwork onto every screen, so on other widths the dock is likely to look wrong. This is fixed in the source (the dock is scaled there instead) and comes with the next release. In the simulator the fixed version draws Home and the dock correctly at 600×800 and 1264×1680; that says nothing about e-ink refresh, touch or sleep on a real device.
+Releases up to 0.38.13 copy the 1072 px dock artwork onto every screen, so on other widths the dock is likely to look wrong. This is fixed since 0.39 (the dock is scaled there instead). In the simulator the fixed version draws Home and the dock correctly at 600×800 and 1264×1680; that says nothing about e-ink refresh, touch or sleep on a real device.
 
 ## Getting started on another Kindle
 
