@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.57: Travel plans a trip
+
+- Travel: Trip keeps the day you leave and come back, counts down to it and holds a packing list you tick off, with the plug adapter for the country already on it (not yet tried on a device)
+
 ## 0.56: Calculator, Clock, Note Pad, Emergency, Graffiti and Reader come with the package, KUAL can stop the Kindle UI
 
 - Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader are installed once with the package and can be removed in Shelf like any other app; a removed app stays removed after updates, and Shelf still has it to install again (not yet tried on a device)

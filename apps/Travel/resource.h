@@ -8,3 +8,5 @@
 #define TextOK     1103
 #define TextCancel 1104
 #define NoWikiAlert 1001
+#define BadDateAlert 1002
+#define FullAlert 1003

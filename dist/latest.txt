@@ -1,6 +1,5 @@
-version 0.56
+version 0.57
 file pumpkin-kindle-armhf.tar.gz
-size 3076769
-sha256 28f5885c2b1199337010e7053cd80c31ca513e943b8ece77172638165c51605a
-- Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader are installed once with the package and can be removed in Shelf like any other app; a removed app stays removed after updates, and Shelf still has it to install again (not yet tried on a device)
-- KUAL: a second entry, Start Palm OS, stop Kindle UI (frees memory), stops the Kindle framework instead of freezing it and starts it again when Palm OS ends, which takes about half a minute; if it can't be stopped it is frozen as before (not yet tried on a device)
+size 3076762
+sha256 b7c6a40f93fc878b5c4586830acc0571227479c07b56ab2d2d5ab45a48417ef8
+- Travel: Trip keeps the day you leave and come back, counts down to it and holds a packing list you tick off, with the plug adapter for the country already on it (not yet tried on a device)

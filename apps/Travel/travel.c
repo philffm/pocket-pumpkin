@@ -16,7 +16,16 @@ static Boolean picking;
 static UInt8 china;     // 0 the country page, 1 the phrases, 2 one phrase full screen, 3 good to know
 static UInt16 shown;    // which phrase
 
-enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_PHRASES, B_KNOW, B_DONE, B_NOTE = 10, B_PHRASE = 20, B_COUNTRY = 100 };
+enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_PHRASES, B_KNOW, B_DONE, B_NOTE = 10, B_PHRASE = 20, B_TRIP = 40, B_TFROM, B_TTO, B_TADD, B_TREM, B_TNEW, B_TUP, B_TDOWN, B_ITEM = 60, B_COUNTRY = 100 };
+#define NITEM 14
+#define VITEM 36
+static UInt16 tripRows = 3;
+static Boolean trip, removing;      // the trip page; tapping an item removes it
+static char tripCountry[32];
+static char item[NITEM][VITEM];
+static Boolean packed[NITEM];
+static UInt16 nitem, itemTop;
+static Int32 fromDay = -1, toDay = -1;   // days since 1904, -1 not set
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   UInt16 v;
@@ -163,6 +172,146 @@ static void drawKnow(void) {
   done();
 }
 
+
+// ------------------------------------------------------------------ the trip: dates, a countdown, a packing list
+// PALM/Travel/trip: the country, the first and last day (YYYY-MM-DD), then one line a thing: "x<TAB>text" packed, "-<TAB>text" not
+// days are counted by the calendar alone (days from 1970-01-01), not by seconds: no time zone can shift them
+static Int32 dayOf(UInt16 y, UInt16 m, UInt16 d) {
+  Int32 yy = (Int32)y - (m <= 2), era = yy / 400, yoe = yy - era * 400;
+  Int32 doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + doe - 719468;
+}
+static void dayText(Int32 day, char *out) {
+  Int32 z, era, doe, yoe, y, doy, mp, d, m;
+  if (day < 0 && day != -1) day = -1;
+  if (day == -1) { StrCopy(out, "-"); return; }
+  z = day + 719468; era = z / 146097; doe = z - era * 146097;
+  yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; y = yoe + era * 400;
+  doy = doe - (365 * yoe + yoe / 4 - yoe / 100); mp = (5 * doy + 2) / 153;
+  d = doy - (153 * mp + 2) / 5 + 1; m = mp + (mp < 10 ? 3 : -9); if (m <= 2) y++;
+  StrPrintF(out, "%04ld-%02ld-%02ld", y, m, d);
+}
+static Int32 todayDay(void) {
+  DateTimeType t;
+  TimSecondsToDateTime(TimGetSeconds(), &t);
+  return dayOf(t.year, t.month, t.day);
+}
+// "2026-12-20" or "20.12.2026" or "20/12/2026": three numbers, the one over 31 is the year
+static Boolean parseDay(const char *s, Int32 *out) {
+  UInt16 n[3], k = 0;
+  while (*s && k < 3) {
+    if (*s >= '0' && *s <= '9') {
+      UInt16 v = 0;
+      while (*s >= '0' && *s <= '9') { if (v < 9999) v = v * 10 + (*s - '0'); s++; }
+      n[k++] = v;
+    } else s++;
+  }
+  if (k != 3) return false;
+  if (n[0] > 31) { UInt16 y = n[0], m = n[1], d = n[2]; n[0] = d; n[1] = m; n[2] = y; }
+  if (n[2] < 100) n[2] += 2000;
+  if (n[2] < 1990 || n[2] > 2037 || n[1] < 1 || n[1] > 12 || n[0] < 1 || n[0] > 31) return false;
+  *out = dayOf(n[2], n[1], n[0]);
+  return true;
+}
+static void saveTrip(void) {
+  static char buf[800];
+  char a[16], b[16];
+  UInt16 i;
+  dayText(fromDay, a); dayText(toDay, b);
+  StrPrintF(buf, "%s\n%s\n%s\n", tripCountry, fromDay < 0 ? "" : a, toDay < 0 ? "" : b);
+  for (i = 0; i < nitem && StrLen(buf) < sizeof(buf) - VITEM - 4; i++) {
+    UInt16 n = StrLen(buf);
+    buf[n] = packed[i] ? 'x' : '-'; buf[n + 1] = '\t'; buf[n + 2] = 0;
+    StrCat(buf, item[i]); StrCat(buf, "\n");
+  }
+  kWriteFile("/PALM/Travel", "/PALM/Travel/trip", buf, StrLen(buf));
+}
+static void newTrip(void) {
+  static const char *basic[] = { "Passport or ID", "Phone and charger", "Cards and some cash", "Medication", "Tickets and bookings", "Headphones", "Toiletries", "Clothes for the weather" };
+  UInt16 i;
+  const Country *c = &country[cur];
+  StrNCopy(tripCountry, c->name, sizeof(tripCountry) - 1); tripCountry[sizeof(tripCountry) - 1] = 0;
+  fromDay = toDay = -1;
+  nitem = 0; itemTop = 0;
+  StrPrintF(item[nitem], "Plug adapter (%s)", c->plug);
+  item[nitem][VITEM - 1] = 0; packed[nitem++] = false;
+  for (i = 0; i < 8; i++) { StrCopy(item[nitem], basic[i]); packed[nitem++] = false; }
+  saveTrip();
+}
+static void loadTrip(void) {
+  static char buf[800];
+  char *p = buf, *e;
+  UInt16 line = 0;
+  nitem = 0; itemTop = 0; fromDay = toDay = -1; tripCountry[0] = 0;
+  if (!readFile("/PALM/Travel/trip", buf, sizeof(buf))) return;
+  while (*p && (e = StrChr(p, '\n'))) {
+    *e = 0;
+    if (line == 0) { StrNCopy(tripCountry, p, sizeof(tripCountry) - 1); tripCountry[sizeof(tripCountry) - 1] = 0; }
+    else if (line == 1) parseDay(p, &fromDay);
+    else if (line == 2) parseDay(p, &toDay);
+    else if (nitem < NITEM && p[1] == '\t') {
+      packed[nitem] = p[0] == 'x';
+      StrNCopy(item[nitem], p + 2, VITEM - 1); item[nitem][VITEM - 1] = 0;
+      nitem++;
+    }
+    line++; p = e + 1;
+  }
+}
+static void drawTrip(void) {
+  char s[64], a[16];
+  Coord y, x, bw, rowH = 26, bottom = H - 46;
+  UInt16 i, rows, packedN = 0;
+  Int32 today = todayDay();
+  kTitle("Trip", tripCountry);
+  y = KTITLE + 6;
+  bw = (W - 16 - 8) / 2;
+  for (i = 0; i < 2; i++) {
+    Int32 d = i ? toDay : fromDay;
+    x = 8 + i * (bw + 8);
+    kFrame(x, y, bw, 46, 2);
+    kText(i ? "Back" : "Leave", x + 8, y + 2, stdFont, false);
+    dayText(d, a);
+    kText(a, x + 8, y + 22, boldFont, false);
+    kAdd(i ? B_TTO : B_TFROM, "", x, y, bw, 46);
+  }
+  y += 54;
+  if (fromDay < 0) StrCopy(s, "Tap a date to set it");
+  else if (today < fromDay) { Int32 n = fromDay - today; if (n == 1) StrCopy(s, "Tomorrow"); else StrPrintF(s, "In %ld days", n); }
+  else if (toDay >= 0 && today > toDay) StrCopy(s, "Trip ended");
+  else if (toDay >= 0) StrPrintF(s, "Day %ld of %ld", today - fromDay + 1, toDay - fromDay + 1);
+  else StrCopy(s, "Today");
+  kText(s, 12, y, largeBoldFont, false);
+  for (i = 0; i < nitem; i++) if (packed[i]) packedN++;
+  rows = (bottom - (y + 32)) / rowH;
+  if (rows < 3) rows = 3;
+  tripRows = rows;
+  if (nitem > rows) {   // more things than rows: ^ v turn the pages of the list
+    if (itemTop + rows > nitem) itemTop = nitem - rows;
+    kDrawButton(kAdd(B_TUP, "^", W - 100, y - 4, 44, 30), boldFont);
+    kDrawButton(kAdd(B_TDOWN, "v", W - 52, y - 4, 44, 30), boldFont);
+  } else {
+    itemTop = 0;
+    StrPrintF(s, "%u of %u packed", packedN, nitem);
+    right(s, y + 6, stdFont);
+  }
+  y += 32;
+  rule(y - 4);
+  for (i = itemTop; i < nitem && i < itemTop + rows; i++) {
+    kFrame(12, y + 4, 18, 18, 2);
+    if (packed[i]) kFill(16, y + 8, 10, 10, true);
+    kText(item[i], 42, y + 4, stdFont, false);
+    if (removing) kText("x", W - 24, y + 4, boldFont, false);
+    kAdd(B_ITEM + i, "", 0, y, W, rowH);
+    rule(y + rowH - 1);
+    y += rowH;
+  }
+  { Coord bx = 8, w4 = (W - 16 - 18) / 4;
+    kDrawButton(kAdd(B_DONE, "Done", bx, H - 38, w4, 32), boldFont); bx += w4 + 6;
+    kDrawButton(kAdd(B_TADD, "Add", bx, H - 38, w4, 32), boldFont); bx += w4 + 6;
+    kDrawButton(kAdd(B_TREM, removing ? "Stop" : "Remove", bx, H - 38, w4, 32), boldFont); bx += w4 + 6;
+    kDrawButton(kAdd(B_TNEW, "New", bx, H - 38, w4, 32), boldFont); }
+}
+
 static void draw(void) {
   const Country *c;
   Coord y, x, bw;
@@ -175,6 +324,7 @@ static void draw(void) {
   if (china == 1) { drawPhrases(); return; }
   if (china == 2) { drawShow(); return; }
   if (china == 3) { drawKnow(); return; }
+  if (trip) { drawTrip(); return; }
   c = &country[cur];
   StrPrintF(s, "%s  >", c->name);
   kTitle("Travel", s);
@@ -225,35 +375,62 @@ static void draw(void) {
     rule(y + 23);
     y += 24;
   }
-  kDrawButton(kAdd(B_ABOUT, "Read more", 8, H - 38, 120, 32), boldFont);
-  kDrawButton(kAdd(B_GUIDE, "Travel guide", W - 148, H - 38, 140, 32), boldFont);
+  { Coord w3 = (W - 16 - 12) / 3;
+    kDrawButton(kAdd(B_ABOUT, "Read more", 8, H - 38, w3, 32), boldFont);
+    kDrawButton(kAdd(B_GUIDE, "Guide", 8 + w3 + 6, H - 38, w3, 32), boldFont);
+    kDrawButton(kAdd(B_TRIP, "Trip", 8 + 2 * (w3 + 6), H - 38, w3, 32), boldFont); }
 }
 
-static void edit(UInt16 i) {
+// a text dialog (TextForm): label, the text to start with, room in out; true when OK was tapped
+static Boolean askText(const char *label, const char *start, char *out, UInt16 room) {
   FormType *frm, *old = FrmGetActiveForm();
   FieldType *fld;
   MemHandle h;
+  Boolean ok;
   UInt16 button, prev = WinSetCoordinateSystem(kCoordinatesStandard);
   frm = FrmInitForm(TextForm);
   FrmSetActiveForm(frm);
-  FrmCopyLabel(frm, TextLabel, noteName[i]);
+  FrmCopyLabel(frm, TextLabel, label);
   fld = (FieldType *)FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
-  h = MemHandleNew(VMAX);
-  StrCopy((char *)MemHandleLock(h), note[i]);
-  MemHandleUnlock(h);
+  h = MemHandleNew(room);
+  { char *p = (char *)MemHandleLock(h);
+    StrNCopy(p, start, room - 1); p[room - 1] = 0;
+    MemHandleUnlock(h); }
   FldSetTextHandle(fld, h);
   FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
   button = FrmDoDialog(frm);
-  if (button == TextOK) {
+  ok = button == TextOK;
+  if (ok) {
     const char *s = FldGetTextPtr(fld);
     UInt16 n = 0;
-    for (; s && *s && n < VMAX - 1; s++) note[i][n++] = *s == '\n' ? ' ' : *s;
-    note[i][n] = 0;
-    saveNotes();
+    for (; s && *s && n < room - 1; s++) out[n++] = *s == '\n' ? ' ' : *s;
+    out[n] = 0;
   }
   FrmDeleteForm(frm);
   FrmSetActiveForm(old);
   WinSetCoordinateSystem(prev);
+  return ok;
+}
+static void edit(UInt16 i) {
+  if (askText(noteName[i], note[i], note[i], VMAX)) saveNotes();
+  draw();
+}
+static void tripAsk(Boolean first) {
+  char a[16], in[24];
+  Int32 *day = first ? &fromDay : &toDay;
+  dayText(*day, a);
+  if (askText(first ? "Leave (YYYY-MM-DD)" : "Back (YYYY-MM-DD)", *day < 0 ? "" : a, in, sizeof(in))) {
+    if (!in[0]) *day = -1;
+    else if (parseDay(in, day)) ;
+    else kCustomAlert(BadDateAlert, "", "", "");
+    saveTrip();
+  }
+  draw();
+}
+static void tripAdd(void) {
+  char in[VITEM];
+  if (nitem >= NITEM) { kCustomAlert(FullAlert, "", "", ""); draw(); return; }
+  if (askText("Take along", "", in, VITEM) && in[0]) { StrCopy(item[nitem], in); packed[nitem++] = false; saveTrip(); }
   draw();
 }
 
@@ -267,7 +444,20 @@ static Boolean handler(EventType *e) {
       if (b->id == B_PICK) picking = true;
       else if (b->id == B_PHRASES) china = 1;
       else if (b->id == B_KNOW) china = 3;
-      else if (b->id == B_DONE) china = china == 2 ? 1 : 0;
+      else if (b->id == B_DONE) { if (trip) { trip = false; removing = false; } else china = china == 2 ? 1 : 0; }
+      else if (b->id == B_TRIP) { if (!tripCountry[0]) newTrip(); trip = true; removing = false; }
+      else if (b->id == B_TFROM || b->id == B_TTO) { tripAsk(b->id == B_TFROM); return true; }
+      else if (b->id == B_TADD) { tripAdd(); return true; }
+      else if (b->id == B_TREM) removing = !removing;
+      else if (b->id == B_TNEW) { newTrip(); removing = false; }
+      else if (b->id == B_TUP) itemTop = itemTop > tripRows ? itemTop - tripRows : 0;
+      else if (b->id == B_TDOWN) itemTop += tripRows;
+      else if (b->id >= B_ITEM && b->id < B_ITEM + NITEM) {
+        UInt16 i = b->id - B_ITEM, k;
+        if (removing) { for (k = i; k + 1 < nitem; k++) { StrCopy(item[k], item[k + 1]); packed[k] = packed[k + 1]; } nitem--; }
+        else packed[i] = !packed[i];
+        saveTrip();
+      }
       else if (b->id == B_PREV) shown = (shown + ZH_N - 1) % ZH_N;
       else if (b->id == B_NEXT) shown = (shown + 1) % ZH_N;
       else if (b->id >= B_PHRASE && b->id < B_PHRASE + ZH_N) { shown = b->id - B_PHRASE; china = 2; }
@@ -291,6 +481,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   picking = true;                       // the first time: choose one
   for (i = 0; i < NCOUNTRY; i++) if (!StrCompare(name, country[i].name)) { cur = i; picking = false; }
   loadNotes();
+  loadTrip();
   FrmGotoForm(MainForm);
   do {
     kGetEvent(&e, evtWaitForever);

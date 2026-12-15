@@ -42,6 +42,22 @@ BEGIN
   BUTTONS "OK"
 END
 
+ALERT ID BadDateAlert
+INFORMATION
+BEGIN
+  TITLE "Travel"
+  MESSAGE "Type the day like 2026-12-20 or 20.12.2026."
+  BUTTONS "OK"
+END
+
+ALERT ID FullAlert
+INFORMATION
+BEGIN
+  TITLE "Travel"
+  MESSAGE "The list is full. Remove something first."
+  BUTTONS "OK"
+END
+
 ICONFAMILYEX
 BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
