@@ -127,7 +127,8 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 | Button height | 34 (list rows), 30 (tabs), 46 (dock row) | |
 | Chip / tab | rounded pill, bold, filled black when selected | Shelf categories, News tabs |
 | Dock button | circle Ø 37, outline 1.9, icon 23; pressed: filled circle, white icon | `dockgen/gen.py`, `dia.c` |
-| Dock icon row | 30 high, line icons 24, stroke 2 | home, menu, find, keyboard, light, chevron |
+| Dock icon row | 30 high, six equal cells across the whole screen | home, menu, find, keyboard, sun, chevron |
+| Light and sound panel | in the keyboard's place: two 10-step rows with − and +, then Kindle / Our own; closes like a dialog, by a tap above it | behind the sun, `dia.c` |
 | Keyboard key | rounded rect (corner 5), 2-point outline, white key on light gray; letters DejaVu Sans Bold 19 anti-aliased | `pumpkin_kbd_draw` |
 | Separator | dotted line, one dot every 6 points | lists, footers |
 | Text | Palm fonts at double density: std for body, bold for labels and values, largeBold for titles, large for reading text | |

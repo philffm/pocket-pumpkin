@@ -16,7 +16,7 @@ static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
 static char ssh[40], btConn[40], btPin[12];
-static Int16 btOn = -1, sndVol = 60;
+static Int16 btOn = -1;
 #define MAXD 8
 typedef struct { char mac[18], name[32]; } Dev;
 static Dev paired[MAXD], found[MAXD];
@@ -27,8 +27,8 @@ static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
 static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "Starting Palm OS", "Taps and keys", "Sync done, new posts" };
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
-enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_VOLDN, B_VOLUP, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_STACK, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI };
+enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -113,7 +113,6 @@ static Boolean load(void) {   // true when something on the screen changed
   { char *sv = readAll("/PALM/Audio/sounds"), v[8], k[12]; UInt16 i;
     for (i = 0; i < 5; i++) { StrCopy(k, evKey[i]); keyValue(sv, k, v, sizeof(v)); if (v[0]) evOn[i] = v[0] == '1'; }
     if (sv) MemPtrFree(sv);
-    firstLine("/PALM/Audio/volume", v, sizeof(v)); if (v[0]) sndVol = (Int16)StrAToI(v);
     firstLine("/PALM/Audio/quiet", v, sizeof(v)); if (v[0]) quiet = v[1] == 'n'; }
   firstLine("/PALM/battery", bat, sizeof(bat));
   battery = bat[0] ? (Int16)StrAToI(bat) : -1;
@@ -131,7 +130,7 @@ static Boolean load(void) {   // true when something on the screen changed
     MemPtrFree(latest);
   }
   if (info) MemPtrFree(info);
-  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s|%d", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin, sndVol);
+  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin);
   if (!StrCompare(s, sig)) return false;
   StrCopy(sig, s);
   return true;
@@ -239,9 +238,8 @@ static void draw(void) {
   row("Wi-Fi  >", !wifi[0] ? "..." : !StrCompare(wifi, "CONNECTED") ? "connected" : !StrCompare(wifi, "unknown") ? "?" : "not connected");
   kAdd(B_BT, "", 0, y, W, 36);
   row("Bluetooth  >", btOn == 0 ? "off" : btConn[0] ? btConn : btOn < 0 ? "..." : "nothing connected");
-  StrPrintF(v, "%d %%", sndVol);
   kAdd(B_SOUNDS, "", 0, y, W, 36);
-  row("Sounds  >", v);
+  row("Sounds  >", "");
   if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
     StrCopy(v, ssh[0] ? "off" : "...");
     if (!StrNCompare(ssh, "on ", 3)) { char port[8], ip[20]; UInt16 i = 0; const char *p = ssh + 3;
@@ -285,18 +283,6 @@ static void drawSettings(void) {
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
   item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  // the choice, and what plays right now if that is the other one
-  if (!fileThere("/PALM/Audio/ownstack")) StrCopy(v, "Kindle's only");
-  else if (fileThere("/PALM/Audio/amazon")) StrCopy(v, "Kindle's");
-  else {
-    char now[400];
-    UInt32 got = 0;
-    FileRef f;
-    MemSet(now, sizeof(now), 0);
-    if (VFSFileOpen(vol, "/PALM/Audio/now", vfsModeRead, &f) == errNone) { VFSFileRead(f, sizeof(now) - 1, now, &got); VFSFileClose(f); }
-    StrCopy(v, StrStr(now, "state: play") && !StrStr(now, "via: own") ? "Own (now Kindle's)" : "Own");
-  }
-  item(B_STACK, "Bluetooth sound", v);
   item(B_PIN, "PIN lock", ">");
   item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
   firstLine("/PALM/Weather/place", v, 20);
@@ -420,12 +406,6 @@ static void setting(UInt16 id) {
       n[0] = k[0] < '4' ? k[0] + 1 : '0'; n[1] = 0;
       writeText("/PALM", "/PALM/keyboard", n);
       break;
-    case B_STACK:
-      if (!fileThere("/PALM/Audio/ownstack")) break;
-      // written here too, so that the row changes at once
-      if (fileThere("/PALM/Audio/amazon")) { VFSFileDelete(vol, "/PALM/Audio/amazon"); audio("stack own"); }
-      else { writeText("/PALM/Audio", "/PALM/Audio/amazon", ""); audio("stack kindle"); }
-      break;
     case B_PIN: inHome("pin"); return;
     case B_ENC: inHome("enc"); return;
     case B_WEATHER: inHome("weather"); return;
@@ -499,15 +479,10 @@ static void drawAdd(void) {
 static void drawSounds(void) {
   KButton *b;
   UInt16 i;
-  char v[16];
   kTitle("System", "Sounds");
   y = KTITLE + 8;
-  b = kAdd(B_VOLDN, "-", 10, y, 44, 34); kDrawButton(b, largeBoldFont);
-  kFrame(62, y + 11, W - 170, 14, 2);
-  kFill(64, y + 13, (Coord)((Int32)(W - 174) * sndVol / 100), 10, true);
-  b = kAdd(B_VOLUP, "+", W - 102, y, 44, 34); kDrawButton(b, largeBoldFont);
-  StrPrintF(v, "%d%%", sndVol); kText(v, W - 52, y + 8, boldFont, false);
-  y += 46; kFill(0, y - 4, W, 2, true);
+  kText("Volume and output: tap the sun in the dock.", 14, y + 8, stdFont, false);
+  y += 40; kFill(0, y - 4, W, 2, true);
   head("PLAY A SOUND FOR");
   for (i = 0; i < 5; i++) {
     kFrame(14, y + 8, 20, 20, 2);
@@ -679,12 +654,6 @@ static void tap(Coord x, Coord yy) {
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
     case B_PAIROK: audio("bt confirm"); btPin[0] = 0; openPage(1); draw(); break;
     case B_PAIRNO: audio("bt cancel"); btPin[0] = 0; draw(); break;
-    case B_VOLDN: case B_VOLUP:
-      sndVol += b->id == B_VOLDN ? -10 : 10;
-      if (sndVol < 0) sndVol = 0;
-      if (sndVol > 100) sndVol = 100;
-      StrPrintF(line, "volume %d", sndVol); audio(line); audio("sound pop");
-      draw(); break;
     case B_QUIET: quiet = !quiet; saveSounds(); draw(); break;
     case B_SSH:
       if (!StrNCompare(ssh, "on ", 3)) { if (kAlert(SshOffAlert) == 0) { request("sshoff"); StrCopy(ssh, "..."); } }

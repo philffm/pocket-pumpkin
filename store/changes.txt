@@ -19,6 +19,7 @@ highlights|0.38.8|New: what you marked in books and the words you looked up
 travel|0.38.11|For China: phrases in Chinese characters and a Good to know page
 travel|0.38|New: a country on one page
 emergency|0.38|New: your emergency pass, opened from the lock screen
+music|0.48|Volume and sound output moved behind the sun in the dock
 music|0.38.9|Sound presets: Flat, Bass, Treble or Voice
 music|0.38|Favorites, Up next, and our own Bluetooth stack
 phone|0.38.7|HD voice (G.722) when the other side allows it

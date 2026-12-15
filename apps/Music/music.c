@@ -22,7 +22,6 @@ static Boolean popup;
 static char path[64], aStatus[64], saving[48], space[24], aSig[200];
 static char nState[8], nTitle[48], nArtist[40];
 static UInt32 nElapsed, nDur;
-static Int16 nVol = 60;
 static Boolean nFav;          // what plays is a favorite
 static UInt16 nIndex;         // its place in the queue
 static Coord listTop, rowH = 46;
@@ -130,12 +129,11 @@ static Boolean loadAll(void) {   // true when something on screen changed
   val(n, "artist", nArtist, sizeof(nArtist));
   val(n, "elapsed", v, sizeof(v)); nElapsed = (UInt32)StrAToI(v);
   val(n, "duration", v, sizeof(v)); nDur = (UInt32)StrAToI(v);
-  val(n, "volume", v, sizeof(v)); if (v[0]) nVol = (Int16)StrAToI(v);
   val(n, "fav", v, sizeof(v)); nFav = v[0] == '1';
   val(n, "index", v, sizeof(v)); nIndex = (UInt16)StrAToI(v);
   if (n) MemPtrFree(n);
   { char *l = readAll(source == S_RADIO ? (view ? BASE "/found" : BASE "/stations") : BASE "/list");
-    StrPrintF(s, "%s|%s|%s|%s|%s|%d|%lu|%d|%d", aStatus, saving, nState, nTitle, nArtist, nVol, l ? (UInt32)StrLen(l) : 0UL, source, view);
+    StrPrintF(s, "%s|%s|%s|%s|%s|%lu|%d|%d", aStatus, saving, nState, nTitle, nArtist, l ? (UInt32)StrLen(l) : 0UL, source, view);
     if (nFav) StrCat(s, "|fav");
     if (l) { UInt16 k, h = 0; for (k = 0; l[k]; k++) h = h * 31 + (UInt8)l[k]; StrPrintF(v, "|%u", h); StrCat(s, v); MemPtrFree(l); } }
   if (!StrCompare(s, aSig)) return false;
@@ -250,15 +248,6 @@ static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   k = kAdd(62, ">|", W - 50, y + 8, 44, 38); kDrawButton(k, boldFont);
 }
 
-static Boolean fileThere(const char *p) { FileRef f; if (VFSFileOpen(vol, p, vfsModeRead, &f) != errNone) return false; VFSFileClose(f); return true; }
-// which Bluetooth stack plays (System has the same switch): our own when audio.sh says it has one
-static Boolean btChoice(void) { return fileThere(BASE "/ownstack"); }
-static Boolean btKindle(void) { return fileThere(BASE "/amazon"); }
-static void btSwitch(void) {
-  if (btKindle()) { VFSFileDelete(vol, BASE "/amazon"); request("stack own"); }
-  else { kWriteFile(BASE, BASE "/amazon", "", 0); request("stack kindle"); }
-}
-
 // bass and treble presets (audio.sh applies them; PALM/Audio/eq names the chosen one)
 static const char *kEqKey[] = { "flat", "bass", "treble", "voice" }, *kEqName[] = { "Sound: Flat", "Sound: Bass", "Sound: Treble", "Sound: Voice" };
 static UInt16 eqNow(void) {
@@ -278,20 +267,11 @@ static void eqNext(void) {
 static void drawPopup(void) {   // the source popup under the title
   UInt8 i;
   Coord x = W - 170, y = KTITLE, w = 164, h = 40;
-  Coord tall = S_N * h + 2 * h + 3;
+  Coord tall = S_N * h + h + 3;
   kFill(x - 2, y - 2, w + 4, tall + 4, true);
   kFill(x, y, w, tall, false);
-  {   // under a rule: the Bluetooth stack, tap to switch
-    const char *s = !btChoice() ? "BT: Kindle's only" : btKindle() ? "BT: Kindle's" : "BT: our own";
-    if (btChoice() && !btKindle()) {   // chosen, but what plays now went to the Kindle's
-      char *n = readAll(BASE "/now");
-      if (n && StrStr(n, "state: play") && !StrStr(n, "via: own")) s = "BT: Kindle now";
-      if (n) MemPtrFree(n);
-    }
-    kFill(x, y + S_N * h, w, 3, true);
-    kText(s, x + 14, y + S_N * h + 13, boldFont, false);
-  }
-  kText(kEqName[eqNow()], x + 14, y + S_N * h + h + 13, boldFont, false);
+  kFill(x, y + S_N * h, w, 3, true);   // volume and output are behind the sun in the dock
+  kText(kEqName[eqNow()], x + 14, y + S_N * h + 13, boldFont, false);
   for (i = 0; i < S_N; i++) {
     KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);
     (void)k;
@@ -328,9 +308,6 @@ static void draw(void) {
     visDraw(y, miniY - 2, nIndex);
     drawMini(miniY);
     kAdd(65, "", 0, y, W, miniY - 2 - y);
-    k = kAdd(84, "-", W - 100, by, 44, 34); kDrawButton(k, largeBoldFont);
-    k = kAdd(85, "+", W - 50, by, 44, 34); kDrawButton(k, largeBoldFont);
-    StrPrintF(t, "%d%%", nVol); kText(t, W - 150, by + 8, stdFont, false);
     kText(vStyle == V_JUKE ? "Jukebox" : vStyle == V_VINYL ? "Vinyl" : vStyle == V_NIGHT ? "Night" : "Spin", 10, by + 8, boldFont, false);
     if (popup) drawPopup();
     return;
@@ -430,9 +407,6 @@ static void draw(void) {
     if (source == S_NC) { k = kAdd(83, "Folders\x85", 102, by, 96, 34); kDrawButton(k, boldFont); }
     else { k = kAdd(90, "Sync now", 102, by, 100, 34); kDrawButton(k, boldFont); }
   }
-  k = kAdd(84, "-", W - 100, by, 44, 34); kDrawButton(k, largeBoldFont);
-  k = kAdd(85, "+", W - 50, by, 44, 34); kDrawButton(k, largeBoldFont);
-  StrPrintF(t, "%d%%", nVol); kText(t, W - 150, by + 8, stdFont, false);
   if (popup) drawPopup();
 }
 
@@ -453,8 +427,7 @@ static void tap(Coord x, Coord y) {
     Coord px = W - 170;
     popup = false;
     if (x >= px && x < px + 164 && y >= KTITLE && y < KTITLE + S_N * 40) openSource((UInt8)((y - KTITLE) / 40));
-    else if (btChoice() && x >= px && x < px + 164 && y >= KTITLE + S_N * 40 && y < KTITLE + S_N * 40 + 43) btSwitch();
-    else if (x >= px && x < px + 164 && y >= KTITLE + S_N * 40 + 43 && y < KTITLE + S_N * 40 + 83) eqNext();
+    else if (x >= px && x < px + 164 && y >= KTITLE + S_N * 40 && y < KTITLE + S_N * 40 + 43) eqNext();
     aSig[0] = 0; loadAll(); draw();
     return;
   }
@@ -482,12 +455,6 @@ static void tap(Coord x, Coord y) {
     case 88: if (path[0]) { view = 1; page = 0; nrows = 0; request("use"); } break;
     case 89: view = 1; page = 0; nrows = 0; request("folders"); break;
     case 90: request("sync"); StrCopy(saving, "starting"); break;
-    case 84: case 85:
-      nVol += b->id == 84 ? -10 : 10;
-      if (nVol < 0) nVol = 0;
-      if (nVol > 100) nVol = 100;
-      StrPrintF(line, "volume %d", nVol); request(line);
-      break;
     default:
       if (b->id >= 70 && b->id < 70 + S_N) { openSource((UInt8)(b->id - 70)); break; }
       if (b->id >= 100 && b->id < 100 + MAXR) {   // a row

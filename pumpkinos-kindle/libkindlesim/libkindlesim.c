@@ -428,14 +428,29 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
     uint16_t *src = &t->b16[(ty + ly - y) * t->width + tx];
     row = f->fbp + (size_t)py * f->stride;
-    // the keyboard (a tall strip) spans the whole panel width, like the design: its rows are stretched from the
-    // strip's 320 columns to the screen's (dia.c maps taps there back the same way)
-    if (t->invert && t->height == DOCK_TEX_H_KBD && t->width == DOCK_W && f->bpp == 8 && ty + ly - y < t->height - DOCK_H) {
-      uint16_t *trow = &t->b16[(ty + ly - y) * t->width];
+    // the dock and the keyboard or panel (a tall strip) span the whole panel width: their rows are stretched from
+    // the strip's 320 columns to the screen's (dia.c maps taps there back the same way). Where the dock is
+    // unchanged, the sharp pixels of dock_hi.h take its place (drawn for a 1072 px panel).
+    if (t->invert && t->width == DOCK_W && f->bpp == 8 && t->height >= DOCK_H &&
+        (ty + ly - y >= t->height - DOCK_H || t->height == DOCK_TEX_H_KBD)) {
+      int tr = ty + ly - y, top = t->height - DOCK_H, dockRow = -1, hy = -1;
+      uint16_t *trow = &t->b16[tr * t->width];
       int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
       if (c1 > f->sw) c1 = f->sw;
+      if (tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
+        dockRow = tr - top;
+        hy = py - f->oy - (((y - ty) + top) * S) / 1024;
+        if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
+      }
       for (c = c0; c < c1; c++) {
-        uint8_t g = 255 - gray565(trow[(c * DOCK_W) / f->sw]);
+        int tc = (c * DOCK_W) / f->sw, hi = -1;
+        uint8_t g = gray565(trow[tc]);
+        if (dockRow >= 0 && c < DOCK_HI_W) {
+          int i = dockRow * DOCK_W + tc;
+          if (g == dockRef(nib(dock_shown, i))) hi = nib(dock_hi_shown, hy * DOCK_HI_W + c);
+          else if (g == dockRef(nib(dock_hidden, i))) hi = nib(dock_hi_hidden, hy * DOCK_HI_W + c);
+        }
+        g = hi >= 0 ? (uint8_t)(hi * 17) : (uint8_t)(255 - g);
         if (f->dark) g = 255 - g;
         if (f->inverted) g = 255 - g;
         row[c] = g;
@@ -444,33 +459,8 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       if (c1 > sx1) sx1 = c1;
       continue;
     }
-    int dockRow = -1, hy = -1;
-    // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
-    if (t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_W) <= 8) {
-      int tr = ty + ly - y, top = t->height - DOCK_H;
-      if (tr >= top) {
-        dockRow = tr - top;
-        hy = py - f->oy - (((y - ty) + top) * S) / 1024;
-        if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
-      }
-    }
     for (px = 0; px < n; px++) {
       uint8_t g = gray565(src[lxmap[px]]);
-      if (dockRow >= 0) {
-        int tc = tx + lxmap[px], hx = px0 + px - f->ox - ((x - tx) * S) / 1024;
-        if (tc >= 0 && tc < DOCK_W && hx >= 0 && hx < DOCK_HI_W) {
-          int i = dockRow * DOCK_W + tc, hi = -1;
-          if (g == dockRef(nib(dock_shown, i))) hi = nib(dock_hi_shown, hy * DOCK_HI_W + hx);
-          else if (g == dockRef(nib(dock_hidden, i))) hi = nib(dock_hi_hidden, hy * DOCK_HI_W + hx);
-          if (hi >= 0) {
-            g = (uint8_t)(hi * 17);
-            if (f->dark) g = 255 - g;
-            if (f->inverted) g = 255 - g;
-            row[px0 + px] = g;
-            continue;
-          }
-        }
-      }
       if (t->invert) g = 255 - g;
       if (f->dark) g = 255 - g;
       if (f->inverted) g = 255 - g;

@@ -1,7 +1,7 @@
-version 0.47
+version 0.48
 file pumpkin-kindle-armhf.tar.gz
-size 2887110
-sha256 6f68f7f989120a6d54787c80b832d3bdfc7e91061593a3c8bfabc923ea478d8b
-- Reader and Wiki: drag to highlight exactly what you want, stretch or shorten it with Start and End (update them in Shelf)
-- Shelf: the category is picked at the top right; arrows with nothing further are grey
-- Velin: the streets show on the way (update Ride in Shelf)
+size 2890228
+sha256 db3bb24990fce54fe3090e78f72f0f26a097176e20b7d94fa028f2f4440b0475
+- The dock spans the screen, with six large icons
+- Tap the sun: front light, volume and Kindle or own Bluetooth, in one place
+- Music and System no longer have their own volume controls (update Music in Shelf)

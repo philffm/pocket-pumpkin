@@ -38,4 +38,4 @@ While something plays or is paused, the lock screen shows it with a **Pause** or
 The last line of the source menu steps through **Flat**, **Bass**, **Treble** and **Voice**; the song carries on where it was. Choosing one of the last three downloads a second player tool (1.4 MB) once. These presets need system update 0.38.9.
 
 ## Bluetooth
-The last line of the source menu switches between our own Bluetooth stack and the Kindle's, the same setting as **Bluetooth sound** in System. "Kindle now" means ours is chosen but this song went through the Kindle's.
+Volume and the choice between our own Bluetooth stack and the Kindle's are behind the sun in the dock.

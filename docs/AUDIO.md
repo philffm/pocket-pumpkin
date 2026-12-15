@@ -18,7 +18,7 @@ Get **Music** in Shelf (Cloud). The popup at the top right picks the source:
 - **Offline**: what is kept, in `/mnt/us/palm/Music` on the Kindle's USB drive, in the same folders as in Nextcloud. It plays without Wi-Fi. You can also copy music there over USB. **Sync now** fetches what is new in the folders and playlists you keep (a song added to a playlist, say); this also happens by itself a minute and a half after Palm OS starts. **Remove** deletes the copy only, and leaves songs that another kept folder or playlist still has.
 - **Speakers**: the remote for an MPD player at home, as before ([MUSIC.md](MUSIC.md)).
 
-The line at the bottom shows what plays, with previous, play/pause and next; − and + set the volume. Music plays on while you use other Palm apps. It stops when Palm OS closes.
+The line at the bottom shows what plays, with previous, play/pause and next; the volume is behind the sun in the dock. Music plays on while you use other Palm apps. It stops when Palm OS closes.
 
 **Tags:** songs show their title from the file's tags (ID3 in MP3, Vorbis comments in Ogg, Opus and FLAC, MP4 tags in M4A), with the artist when a folder mixes artists; the player line shows title and artist. A folder's tags are read in the background when you open it: offline songs from the file, Nextcloud songs from their first 256 KB (a song with its tags at the end, as some M4A files have, shows them once it is kept offline). They are remembered in `PALM/Audio/tags`. Songs without tags keep their file name.
 
@@ -26,9 +26,9 @@ MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3
 
 ## System sounds
 
-**System ▸ Settings ▸ Bluetooth sound** chooses what plays: **Own** (our stack from `tools/btmic`, with the headset's buttons; the Kindle's takes over when the headset does not answer) or **Kindle's**.
+The panel behind the sun in the dock sets the volume and, under **Bluetooth sound**, chooses what plays: **Our own** (our stack from `tools/btmic`, with the headset's buttons; the Kindle's takes over when the headset does not answer) or **Kindle**.
 
-**System ▸ Sounds** sets the volume and which events play a sound, each with **Play** to hear it:
+**System ▸ Sounds** sets which events play a sound, each with **Play** to hear it:
 
 | Event | Sound |
 |---|---|

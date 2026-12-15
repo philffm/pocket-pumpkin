@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.48: Light and sound behind the sun, a dock across the whole screen
+
+- The dock spans the screen, with six large icons
+- Tap the sun: front light, volume and Kindle or own Bluetooth, in one place
+- Music and System no longer have their own volume controls (update Music in Shelf)
+
 ## 0.47: Highlight by dragging, categories at the top right, greyed arrows
 
 - Reader and Wiki: drag to highlight exactly what you want, stretch or shorten it with Start and End (update them in Shelf)

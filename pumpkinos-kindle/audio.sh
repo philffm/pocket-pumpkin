@@ -657,6 +657,18 @@ while :; do
     done 3< "$D/request.run"
     rm -f "$D/request.run"
   fi
+  # the dock's panel asks for a volume or an output here: only the latest one counts, however often it was tapped
+  if [ -f "$D/volume.want" ]; then
+    mv "$D/volume.want" "$D/volume.run"; v=$(cat "$D/volume.run" 2>/dev/null); rm -f "$D/volume.run"
+    case $v in *[!0-9]*|'') ;; *) if [ "$v" -le 100 ] && [ "$v" != "$VOL" ]; then volume "$v"; [ "$STATE" = play ] || sound pop; fi;; esac
+  fi
+  if [ -f "$D/stack.want" ]; then
+    mv "$D/stack.want" "$D/stack.run"; v=$(cat "$D/stack.run" 2>/dev/null); rm -f "$D/stack.run"
+    case $v in   # the choice that already plays: don't restart the song
+      kindle) [ -e "$D/amazon" ] || stack kindle;;
+      own) { [ ! -e "$D/amazon" ] && own_up; } || stack own;;
+    esac
+  fi
   if [ -n "$OWNHELD" ] && ! own_up; then   # the speaker left
     OWNPID=; OWNFAIL=$(date +%s); own_close
     [ "$STATE" = play ] && { sleep 4; if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; }

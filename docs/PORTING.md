@@ -13,7 +13,7 @@ PumpkinOS and the Palm apps don't know about the Kindle. The device-specific par
 | Display, touch, power key, front light | `pumpkinos-kindle/libkindle/libkindle.c` | FBInk, 8 bpp, evdev multitouch, `lipc` |
 | Start, stop, sleep, battery, Wi-Fi | `pumpkinos-kindle/run.sh` | Kindle firmware services, KOReader, `wlan0` |
 | Screen size | `pumpkinos-kindle/pumpkin_kindle.lua` | works from the panel's size |
-| Dock artwork | `dockgen/gen_hi.py` → `dock_hi.h` | 1072 px wide panel |
+| Dock artwork | `dockgen/gen.py` → `dock_hi.h` | 1072 px wide panel |
 | Start and passphrase screens | `bootui/`, `vault/vaultui.c` | positions laid out for 1072×1448 |
 | Launcher | `pumpkinos-kindle/kual.sh`, `kual/palmos` (installed as `extensions/palmos`) | KUAL |
 | Paths | most `*.sh` | `/mnt/us` |
@@ -67,7 +67,7 @@ Rebuild **everything**, including the store apps in `store/apps/`. The `.prc` fi
 
 What doesn't scale by itself:
 
-- **Dock:** `dock_hi.h` is 853×203, rendered for 1072 px. On other widths libkindle leaves the dock scaled (a little softer). For a sharp one, set `S` in `dockgen/gen_hi.py` to the `scale N/1024` that `pumpkin.log` reports for your panel, then regenerate it.
+- **Dock:** `dock_hi.h` is 1072×203, drawn for a 1072 px panel. On other widths libkindle stretches the small picture instead (a little softer). For a sharp one, change `HW`, `HH` and `HROW` in `dockgen/gen.py` to your panel's pixels and regenerate.
 - **Start and passphrase screens:** `bootui.c` and `vaultui.c` read the panel size but place text and touch targets with fixed pixel values. Expect clipping or overlap on smaller panels; on panels 1024 px tall or less, two of the three first-start touch targets are off screen (each gives up after 20 s).
 - **Apps:** they were only looked at with a 402 px wide screen. Check the edges on 408 or 409.
 - **Small panels (167–212 ppi):** tap targets get physically small.

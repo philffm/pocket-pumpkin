@@ -48,7 +48,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 ### The organizer
 
 - **Home**: a classic Palm launcher with the time, Bluetooth and Wi-Fi and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
-- **Dock**: the strip under the Graffiti area. It has Home, Menu, Find and Keyboard, the front light (a 10-step bar between two suns), a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
+- **Dock**: the strip under the Graffiti area. It has Home, Menu, Find, Keyboard, a sun that opens light and sound, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Today** (*Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
 - **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
@@ -183,9 +183,9 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
   ![lock screen with power saving](docs/lock-powersave.png)
 - **Wake by swipe**: **Settings ▸ Wake by swipe**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
 - **Connections**: the icon left of the battery shows Bluetooth (with two dots when something is connected) and the Wi-Fi signal (`!` no internet, `x` Wi-Fi off). Tap it for the panel: a small modem with lights for Wi-Fi, internet and sound, then the network, the headphones, traffic and address in plain words, and a button for Bluetooth. With headphones on it plays a dial-up handshake (made here from sine waves and noise). Tap elsewhere to close it.
-- **Brightness**: in the dock, tap a step of the bar, or the small sun (darker) or the large one (brighter). Home also has it: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
+- **Light and sound**: tap the sun in the dock. A panel opens where the keyboard would be, with the front light, the volume and where Bluetooth sound goes (our own stack or the Kindle's). Tap the sun again, or anywhere above the panel, to close it. Home also has the light: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
-  ![front light in the dock](docs/light-bar.png)
+  ![light, volume and sound output behind the sun in the dock](docs/dock-panel.png)
 - **Dark mode**: **Settings ▸ Dark mode**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](docs/dark-mode.png)

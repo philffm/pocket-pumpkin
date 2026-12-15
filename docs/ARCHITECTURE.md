@@ -38,11 +38,11 @@ No sockets, no shared memory, no new IPC. A new feature that needs to cross a la
 ## Screen geometry
 
 - Logical screen 402 × 544 (double density), so the 1072 × 1448 panel is filled at one uniform scale (S = 1072/402 ≈ 2.667, nearest neighbour).
-- DIA: 320 wide, centered. Graffiti/keyboard area 130 rows, dock 76 rows (icon row 30, buttons 46). The dock was 94 rows until 0.17.
+- DIA: 320 wide. The Graffiti area (130 rows) is centered; the dock (76 rows: icon row 30, buttons 46) and the keyboard or light-and-sound panel (208 rows) are stretched to the full screen width by libkindle. The dock was 94 rows until 0.17.
 - App area: 338 rows with Graffiti open, 468 with it closed. Apps learn the size from `winDisplayChangedEvent`; `FrmFitToDisplay` re-lays out forms, so no app may assume 160 or 320.
 - The display bitmap of every task is allocated for the tall size at launch, so closing Graffiti never reallocates.
 
-Changing any of these numbers touches: `dockgen/gen.py` (W, H, ROW), `gen_hi.py` (reads them), `dia.c` (`DIA_GHEIGHT`, button height), `libkindle` (`DOCK_TEX_H`). Regenerate `dock_img.h` / `dock_hi.h` and copy them to libpumpkin, libkindle and libkindlesim.
+Changing any of these numbers touches: `dockgen/gen.py` (W, H, ROW and the panel-pixel sizes), `dia.c` (`DIA_GHEIGHT`, button height), `libkindle` (`DOCK_TEX_H`). Regenerate `dock_img.h` / `dock_hi.h` and copy them to libpumpkin, libkindle and libkindlesim.
 
 ## Where a change belongs
 
