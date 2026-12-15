@@ -49,6 +49,14 @@ BEGIN
   BUTTONS "Forget" "Cancel"
 END
 
+ALERT ID WifiForgetAlert
+CONFIRMATION
+BEGIN
+  TITLE "Wi-Fi"
+  MESSAGE "Forget ^1? Its password is removed from this Kindle."
+  BUTTONS "Forget" "Cancel"
+END
+
 ALERT ID SshOffAlert
 CONFIRMATION
 BEGIN

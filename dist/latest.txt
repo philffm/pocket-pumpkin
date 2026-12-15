@@ -1,7 +1,6 @@
-version 0.63
+version 0.64
 file pumpkin-kindle-armhf.tar.gz
-size 3079915
-sha256 00505d980139a7788c5c8d264e0fadb2ab209582aab6ba1b89e9113e231fa20d
-- Wiki: a "Note" button on an article saves a note in Knowledge with its title, where it is from and its first paragraph; an existing note with that title is left alone ("Remove" is now "Del" to make room)
-- Highlights: a "Note" button on a book saves its highlights, and on a word the sentences it was looked up in, as a note in Knowledge
-- Any app can do the same: a note is a text file in PALM/Knowledge, and [[Title]] in a note links to another
+size 3080480
+sha256 48bde831928cd13ed29070357ba09fa1d16ecec49ebd7e99303badd896a0a2dc
+- System > Wi-Fi: an "x" beside each saved network takes it out of the Kindle's list, after asking (every entry with that name, its password with it); useful when the Kindle keeps joining a network you don't want instead of your hotspot
+- It uses wpa_cli remove_network and save_config

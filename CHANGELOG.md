@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64: forget saved Wi-Fi networks (not yet tried on a device)
+
+- System > Wi-Fi: an "x" beside each saved network takes it out of the Kindle's list, after asking (every entry with that name, its password with it); useful when the Kindle keeps joining a network you don't want instead of your hotspot
+- It uses `wpa_cli remove_network` and `save_config`. Whether the Kindle's own Wi-Fi service keeps the network off its list afterwards is not checked: tested with a fake `wpa_cli` only. If a forgotten network comes back, tell me
+
 ## 0.63: Wiki and Highlights keep notes in Knowledge (not yet tried on a device)
 
 - Wiki: a "Note" button on an article saves a note in Knowledge with its title, where it is from and its first paragraph; an existing note with that title is left alone ("Remove" is now "Del" to make room)

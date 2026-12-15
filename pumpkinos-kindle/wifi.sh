@@ -3,6 +3,7 @@
 # are joined on the Kindle's own screen. Passwords are never read.
 #   PALM/Wifi/active    exists while the page is open
 #   PALM/Wifi/connect   written by the app: the number of a saved network in PALM/Wifi/state
+#   PALM/Wifi/forget    the same, to take that network out of the Kindle's list (all its entries, the password with it)
 #   PALM/Wifi/state     "now|name|address|signal 0-5" and one "n|<number>|<1 in range>|name" per saved network
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
@@ -49,6 +50,20 @@ while :; do
       [ -n "$name" ] && lipc-set-prop com.lab126.cmd ensureConnection "wifi:$(printf '%b' "$name")" 2>>/tmp/wifi.log ;;
     esac
     n=0
+  fi
+  if [ -f $D/forget ]; then
+    i=$(cat $D/forget); rm -f $D/forget
+    case $i in *[!0-9]*|'') ;; *)
+      name=$(sed -n "${i}p" $NAMES 2>/dev/null)
+      if [ -n "$name" ]; then
+        # every entry with this name (the Kindle can hold it more than once); wpa_cli prints the name as the file has it
+        wpa_cli -i wlan0 list_networks 2>/dev/null | awk -F'\t' -v n="$name" 'NR > 1 { s = $2; if (s ~ /^\[.*\]$/) s = substr(s, 2, length(s) - 2); if (s == n) print $1 }' |
+        while read -r id; do wpa_cli -i wlan0 remove_network "$id" >/dev/null 2>>/tmp/wifi.log; done
+        wpa_cli -i wlan0 save_config >/dev/null 2>>/tmp/wifi.log
+        echo "$(date '+%F %T') forgot network $i" >> /tmp/wifi.log   # the number, never the name
+        state
+      fi ;;
+    esac
   fi
   if [ -f $D/active ]; then
     [ $((n % 10)) = 0 ] && wpa_cli -i wlan0 scan >/dev/null 2>&1   # every 20 s: what is in range

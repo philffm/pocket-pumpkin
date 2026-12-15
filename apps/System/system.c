@@ -631,9 +631,10 @@ static void drawWifi(void) {
   for (i = wtop; i < nnets && i < wtop + wrows; i++) {
     Boolean on = wnow[0] && !StrCompare(nets[i].name, wnow);
     const char *state = on ? "connected" : !StrCompare(nets[i].name, wpick) ? "connecting..." : nets[i].in ? "in range" : "";
-    kAdd(1000 + i - wtop, "", 0, y, W, 32);
+    kAdd(1000 + i - wtop, "", 0, y, W - 64, 32);
     kText(nets[i].name, 14, y + 6, on || nets[i].in ? boldFont : stdFont, false);
-    kText(state, W - 14 - kTextW(state, stdFont), y + 6, stdFont, false);
+    kText(state, W - 70 - kTextW(state, stdFont), y + 6, stdFont, false);
+    { KButton *fb = kAdd(1100 + i - wtop, "x", W - 54, y + 1, 44, 30); kDrawButton(fb, boldFont); }
     for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 30);
     y += 32;
   }
@@ -648,6 +649,15 @@ static void wifiConnect(UInt16 i) {
   StrPrintF(n, "%u", nets[i].n);
   writeText("/PALM/Wifi", "/PALM/Wifi/connect", n);
   wnow[0] = 0;
+}
+
+static void wifiForget(UInt16 i) {   // wifi.sh takes the network out of the Kindle's list
+  char n[8];
+  if (i >= nnets) return;
+  if (kCustomAlert(WifiForgetAlert, nets[i].name, NULL, NULL) != 0) return;
+  StrPrintF(n, "%u", nets[i].n);
+  writeText("/PALM/Wifi", "/PALM/Wifi/forget", n);
+  if (wnow[0] && !StrCompare(nets[i].name, wnow)) wnow[0] = 0;
 }
 
 static void openPage(UInt8 p) {
@@ -675,6 +685,7 @@ static void tap(Coord x, Coord yy) {
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
+  if (b->id >= 1100 && b->id < 1100 + MAXW) { wifiForget(wtop + b->id - 1100); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }
   if (page == 7 && (b->id == B_PREV || b->id == B_NEXT)) {
     wtop = b->id == B_NEXT ? wtop + wrows : wtop > wrows ? wtop - wrows : 0; draw(); return; }

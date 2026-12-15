@@ -7,3 +7,4 @@
 #define checkCmd      2
 #define ForgetAlert   1003
 #define SshOffAlert   1004
+#define WifiForgetAlert 1005
