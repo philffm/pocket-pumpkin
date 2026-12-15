@@ -1,0 +1,69 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Knowledge"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Knowledge"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 34 FONT 0
+  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+FORM ID EditForm AT (0 0 160 160)
+MODAL
+USABLE
+BEGIN
+  TITLE "Note"
+  FIELD ID EditField AT (2 17 146 120) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 2000 FONT 0 HASSCROLLBAR
+  SCROLLBAR ID EditBar AT (151 17 7 120) VALUE 0 MIN 0 MAX 0 PAGESIZE 5
+  BUTTON "OK" ID EditOK AT (1 146 30 12)
+  BUTTON "Cancel" ID EditCancel AT (PREVRIGHT+5 PREVTOP 38 12)
+  BUTTON "Delete" ID EditDelete AT (PREVRIGHT+5 PREVTOP 38 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Knowledge"
+  MESSAGE "Notes that link to each other. Write [[Title]] in a note to link to another one; the note shows what it links to and what links to it, and the graph draws the neighbourhood.\n\nOne text file a note in PALM/Knowledge. Written for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID DeleteAlert
+CONFIRMATION
+BEGIN
+  TITLE "Delete note"
+  MESSAGE "Delete this note? This can't be undone."
+  BUTTONS "Delete" "Cancel"
+END
+
+ALERT ID FullAlert
+INFORMATION
+BEGIN
+  TITLE "Knowledge"
+  MESSAGE "There is room for 60 notes. Delete one first."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

@@ -1,5 +1,5 @@
-version 0.59
+version 0.60
 file pumpkin-kindle-armhf.tar.gz
-size 3078276
-sha256 7452c4250bd29e883bfcd0a729dccc10150e05e61f1d1dfff9662a98e8dad721
-- Travel: Leave and Back open the system calendar instead of asking for typed text; the x beside a date clears it (not yet tried on a device)
+size 3078267
+sha256 779798f5c6b0460f58d7f6855eb97bab8d845c790acc31786dd3b5f8d9f4663e
+- New in Shelf: Knowledge keeps notes as text files, follows [[Title]] links in both directions and draws a note with its neighbours as a graph (not yet tried on a device)

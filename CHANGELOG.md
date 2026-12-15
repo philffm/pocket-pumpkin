@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.60: Knowledge, notes that link to each other
+
+- New in Shelf: Knowledge keeps notes as text files, follows [[Title]] links in both directions and draws a note with its neighbours as a graph (not yet tried on a device)
+
 ## 0.59: Travel picks the trip days in a calendar
 
 - Travel: Leave and Back open the system calendar instead of asking for typed text; the x beside a date clears it (not yet tried on a device)

@@ -39,3 +39,4 @@ wiki|0.52|Links: the kept articles that share a category with this one or link t
 monitor|0.53|Sensors: Signal page with the Wi-Fi level and a list of places to measure
 travel|0.57|Trip: leave and back dates, a countdown and a packing list you tick off
 travel|0.59|Trip: Leave and Back are picked in the calendar, an x clears a date
+knowledge|0.60|New: notes with [[links]], backlinks, search and a graph of the neighbours

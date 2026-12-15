@@ -1,0 +1,17 @@
+#define MainForm    1000
+#define AboutAlert  1000
+#define MainMenu    1000
+#define aboutCmd    1
+#define TextForm    1100
+#define TextLabel   1101
+#define TextField   1102
+#define TextOK      1103
+#define TextCancel  1104
+#define EditForm    1200
+#define EditField   1201
+#define EditBar     1202
+#define EditOK      1203
+#define EditCancel  1204
+#define EditDelete  1205
+#define DeleteAlert 1001
+#define FullAlert   1002

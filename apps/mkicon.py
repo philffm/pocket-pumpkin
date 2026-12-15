@@ -118,6 +118,10 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.line(L(6.5, 17, 11, 7.5, 15.5, 17), fill=0, width=int(w * 1.4), joint='curve')
         d.ellipse(L(5, 15.5, 8, 18.5), fill=0)
         d.polygon(L(13.7, 14.2, 18, 18.5, 12.5, 18.2), fill=0)
+    elif kind == 'knowledge':   # three notes joined by lines: a small graph
+        d.line(L(6, 15, 12.5, 6, 19.5, 14), fill=0, width=w); d.line(L(6, 15, 19.5, 14), fill=0, width=w)
+        d.ellipse(L(3.5, 12.5, 8.5, 17.5), fill=0); d.ellipse(L(10, 3.5, 15, 8.5), fill=0); d.ellipse(L(17, 11.5, 22, 16.5), fill=0)
+        d.line(L(12.5, 8.5, 12.5, 19.5), fill=0, width=max(1, w // 2)); d.ellipse(L(11, 18, 14, 21), outline=0, width=max(1, w // 2))
 for s, name in ((1, 'icon_large.bmp'), (2, 'icon_large_x2.bmp')):
     big = Image.new('L', (25 * 4 * s, 22 * 4 * s), 255)
     draw(ImageDraw.Draw(big), s)
