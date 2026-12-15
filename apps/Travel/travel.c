@@ -16,7 +16,7 @@ static Boolean picking;
 static UInt8 china;     // 0 the country page, 1 the phrases, 2 one phrase full screen, 3 good to know
 static UInt16 shown;    // which phrase
 
-enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_PHRASES, B_KNOW, B_DONE, B_NOTE = 10, B_PHRASE = 20, B_TRIP = 40, B_TFROM, B_TTO, B_TADD, B_TREM, B_TNEW, B_TUP, B_TDOWN, B_ITEM = 60, B_COUNTRY = 100 };
+enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_PHRASES, B_KNOW, B_DONE, B_NOTE = 10, B_PHRASE = 20, B_TRIP = 40, B_TFROM, B_TTO, B_TADD, B_TREM, B_TNEW, B_TUP, B_TDOWN, B_TCLR1, B_TCLR2, B_ITEM = 60, B_COUNTRY = 100 };
 #define NITEM 14
 #define VITEM 36
 static UInt16 tripRows = 3;
@@ -181,15 +181,19 @@ static Int32 dayOf(UInt16 y, UInt16 m, UInt16 d) {
   Int32 doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
   return era * 146097 + doe - 719468;
 }
+static void dayParts(Int32 day, Int16 *yy, Int16 *mm, Int16 *dd) {
+  Int32 z = day + 719468, era = z / 146097, doe = z - era * 146097;
+  Int32 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, y = yoe + era * 400;
+  Int32 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+  Int32 d = doy - (153 * mp + 2) / 5 + 1, m = mp + (mp < 10 ? 3 : -9);
+  if (m <= 2) y++;
+  *yy = (Int16)y; *mm = (Int16)m; *dd = (Int16)d;
+}
 static void dayText(Int32 day, char *out) {
-  Int32 z, era, doe, yoe, y, doy, mp, d, m;
-  if (day < 0 && day != -1) day = -1;
-  if (day == -1) { StrCopy(out, "-"); return; }
-  z = day + 719468; era = z / 146097; doe = z - era * 146097;
-  yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; y = yoe + era * 400;
-  doy = doe - (365 * yoe + yoe / 4 - yoe / 100); mp = (5 * doy + 2) / 153;
-  d = doy - (153 * mp + 2) / 5 + 1; m = mp + (mp < 10 ? 3 : -9); if (m <= 2) y++;
-  StrPrintF(out, "%04ld-%02ld-%02ld", y, m, d);
+  Int16 y, m, d;
+  if (day < 0) { StrCopy(out, "-"); return; }
+  dayParts(day, &y, &m, &d);
+  StrPrintF(out, "%04d-%02d-%02d", y, m, d);
 }
 static Int32 todayDay(void) {
   DateTimeType t;
@@ -259,7 +263,7 @@ static void loadTrip(void) {
 }
 static void drawTrip(void) {
   char s[64], a[16];
-  Coord y, x, bw, rowH = 26, bottom = H - 46;
+  Coord y, bw, rowH = 26, bottom = H - 46;
   UInt16 i, rows, packedN = 0;
   Int32 today = todayDay();
   kTitle("Trip", tripCountry);
@@ -267,12 +271,13 @@ static void drawTrip(void) {
   bw = (W - 16 - 8) / 2;
   for (i = 0; i < 2; i++) {
     Int32 d = i ? toDay : fromDay;
-    x = 8 + i * (bw + 8);
-    kFrame(x, y, bw, 46, 2);
-    kText(i ? "Back" : "Leave", x + 8, y + 2, stdFont, false);
+    Coord bx = 8 + i * (bw + 8);
+    kFrame(bx, y, bw - 34, 46, 2);
+    kText(i ? "Back" : "Leave", bx + 8, y + 2, stdFont, false);
     dayText(d, a);
-    kText(a, x + 8, y + 22, boldFont, false);
-    kAdd(i ? B_TTO : B_TFROM, "", x, y, bw, 46);
+    kText(a, bx + 8, y + 22, boldFont, false);
+    kAdd(i ? B_TTO : B_TFROM, "", bx, y, bw - 34, 46);
+    kDrawButton(kAdd(i ? B_TCLR2 : B_TCLR1, "x", bx + bw - 30, y, 30, 46), boldFont);
   }
   y += 54;
   if (fromDay < 0) StrCopy(s, "Tap a date to set it");
@@ -415,18 +420,21 @@ static void edit(UInt16 i) {
   if (askText(noteName[i], note[i], note[i], VMAX)) saveNotes();
   draw();
 }
+// the system date picker (SelectDay, the calendar of Date Book); it works in standard coordinates
 static void tripAsk(Boolean first) {
-  char a[16], in[24];
   Int32 *day = first ? &fromDay : &toDay;
-  dayText(*day, a);
-  if (askText(first ? "Leave (YYYY-MM-DD)" : "Back (YYYY-MM-DD)", *day < 0 ? "" : a, in, sizeof(in))) {
-    if (!in[0]) *day = -1;
-    else if (parseDay(in, day)) ;
-    else kCustomAlert(BadDateAlert, "", "", "");
-    saveTrip();
-  }
+  Int32 start = *day >= 0 ? *day : (!first && fromDay >= 0) ? fromDay : todayDay();
+  Int16 y, m, d;
+  UInt16 prev;
+  Boolean ok;
+  dayParts(start, &y, &m, &d);
+  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  ok = SelectDay(selectDayByDay, &m, &d, &y, first ? "Leave" : "Back");
+  WinSetCoordinateSystem(prev);
+  if (ok && y >= 1990 && y <= 2037) { *day = dayOf(y, m, d); saveTrip(); }
   draw();
 }
+static void tripClear(Boolean first) { if (first) fromDay = -1; else toDay = -1; saveTrip(); }
 static void tripAdd(void) {
   char in[VITEM];
   if (nitem >= NITEM) { kCustomAlert(FullAlert, "", "", ""); draw(); return; }
@@ -447,6 +455,7 @@ static Boolean handler(EventType *e) {
       else if (b->id == B_DONE) { if (trip) { trip = false; removing = false; } else china = china == 2 ? 1 : 0; }
       else if (b->id == B_TRIP) { if (!tripCountry[0]) newTrip(); trip = true; removing = false; }
       else if (b->id == B_TFROM || b->id == B_TTO) { tripAsk(b->id == B_TFROM); return true; }
+      else if (b->id == B_TCLR1 || b->id == B_TCLR2) tripClear(b->id == B_TCLR1);
       else if (b->id == B_TADD) { tripAdd(); return true; }
       else if (b->id == B_TREM) removing = !removing;
       else if (b->id == B_TNEW) { newTrip(); removing = false; }

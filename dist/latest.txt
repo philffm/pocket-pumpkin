@@ -1,5 +1,5 @@
-version 0.58
+version 0.59
 file pumpkin-kindle-armhf.tar.gz
-size 3078271
-sha256 e71af73a90fac789489131c2d07b9d4a5c405f23aa63e031dd957c34e5f0566c
-- Settings: Lock picture has four more patterns from the office, Cascade (windows on top of each other), Sticky notes, Spreadsheet and Helper (a paperclip with eyes and a speech bubble), so twelve in all (not yet tried on a device)
+size 3078276
+sha256 7452c4250bd29e883bfcd0a729dccc10150e05e61f1d1dfff9662a98e8dad721
+- Travel: Leave and Back open the system calendar instead of asking for typed text; the x beside a date clears it (not yet tried on a device)

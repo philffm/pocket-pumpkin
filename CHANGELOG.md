@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59: Travel picks the trip days in a calendar
+
+- Travel: Leave and Back open the system calendar instead of asking for typed text; the x beside a date clears it (not yet tried on a device)
+
 ## 0.58: Four office lock pictures
 
 - Settings: Lock picture has four more patterns from the office, Cascade (windows on top of each other), Sticky notes, Spreadsheet and Helper (a paperclip with eyes and a speech bubble), so twelve in all (not yet tried on a device)
