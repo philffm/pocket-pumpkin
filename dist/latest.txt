@@ -1,5 +1,5 @@
-version 0.53
+version 0.54
 file pumpkin-kindle-armhf.tar.gz
-size 2976587
-sha256 ec2ebf02f5faa7594efcbde4f19634e5438ffbca212c63bbbc31c1e0b0614ed7
-- Monitor: Sensors has a Signal page: the Wi-Fi level in dBm with a bar, and a list of your places; tap one where you are and the Kindle measures about 10 seconds, the best place gets a star (update Monitor in Shelf; the middle tab "This Kindle" is now called "Kindle")
+size 2979391
+sha256 380ec27bc42aac710ee5c4b425d2adcbd8905a6ceadd91865aa9c58ea54fd1a0
+- Settings: Lock picture picks Waves, Rings, Equalizer, Dots, Spiral, Ridges, Rays or Grid for the lock screen, or a different one each day (Off keeps the usual lock screen with weather and events); a white strip at the bottom keeps the date, time, Unlock, SOS and Turn

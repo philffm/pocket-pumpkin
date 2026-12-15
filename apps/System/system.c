@@ -24,11 +24,12 @@ static UInt16 npaired, nfound;
 static UInt8 page;            // 0 the main page, 1 Bluetooth, 2 add a device, 3 Sounds
 static Boolean evOn[5] = { true, true, true, false, false }, quiet = true;
 static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
+static const char *const artNames[8] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid" };   // as in lockart.h
 static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "Starting Palm OS", "Taps and keys", "Sync done, new posts" };
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -292,6 +293,8 @@ static void drawSettings(void) {
   firstLine("/PALM/autolock", k, sizeof(k));
   if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
   item(B_IDLE, "Lock after", v);
+  firstLine("/PALM/lockart", k, sizeof(k));
+  item(B_ART, "Lock picture", k[0] >= '1' && k[0] <= '8' ? artNames[k[0] - '1'] : k[0] == 'd' ? "Daily" : "Off");
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
   item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
@@ -414,6 +417,11 @@ static void setting(UInt16 id) {
       firstLine("/PALM/autolock", k, sizeof(k));
       if (!StrCompare(k, "30")) VFSFileDelete(vol, "/PALM/autolock");
       else writeText("/PALM", "/PALM/autolock", !k[0] ? "1" : !StrCompare(k, "1") ? "5" : !StrCompare(k, "5") ? "10" : "30");
+      break;
+    case B_ART:   // none, the eight patterns of lockart.h, then a different one each day
+      firstLine("/PALM/lockart", k, sizeof(k));
+      if (k[0] == 'd') VFSFileDelete(vol, "/PALM/lockart");
+      else { n[0] = !k[0] ? '1' : k[0] < '8' ? k[0] + 1 : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
       break;
     case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
     case B_KBD:
@@ -647,7 +655,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_ART || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }

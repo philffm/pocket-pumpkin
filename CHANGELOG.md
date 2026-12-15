@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54: Lock pictures, eight patterns the Kindle draws itself
+
+- Settings: Lock picture picks Waves, Rings, Equalizer, Dots, Spiral, Ridges, Rays or Grid for the lock screen, or a different one each day (Off keeps the usual lock screen with weather and events); a white strip at the bottom keeps the date, time, Unlock, SOS and Turn
+
 ## 0.53: Monitor measures the Wi-Fi level in the places where you sit
 
 - Monitor: Sensors has a Signal page: the Wi-Fi level in dBm with a bar, and a list of your places; tap one where you are and the Kindle measures about 10 seconds, the best place gets a star (update Monitor in Shelf; the middle tab "This Kindle" is now called "Kindle")

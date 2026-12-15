@@ -14,6 +14,7 @@
 #include "../nowline.h"
 #include "qrcodegen.h"
 #include "../emergency.h"
+#include "../lockart.h"
 
 
 static const char *dayName[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
@@ -318,6 +319,70 @@ static UInt16 nightTap(Coord px, Coord py, Coord w, Coord h) {
   return 0;
 }
 
+static void lockFooter(Coord w, Coord h) {   // the bottom of the lock screen: the hint, or the Unlock button, SOS and Turn
+  if (powerSave) {
+    center("Locked. Press the power button.", stdFont, w, h - FntLineHeight() - 8);
+  } else if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
+    RectangleType b;
+    { Coord uw = emHas ? 170 : 260; RctSetRectangle(&b, (w - uw) / 2, h - 78, uw, 56); }
+    WinDrawRectangleFrame(roundFrame, &b);
+    RctInsetRectangle(&b, -1);
+    WinDrawRectangleFrame(roundFrame, &b);
+    FntSetFont(largeBoldFont);
+    WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, h - 78 + (56 - FntCharHeight()) / 2);
+    if (emHas) emButton("SOS", 8, h - 74, 72, 48);
+    FntSetFont(boldFont);   // Turn: lay it on its side
+    RctSetRectangle(&b, w - 62, h - 74, 56, 48);
+    WinDrawRectangleFrame(roundFrame, &b);
+    WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, h - 50 - FntCharHeight() / 2);
+  } else {
+    center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
+  }
+}
+
+// Settings > Lock picture: /PALM/lockart "1".."8", "d" a different one each day, no file: the usual lock screen
+static UInt16 readArt(void) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, got = 0;
+  FileRef f;
+  char c = 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, "/PALM/lockart", vfsModeRead, &f) != errNone) return 0;
+  VFSFileRead(f, 1, &c, &got);
+  VFSFileClose(f);
+  if (c >= '1' && c <= '0' + ART_COUNT) return c - '0';
+  if (c == 'd') return 1 + (TimGetSeconds() / 86400) % ART_COUNT;
+  return 0;
+}
+static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and a white strip with the date, the time and the footer
+  RectangleType r;
+  DateTimeType now;
+  char s[96], on[4], who[100], when[timeStringLength + 4];
+  UInt16 fmt = PrefGetPreference(prefTimeFormat);
+  Boolean em = emGet(emText, 'O', 0, on, sizeof(on)) && emGet(emText, 'P', 0, who, sizeof(who));   // Emergency > On the picture
+  Coord lh = FntLineHeight(), top = h - 175 - (em ? 40 : 0);
+  WinScreenLock(winLockCopy);   // many strokes: show the picture once, finished
+  artDraw(art, w, h);
+  RctSetRectangle(&r, 0, top, w, h - top);
+  WinEraseRectangle(&r, 0);
+  RctSetRectangle(&r, 0, top, w, 4);
+  WinDrawRectangle(&r, 0);
+  TimSecondsToDateTime(TimGetSeconds(), &now);
+  StrPrintF(s, "%s, %u %s", dayName[DayOfWeek(now.month, now.day, now.year)], now.day, monthName[now.month]);
+  center(s, largeBoldFont, w, top + 14);
+  if (powerSave) { TimSecondsToDateTime(lockedAt, &now); TimeToAscii(now.hour, now.minute, fmt, when); StrPrintF(s, "Locked at %s", when); }
+  else TimeToAscii(now.hour, now.minute, fmt, s);
+  center(s, largeBoldFont, w, top + 14 + lh + 10);
+  if (em) {
+    char line[130], *tab = StrChr(who, '\t');
+    if (tab) *tab = ' ';
+    StrPrintF(line, "In an emergency call %s", who);
+    emBox(14, top + 14 + 2 * (lh + 10) + 8, w - 28, 2 * lh + 8, false);
+    emWrap(line, 22, top + 14 + 2 * (lh + 10) + 12, w - 44, boldFont, 2, false);
+  }
+  WinScreenUnlock();
+  lockFooter(w, h);
+}
+
 static void draw(void) {   // with power saving the picture is made once and stays while the Kindle sleeps
   RectangleType r;
   Coord w, h, x, y, dw, dh, t, total, footY, quoteY, dayW, timeW;
@@ -341,6 +406,8 @@ static void draw(void) {   // with power saving the picture is made once and sta
     WinSetCoordinateSystem(prev);
     return;
   }
+  { UInt16 art = readArt();
+    if (art) { drawArtScreen(art, w, h); WinSetCoordinateSystem(prev); return; } }
   TimSecondsToDateTime(TimGetSeconds(), &now);
 
   // date
@@ -472,24 +539,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
     } }
   FntSetFont(stdFont);
   if (s[0]) center(s, stdFont, w, footY);
-  if (powerSave) {
-    center("Locked. Press the power button.", stdFont, w, h - FntLineHeight() - 8);
-  } else if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
-    RectangleType b;
-    { Coord uw = emHas ? 170 : 260; RctSetRectangle(&b, (w - uw) / 2, h - 78, uw, 56); }
-    WinDrawRectangleFrame(roundFrame, &b);
-    RctInsetRectangle(&b, -1);
-    WinDrawRectangleFrame(roundFrame, &b);
-    FntSetFont(largeBoldFont);
-    WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, h - 78 + (56 - FntCharHeight()) / 2);
-    if (emHas) emButton("SOS", 8, h - 74, 72, 48);
-    FntSetFont(boldFont);   // Turn: lay it on its side
-    RctSetRectangle(&b, w - 62, h - 74, 56, 48);
-    WinDrawRectangleFrame(roundFrame, &b);
-    WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, h - 50 - FntCharHeight() / 2);
-  } else {
-    center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
-  }
+  lockFooter(w, h);
   WinSetCoordinateSystem(prev);
 }
 
