@@ -631,7 +631,7 @@ static void openWanted(void);
 static Boolean pushDue = true;
 static void launch(UInt16 i) {
   remember(apps[i].creator);
-  allApps = false; house = -1; mpage = 0;
+  allApps = false; closeTown();
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
   if (mode == L_WRITE) { clearLine(); placeLine(false); }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
@@ -658,14 +658,18 @@ static void turn(Int16 by) {
 static void modeTap(Coord x, Coord y) {
   UInt16 i;
   for (i = 0; i < nhit; i++) if (RctPtInRectangle(x, y, &hits[i].r)) break;
-  if (i == nhit) { if (house >= 0) { house = -1; mpage = 0; draw(); } return; }
+  if (i == nhit) { if (house >= 0 || mover >= 0) { closeTown(); draw(); } return; }
   switch (hits[i].act) {
     case H_APP: launch(hits[i].arg); break;
     case H_PAGE: mpage = hits[i].arg; draw(); break;
     case H_HOUSE:
       if (hits[i].arg == T_MARKET && findCreator('Kshf') >= 0) { launch(findCreator('Kshf')); break; }
-      house = hits[i].arg; mpage = 0; draw(); break;
-    case H_CLOSE: house = -1; mpage = 0; draw(); break;
+      closeTown(); house = hits[i].arg; draw(); break;
+    case H_CLOSE: closeTown(); draw(); break;
+    case H_MOVE: moving = true; draw(); break;
+    case H_PICK: mover = hits[i].arg; draw(); break;
+    case H_TO: moveTo(mover, hits[i].arg); closeTown(); draw(); break;
+    case H_VAN: closeTown(); mover = newcomer(); draw(); break;
   }
 }
 
@@ -1119,7 +1123,7 @@ static Boolean MainHandler(EventType *e) {
       if (dt.minute != lastMinute) {
         setTitle();
         // the town's clock moves; the daily sheet turns to its evening edition
-        if (ownScreen() && house < 0 && ((mode == L_TOWN && dt.minute % 8 == 0) || (mode == L_DAILY && dt.minute == 0))) draw();
+        if (ownScreen() && house < 0 && mover < 0 && ((mode == L_TOWN && dt.minute % 8 == 0) || (mode == L_DAILY && dt.minute == 0))) draw();
       }
       if (netOpen) { if (TimGetTicks() - netRead >= SysTicksPerSecond()) { netRefresh(); drawNetIcon(); drawNetPanel(); } }
       else if (TimGetTicks() - netRead >= SysTicksPerSecond() * 15 && netRefresh()) drawNetIcon();
@@ -1252,7 +1256,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
       // on another start screen it closes "All apps", the register or a house
       if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) {
-        if (mode != L_CLASSIC && (allApps || mpage || house >= 0)) { allApps = false; mpage = 0; house = -1; draw(); }
+        if (mode != L_CLASSIC && (allApps || mpage || house >= 0 || mover >= 0)) { allApps = false; closeTown(); draw(); }
         continue;
       }
       { // a hard button may run an app: it gets no Graffiti area and no line of ours

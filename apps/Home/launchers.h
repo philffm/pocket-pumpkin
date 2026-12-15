@@ -2,7 +2,8 @@
 //   daily  a sheet like a newspaper: date, weather, next events and To Dos, the book, apps by purpose; "All apps"
 //          is a register from A to Z
 //   write  one line: write the start of an app's name; below it the apps opened last
-//   town   a little town: every house holds a group of apps
+//   town   the Kiez, a little town: every house holds a group of apps; apps can move (PALM/town: "CREA" + a letter
+//          per app that was moved) and new ones arrive with a removal van (PALM/town_seen: the apps that live here)
 // Anything else is the classic grid. All draw in double-density coordinates, below the title bar and above the
 // status line; game.c keeps title, battery, network, update card and status line for all of them.
 // Included by game.c after its app list; uses kui.h, wxquote.h and agenda.h.
@@ -13,17 +14,20 @@ static UInt16 mode;
 static Boolean allApps;              // write and town: the grid, until an app was opened or Home tapped
 static UInt16 mpage, mpages = 1;     // daily: 0 the sheet, then the register; write: the results
 static Int16 house = -1;             // town: the open house
+static Boolean moving;               //       its window asks who is to move
+static Int16 mover = -1;             //       the app looking for a house
+static Int16 closeTown(void) { house = -1; mover = -1; moving = false; mpage = 0; return 0; }
 
 static void readLauncher(void) {
   char w[12];
   UInt16 i, m = L_CLASSIC;
   if (readLine("/PALM/launcher", w, sizeof(w))) for (i = 1; i < 4; i++) if (!StrCompare(w, launcherWord[i])) m = i;
-  if (m != mode) { mode = m; mpage = 0; house = -1; allApps = false; }
+  if (m != mode) { mode = m; closeTown(); allApps = false; }
 }
 static Boolean ownScreen(void) { return mode != L_CLASSIC && !allApps; }
 
 // ------------------------------------------------------------------ what can be tapped, in double coordinates
-enum { H_APP = 1, H_PAGE, H_HOUSE, H_CLOSE };
+enum { H_APP = 1, H_PAGE, H_HOUSE, H_CLOSE, H_MOVE, H_PICK, H_TO, H_VAN };
 typedef struct { RectangleType r; UInt8 act; UInt32 arg; } Hit;
 #define MAXHIT 96
 static Hit hits[MAXHIT];
@@ -290,9 +294,45 @@ static const UInt32 lives[NHOUSE][10] = {
   { 'Kshf' },
   { 'Kdep', 'Ktrv', 'Krid' },
 };
+static char moved[64 * 5 + 2], seen[64 * 4 + 2];
+static void code(UInt32 c, char *out) { out[0] = c >> 24; out[1] = c >> 16; out[2] = c >> 8; out[3] = c; out[4] = 0; }
+static char *entry(char *list, UInt16 size, UInt32 creator) {
+  char c[5];
+  UInt16 i;
+  code(creator, c);
+  for (i = 0; i + size <= StrLen(list); i += size) if (!StrNCompare(list + i, c, 4)) return list + i;
+  return NULL;
+}
+static void readHomes(void) {
+  UInt16 a;
+  if (!readLine("/PALM/town", moved, sizeof(moved))) moved[0] = 0;
+  if (readLine("/PALM/town_seen", seen, sizeof(seen))) return;
+  // the first visit: everyone installed already lives here
+  seen[0] = 0;
+  for (a = 0; a < napps; a++) if (apps[a].creator && StrLen(seen) + 4 < sizeof(seen)) code(apps[a].creator, seen + StrLen(seen));
+  writeLine(NULL, "/PALM/town_seen", seen);
+}
+static Int16 newcomer(void) {   // the first app that has not found its house yet, or -1
+  UInt16 a;
+  for (a = 0; a < napps; a++) if (apps[a].creator && !entry(seen, 4, apps[a].creator)) return a;
+  return -1;
+}
+static UInt16 houseOf(UInt16 a);
+static void moveTo(UInt16 a, UInt16 h) {
+  char *e = entry(moved, 5, apps[a].creator);
+  if (!e && StrLen(moved) + 5 < sizeof(moved)) { e = moved + StrLen(moved); code(apps[a].creator, e); e[5] = 0; }
+  if (e) e[4] = 'A' + h;
+  writeLine(NULL, "/PALM/town", moved);
+  if (!entry(seen, 4, apps[a].creator) && StrLen(seen) + 4 < sizeof(seen)) {
+    code(apps[a].creator, seen + StrLen(seen));
+    writeLine(NULL, "/PALM/town_seen", seen);
+  }
+}
 static UInt16 houseOf(UInt16 a) {
   UInt16 h, i;
+  char *e;
   if (apps[a].dbID == 0) return T_WORKSHOP;
+  if ((e = entry(moved, 5, apps[a].creator)) != NULL && e[4] >= 'A' && e[4] < 'A' + NHOUSE) return e[4] - 'A';
   for (h = 0; h < NHOUSE; h++) for (i = 0; i < 10 && lives[h][i]; i++) if (lives[h][i] == apps[a].creator) return h;
   return apps[a].cat == 2 ? T_ARCADE : T_WORKSHOP;
 }
@@ -342,8 +382,9 @@ static void building(UInt16 id, Coord x, Coord y, Coord w, Coord h) {
 static void road(Coord y) { Coord x; kFill(0, y, W, 2, true); for (x = 4; x < W; x += 24) kFill(x, y + 7, 12, 2, true); kFill(0, y + 14, W, 2, true); }
 
 static void town(Coord top, Coord bottom) {
-  Coord rh = (bottom - top - 32) / 3, y = top;
+  Coord rh = (bottom - top - 44) / 3, y = top;
   Weather wx;
+  readHomes();
   building(T_LIBRARY, 6, y, 108, rh);
   building(T_TOWER, 122, y, 78, rh);
   building(T_HALL, 214, y, 108, rh);
@@ -366,6 +407,19 @@ static void town(Coord top, Coord bottom) {
   building(T_ARCADE, 6, y, 126, rh);
   building(T_MARKET, 140, y, 108, rh);
   building(T_STATION, 258, y, 138, rh);
+  { Coord x, ry = y + rh + 2;   // the line out of town
+    for (x = 2; x < W - 6; x += 12) kFill(x, ry, 3, 10, true);
+    kFill(0, ry + 2, W, 2, true); kFill(0, ry + 7, W, 2, true); }
+  if (newcomer() >= 0) {   // somebody is moving in: the van waits before the market
+    Coord vx = 160, vy = y + rh - 24 - 34;
+    kFill(vx - 3, vy - 3, 74, 34, false);
+    kFrame(vx, vy, 46, 24, 3);
+    kFill(vx + 46, vy + 8, 18, 16, true); kFill(vx + 50, vy + 11, 9, 6, false);
+    round_(vx + 6, vy + 20, 11, 11, 5, true); round_(vx + 46, vy + 20, 11, 11, 5, true);
+    kText("new", vx + 8, vy + 2, stdFont, false);
+    hit(vx - 8, vy - 8, 84, 46, H_VAN, 0);
+    { Hit t = hits[nhit - 1]; UInt16 i; for (i = nhit - 1; i > 0; i--) hits[i] = hits[i - 1]; hits[0] = t; }   // before the market's own
+  }
 }
 
 // the open house: a window with its apps
@@ -388,16 +442,47 @@ static void visit(Coord top, Coord bottom) {
   kFill(x - 4, y - 4, w + 8, h + 8, false);
   kFrame(x, y, w, h, 3);
   kFill(x, y, w, 30, true);
-  kText(houseName[house], x + 12, y + 4, largeBoldFont, true);
+  kText(moving ? "Who is to move?" : houseName[house], x + 12, y + 4, largeBoldFont, true);
   for (i = first; i < n && i < first + per; i++) {
     Coord bx = x + 8 + ((i - first) % 2) * (bw + 8), ry = y + 36 + ((i - first) / 2) * 36;
     pill(bx, ry, bw, 32);
     cut(apps[list[i]].name, bx + 14, ry + 5, bw - 24, boldFont);
-    hit(bx, ry, bw, 32, H_APP, list[i]);
+    hit(bx, ry, bw, 32, moving ? H_PICK : H_APP, list[i]);
+  }
+  if (n && !moving) {
+    pill(x + 10, y + h - 40, 98, 32);
+    kText("Move\x85", x + 59 - kTextW("Move\x85", boldFont) / 2, y + h - 35, boldFont, false);
+    hit(x + 10, y + h - 40, 98, 32, H_MOVE, 0);
   }
   if (!n) kText("Nobody lives here yet", x + 12, y + 40, stdFont, false);
   pill(x + w - 108, y + h - 40, 98, 32);
   kText("Close", x + w - 59 - kTextW("Close", boldFont) / 2, y + h - 35, boldFont, false);
+  hit(x + w - 108, y + h - 40, 98, 32, H_CLOSE, 0);
+}
+
+// where an app is to live: the ten houses
+static void choose(Coord top, Coord bottom) {
+  Coord x = 16, w = W - 32, h = 34 + 24 + 5 * 36 + 46, y = top + (bottom - top - h) / 2, bw = (W - 32 - 24) / 2;
+  UInt16 i, now = houseOf(mover);
+  char t[64];
+  if (y < top) y = top;
+  nhit = 0;
+  kFill(x - 4, y - 4, w + 8, h + 8, false);
+  kFrame(x, y, w, h, 3);
+  kFill(x, y, w, 30, true);
+  StrPrintF(t, entry(seen, 4, apps[mover].creator) ? "%s moves" : "%s moves in", apps[mover].name);
+  FntSetFont(largeBoldFont); WinDrawInvertedChars(t, StrLen(t), x + 12, y + 4); FntSetFont(stdFont);
+  kText("Where shall it live?", x + 12, y + 34, stdFont, false);
+  for (i = 0; i < NHOUSE; i++) {
+    Coord bx = x + 8 + (i % 2) * (bw + 8), by = y + 58 + (i / 2) * 36;
+    if (i == now) {   // where it lives now, or where it is expected
+      round_(bx, by, bw, 32, 16, true);
+      FntSetFont(boldFont); WinDrawInvertedChars(houseName[i], StrLen(houseName[i]), bx + 14, by + 5); FntSetFont(stdFont);
+    } else { pill(bx, by, bw, 32); cut(houseName[i], bx + 14, by + 5, bw - 24, boldFont); }
+    hit(bx, by, bw, 32, H_TO, i);
+  }
+  pill(x + w - 108, y + h - 40, 98, 32);
+  kText("Cancel", x + w - 59 - kTextW("Cancel", boldFont) / 2, y + h - 35, boldFont, false);
   hit(x + w - 108, y + h - 40, 98, 32, H_CLOSE, 0);
 }
 
@@ -422,7 +507,7 @@ static void drawMode(Coord bottomStd) {
   } else {
     mpages = 1;
     town(top, bottom);
-    if (house >= 0) visit(top, bottom);
+    if (mover >= 0) choose(top, bottom); else if (house >= 0) visit(top, bottom);
   }
   FntSetFont(old);
   WinSetCoordinateSystem(prev);

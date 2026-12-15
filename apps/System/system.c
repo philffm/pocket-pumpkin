@@ -270,7 +270,7 @@ static void item(UInt16 id, const char *label, const char *value) {
 }
 // Home's start screen: one word in PALM/launcher (apps/Home/launchers.h)
 static const char *startWord[] = { "classic", "daily", "write", "town" };
-static const char *startName[] = { "Classic grid", "Daily sheet", "Write", "Town" };
+static const char *startName[] = { "Classic grid", "Daily sheet", "Write", "Kiez" };
 static UInt16 startScreen(void) {
   char w[12];
   UInt16 i;
