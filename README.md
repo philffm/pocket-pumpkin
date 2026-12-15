@@ -141,7 +141,13 @@ You need what [Before you try it](#before-you-try-it) lists. SSH is optional; KO
 **Over SSH** (on the Kindle):
 
 ```sh
-cd /mnt/us && curl -fL -o p.tgz https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist/pumpkin-kindle-armhf.tar.gz && tar xzf p.tgz && rm p.tgz
+cd /mnt/us && { curl -fL -o p.tgz https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist/pumpkin-kindle-armhf.tar.gz || curl -fLk -o p.tgz https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist/pumpkin-kindle-armhf.tar.gz; } && sha256sum p.tgz
+```
+
+The checksum it prints has to be the one in [`dist/latest.txt`](dist/latest.txt) (the second try is for Kindles that cannot verify GitHub's certificate, so this check matters). If it is, unpack:
+
+```sh
+cd /mnt/us && tar xzf p.tgz && rm p.tgz
 ```
 
 **Over USB**: download [`dist/pumpkin-kindle-armhf.tar.gz`](dist/pumpkin-kindle-armhf.tar.gz), unpack it, and copy `pumpkin` to the root of the Kindle drive and `extensions/palmos` **into** the `extensions` folder that is already there.
