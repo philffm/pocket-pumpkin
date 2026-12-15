@@ -2,3 +2,8 @@
 #define AboutAlert 1000
 #define MainMenu   1000
 #define aboutCmd   1
+#define TextForm   1100
+#define TextLabel  1101
+#define TextField  1102
+#define TextOK     1103
+#define TextCancel 1104

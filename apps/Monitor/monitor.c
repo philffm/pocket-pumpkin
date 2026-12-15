@@ -5,7 +5,8 @@
 // The Sensors pages ("sens now", "sens batt", "sens this") are answered with a view that starts "sen|<page>": "t|name|
 // tenths of a degree" and "b|volt|mV", "b|cur|mA", "b|health|%", "b|cycles|n" (a line only for what the Kindle
 // reports); "bat|<42 bars>", "bn|percent|charging", "bx|minutes since charge|tenths of % per day|tenths of % per
-// night"; "d|part|y or n|name" for each part of "This Kindle".
+// night"; "d|part|y or n|name" for each part of "This Kindle". "sens sig" answers "w|dbm|-51" (only when the Wi-Fi
+// level is plausible) and "w|t|seconds" (new with every turn); the places and their values are kept in PALM/Monitor/places.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -21,9 +22,9 @@ static struct { const char *name; Int32 cpu, mb; } proc[MAXP];
 static UInt16 nproc, procPage;
 static Boolean onProcs, onSens, week, byMemory, noHelper;
 static UInt16 sub;                   // the Sensors page
-enum { S_NOW, S_BATT, S_THIS };
+enum { S_NOW, S_BATT, S_THIS, S_SIG };
 static UInt32 asked;                 // when this page was asked for, 0 once it has answered
-enum { B_24 = 1, B_7, B_PROCS, B_OVER, B_CPU, B_MEM, B_PREV, B_NEXT, B_SENS, B_SNOW, B_SBATT, B_STHIS };
+enum { B_24 = 1, B_7, B_PROCS, B_OVER, B_CPU, B_MEM, B_PREV, B_NEXT, B_SENS, B_SNOW, B_SBATT, B_STHIS, B_SSIG, B_ADD, B_DEL, B_PLACE = 40 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -42,7 +43,7 @@ static char *nextField(char **p, char sep) {   // cuts the next field off *p
 }
 static Int32 toNum(const char *s) { Int32 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0'); return v; }
 static Int32 toInt(const char *s) { return *s == '-' ? -toNum(s + 1) : toNum(s); }
-static const char *senName(void) { return sub == S_NOW ? "now" : sub == S_BATT ? "batt" : "this"; }
+static const char *senName(void) { return sub == S_NOW ? "now" : sub == S_BATT ? "batt" : sub == S_SIG ? "sig" : "this"; }
 // does this view answer the page that is open? A Sensors page wants "sen|<its name>"; the others must not get one.
 // (A helper from before the Sensors pages answers any request with an overview.)
 static Boolean answersMe(const char *v) {
@@ -53,7 +54,7 @@ static Boolean answersMe(const char *v) {
 }
 
 static void ask(void) {
-  const char *w = onSens ? (sub == S_NOW ? "sens now\n" : sub == S_BATT ? "sens batt\n" : "sens this\n")
+  const char *w = onSens ? (sub == S_NOW ? "sens now\n" : sub == S_BATT ? "sens batt\n" : sub == S_SIG ? "sens sig\n" : "sens this\n")
                 : onProcs ? "procs\n" : week ? "overview 7\n" : "overview 24\n";
   kWriteFile(BASE, BASE "/active", w, StrLen(w));
   asked = TimGetSeconds();
@@ -67,12 +68,13 @@ static struct { const char *name; Int32 v; } temp[MAXT];
 static UInt16 ntemp, ndev;
 static const char *bval[4], *fBx[3], *fBn[2];            // volt, cur, health, cycles ("" if not reported)
 static struct { const char *name, *detail; Boolean yes; } dev[MAXD];
+static const char *wDbm, *wT;                            // the Wi-Fi level ("" if not reported) and the helper's turn
 static void parse(void) {
   char *p = work, *line, *tag;
   UInt16 i;
   for (i = 0; i < 6; i++) fNow[i] = "-";
   for (i = 0; i < 5; i++) fSum[i] = "0";
-  bars = bats = "";
+  bars = bats = ""; wDbm = wT = "";
   nproc = ntemp = ndev = 0;
   for (i = 0; i < 4; i++) bval[i] = "";
   for (i = 0; i < 3; i++) fBx[i] = "-";
@@ -91,6 +93,7 @@ static void parse(void) {
       i = !StrCompare(k, "volt") ? 0 : !StrCompare(k, "cur") ? 1 : !StrCompare(k, "health") ? 2 : !StrCompare(k, "cycles") ? 3 : 9;
       if (i < 4) bval[i] = line;
     }
+    else if (!StrCompare(tag, "w")) { const char *k = nextField(&line, '|'); if (!StrCompare(k, "dbm")) wDbm = line; else if (!StrCompare(k, "t")) wT = line; }
     else if (!StrCompare(tag, "bx")) for (i = 0; i < 3; i++) fBx[i] = nextField(&line, '|');
     else if (!StrCompare(tag, "bn")) for (i = 0; i < 2; i++) fBn[i] = nextField(&line, '|');
     else if (!StrCompare(tag, "d") && ndev < MAXD) {
@@ -210,12 +213,12 @@ static void drawOverview(void) {
 
 // ---------------------------------------------------------------- Sensors: Now, Battery, This Kindle
 static void sensHead(void) {
-  static const UInt16 ids[3] = { B_SNOW, B_SBATT, B_STHIS };
-  static const char *labels[3] = { "Now", "Battery", "This Kindle" };
+  static const UInt16 ids[4] = { B_SNOW, B_SBATT, B_STHIS, B_SSIG };
+  static const char *labels[4] = { "Now", "Battery", "Kindle", "Signal" };
   UInt16 i;
   kTitle("Sensors", NULL);
-  kRow(12, KTITLE + 8, 34, boldFont, ids, labels, 3);
-  for (i = 0; i < 3; i++) { KButton *b = kFind(ids[i]); b->on = (i == sub); kDrawButton(b, boldFont); }
+  kRow(12, KTITLE + 8, 34, boldFont, ids, labels, 4);
+  for (i = 0; i < 4; i++) { KButton *b = kFind(ids[i]); b->on = (i == sub); kDrawButton(b, boldFont); }
   button(B_OVER, "Overview", 12, kTextW("Overview", boldFont) + KBTNPAD, false);
 }
 static void tile(const char *val, const char *label, UInt16 i) {
@@ -300,9 +303,124 @@ static void drawSensThis(void) {
   if (!ndev) kTextC("Nothing reported.", W / 2, KTITLE + 80, boldFont);
   kText("What the Kindle itself lists. Nothing is changed.", 12, H - 62, stdFont, false);
 }
+// ---------------------------------------------------------------- Sensors: Signal (the Wi-Fi level, and a list of places)
+#define MAXPL 7
+#define NSAMP 3
+static struct { char name[28]; Int32 dbm; } place[MAXPL];     // dbm 0: not measured yet
+static UInt16 nplace;
+static Int16 measuring = -1;                                  // the place being measured
+static Int32 samp[NSAMP];
+static UInt16 nsamp;
+static char lastT[16], typed[28];
+static Boolean removing;
+static void dbmText(char *s, Int32 d, const char *tail) { StrPrintF(s, "%s%ld%s", d < 0 ? "-" : "", d < 0 ? -d : d, tail); }   // StrPrintF leaves the sign out of %ld
+static Int32 curDbm(void) { return wDbm[0] ? toInt(wDbm) : 0; }
+static void savePlaces(void) {
+  char buf[MAXPL * 40], *p = buf;
+  UInt16 i;
+  for (i = 0; i < nplace; i++) { dbmText(p, place[i].dbm, "\t"); p += StrLen(p); p += StrPrintF(p, "%s\n", place[i].name); }
+  kWriteFile(BASE, BASE "/places", buf, (UInt32)(p - buf));
+}
+static void loadPlaces(void) {
+  static char buf[MAXPL * 40];
+  char *p = buf, *line, *name;
+  nplace = 0;
+  if (!readFile(BASE "/places", buf, sizeof(buf))) return;
+  while (*p && nplace < MAXPL) {
+    line = nextField(&p, '\n');
+    name = StrChr(line, '\t');
+    if (!name) continue;
+    *name++ = 0;
+    if (!*name) continue;
+    place[nplace].dbm = toInt(line);
+    StrNCopy(place[nplace].name, name, sizeof(place[0].name) - 1);
+    place[nplace].name[sizeof(place[0].name) - 1] = 0;
+    nplace++;
+  }
+}
+static void sample(void) {   // a new answer from the helper while a place is being measured: keep its level; the middle of three is the value
+  Int32 i, j, v;
+  if (measuring < 0 || !onSens || sub != S_SIG) return;
+  parse();
+  if (!wT[0] || !StrCompare(wT, lastT)) return;
+  StrNCopy(lastT, wT, sizeof(lastT) - 1);
+  lastT[sizeof(lastT) - 1] = 0;
+  if (!wDbm[0]) return;
+  samp[nsamp++] = curDbm();
+  if (nsamp < NSAMP) return;
+  for (i = 1; i < NSAMP; i++) { v = samp[i]; for (j = i; j > 0 && samp[j - 1] > v; j--) samp[j] = samp[j - 1]; samp[j] = v; }
+  place[measuring].dbm = samp[NSAMP / 2];
+  measuring = -1;
+  savePlaces();
+}
+static const char *quality(Int32 d) { return d >= -55 ? "excellent" : d >= -65 ? "good" : d >= -75 ? "fair" : d >= -85 ? "weak" : "very weak"; }
+static void drawSensSig(void) {
+  char v[40];
+  Int32 d = curDbm(), best = -200, pct;
+  UInt16 i, bi = 99;
+  Coord y;
+  if (d) {
+    dbmText(v, d, " dBm");
+    kTextC(v, W / 2, KTITLE + 54, largeBoldFont);
+    kTextC(quality(d), W / 2, KTITLE + 86, boldFont);
+    pct = (d + 95) * 100 / 50; if (pct < 3) pct = 3; if (pct > 100) pct = 100;
+    kFrame(12, KTITLE + 116, W - 24, 16, 2);
+    kFill(16, KTITLE + 120, (W - 32) * pct / 100, 8, true);
+  } else {
+    kTextC("No Wi-Fi level reported.", W / 2, KTITLE + 70, boldFont);
+    kTextC("Connect to a network first.", W / 2, KTITLE + 96, stdFont);
+  }
+  for (i = 0; i < nplace; i++) if (place[i].dbm && place[i].dbm > best) { best = place[i].dbm; bi = i; }
+  kText("PLACES", 12, KTITLE + 144, boldFont, false);
+  for (i = 0, y = KTITLE + 170; i < nplace; i++, y += 36) {
+    kAdd(B_PLACE + i, "", 0, y - 4, W, 36);
+    if (i == bi) kText("*", 12, y, boldFont, false);
+    kText(place[i].name, 30, y, i == bi || removing ? boldFont : stdFont, false);
+    if ((Int16)i == measuring) StrPrintF(v, "measuring %u/%u", nsamp + 1, NSAMP);
+    else if (removing) StrCopy(v, "remove");
+    else if (place[i].dbm) dbmText(v, place[i].dbm, " dBm");
+    else StrCopy(v, "tap to measure");
+    kText(v, W - 12 - kTextW(v, stdFont), y, stdFont, false);
+    dotted(y + 28);
+  }
+  if (!nplace) kText("Add the places you sit, then measure each.", 12, KTITLE + 176, stdFont, false);
+  kText("Tap a place where you are. About 10 seconds.", 12, H - 62, stdFont, false);
+  { Coord aw = kTextW("Add place", boldFont) + KBTNPAD, rw = kTextW("Remove", boldFont) + KBTNPAD;
+    KButton *b = kAdd(B_ADD, "Add place", W - 12 - aw, H - 40, aw, 34); kDrawButton(b, boldFont);
+    b = kAdd(B_DEL, "Remove", W - 12 - aw - 8 - rw, H - 40, rw, 34); b->on = removing; kDrawButton(b, boldFont); }
+}
+static Boolean askName(void) {     // a name for a place, into typed
+  FormType *frm, *old = FrmGetActiveForm();
+  FieldType *fld;
+  MemHandle h;
+  UInt16 button, prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  Boolean ok = false;
+  frm = FrmInitForm(TextForm);
+  FrmSetActiveForm(frm);
+  FrmCopyLabel(frm, TextLabel, "Name of the place");
+  fld = (FieldType *)FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  h = MemHandleNew(sizeof(typed));
+  ((char *)MemHandleLock(h))[0] = 0;
+  MemHandleUnlock(h);
+  FldSetTextHandle(fld, h);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  button = FrmDoDialog(frm);
+  if (button == TextOK) {
+    const char *s = FldGetTextPtr(fld);
+    UInt16 n = 0;
+    for (; s && *s && n < sizeof(typed) - 1; s++) typed[n++] = *s == '\t' || *s == '\n' ? ' ' : *s;
+    typed[n] = 0;
+    ok = n > 0;
+  }
+  FrmDeleteForm(frm);
+  FrmSetActiveForm(old);
+  WinSetCoordinateSystem(prev);
+  return ok;
+}
+
 static void drawSens(void) {
   sensHead();
-  if (sub == S_NOW) drawSensNow(); else if (sub == S_BATT) drawSensBatt(); else drawSensThis();
+  if (sub == S_NOW) drawSensNow(); else if (sub == S_BATT) drawSensBatt(); else if (sub == S_SIG) drawSensSig(); else drawSensThis();
 }
 
 static void drawProcs(void) {
@@ -356,7 +474,7 @@ static void draw(void) {
   parse();
   if (!shown[0] || !answersMe(shown)) {
     if (onSens) sensHead(); else kTitle("Monitor", NULL);
-    kTextC(noHelper ? (onSens ? "Needs the system update 0.50" : "Needs the system update 0.43") : "Measuring...", W / 2, H / 2 - 10, boldFont);
+    kTextC(noHelper ? (onSens ? (sub == S_SIG ? "Needs the system update 0.53" : "Needs the system update 0.50") : "Needs the system update 0.43") : "Measuring...", W / 2, H / 2 - 10, boldFont);
     return;
   }
   if (onSens) drawSens(); else if (onProcs) drawProcs(); else drawOverview();
@@ -368,7 +486,7 @@ static void open(Boolean procs, Boolean w) {
   draw();                        // what is there already; the answer for this page follows in a few seconds
 }
 static void openSens(UInt16 page) {
-  onSens = true; onProcs = false; sub = page; noHelper = false;
+  onSens = true; onProcs = false; sub = page; noHelper = false; measuring = -1; removing = false; lastT[0] = 0;
   ask();
   draw();                        // what is there already; the answer for this page follows in a few seconds
 }
@@ -378,7 +496,17 @@ static void poll(void) {
     char *c = StrStr(view, "\ncpu|");
     UInt16 n = 0;
     if (c) for (c += 5; *c && *c != '\n'; c++) if (*c == ' ') n++;
-    if (answersMe(view) && (onProcs || onSens || n == (week ? 42 : 48))) { StrCopy(shown, view); asked = 0; noHelper = false; draw(); }
+    if (answersMe(view) && (onProcs || onSens || n == (week ? 42 : 48))) {
+      Int32 before = 0;
+      Int16 was = measuring;
+      if (onSens && sub == S_SIG && shown[0]) { parse(); before = curDbm(); }
+      StrCopy(shown, view); asked = 0; noHelper = false;
+      sample();
+      parse();
+      // the level changes every few seconds: draw again only when it did, or a place is being measured
+      if (onSens && sub == S_SIG && was < 0 && measuring < 0 && before && before == curDbm()) return;
+      draw();
+    }
   }
   if ((!shown[0] || !answersMe(shown)) && !noHelper && asked && TimGetSeconds() - asked > 15) { noHelper = true; draw(); }
 }
@@ -394,7 +522,21 @@ static void tap(Coord x, Coord y) {
     case B_SNOW: openSens(S_NOW); break;
     case B_SBATT: openSens(S_BATT); break;
     case B_STHIS: openSens(S_THIS); break;
+    case B_SSIG: openSens(S_SIG); break;
+    case B_ADD:
+      if (nplace >= MAXPL) break;
+      if (askName()) { StrCopy(place[nplace].name, typed); place[nplace++].dbm = 0; savePlaces(); }
+      removing = false; draw(); break;
+    case B_DEL: removing = !removing; draw(); break;
     case B_OVER: open(false, week); break;
+    default:
+      if (b->id >= B_PLACE && b->id < B_PLACE + MAXPL && b->id - B_PLACE < nplace) {
+        UInt16 i = b->id - B_PLACE, k;
+        if (removing) { for (k = i; k + 1 < nplace; k++) place[k] = place[k + 1]; nplace--; removing = false; measuring = -1; savePlaces(); }
+        else if (curDbm()) { measuring = i; nsamp = 0; lastT[0] = 0; place[i].dbm = 0; }
+        draw();
+      }
+      break;
     case B_CPU: byMemory = false; procPage = 0; draw(); break;
     case B_MEM: byMemory = true; procPage = 0; draw(); break;
     case B_PREV: if (procPage) { procPage--; draw(); } break;
@@ -421,6 +563,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSFileDelete(vol, BASE "/view");    // an old one would pass for now
   onProcs = onSens = week = byMemory = noHelper = false;
   sub = S_NOW;
+  loadPlaces();
   view[0] = shown[0] = 0;
   ask();
   FrmGotoForm(MainForm);

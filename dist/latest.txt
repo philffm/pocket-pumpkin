@@ -1,5 +1,5 @@
-version 0.52
+version 0.53
 file pumpkin-kindle-armhf.tar.gz
-size 2976484
-sha256 e65c5e34cc5ff9f13a6c68a61004ad2fd7b7b954755ee890295e8cad3a9fe00e
-- Wiki: Links lists the kept articles that share a category with the one you read or link to it (update Wiki in Shelf; read an article again to give it links)
+size 2976587
+sha256 ec2ebf02f5faa7594efcbde4f19634e5438ffbca212c63bbbc31c1e0b0614ed7
+- Monitor: Sensors has a Signal page: the Wi-Fi level in dBm with a bar, and a list of your places; tap one where you are and the Kindle measures about 10 seconds, the best place gets a star (update Monitor in Shelf; the middle tab "This Kindle" is now called "Kindle")

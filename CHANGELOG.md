@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.53: Monitor measures the Wi-Fi level in the places where you sit
+
+- Monitor: Sensors has a Signal page: the Wi-Fi level in dBm with a bar, and a list of your places; tap one where you are and the Kindle measures about 10 seconds, the best place gets a star (update Monitor in Shelf; the middle tab "This Kindle" is now called "Kindle")
+
 ## 0.52: Wiki shows which kept articles belong together
 
 - Wiki: Links lists the kept articles that share a category with the one you read or link to it (update Wiki in Shelf; read an article again to give it links)

@@ -255,17 +255,25 @@ sens_this() {   # which of the parts the board asks about this Kindle reports; "
   return 0
 }
 
-sens_view() {   # $1: now, batt or this
+# the Wi-Fi signal, as /proc/net/wireless gives it ("wlan0: status link level noise ...", level in dBm, some drivers
+# count from 256). A line "w|dbm|-51" only when it is plausible; "w|t|seconds" changes with every turn, so the app
+# sees a new reading even when the level stays the same. Reads only; nothing is scanned or changed.
+sens_sig() {
+  awk '$1 ~ /^[A-Za-z0-9]+:$/ && $1 != "lo:" { l = $4 + 0; if (l > 63) l -= 256; if (l <= -10 && l >= -100) { print "w|dbm|" l; exit } }' $P/net/wireless 2>/dev/null
+  echo "w|t|$(date +%s)"
+}
+sens_view() {   # $1: now, batt, this or sig
   { echo "sen|$1"; "sens_$1"; } > $D/view.new
   mv $D/view.new $D/view
 }
 
 # ------------------------------------------------------------------ what the app draws
-view() {     # $1: the request ("overview 24", "overview 7", "procs", "sens now", "sens batt" or "sens this")
+view() {     # $1: the request ("overview 24", "overview 7", "procs", "sens now", "sens batt", "sens this" or "sens sig")
   case $1 in
     "sens now") sens_view now; return;;
     "sens batt") sens_view batt; return;;
     "sens this") sens_view this; return;;
+    "sens sig") sens_view sig; return;;
   esac
   batt
   now=$(date +%s)
@@ -350,9 +358,9 @@ while :; do
   if [ -n "$want" ]; then
     # just opened: two readings a moment apart, so there is a CPU figure at once
     [ -n "$asked" ] || { measure $T/monitor.prevlive > /dev/null; ${MONSLEEP:-sleep} 1; shown=0; }
-    every=20; case $want in procs|sens*) every=10;; esac
+    every=20; case $want in "sens sig") every=3;; procs|sens*) every=10;; esac
     if [ "$want" != "$asked" ] || [ $((up - shown)) -ge $every ]; then
-      measure $T/monitor.prevlive > $T/monitor.live
+      case $want in "sens sig") ;; *) measure $T/monitor.prevlive > $T/monitor.live;; esac
       view "$want"
       shown=$up
     fi
