@@ -28,7 +28,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -262,11 +262,21 @@ static const char *kbdName[5] = { "QWERTZ Deutsch", "QWERTY English", "AZERTY Fr
 static void audio(const char *line);
 static void item(UInt16 id, const char *label, const char *value) {
   Coord x;
-  kAdd(id, "", 0, y, W, 30);
-  kText(label, 14, y + 6, stdFont, false);
-  kText(value, W - 14 - kTextW(value, boldFont), y + 6, boldFont, false);
-  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 28);
-  y += 30;
+  kAdd(id, "", 0, y, W, 26);
+  kText(label, 14, y + 3, stdFont, false);
+  kText(value, W - 14 - kTextW(value, boldFont), y + 3, boldFont, false);
+  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 24);
+  y += 26;
+}
+// Home's start screen: one word in PALM/launcher (apps/Home/launchers.h)
+static const char *startWord[] = { "classic", "daily", "write", "town" };
+static const char *startName[] = { "Classic grid", "Daily sheet", "Write", "Town" };
+static UInt16 startScreen(void) {
+  char w[12];
+  UInt16 i;
+  firstLine("/PALM/launcher", w, sizeof(w));
+  for (i = 1; i < 4; i++) if (!StrCompare(w, startWord[i])) return i;
+  return 0;
 }
 static void drawSettings(void) {
   char v[40], k[8];
@@ -274,6 +284,7 @@ static void drawSettings(void) {
   y = KTITLE + 4;
   item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
   item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
+  item(B_START, "Home screen", startName[startScreen()]);
   firstLine("/PALM/nightstand", k, sizeof(k));
   item(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
   item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
@@ -392,6 +403,7 @@ static void setting(UInt16 id) {
     case B_DARK: toggle("/PALM/dark", NULL); break;
     case B_BOLD: toggle("/PALM/boldtext", NULL); break;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
+    case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
     case B_STAND:
       firstLine("/PALM/nightstand", k, sizeof(k));
       if (k[0] == '2') VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", k[0] == '1' ? "2" : "1");
@@ -635,7 +647,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_BOLD || b->id == B_WIDTH) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }

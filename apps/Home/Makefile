@@ -1,5 +1,5 @@
 PROGRAM=Home
-SOURCE=game.c
+SOURCE=game.c DateDB.c
 RCP=resource.rcp
 APPNAME=Home
 APPID=Khom

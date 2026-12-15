@@ -37,3 +37,4 @@
 #define saveCmd 12
 #define settingsCmd 13
 #define SaveAlert 1011
+#define QueryField 1203

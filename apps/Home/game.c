@@ -4,11 +4,16 @@
 #include "resource.h"
 #include "common.h"
 #include <VFSMgr.h>
+#include "sections.h"
+#include "DateDB.h"
 #include "pin.h"
 #include "../ncpush.h"
 #include "../depline.h"
 #include "../dock.h"
 #include "../nowline.h"
+#include "../kui.h"
+#include "../wxquote.h"
+#include "../agenda.h"
 
 #define CREATOR   'Khom'
 #define MAX_APPS  64
@@ -91,10 +96,12 @@ static void scanApps(void) {
     for (i = 1; i < napps; i++) for (j = i; j > 0 && StrCaselessCompare(apps[j - 1].name, apps[j].name) > 0; j--) { t = apps[j]; apps[j] = apps[j - 1]; apps[j - 1] = t; } }
 }
 
+static Boolean allApps;              // the grid opened from another start screen
 static void filter(void) {
   UInt16 i;
   nshown = 0;
-  for (i = 0; i < napps; i++) if (s.cat == 0 || apps[i].cat == s.cat) shown[nshown++] = i;
+  UInt16 cat = allApps ? 0 : s.cat;
+  for (i = 0; i < napps; i++) if (cat == 0 || apps[i].cat == cat) shown[nshown++] = i;
 }
 
 // Kindle programs have no Palm icon: a small drawing, 22 high like the others
@@ -134,7 +141,7 @@ static void kindleLaunch(UInt16 i) {   // run.sh starts the program once Palm OS
   EvtAddEventToQueue(&stop);
 }
 
-static void drawIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
+static void drawAppIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
   DmOpenRef ref;
   MemHandle h;
   BitmapType *bmp;
@@ -473,6 +480,11 @@ static void netShow(Boolean open) {
   } else if (vol != 0xffff) VFSFileDelete(vol, "/PALM/netwatch");
 }
 
+#include "launchers.h"
+
+static RectangleType topBtn;   // the other start screens: "All apps" / "Back" where the category picker is
+static UInt16 footPages;
+static const char *topWord(void) { return allApps || (mode == L_DAILY && mpage) ? "Back" : "All apps"; }
 static void placeTrigger(void) {
   FormType *frm = FrmGetActiveForm();
   UInt16 t = FrmGetObjectIndex(frm, CatTrigger), l = FrmGetObjectIndex(frm, CatList);
@@ -483,33 +495,84 @@ static void placeTrigger(void) {
   FrmSetObjectPosition(frm, t, gW - r.extent.x - 2, 1);
   FrmSetObjectPosition(frm, l, gW - 52, 1);
   LstSetSelection(FrmGetObjectPtr(frm, l), s.cat);
+  if (mode == L_CLASSIC) { FrmShowObject(frm, t); return; }
+  FrmHideObject(frm, t);   // our own button there, sized to its word
+  { Coord w = G_TextW(topWord(), boldFont) + 8;
+    RctSetRectangle(&topBtn, gW - w - 2, 0, w, 12);
+    FrmSetObjectPosition(frm, t, topBtn.topLeft.x, 1); }
+}
+
+// the write screen's line is a Palm field: it takes the keys, and Graffiti opens with it
+static Boolean lineOpen;
+static UInt16 openSoon;   // half seconds in which Graffiti is (re)opened: the system closes it once while an app comes up
+static void placeLine(Boolean on) {
+  FormType *frm = FrmGetActiveForm();
+  UInt16 q = FrmGetObjectIndex(frm, QueryField);
+  RectangleType r;
+  if (on) {
+    RctSetRectangle(&r, 6, 33, gW - 12, 16);
+    FrmSetObjectBounds(frm, q, &r);
+    FrmShowObject(frm, q);
+    if (FrmGetFocus(frm) != q) { FrmSetFocus(frm, q); openSoon = 4; }
+  } else {
+    if (FrmGetFocus(frm) == q) FrmSetFocus(frm, noFocus);
+    FrmHideObject(frm, q);
+    openSoon = 0;
+    if (lineOpen) { lineOpen = false; PINSetInputAreaState(pinInputAreaClosed); }
+  }
+}
+static void lineText(char *out, UInt16 max) {
+  FormType *frm = FrmGetActiveForm();
+  const char *t = FldGetTextPtr(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QueryField)));
+  StrNCopy(out, t ? t : "", max - 1); out[max - 1] = 0;
+}
+static void clearLine(void) {
+  FormType *frm = FrmGetActiveForm();
+  FieldType *f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QueryField));
+  if (FldGetTextLength(f)) FldDelete(f, 0, FldGetTextLength(f));
+  typed[0] = 0;
 }
 
 static void draw(void) {
   Coord i, r, c, per, pages, footY, dep = 0;
   char buf[12];
+  readLauncher();
   G_FitForm();
   setTitle();
   placeTrigger();
+  placeLine(mode == L_WRITE && !allApps);
   G_Clear();
   drawBattery();
   if (!netRead) { readNet(&net); readBt(); }
   drawNetIcon();
+  if (mode != L_CLASSIC) {
+    G_Frame(topBtn.topLeft.x, topBtn.topLeft.y, topBtn.extent.x, 12);
+    G_Text(topWord(), topBtn.topLeft.x + 4, 1, boldFont, false);
+  }
   filter();
   gridY = 20;
   footY = gH - 24;
-  { char t[96]; dep = depLine(t) ? 15 : 0; }   // a line for the next connection above the status
+  { char t[96]; dep = (!ownScreen() || mode != L_DAILY) && depLine(t) ? 15 : 0; }   // a line for the next connection above the status
   cellW = gW / 4;
   cardY = updCard() ? footY - dep - 23 : -1;   // the update card takes a row off the grid
   rows = ((cardY >= 0 ? cardY : footY - dep) - gridY) / cellH;
   if (rows < 1) rows = 1;
   per = rows * 4;
   pages = (nshown + per - 1) / per;
-  if (s.page >= pages) s.page = 0;
-  for (i = 0; i < per && s.page * per + i < nshown; i++) {
-    r = i / 4; c = i % 4;
-    drawIcon(shown[s.page * per + i], c * cellW + cellW / 2, gridY + r * cellH, true);
+  if (ownScreen()) {
+    typed[0] = 0;
+    if (mode == L_WRITE) lineText(typed, sizeof(typed));
+    drawMode(cardY >= 0 ? cardY : footY - dep);
+    if (mode == L_WRITE) { FormType *frm = FrmGetActiveForm(); FldDrawField(FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QueryField))); }
+    pages = mpages;
+  } else {
+    if (s.page >= pages) s.page = 0;
+    for (i = 0; i < per && s.page * per + i < nshown; i++) {
+      r = i / 4; c = i % 4;
+      drawAppIcon(shown[s.page * per + i], c * cellW + cellW / 2, gridY + r * cellH, true);
+    }
   }
+  footPages = pages;
   if (cardY >= 0) drawUpdCard(cardY);
   // status line under a dotted rule
   { Coord x;
@@ -554,7 +617,7 @@ static void draw(void) {
   }
   if (pages > 1) {   // < 1/2 >: tap an arrow, swipe across the icons, or use the dock's up/down
     Coord nx = gW - 22 - G_TextW("1/2", boldFont) / 2, cy = footY + 8;
-    StrPrintF(buf, "%u/%u", s.page + 1, pages);
+    StrPrintF(buf, "%u/%u", (ownScreen() ? mpage : s.page) + 1, pages);
     G_Text(buf, nx - G_TextW(buf, boldFont) / 2, footY + 3, boldFont, false);
     { Coord k; for (k = 0; k < 5; k++) {   // filled triangles
         WinDrawLine(gW - 52 + k, cy - k, gW - 52 + k, cy + k);
@@ -567,19 +630,43 @@ static void openWanted(void);
 // Collecting what changed for Nextcloud starts that app and takes a moment: not before Home is on the screen
 static Boolean pushDue = true;
 static void launch(UInt16 i) {
+  remember(apps[i].creator);
+  allApps = false; house = -1; mpage = 0;
   if (apps[i].dbID == 0) { kindleLaunch(i); return; }
+  if (mode == L_WRITE) { clearLine(); placeLine(false); }
   SysUIAppSwitch(0, apps[i].dbID, sysAppLaunchCmdNormalLaunch, NULL);
   openWanted();        // System > Settings asked for one of Home's dialogs
   scanApps();          // the app may have installed, updated or removed apps (Shelf): their databases are new
   pushDue = true;      // back home: send a new or changed event or contact, once Home is drawn
+  { UInt16 was = mode; readLauncher();   // System may have changed the start screen
+    if (was != L_CLASSIC || mode != L_CLASSIC) draw(); }
   updGo();             // System asked to close Palm OS
 }
 
 static Coord downX = -1, downY = -1;
 
 static void turn(Int16 by) {
+  if (ownScreen()) {
+    if (mpages > 1) { mpage = (mpage + mpages + by) % mpages; draw(); }
+    return;
+  }
   Coord per = rows * 4, pages = (nshown + per - 1) / per;
   if (pages > 1) { s.page = (s.page + pages + by) % pages; draw(); }
+}
+
+// a tap on the other start screens, in double coordinates
+static void modeTap(Coord x, Coord y) {
+  UInt16 i;
+  for (i = 0; i < nhit; i++) if (RctPtInRectangle(x, y, &hits[i].r)) break;
+  if (i == nhit) { if (house >= 0) { house = -1; mpage = 0; draw(); } return; }
+  switch (hits[i].act) {
+    case H_APP: launch(hits[i].arg); break;
+    case H_PAGE: mpage = hits[i].arg; draw(); break;
+    case H_HOUSE:
+      if (hits[i].arg == T_MARKET && findCreator('Kshf') >= 0) { launch(findCreator('Kshf')); break; }
+      house = hits[i].arg; mpage = 0; draw(); break;
+    case H_CLOSE: house = -1; mpage = 0; draw(); break;
+  }
 }
 
 static void tap(Coord x, Coord y) {
@@ -593,8 +680,10 @@ static void tap(Coord x, Coord y) {
   }
   if (cardY >= 0 && y >= cardY && y < cardY + 20) { updTap(); return; }
   if (y >= dockY) {   // the footer: the arrows next to the page number, elsewhere next page
-    if (nowOnHome && x < (((nshown + per - 1) / per) > 1 ? gW - 70 : gW)) { launchCreator('Kmpd'); return; }
+    if (nowOnHome && x < (footPages > 1 ? gW - 70 : gW)) { launchCreator('Kmpd'); return; }
     if (x >= gW - 58 && x < gW - 38) turn(-1); else turn(1);
+  } else if (ownScreen()) {
+    modeTap(x * 2, y * 2);
   } else if (y >= gridY) {
     i = ((y - gridY) / cellH) * 4 + x / cellW;
     if ((y - gridY) / cellH < rows && s.page * per + i < nshown) launch(shown[s.page * per + i]);
@@ -1009,8 +1098,12 @@ static Boolean MainHandler(EventType *e) {
         btAsked = TimGetTicks(); btWas = bt.on; btHad = bt.name[0] != 0;
         drawNetPanel();
         downX = -1; netSwallow = true; return true; }
+      if (mode != L_CLASSIC && e->screenY < 13 && e->screenX >= topBtn.topLeft.x) {
+        if (mode == L_DAILY) mpage = mpage ? 0 : 1; else { allApps = !allApps; s.page = 0; }
+        draw(); downX = -1; netSwallow = true; return true; }
       if (e->screenY < 13 && netX0 >= 0 && e->screenX >= netX0 && e->screenX <= netX1) { netShow(true); return true; }
       if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
+      if (mode == L_WRITE && !allApps && e->screenY >= 30 && e->screenY < 50) return false;   // the field itself
       if (e->screenY > 15) { downX = e->screenX; downY = e->screenY; }
       return e->screenY > 15;
     case popSelectEvent:
@@ -1021,8 +1114,13 @@ static Boolean MainHandler(EventType *e) {
     case nilEvent: {
       DateTimeType dt;
       openWanted();
+      if (openSoon) { openSoon--; lineOpen = true; PINSetInputAreaState(pinInputAreaOpen); }
       TimSecondsToDateTime(TimGetSeconds(), &dt);
-      if (dt.minute != lastMinute) setTitle();
+      if (dt.minute != lastMinute) {
+        setTitle();
+        // the town's clock moves; the daily sheet turns to its evening edition
+        if (ownScreen() && house < 0 && ((mode == L_TOWN && dt.minute % 8 == 0) || (mode == L_DAILY && dt.minute == 0))) draw();
+      }
       if (netOpen) { if (TimGetTicks() - netRead >= SysTicksPerSecond()) { netRefresh(); drawNetIcon(); drawNetPanel(); } }
       else if (TimGetTicks() - netRead >= SysTicksPerSecond() * 15 && netRefresh()) drawNetIcon();
       { Boolean was = cardY >= 0; char old[32]; StrCopy(old, updState);   // shelf.sh found an update, or got further
@@ -1036,6 +1134,12 @@ static Boolean MainHandler(EventType *e) {
       return true;
     }
     case keyDownEvent:
+      if (mode == L_WRITE && !allApps && e->data.keyDown.chr == chrLineFeed) {   // return: the first hit
+        lineText(typed, sizeof(typed));
+        search();
+        if (typed[0] && nfound) launch(found[0]);
+        return true;
+      }
       if (e->data.keyDown.chr == vchrPageDown || e->data.keyDown.chr == vchrPageUp) {
         turn(e->data.keyDown.chr == vchrPageDown ? 1 : -1);
         return true;
@@ -1126,6 +1230,13 @@ static Boolean AppHandleEvent(EventType *e) {
   return false;
 }
 
+#include "Datebook.h"
+// DateDB.c references the Date Book preferences; Today only reads records
+Int16 DatebookLoadPrefs(DatebookPreferenceType *prefsP) {
+  MemSet(prefsP, sizeof(DatebookPreferenceType), 0);
+  return 0;
+}
+
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   Err err;
@@ -1137,14 +1248,34 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmGotoForm(MainForm);
     do {
       // the clock in the title, the modem panel; a short wait when changes are still to be collected
-      EvtGetEvent(&e, pushDue ? SysTicksPerSecond() / 2 : netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);
+      EvtGetEvent(&e, pushDue || openSoon ? SysTicksPerSecond() / 2 : netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);
       // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
-      if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) continue;
-      if (SysHandleEvent(&e)) { pushDue = true; continue; }   // a hard button may have run an app
+      // on another start screen it closes "All apps", the register or a house
+      if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) {
+        if (mode != L_CLASSIC && (allApps || mpage || house >= 0)) { allApps = false; mpage = 0; house = -1; draw(); }
+        continue;
+      }
+      { // a hard button may run an app: it gets no Graffiti area and no line of ours
+        Boolean hard = mode == L_WRITE && !allApps && e.eType == keyDownEvent && e.data.keyDown.chr >= vchrHard1 && e.data.keyDown.chr <= vchrHard4;
+        Boolean handled;
+        if (hard) { clearLine(); placeLine(false); }
+        handled = SysHandleEvent(&e);
+        if (hard) draw();
+        if (handled) { pushDue = true; continue; } }
       if (e.eType == nilEvent) { pushDue = false; ncPushIfChanged(); }
       if (MenuHandleEvent(NULL, &e, &err)) continue;
       if (AppHandleEvent(&e)) continue;
       FrmDispatchEvent(&e);
+      if (mode == L_WRITE && !allApps && e.eType != nilEvent && FrmGetActiveFormID() == MainForm) {   // what was written
+        char t[sizeof(typed)];
+        lineText(t, sizeof(t));
+        if (StrCompare(t, typed)) {
+          UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+          StrCopy(typed, t);
+          results(modeBottom * 2 - 4);
+          WinSetCoordinateSystem(prev);
+        }
+      }
     } while (e.eType != appStopEvent);
     if (netOpen) netShow(false);
     PrefSetAppPreferences(CREATOR, 0, 1, &s, sizeof(s), true);

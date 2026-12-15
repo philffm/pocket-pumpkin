@@ -41,7 +41,7 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/
 
 **Lock** and **Emergency** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into both folders, and `apps/emergency.h` next to them in `src/`.
 
-**Nextcloud**, **Lock**, **Today** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
+**Nextcloud**, **Lock**, **Today**, **Home** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
 
 - From `src/DateBook`: `DateDB.c`, `Date*.h`, `Datebook.h`, `DatebookRsc.h`, `sections.h`, `ToDo.h`
 - From `src/AddressBook` (Nextcloud only): `AddressDB.c`, `Addr*.h`, `Address*.h`, `sec.h`, `SysDebug.h`
@@ -49,9 +49,9 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/
 
 **Deck** shares `deckdb.h` with Nextcloud and uses `apps/common.h` like the games. **Intro** needs nothing else: its pictures are in `intro_data.h`, made by `apps/Intro/tools/pack.py` from the promo video and simulator screenshots.
 
-Lock and Today share `apps/wxquote.h` (weather and quote; icons in `apps/wx_icons.h` from `gen_wxicons.py`) and `apps/agenda.h` (next events, open To Dos); copy them next to the app folders in `src/`.
+Lock, Today and Home share `apps/wxquote.h` (weather and quote; icons in `apps/wx_icons.h` from `gen_wxicons.py`) and `apps/agenda.h` (next events, open To Dos); copy them next to the app folders in `src/`.
 
-Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor and Body share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
+Home, Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor and Body share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Home's other start screens (System > Settings > Home screen) are in `apps/Home/launchers.h`. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
 
 ## Cross-build
 
