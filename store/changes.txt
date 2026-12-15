@@ -34,3 +34,4 @@ body|0.38.3|New: first aid cards, neck and back pain by urgency
 nextcloud|0.38|Lists what the last sync could not fetch
 monitor|0.50|Sensors: temperatures, battery values, the battery over a week, which parts this Kindle reports
 graffiti|0.50|New: shows each letter and number as a stroke and waits for you to write it
+graffiti|0.51|Opens the Graffiti pad; the Home key works; fits above the keyboard

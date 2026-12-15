@@ -1,6 +1,6 @@
-version 0.50
+version 0.51
 file pumpkin-kindle-armhf.tar.gz
-size 2975534
-sha256 fd17ca4563b1a2551c060c42a246ceb40f764fb44b8d0f6772542ee9d1658568
-- Monitor: Sensors, with temperatures and battery values, the battery over a week, and which parts this Kindle reports (update Monitor in Shelf)
-- The connections panel has a Settings button that opens System
+size 2976056
+sha256 b865be55ef50a6555e8e1c3a85cbf945cee83f2da56a6f5e858e8e2101bfad10
+- Graffiti (Shelf) opens the Graffiti pad and not the keyboard you used last (update it in Shelf)
+- A Graffiti stroke that starts in the pad and slips out of it keeps going from the pad's edge, and lifting the pen outside the pad ends it

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.51: Graffiti opens the Graffiti pad, strokes that slip out of the pad still count
+
+- Graffiti (Shelf) opens the Graffiti pad and not the keyboard you used last (update it in Shelf)
+- A Graffiti stroke that starts in the pad and slips out of it keeps going from the pad's edge, and lifting the pen outside the pad ends it
+
 ## 0.50: Sensors in Monitor, a Settings button in the connections panel
 
 - Monitor: Sensors, with temperatures and battery values, the battery over a week, and which parts this Kindle reports (update Monitor in Shelf)
