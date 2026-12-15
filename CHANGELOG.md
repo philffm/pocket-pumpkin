@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52: Wiki shows which kept articles belong together
+
+- Wiki: Links lists the kept articles that share a category with the one you read or link to it (update Wiki in Shelf; read an article again to give it links)
+
 ## 0.51: Graffiti opens the Graffiti pad, strokes that slip out of the pad still count
 
 - Graffiti (Shelf) opens the Graffiti pad and not the keyboard you used last (update it in Shelf)

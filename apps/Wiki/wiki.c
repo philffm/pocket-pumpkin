@@ -33,9 +33,13 @@ static char message[64];
 static UInt32 waiting;               // when a request went out, 0: none
 static Boolean wantList;             // waiting for search results (else for an article)
 static char typed[62];
-enum { V_HOME, V_FOUND, V_READ };
+static char relText[1800];           // related: "#n<TAB>title", then "n<TAB>title<TAB>why" a line
+static char *rel[9];
+static UInt16 nrel;
+static Boolean wantRel;              // waiting for the related list of the open article
+enum { V_HOME, V_FOUND, V_READ, V_REL };
 static UInt16 view;
-enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_SAVED = 100, B_FOUND = 200 };
+enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_REL, B_SAVED = 100, B_FOUND = 200, B_ROW = 300 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -82,6 +86,18 @@ static void loadFound(void) {
     if (!(e = StrChr(p, '\n'))) break;
     *e = 0;
     found[nfound++] = p;
+  }
+}
+
+static void loadRel(void) {
+  char *p, *e;
+  readFile(BASE "/related", relText, sizeof(relText));
+  nrel = 0;
+  if (!(p = StrChr(relText, '\n'))) return;   // the first line says which article
+  for (p++; *p && nrel < 9; p = e + 1) {
+    if (!(e = StrChr(p, '\n'))) break;
+    *e = 0;
+    rel[nrel++] = p;
   }
 }
 
@@ -219,18 +235,46 @@ static void drawRead(void) {
     y += lh;
   }
   if (ksActive()) { ksBar(); return; }
-  button(B_BACK, "Back", 8, H - 40, 70, false);
-  button(B_DEL, "Remove", 86, H - 40, 90, false);
-  button(B_SIZE, "Aa", 200, H - 40, 52, false);
-  pager(B_PREV, "<", W - 130, rpage > 0);
-  pager(B_NEXT, ">", W - 66, rpage + 1 < rpages);
+  button(B_BACK, "Back", 8, H - 40, 62, false);
+  button(B_REL, "Links", 76, H - 40, 62, false);
+  button(B_DEL, "Remove", 144, H - 40, 84, false);
+  button(B_SIZE, "Aa", 234, H - 40, 44, false);
+  pager(B_PREV, "<", W - 120, rpage > 0);
+  pager(B_NEXT, ">", W - 58, rpage + 1 < rpages);
+}
+
+// the kept articles that belong with this one: a shared category, or one links to the other
+static void drawRel(void) {
+  Coord y = KTITLE + 4;
+  UInt16 i;
+  kTitle("Related", "");
+  line(artTitle, 12, y + 2, W - 24, boldFont);
+  y += 28;
+  for (i = 0; i < nrel && y + 44 < H - 44; i++) {
+    char *t1 = StrChr(rel[i], '\t'), *t2 = t1 ? StrChr(t1 + 1, '\t') : NULL;
+    if (t1) *t1 = 0;
+    if (t2) *t2 = 0;
+    if (t1) line(t1 + 1, 12, y + 2, W - 24, boldFont);
+    if (t2) line(t2 + 1, 12, y + 21, W - 24, stdFont);
+    kAdd(B_ROW + i, "", 0, y, W, 44);
+    if (t1) *t1 = '\t';
+    if (t2) *t2 = '\t';
+    rule(y + 42);
+    y += 44;
+  }
+  if (!nrel) {
+    kText("Nothing among what you kept belongs with it yet.", 12, y + 8, stdFont, false);
+    kText("Read more about the same subject. Articles kept", 12, y + 34, stdFont, false);
+    kText("before this update have no links: read them again.", 12, y + 54, stdFont, false);
+  }
+  button(B_BACK, "Back", 8, H - 40, 80, false);
 }
 
 static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  if (view == V_READ) drawRead(); else if (view == V_FOUND) drawFound(); else drawHome();
+  if (view == V_READ) drawRead(); else if (view == V_REL) drawRel(); else if (view == V_FOUND) drawFound(); else drawHome();
 }
 
 // ------------------------------------------------------------------ actions
@@ -241,6 +285,7 @@ static void fetch(const char *verb, UInt16 s, const char *title) {
   request(cmd);
   waiting = TimGetSeconds();
   wantList = verb[0] == 'f';
+  wantRel = false;
   message[0] = 0;
 }
 static void poll(void) {   // what has the helper answered?
@@ -248,6 +293,11 @@ static void poll(void) {   // what has the helper answered?
   if (!waiting) return;
   readFile(BASE "/status", st, sizeof(st));
   if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
+  if (wantRel) {
+    if (!StrCompare(st, "related")) { waiting = 0; wantRel = false; loadRel(); view = V_REL; draw(); return; }
+    if (!StrNCompare(st, "error", 5) || TimGetSeconds() - waiting > 30) { waiting = 0; wantRel = false; StrCopy(message, "No answer."); view = V_READ; draw(); }
+    return;
+  }
   if (wantList && !StrCompare(st, "found")) { waiting = 0; loadFound(); view = V_FOUND; draw(); return; }
   if (!wantList && !StrCompare(st, "ok")) {
     char n[12];
@@ -299,7 +349,21 @@ static void tapped(KButton *b) {
   if (b->id == B_SEARCH) { if (ask(site ? "City or region" : "Look up")) fetch("find", site, typed); }
   else if (b->id == B_SITE) site = !site;
   else if (b->id == B_LANG) { lang = (lang + 1) % 4; kWriteFile(BASE, BASE "/lang", langId[lang], 2); }
-  else if (b->id == B_BACK) { view = V_HOME; loadList(); }
+  else if (b->id == B_BACK) { if (view == V_REL) view = V_READ; else { view = V_HOME; loadList(); } }
+  else if (b->id == B_REL) {
+    char cmd[24];
+    StrPrintF(cmd, "related\t%u", artNo);
+    VFSFileDelete(vol, BASE "/status");
+    request(cmd);
+    waiting = TimGetSeconds();
+    wantRel = true; wantList = false;
+    message[0] = 0;
+  }
+  else if (b->id >= B_ROW) {
+    char *t = StrChr(rel[b->id - B_ROW], '\t');
+    UInt16 n;
+    if (t) { *t = 0; n = StrAToI(rel[b->id - B_ROW]); *t = '\t'; if (!openArticle(n)) StrCopy(message, "Couldn't open it."); }
+  }
   else if (b->id == B_SIZE) {   // the same place in the article, in the new size
     UInt16 at = rstart[rpage];
     rfNext();

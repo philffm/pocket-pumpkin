@@ -1,7 +1,8 @@
 -- wiki.lua: a Wikipedia or Wikivoyage API answer (JSON on stdin) -> what the Wiki app reads (Windows-1252).
--- usage: lua wiki.lua find|page "site lang"     (or utf8: Windows-1252 text on stdin -> UTF-8)
+-- usage: lua wiki.lua find|page|meta "site lang"     (or utf8: Windows-1252 text on stdin -> UTF-8)
 --   find: "#site lang", then "title<TAB>snippet" a line
 --   page: the title, "site lang", then the article; a heading is a line starting with byte 1
+--   meta: "c<TAB>category" and "l<TAB>linked article" lines
 -- Lua 5.1 (the Kindle's). The JSON reader is the one of departures.lua.
 local mode, from = arg[1], arg[2] or ""
 local s = io.read("*a")
@@ -76,6 +77,19 @@ if mode == "find" then
   for _, x in ipairs(q.search or {}) do
     local snip = tostring(x.snippet or ""):gsub("<[^>]*>", ""):gsub("&quot;", '"'):gsub("&#039;", "'"):gsub("&amp;", "&")
     io.write((palm(x.title):gsub("[\t\r\n]", " ")), "\t", (palm(snip):gsub("[\t\r\n]", " ")), "\n")
+  end
+elseif mode == "meta" then
+  -- what an article hangs together with: "c<TAB>category" (not hidden ones) and "l<TAB>title of an article it links to"
+  local p
+  for _, v in pairs(q.pages or {}) do p = v end
+  if not p then os.exit(1) end
+  local n = 0
+  for _, c in ipairs(p.categories or {}) do
+    if n < 40 then n = n + 1; io.write("c\t", (palm((tostring(c.title or ""):gsub("^[^:]*:", ""))):gsub("[\t\r\n]", " ")), "\n") end
+  end
+  n = 0
+  for _, l in ipairs(p.links or {}) do
+    if n < 500 then n = n + 1; io.write("l\t", (palm(l.title):gsub("[\t\r\n]", " ")), "\n") end
   end
 else
   local p

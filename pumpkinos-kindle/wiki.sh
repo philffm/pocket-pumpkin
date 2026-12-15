@@ -4,6 +4,9 @@
 #   find<TAB>site<TAB>lang<TAB>words      -> found
 #   get<TAB>site<TAB>lang<TAB>title       -> art/<n>.txt, listed in "list", its number in "latest"
 #   remove<TAB>n
+#   related<TAB>n                          -> related, "related" in status: the kept articles that share a category with
+#                                            article n or link to it or from it (art/<n>.meta holds an article's
+#                                            categories and links, fetched with it)
 P=$(cd "$(dirname "$0")" && pwd); cd "$P" || exit 1
 D=./vfs/app_card/PALM/Wiki
 T=/tmp/wiki.$$
@@ -16,7 +19,7 @@ api() {  # api OUTFILE SITE LANG name=value...
 }
 utf8() { printf '%s' "$1" | lua ./wiki.lua utf8; }   # what Palm types is Windows-1252
 drop() {  # drop N: forget one article
-  awk -F'\t' -v n="$1" '$1 != n' "$D/list" > "$D/.list" 2>/dev/null; mv "$D/.list" "$D/list"; rm -f "$D/art/$1.txt"
+  awk -F'\t' -v n="$1" '$1 != n' "$D/list" > "$D/.list" 2>/dev/null; mv "$D/.list" "$D/list"; rm -f "$D/art/$1.txt" "$D/art/$1.meta"
 }
 get() {  # get SITE LANG TITLE
   api $T.json "$1" "$2" prop=extracts explaintext=1 redirects=1 "titles=$3" || { status "error: no answer (network?)"; return; }
@@ -26,19 +29,54 @@ get() {  # get SITE LANG TITLE
   for n in $old; do drop "$n"; done
   n=$(cat "$D/.n" 2>/dev/null); n=$((${n:-0} + 1)); echo $n > "$D/.n"
   cp $T.txt "$D/art/$n.txt"
+  # categories and links, for "related": one more question, and the article is kept without them if it fails
+  if api $T.m.json "$1" "$2" "prop=categories|links" "clshow=!hidden" cllimit=max pllimit=max plnamespace=0 redirects=1 "titles=$3"
+  then lua ./wiki.lua meta "$1 $2" < $T.m.json > "$D/art/$n.meta" 2>>./wiki.log || rm -f "$D/art/$n.meta"; fi
+  rm -f $T.m.json
   { printf '%s\t%s\t%s\t%s\n' "$n" "$1" "$2" "$title"; cat "$D/list" 2>/dev/null; } > "$D/.list"; mv "$D/.list" "$D/list"
   for n2 in $(tail -n +41 "$D/list" | cut -f1); do drop "$n2"; done
   echo $n > "$D/latest"; status "ok"
 }
+related() {  # related N
+  { awk -F'\t' '{ print "T\t" $1 "\t" $4 }' "$D/list" 2>/dev/null
+    for m in $(cut -f1 "$D/list" 2>/dev/null); do
+      [ -f "$D/art/$m.meta" ] && awk -F'\t' -v m="$m" '{ print $1 "\t" m "\t" $2 }' "$D/art/$m.meta"
+    done
+  } | awk -F'\t' -v n="$1" '
+    $1 == "T" { title[$2] = $3; ids[++ni] = $2; next }
+    $1 == "c" { cat[$2, $3] = 1; nc[$2]++; cn[$2, nc[$2]] = $3; next }
+    $1 == "l" { lk[$2, $3] = 1; next }
+    END {
+      if (!(n in title)) exit 1
+      print "#" n "\t" title[n]
+      for (i = 1; i <= ni; i++) {
+        m = ids[i]; if (m == n) continue
+        sc = 0; why = ""; s = 0; first = ""
+        for (j = 1; j <= nc[n]; j++) { c = cn[n, j]; if ((m, c) in cat) { s++; if (first == "") first = c } }
+        if ((n, title[m]) in lk) { sc += 4; why = "linked from here" }
+        if ((m, title[n]) in lk) { sc += 4; why = (why == "" ? "links here" : "links both ways") }
+        sc += s
+        if (s > 0) { r = "both in " first; if (s > 1) r = r " +" (s - 1); why = (why == "" ? r : why "; " r) }
+        if (sc > 0) out[++no] = sc "\t" m "\t" title[m] "\t" why
+      }
+      for (i = 2; i <= no; i++) {
+        v = out[i]; split(v, a, "\t"); j = i - 1
+        while (j > 0) { split(out[j], b, "\t"); if (b[1] + 0 >= a[1] + 0) break; out[j + 1] = out[j]; j-- }
+        out[j + 1] = v
+      }
+      for (i = 1; i <= no && i <= 8; i++) { split(out[i], a, "\t"); print a[2] "\t" a[3] "\t" a[4] }
+    }' > $T.rel && { mv $T.rel "$D/related"; status "related"; } || { rm -f $T.rel; status "error: not kept"; }
+}
 serve() {
   while IFS="$TAB" read -r verb a b c <&3; do
-    case $a in wikipedia|wikivoyage) ;; *) [ "$verb" = remove ] || continue;; esac
-    case $b in ''|*[!a-z-]*) [ "$verb" = remove ] || continue;; esac
+    case $a in wikipedia|wikivoyage) ;; *) [ "$verb" = remove ] || [ "$verb" = related ] || continue;; esac
+    case $b in ''|*[!a-z-]*) [ "$verb" = remove ] || [ "$verb" = related ] || continue;; esac
     case $verb in
       find) status "searching"
             if api $T.json "$a" "$b" list=search "srsearch=$(utf8 "$c")" srlimit=9 && lua ./wiki.lua find "$a $b" < $T.json > $T.txt 2>>./wiki.log
             then mv $T.txt "$D/found"; status "found"; else status "error: no answer (network?)"; fi;;
       get) status "fetching"; get "$a" "$b" "$(utf8 "$c")";;
+      related) case $a in ''|*[!0-9]*) ;; *) status "working"; related "$a";; esac;;
       remove) case $a in ''|*[!0-9]*) ;; *) drop "$a";; esac;;
     esac
   done 3< "$D/request.run"
@@ -46,6 +84,6 @@ serve() {
 [ "$1" = test ] && return 0 2>/dev/null
 mkdir -p "$D/art"
 while :; do
-  if [ -s "$D/request" ]; then mv "$D/request" "$D/request.run"; serve; rm -f "$D/request.run" $T.json $T.txt; fi
+  if [ -s "$D/request" ]; then mv "$D/request" "$D/request.run"; serve; rm -f "$D/request.run" $T.json $T.txt $T.rel; fi
   sleep 1
 done

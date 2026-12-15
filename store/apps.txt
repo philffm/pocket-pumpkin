@@ -27,7 +27,7 @@ departures|Departures|Cloud|Departures.prc|Kdep|Trains and buses to your places 
 music|Music|Cloud|Music.prc|Kmpd|Radio, Nextcloud music offline, MPD remote; now playing pictures; over Bluetooth (needs 0.48)
 emergency|Emergency|Tools|Emergency.prc|Kemg|Your emergency pass, opened from the lock screen
 travel|Travel|Tools|Travel.prc|Ktrv|A country on one page: numbers, plugs, phrases
-wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline
+wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline; Links shows which kept articles belong together (needs 0.52)
 body|Body|Tools|Body.prc|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice
 highlights|Highlights|Tools|Highlights.prc|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)
 ride|Ride|Tools|Ride.prc|Krid|Bike display for Velin on your phone: turns, map, bikes, music, calls (needs 0.47)
