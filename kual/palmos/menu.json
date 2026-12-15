@@ -5,7 +5,8 @@
       "priority": 1,
       "items": [
         { "name": "Start Palm OS", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
-        { "name": "Stop Palm OS", "priority": 2, "action": "killall pumpkin", "exitmenu": true }
+        { "name": "Start Palm OS, stop Kindle UI (frees memory)", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh free", "exitmenu": true },
+        { "name": "Stop Palm OS", "priority": 3, "action": "killall pumpkin", "exitmenu": true }
       ]
     }
   ]

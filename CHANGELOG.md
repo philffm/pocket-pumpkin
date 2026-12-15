@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.56: Calculator, Clock, Note Pad, Emergency, Graffiti and Reader come with the package, KUAL can stop the Kindle UI
+
+- Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader are installed once with the package and can be removed in Shelf like any other app; a removed app stays removed after updates, and Shelf still has it to install again (not yet tried on a device)
+- KUAL: a second entry, Start Palm OS, stop Kindle UI (frees memory), stops the Kindle framework instead of freezing it and starts it again when Palm OS ends, which takes about half a minute; if it can't be stopped it is frozen as before (not yet tried on a device)
+
 ## 0.55: Quiet hour switches Wi-Fi off for a while
 
 - Settings: Quiet hour, Wi-Fi off (30, 60 or 120 minutes) switches Wi-Fi off and back on when the time is up; while it is off, SSH and the sync, weather, departures and Wiki helpers wait (not yet tried on a device)

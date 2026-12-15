@@ -1,7 +1,7 @@
 #!/bin/sh
 # Launch PumpkinOS on a Kindle (over SSH, or from KUAL via kual.sh). Pauses the Kindle UI and closes KOReader while
 # running, and brings them back on exit (Home menu > Exit to Kindle).
-# If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; then start KOReader from KUAL
+# If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; start lab126_gui; then start KOReader from KUAL
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
 # A build for another kind of firmware cannot start (the package here needs hard-float, 5.16.3 and later): say so
@@ -67,7 +67,30 @@ if [ -n "$KO" ]; then
   if [ -n "$SSHCMD" ] && ! pgrep dropbear >/dev/null; then (cd "$SSHCWD" && $SSHCMD); fi
   echo "$(date '+%F %T') closed KOReader in $KODIR; ssh: ${SSHCMD:-none}" >> kual.log
 fi
-killall -STOP cvm awesome 2>/dev/null
+# PUMPKIN_STOPFW=1 (KUAL: "Start Palm OS, stop Kindle UI"): the Kindle framework is stopped, not just frozen, which
+# frees its memory; it is started again when Palm OS ends (about half a minute until the Kindle home shows).
+# If it is ever missing after a crash:  start lab126_gui   (older firmware: /etc/init.d/framework start)
+fw_stop() {
+  if command -v initctl >/dev/null 2>&1 && initctl list 2>/dev/null | grep -q '^lab126_gui '; then stop lab126_gui; FWHOW=upstart
+  elif [ -x /etc/init.d/framework ]; then /etc/init.d/framework stop; FWHOW=initd
+  else return 1; fi
+  echo "$FWHOW" > /tmp/pumpkin-fw-stopped
+}
+fw_start() {
+  [ -f /tmp/pumpkin-fw-stopped ] || return 0
+  case "$(cat /tmp/pumpkin-fw-stopped)" in
+    upstart) start lab126_gui ;;
+    *) /etc/init.d/framework start ;;
+  esac >/dev/null 2>&1
+  rm -f /tmp/pumpkin-fw-stopped
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do lipc-probe com.lab126.appmgrd >/dev/null 2>&1 && break; sleep 2; done
+}
+if [ "$PUMPKIN_STOPFW" = 1 ] && [ ! -f /tmp/pumpkin-fw-stopped ]; then
+  echo "$(date '+%F %T') stopping the Kindle framework" >> kual.log
+  fw_stop 2>>kual.log || { echo "$(date '+%F %T') no way to stop it, frozen instead" >> kual.log; killall -STOP cvm awesome 2>/dev/null; }
+else
+  [ -f /tmp/pumpkin-fw-stopped ] || killall -STOP cvm awesome 2>/dev/null
+fi
 killall -STOP volumd 2>/dev/null   # no USB drive under Palm OS (it runs from there): usb.sh asks instead
 
 # Power button -> lock screen: powerd's sleep/wake events go to PumpkinOS through a FIFO (libkindle reads it)
@@ -155,6 +178,7 @@ cleanup() {
   vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   killall -CONT cvm awesome 2>/dev/null
+  fw_start
   [ "$LAUNCH" = usb ] || killall -CONT volumd 2>/dev/null   # for usb, usb_handover wakes it once the drive is free
   case "$LAUNCH" in
     usb) usb_handover ;;                                                                        # chosen when plugging in
@@ -247,8 +271,17 @@ while :; do
   # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
   # them again at every start (apps already installed stay; Shelf can remove them)
   for f in T2048.prc FourRow.prc LightsOut.prc MineHunt.prc puzzles.prc vexed-hires.prc Mainhattan.prc Synergy.prc \
-           Calc.prc Clock.prc Expense.prc NotePad.prc Deck.prc Claude.prc Departures.prc Phone.prc Music.prc Nextcloud.prc Highlights.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
+           Expense.prc Deck.prc Claude.prc Departures.prc Phone.prc Music.prc Nextcloud.prc Highlights.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
            "Childrens Pack.pdb" "Variety Pack.pdb"; do rm -f "vfs/app_install/$f"; done
+  # Apps that come with the package but can be removed (Calc, Clock, Note Pad, Emergency, Graffiti, Reader):
+  # bundled/ holds them; each is put in app_install once, and its name goes in bundled.done. What you remove
+  # stays removed, also after an update; Shelf has them all to install again.
+  mkdir -p vfs/app_install
+  for f in "$P"/bundled/*.prc; do
+    [ -f "$f" ] || continue; b=${f##*/}
+    if grep -qxF "$b" "$P/bundled.done" 2>/dev/null; then rm -f "$P/vfs/app_install/$b"
+    else cp "$f" "$P/vfs/app_install/$b" && echo "$b" >> "$P/bundled.done"; fi
+  done
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch
   {

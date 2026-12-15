@@ -1,5 +1,6 @@
-version 0.55
+version 0.56
 file pumpkin-kindle-armhf.tar.gz
-size 2980555
-sha256 bfefc5b26b359be53f274ad30af27cd13bfd11044b9fb6edf025de63159ae05a
-- Settings: Quiet hour, Wi-Fi off (30, 60 or 120 minutes) switches Wi-Fi off and back on when the time is up; while it is off, SSH and the sync, weather, departures and Wiki helpers wait (not yet tried on a device)
+size 3076769
+sha256 28f5885c2b1199337010e7053cd80c31ca513e943b8ece77172638165c51605a
+- Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader are installed once with the package and can be removed in Shelf like any other app; a removed app stays removed after updates, and Shelf still has it to install again (not yet tried on a device)
+- KUAL: a second entry, Start Palm OS, stop Kindle UI (frees memory), stops the Kindle framework instead of freezing it and starts it again when Palm OS ends, which takes about half a minute; if it can't be stopped it is frozen as before (not yet tried on a device)

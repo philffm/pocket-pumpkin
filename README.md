@@ -47,7 +47,7 @@ Tested on the Kindle 11th gen (2022, 1072×1448). Other recent Kindles with a ja
 
 ## What's in it
 
-The package holds the core; everything marked *Shelf* is one tap away in **Shelf**, the built-in app store.
+The package holds the core; everything marked *Shelf* is one tap away in **Shelf**, the built-in app store. Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader come with the package too, installed once: remove one in Shelf and it stays removed, also after an update.
 
 ### The organizer
 
