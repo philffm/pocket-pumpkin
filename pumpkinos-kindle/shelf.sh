@@ -19,6 +19,7 @@
 #   PALM/Update/state  "current 0.28" | "available 0.29" | "downloading 45" | "ready 0.29" | "error ..."
 #   PALM/Update/auto   "daily" (default), "weekly" or "off": how often to check on its own
 # Nothing is downloaded until "install". UPDATE_URL points at the dist folder (forks, test servers).
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Shelf

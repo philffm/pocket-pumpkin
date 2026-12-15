@@ -140,6 +140,7 @@ network() {
     rx=$(cat /sys/class/net/wlan0/statistics/rx_bytes 2>/dev/null); tx=$(cat /sys/class/net/wlan0/statistics/tx_bytes 2>/dev/null)
   fi
   if [ $st = off ]; then PING=- NETOK=0
+  elif [ -e vfs/app_card/PALM/asleep ] && [ ! -e vfs/app_card/PALM/netwatch ] && [ "$NETST" = "$st" ]; then :   # locked: no ping, the last answer stands
   elif [ $((NETN % 3)) = 0 ] || [ "$NETST" != "$st" ]; then   # every third call (a minute; 6 s with the panel)
     PING=$(ping -c 1 -W 3 1.1.1.1 2>/dev/null | sed -n 's/.*time=\([0-9]*\).*/\1/p' | head -1)
     [ -n "$PING" ] || PING=$(ping6 -c 1 -W 3 2606:4700:4700::1111 2>/dev/null | sed -n 's/.*time=\([0-9]*\).*/\1/p' | head -1)

@@ -7,6 +7,7 @@
 #   related<TAB>n                          -> related, "related" in status: the kept articles that share a category with
 #                                            article n or link to it or from it (art/<n>.meta holds an article's
 #                                            categories and links, fetched with it)
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 P=$(cd "$(dirname "$0")" && pwd); cd "$P" || exit 1
 D=./vfs/app_card/PALM/Wiki

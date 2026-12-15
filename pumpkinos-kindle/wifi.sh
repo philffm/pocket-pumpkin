@@ -4,6 +4,7 @@
 #   PALM/Wifi/active    exists while the page is open
 #   PALM/Wifi/connect   written by the app: the number of a saved network in PALM/Wifi/state
 #   PALM/Wifi/state     "now|name|address|signal 0-5" and one "n|<number>|<1 in range>|name" per saved network
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 D=${WIFIDIR:-vfs/app_card/PALM/Wifi}
 NAMES=/tmp/wifi.names   # the names as wpa_cli prints them (\xNN for anything not ASCII), one per line

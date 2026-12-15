@@ -8,6 +8,7 @@
 #   PALM/Reader/cache/    c1.txt ..: the open book
 #   PALM/Reader/pos/<key> "offset length", written by the app; where you are
 #   PALM/Reader/status    "ok list", "ok open", "busy ...", "error: ...", written last
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=${RDDIR:-vfs/app_card/PALM/Reader}

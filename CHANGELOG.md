@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.62: a locked Kindle is quieter (not yet tried on a device)
+
+- While the screen is locked, the helpers that only answer the apps (Reader, Wiki, Mastodon, News, Highlights, Shelf, Wi-Fi) hold after their wait and carry on within 3 seconds of unlocking; USB, alarm, power, weather, Departures, Home Control and Ride keep running
+- The connection check (ping) is skipped while locked, unless the Wi-Fi page is open or the link changes; the last answer stands
+- Tested with a locked and unlocked flag file in busybox and dash; the battery gain on the Kindle is not measured
+
 ## 0.61: helpers wait without starting programs (not yet tried on a device)
 
 - The USB watcher no longer starts 15 to 20 programs a second: it reads the power files with the shell's own `read`, asks powerd every fifth look only and writes its status when the cable changes or every half minute

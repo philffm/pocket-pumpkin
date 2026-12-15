@@ -9,6 +9,7 @@
 #   post [<id>]        send PALM/Mastodon/post.txt (Windows-1252) as a new post, or as a reply to <id>
 #   signout            forget the account
 # and reads PALM/Mastodon/status: "ok @user@server", "setup", "auth", "busy ..." or "error ...".
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Mastodon

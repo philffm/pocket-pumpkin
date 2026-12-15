@@ -1,7 +1,7 @@
-version 0.61
+version 0.62
 file pumpkin-kindle-armhf.tar.gz
-size 3079441
-sha256 2f8967070ffef41920c6d4ffd23341ea6f5b3d63ae20a22fc54f4d3da7f0e047
-- The USB watcher no longer starts 15 to 20 programs a second: it reads the power files with the shell's own read, asks powerd every fifth look only and writes its status when the cable changes or every half minute
-- Eleven helpers (Reader, Wiki, Home Control, Mastodon, News, Highlights, Departures, Ride, Shelf, Wi-Fi, USB) wait with a timed read (pause.sh) instead of starting sleep every second or two; a shell without read -t falls back to sleep
-- Measured in a VM only: about three program starts in eight seconds while the USB watcher idles; the battery gain on the Kindle is not measured
+size 3079891
+sha256 c4fbd623d4ab09b64a8723114a53be135124c6b2b178b3501173148795791e55
+- While the screen is locked, the helpers that only answer the apps (Reader, Wiki, Mastodon, News, Highlights, Shelf, Wi-Fi) hold after their wait and carry on within 3 seconds of unlocking; USB, alarm, power, weather, Departures, Home Control and Ride keep running
+- The connection check (ping) is skipped while locked, unless the Wi-Fi page is open or the link changes; the last answer stands
+- Tested with a locked and unlocked flag file in busybox and dash; the battery gain on the Kindle is not measured

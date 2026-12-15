@@ -12,7 +12,13 @@ if [ -z "$PAUSESLEEP" ] && [ -r /proc/uptime ] && mkfifo "$PAUSEF" 2>/dev/null; 
   fi
   rm -f "$PAUSEF"
 fi
+_pw() { if [ -n "$PAUSEQ" ]; then read -t "$1" _px <&8 2>/dev/null; else sleep "$1"; fi; return 0; }
+# A helper that only answers the apps (Wiki, Shelf, News ...) sets PAUSE_LOCKED=1: while the screen is locked
+# (Lock keeps PALM/asleep there) nobody asks it anything, so after its wait it holds, looking every 3 seconds.
+# The helper carries on the moment the Kindle is unlocked.
+PAUSE_FLAG=${PAUSE_FLAG:-vfs/app_card/PALM/asleep}
 pause() {
-  if [ -n "$PAUSEQ" ]; then read -t "$1" _px <&8 2>/dev/null; else sleep "$1"; fi
+  _pw "$1"
+  [ -n "$PAUSE_LOCKED" ] && while [ -e "$PAUSE_FLAG" ]; do _pw 3; done
   return 0
 }

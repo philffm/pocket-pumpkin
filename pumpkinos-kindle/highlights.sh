@@ -6,6 +6,7 @@
 #   PALM/Highlights/b<n>      place|text                         in the book's order of marking
 #   PALM/Highlights/words     word|book|sentence                 newest first
 #   PALM/Highlights/status    "ok <books> <words> <time>", written last: the app reloads when it changes
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 CLIPS=${CLIPS:-"/mnt/us/documents/My Clippings.txt"}
 VOCAB=${VOCAB:-/mnt/us/system/vocabulary/vocab.db}
