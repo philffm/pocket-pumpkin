@@ -1,0 +1,34 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Lesson"
+  BEGIN
+    MENUITEM "Letters" lettersCmd "L"
+    MENUITEM "Numbers" numbersCmd "N"
+    MENUITEM "Start over" resetCmd
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Graffiti"
+  MESSAGE "Learn the strokes of this Kindle's Graffiti. Each lesson shows one letter or number as a line: the dot is where the pen goes down, the arrow where it ends. Write it in the Graffiti box below (letters on the left half, numbers on the right) and the next one comes. The strokes are those PumpkinOS recognises, which differ a little from the Palm originals. An up stroke makes the next letter a capital.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

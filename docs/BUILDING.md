@@ -51,7 +51,7 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/
 
 Lock, Today and Home share `apps/wxquote.h` (weather and quote; icons in `apps/wx_icons.h` from `gen_wxicons.py`) and `apps/agenda.h` (next events, open To Dos); copy them next to the app folders in `src/`.
 
-Home, Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor and Body share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Home's other start screens (System > Settings > Home screen) are in `apps/Home/launchers.h`. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
+Home, Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor, Graffiti and Body share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Home's other start screens (System > Settings > Home screen) are in `apps/Home/launchers.h`. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
 
 ## Cross-build
 
@@ -61,7 +61,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Body \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Graffiti Body \
     Departures FreeCell Highlights HomeCtl Mahjong Mastodon Music News Nonogram Phone" \
   EXTRA_MODULES="libkindle linux"
 ```

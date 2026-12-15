@@ -112,6 +112,12 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
     elif kind == 'clock':
         d.ellipse(L(4, 2, 21, 19), outline=0, width=w)
         d.line(L(12.5, 10.5, 12.5, 5.5), fill=0, width=w); d.line(L(12.5, 10.5, 16, 12.5), fill=0, width=w)
+    elif kind == 'graffiti':   # the Graffiti box with a pen stroke: up to the point, down again
+        d.rounded_rectangle(L(2.5, 3, 22.5, 20), radius=2 * k, outline=0, width=w)
+        d.line(L(12.5, 3, 12.5, 6), fill=0, width=max(1, w // 2))
+        d.line(L(6.5, 17, 11, 7.5, 15.5, 17), fill=0, width=int(w * 1.4), joint='curve')
+        d.ellipse(L(5, 15.5, 8, 18.5), fill=0)
+        d.polygon(L(13.7, 14.2, 18, 18.5, 12.5, 18.2), fill=0)
 for s, name in ((1, 'icon_large.bmp'), (2, 'icon_large_x2.bmp')):
     big = Image.new('L', (25 * 4 * s, 22 * 4 * s), 255)
     draw(ImageDraw.Draw(big), s)
