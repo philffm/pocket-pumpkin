@@ -407,6 +407,32 @@ static inline uint8_t dockRef(int level) {   // the gray dia.c leaves in the tex
   return gray565((uint16_t)(((c >> 3) << 11) | ((c >> 2) << 5) | (c >> 3)));
 }
 
+// the sharp pixel for a pixel of the strip, -1: none. Each button or cell has an active picture too: one probe
+// pixel of its region (light when plain, black when active) says which of the two the strip holds.
+static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int full, int hi_i) {
+  int r, on = 0, i = dockRow * DOCK_W + tc;
+  for (r = 0; r < DOCK_REGIONS; r++) {
+    const short *q = dock_region[r];
+    if (tc >= q[0] && tc < q[0] + q[2] && dockRow >= q[1] && dockRow < q[1] + q[3]) {
+      on = gray565(strip[q[5] * DOCK_W + q[4]]) > 127;   // the strip is kept inverted
+      break;
+    }
+  }
+  // shown and hidden differ only in the chevron, where their grays can coincide: one pixel there says which it is
+  static int chev[2] = { -1, -1 };
+  const unsigned char *sh = full ? dock_shown : dock_shown_c, *hd = full ? dock_hidden : dock_hidden_c;
+  if (chev[full] < 0) {
+    int k, best = -1;
+    for (k = 0; k < DOCK_W * DOCK_ROW; k++) if (abs(nib(sh, k) - nib(hd, k)) > best) { best = abs(nib(sh, k) - nib(hd, k)); chev[full] = k; }
+  }
+  int hidden = gray565(strip[chev[full]]) == dockRef(nib(hd, chev[full]));
+  const unsigned char *lo = hidden ? (full ? (on ? dock_on_hidden : dock_hidden) : (on ? dock_on_hidden_c : dock_hidden_c))
+                                   : (full ? (on ? dock_on_shown : dock_shown) : (on ? dock_on_shown_c : dock_shown_c));
+  const unsigned char *hi = hidden ? (full ? (on ? dock_hi_on_hidden : dock_hi_hidden) : (on ? dock_hi_on_hidden_c : dock_hi_hidden_c))
+                                   : (full ? (on ? dock_hi_on_shown : dock_hi_shown) : (on ? dock_hi_on_shown_c : dock_hi_shown_c));
+  return g == dockRef(nib(lo, i)) ? nib(hi, hi_i) : -1;
+}
+
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
   int S, px0, px1, py0, py1, px, py, lx, ly, n;
@@ -436,6 +462,8 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
 
   if (t->invert) { int top = f->oy + ((y - ty) * S) / 1024; if (top > 0) f->diatop = top; }   // where the DIA starts
   int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
+  int full = 1;
+  if (t->invert) { struct stat st; full = stat("vfs/app_card/PALM/dockfull", &st) == 0; }
   for (py = py0; py < py1; py++) {
     ly = ((py - f->oy) * 1024) / S;
     if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
@@ -444,8 +472,9 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     // the dock and the keyboard or panel (a tall strip) span the whole panel width: their rows are stretched from
     // the strip's 320 columns to the screen's (dia.c maps taps there back the same way). Where the dock is
     // unchanged, the sharp pixels of dock_hi.h take its place (drawn for a 1072 px panel).
+    // (compact dock, the default: only the keyboard and panel are stretched, the dock keeps its own width)
     if (t->invert && t->width == DOCK_W && f->bpp == 8 && t->height >= DOCK_H &&
-        (ty + ly - y >= t->height - DOCK_H || t->height == DOCK_TEX_H_KBD)) {
+        ((full && ty + ly - y >= t->height - DOCK_H) || (t->height == DOCK_TEX_H_KBD && ty + ly - y < t->height - DOCK_H))) {
       int tr = ty + ly - y, top = t->height - DOCK_H, dockRow = -1, hy = -1;
       uint16_t *trow = &t->b16[tr * t->width];
       int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
@@ -459,9 +488,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
         int tc = (c * DOCK_W) / f->sw, hi = -1;
         uint8_t g = gray565(trow[tc]);
         if (dockRow >= 0 && c < DOCK_HI_W) {
-          int i = dockRow * DOCK_W + tc;
-          if (g == dockRef(nib(dock_shown, i))) hi = nib(dock_hi_shown, hy * DOCK_HI_W + c);
-          else if (g == dockRef(nib(dock_hidden, i))) hi = nib(dock_hi_hidden, hy * DOCK_HI_W + c);
+          hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * DOCK_HI_W + c);
         }
         g = hi >= 0 ? (uint8_t)(hi * 17) : (uint8_t)(255 - g);
         if (f->dark) g = 255 - g;
@@ -472,8 +499,31 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       if (c1 > sx1) sx1 = c1;
       continue;
     }
+    int dockRow = -1, hy = -1;
+    // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
+    if (!full && t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
+      int tr = ty + ly - y, top = t->height - DOCK_H;
+      if (tr >= top) {
+        dockRow = tr - top;
+        hy = py - f->oy - (((y - ty) + top) * S) / 1024;
+        if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
+      }
+    }
     for (px = 0; px < n; px++) {
       uint8_t g = gray565(src[lxmap[px]]);
+      if (dockRow >= 0) {
+        int tc = tx + lxmap[px], hx = px0 + px - f->ox - ((x - tx) * S) / 1024;
+        if (tc >= 0 && tc < DOCK_W && hx >= 0 && hx < DOCK_HI_CW) {
+          int hi = dock_sharp(t->b16 + (size_t)(t->height - DOCK_H) * t->width, tc, dockRow, g, 0, hy * DOCK_HI_CW + hx);
+          if (hi >= 0) {
+            g = (uint8_t)(hi * 17);
+            if (f->dark) g = 255 - g;
+            if (f->inverted) g = 255 - g;
+            row[px0 + px] = g;
+            continue;
+          }
+        }
+      }
       if (t->invert) g = 255 - g;
       if (f->dark) g = 255 - g;
       if (f->inverted) g = 255 - g;

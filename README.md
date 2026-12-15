@@ -391,7 +391,7 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here (
 - Simon Tatham's Puzzles: MIT
 - qrcodegen by Nayuki: MIT
 - FBInk: GPL-3.0
-- DejaVu Sans (the font of the encryption screens): Bitstream Vera license
+- DejaVu Sans (the font of the encryption screens and of the larger reading text, `apps/readfonts`): Bitstream Vera license
 
 The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0; `btphone` and `btmusic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here; build the two yourself with `tools/btmic/build.sh`, no ready-made binaries are distributed.
 

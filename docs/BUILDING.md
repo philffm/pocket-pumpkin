@@ -51,7 +51,7 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/
 
 Lock and Today share `apps/wxquote.h` (weather and quote; icons in `apps/wx_icons.h` from `gen_wxicons.py`) and `apps/agenda.h` (next events, open To Dos); copy them next to the app folders in `src/`.
 
-Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor and Body share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons.
+Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor and Body share `apps/kui.h` (drawing, buttons and segment digits in double-density coordinates); copy it next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
 
 ## Cross-build
 

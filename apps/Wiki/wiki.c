@@ -7,6 +7,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "../ksel.h"
+#include "../readfont.h"
 
 #define BASE "/PALM/Wiki"
 #define MAXL 40
@@ -34,7 +35,7 @@ static Boolean wantList;             // waiting for search results (else for an 
 static char typed[62];
 enum { V_HOME, V_FOUND, V_READ };
 static UInt16 view;
-enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SAVED = 100, B_FOUND = 200 };
+enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_SAVED = 100, B_FOUND = 200 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -86,7 +87,7 @@ static void loadFound(void) {
 
 // ------------------------------------------------------------------ the article
 static Coord lineFont(const char *p) {   // sets the font for the line at p, returns its height
-  FntSetFont(*p == 1 ? largeBoldFont : largeFont);
+  FntSetFont(rfFont(*p == 1));
   return FntLineHeight() + (*p == 1 ? 8 : 0);
 }
 // one wrapped line from p: its length on screen, and where the next one starts
@@ -211,7 +212,7 @@ static void drawRead(void) {
   ksBegin();
   while (*p && p < end) {
     Coord lh = lineFont(p);
-    FontID f = *p == 1 ? largeBoldFont : largeFont;
+    FontID f = rfFont(*p == 1);
     const char *s = *p == 1 ? p + 1 : p;
     p = nextLine(p, &len);
     ksLine(s, len, 12, y + (lh - FntLineHeight()), f);
@@ -220,6 +221,7 @@ static void drawRead(void) {
   if (ksActive()) { ksBar(); return; }
   button(B_BACK, "Back", 8, H - 40, 70, false);
   button(B_DEL, "Remove", 86, H - 40, 90, false);
+  button(B_SIZE, "Aa", 200, H - 40, 52, false);
   pager(B_PREV, "<", W - 130, rpage > 0);
   pager(B_NEXT, ">", W - 66, rpage + 1 < rpages);
 }
@@ -298,6 +300,13 @@ static void tapped(KButton *b) {
   else if (b->id == B_SITE) site = !site;
   else if (b->id == B_LANG) { lang = (lang + 1) % 4; kWriteFile(BASE, BASE "/lang", langId[lang], 2); }
   else if (b->id == B_BACK) { view = V_HOME; loadList(); }
+  else if (b->id == B_SIZE) {   // the same place in the article, in the new size
+    UInt16 at = rstart[rpage];
+    rfNext();
+    paginate();
+    for (rpage = 0; rpage + 1 < rpages && rstart[rpage + 1] <= at; rpage++) ;
+    ksn = 0;
+  }
   else if (b->id == B_PREV) { if (rpage) rpage--; }
   else if (b->id == B_NEXT) { if (rpage + 1 < rpages) rpage++; }
   else if (b->id == B_LPREV) { if (listPage) listPage--; }
@@ -363,6 +372,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
+  rfLoad();
   readFile(BASE "/lang", l, sizeof(l));
   lang = 0;
   for (i = 0; i < 4; i++) if (!StrNCompare(l, langId[i], 2)) lang = i;

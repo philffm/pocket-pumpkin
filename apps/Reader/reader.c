@@ -6,6 +6,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "../ksel.h"
+#include "../readfont.h"
 
 #define BASE "/PALM/Reader"
 #define MAXB 300
@@ -30,7 +31,7 @@ static UInt32 waiting;               // when a request went out, 0: none
 static Boolean noHelper, opening;   // opening: a book was asked for, a list still on its way doesn't count
 enum { V_LIST, V_READ, V_TOC };
 static UInt16 view;
-enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_BOOK = 100, B_HEAD = 500 };
+enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_BOOK = 100, B_HEAD = 500 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -92,7 +93,7 @@ static void startAt(const char *p) {
 static Coord lineFont(const char *p) {   // sets the font for the line at p, returns its height
   if (p > body && p[-1] == '\n') inHead = false;
   if (*p == 1) inHead = true;
-  FntSetFont(inHead ? largeBoldFont : largeFont);
+  FntSetFont(rfFont(inHead));
   return FntLineHeight() + (*p == 1 ? 8 : 0);
 }
 static const char *nextLine_(const char *p, UInt16 *len) {   // one wrapped line: its length, returns the next
@@ -255,7 +256,7 @@ static void drawRead(void) {
   startAt(p);
   while (*p && p < end) {
     Coord lh = lineFont(p), ly;
-    FontID f = inHead ? largeBoldFont : largeFont;
+    FontID f = rfFont(inHead);
     const char *s = *p == 1 ? p + 1 : p;
     UInt16 from, to;
     p = nextLine_(p, &len);
@@ -277,6 +278,7 @@ static void drawRead(void) {
   if (ksActive()) { ksBar(); return; }
   button(B_BACK, "Books", 8, H - 40, 70, false);
   if (nh) button(B_TOC, "Chapters", 84, H - 40, 108, false);
+  button(B_SIZE, "Aa", 204, H - 40, 52, false);
   pager(B_PREV, "<", W - 130, rpage || piece);
   pager(B_NEXT, ">", W - 66, rpage + 1 < rpages || piece + 1 < nc);
 }
@@ -338,6 +340,7 @@ static void tapped(KButton *b) {
   }
   else if (b->id == B_PREV) turn(-1);
   else if (b->id == B_NEXT) turn(1);
+  else if (b->id == B_SIZE) { UInt32 at = here(); rfNext(); kScreen(); goTo(at); savePos(); }
   else if (b->id == B_TOC) { view = V_TOC; tocPage = 0; }
   else if (b->id == B_LPREV) { if (view == V_TOC) { if (tocPage) tocPage--; } else if (listPage) listPage--; }
   else if (b->id == B_LNEXT) { if (view == V_TOC) tocPage++; else listPage++; }
@@ -382,6 +385,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
+  rfLoad();
   view = V_LIST; waiting = 0; message[0] = 0; noHelper = false; listPage = 0;
   listText = bookText = marksText = body = NULL;
   loadList();

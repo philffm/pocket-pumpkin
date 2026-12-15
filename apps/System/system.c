@@ -28,7 +28,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -273,6 +273,7 @@ static void drawSettings(void) {
   kTitle("System", "Settings");
   y = KTITLE + 4;
   item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
+  item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
   firstLine("/PALM/nightstand", k, sizeof(k));
   item(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
   item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
@@ -351,6 +352,7 @@ static void drawDock(void) {
   kTitle("System", "Dock");
   y = KTITLE + 4;
   for (i = 0; i < 4; i++) { StrPrintF(label, "Button %d", i + 1); item(800 + i, label, appName(dockNow(i))); }
+  item(B_WIDTH, "Width", fileThere("/PALM/dockfull") ? "Full screen" : "Compact");
   kText("Left to right; the page keys sit between.", 14, y + 8, stdFont, false);
   kText("The buttons keep their pictures for now.", 14, y + 28, stdFont, false);
   { KButton *b = kAdd(B_STANDARD, "Standard", W - 116, H - 42, 110, 34); kDrawButton(b, boldFont); }
@@ -388,6 +390,8 @@ static void setting(UInt16 id) {
   char k[8], n[2];
   switch (id) {
     case B_DARK: toggle("/PALM/dark", NULL); break;
+    case B_BOLD: toggle("/PALM/boldtext", NULL); break;
+    case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_STAND:
       firstLine("/PALM/nightstand", k, sizeof(k));
       if (k[0] == '2') VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", k[0] == '1' ? "2" : "1");
@@ -631,7 +635,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_BOLD || b->id == B_WIDTH) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }

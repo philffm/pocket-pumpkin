@@ -28,3 +28,5 @@ BEGIN
   BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
   BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
 END
+
+#include "../readfonts/readfonts.rcp"
