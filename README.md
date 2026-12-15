@@ -48,6 +48,8 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 ### The organizer
 
 - **Home**: a classic Palm launcher with the time, Bluetooth and Wi-Fi and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
+- **Other start screens** (System > Settings > Home screen): *Daily sheet* (date, weather, next events and To Dos, the book you are reading, apps by purpose and a register from A to Z), *Write* (write the first letters of an app, return opens it) and *Kiez* (a little town whose houses hold your apps; they can move, and new ones arrive with a removal van).
+- **Easier to read**: System > Settings > Bold text, and "Aa" in Reader and Wiki for three text sizes.
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find, Keyboard, a sun that opens light and sound, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Today** (*Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.

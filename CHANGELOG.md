@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.49: Three more start screens, a calmer dock, bigger text
+
+- Home can look different: System > Settings > Home screen (daily sheet, write line, Kiez; the classic grid stays)
+- The dock key of what is open stays filled black
+- The dock has its old width again (System > Settings > Dock buttons > Width for the full screen)
+- System > Settings > Bold text makes the system fonts bold
+- Reader and Wiki: "Aa" switches between three text sizes (update them in Shelf)
+
 ## 0.48: Light and sound behind the sun, a dock across the whole screen
 
 - The dock spans the screen, with six large icons

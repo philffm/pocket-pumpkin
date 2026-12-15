@@ -1,5 +1,7 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+reader|0.49|"Aa" switches between three text sizes
+wiki|0.49|"Aa" switches between three text sizes
 monitor|0.43|New: how busy your Kindle is, now and over the last week
 reader|0.47|Drag to highlight, then stretch or shorten it word by word
 reader|0.42|New: read your TXT, HTML and EPUB books where they are

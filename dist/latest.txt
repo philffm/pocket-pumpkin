@@ -1,7 +1,9 @@
-version 0.48
+version 0.49
 file pumpkin-kindle-armhf.tar.gz
-size 2890228
-sha256 db3bb24990fce54fe3090e78f72f0f26a097176e20b7d94fa028f2f4440b0475
-- The dock spans the screen, with six large icons
-- Tap the sun: front light, volume and Kindle or own Bluetooth, in one place
-- Music and System no longer have their own volume controls (update Music in Shelf)
+size 2973965
+sha256 564084cebc7e9dec16ee88b6aa6a80661e7fef40ae0320c4327553ce7b33f58b
+- Home can look different: System > Settings > Home screen (daily sheet, write line, Kiez; the classic grid stays)
+- The dock key of what is open stays filled black
+- The dock has its old width again (System > Settings > Dock buttons > Width for the full screen)
+- System > Settings > Bold text makes the system fonts bold
+- Reader and Wiki: "Aa" switches between three text sizes (update them in Shelf)
