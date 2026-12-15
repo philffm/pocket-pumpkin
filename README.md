@@ -33,9 +33,9 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ## Watch the video
 
-[![Watch the kindle-palmos video (46 s, with sound)](docs/intro-video.jpg)](docs/kindle-palmos-intro.mp4)
+[![Watch the kindle-palmos video (59 s, with sound)](docs/intro-video.jpg)](docs/kindle-palmos-intro.mp4)
 
-▶ **[Watch it](docs/kindle-palmos-intro.mp4)** (46 s, with sound, 2.4 MB).
+▶ **[Watch it](docs/kindle-palmos-intro.mp4)** (59 s, with sound, 5.3 MB, real footage of the device).
 
 ![Home launcher](docs/home-launcher.png)
 
