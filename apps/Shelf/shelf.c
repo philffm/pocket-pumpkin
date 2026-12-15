@@ -14,10 +14,10 @@
 
 #define CREATOR 'Kshf'
 #define BASE "/PALM/Shelf"
-#define MAXAPPS 48
+#define MAXAPPS 64
 #define NCAT 5
 
-typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[100], changed[12], needs[10], news[260]; } App;
+typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[100], changed[12], needs[10], news[260], source[20]; } App;
 static App apps[MAXAPPS];
 static UInt16 napps, shown[MAXAPPS], nshown, page;
 static char status[64];
@@ -86,10 +86,11 @@ static void loadIndex(void) {
     p = field(p, a->id, sizeof(a->id)); p = field(p, a->name, sizeof(a->name)); p = field(p, a->category, sizeof(a->category));
     p = field(p, a->kb, sizeof(a->kb)); p = field(p, a->files, sizeof(a->files)); p = field(p, a->shas, sizeof(a->shas));
     p = field(p, a->creator, sizeof(a->creator)); p = field(p, a->desc, sizeof(a->desc));
-    a->changed[0] = a->needs[0] = a->news[0] = 0;
+    a->changed[0] = a->needs[0] = a->news[0] = a->source[0] = 0;
     if (*p && *p != '\n' && *p != '\r') p = field(p, a->changed, sizeof(a->changed));   // newer index: when the files changed
     if (*p && *p != '\n' && *p != '\r') p = field(p, a->needs, sizeof(a->needs));       // the system release it needs
     if (*p && *p != '\n' && *p != '\r') p = field(p, a->news, sizeof(a->news));         // what is new
+    if (*p && *p != '\n' && *p != '\r') p = field(p, a->source, sizeof(a->source));   // where it comes from
     while (*p && *p != '\n') p++;
     if (*p) p++;
     if (a->id[0] && a->files[0]) napps++;
@@ -499,6 +500,10 @@ static void drawDetail(void) {
   kText(t, 12, y, stdFont, false);
   y += 30;
   y = wrapped(a->desc, StrLen(a->desc), y, stdFont);
+  if (a->source[0] && StrCompare(a->source, "kindle-palmos")) {   // not one of this repository's own
+    StrPrintF(t, "From: %s", a->source);
+    y = wrapped(t, StrLen(t), y + 6, stdFont);
+  }
   if (needsSystem(a) && s != stOpen) {
     StrPrintF(t, "Needs the system update %s (System)", a->needs);
     y = wrapped(t, StrLen(t), y + 6, boldFont);

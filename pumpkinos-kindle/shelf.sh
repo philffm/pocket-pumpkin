@@ -1,14 +1,15 @@
 #!/bin/sh
-# shelf.sh: network side of Shelf (more apps from the kindle-palmos repository). Started by run.sh.
-# Waits for the Palm app to drop PALM/Shelf/request:
-#   index      fetch store/index.txt into PALM/Shelf/index.txt
+# shelf.sh: network side of Shelf (more apps, from this repository and other sources: docs/SHELF-SOURCES.md).
+# Started by run.sh. Waits for the Palm app to drop PALM/Shelf/request:
+#   index      fetch every source's index.txt and merge them into PALM/Shelf/index.txt
 #   get <id>   fetch that app's files (index columns 5 and 6) into PALM/Shelf/dl/, each checked against its
 #              SHA-256; Shelf then installs them. A file that doesn't match is deleted.
 #   usb        your own Palm files: the .prc and .pdb in /mnt/us/palm (put there over USB) are copied into
 #              PALM/Shelf/dl/usb/ and listed in PALM/Shelf/usb.txt; Shelf installs them. The originals move to
 #              /mnt/us/palm/installed/, so the folder shows what is still to come.
 # Then writes PALM/Shelf/status ("ok ..." or "error ...") and PALM/Shelf/done.
-# SHELF_URL (environment or pumpkin/shelf.conf) points elsewhere, e.g. a fork or a local test server.
+# SHELF_URL (environment or pumpkin/shelf.conf) points the main source elsewhere, e.g. a fork or a test server.
+# SHELF_SOURCES in shelf.conf adds sources of your own: name=url, separated by spaces.
 #
 # Software updates (the System app, and Home's update card) go through PALM/Update:
 #   request "check"    read dist/latest.txt (version, size, sha256, what's new) into PALM/Update/latest
@@ -21,6 +22,7 @@
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Shelf
 SHELF_URL=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
+VELIN_URL=${VELIN_URL:-https://raw.githubusercontent.com/philffm/velin-nav/main/palmos/store}
 [ -f ./shelf.conf ] && . ./shelf.conf
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./shelf.log; }
 status() { echo "$*" > "$D/status"; log "$*"; }
@@ -33,12 +35,69 @@ HOME_P=${PUMPKIN_HOME:-$(pwd)}   # pumpkin/ on the drive (Palm OS may run from R
 PKG=$(dirname "$HOME_P")/pumpkin-update.tgz
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 
+# the sources, first wins: name|url|the ids it may provide (empty: any)
+sources() {
+  echo "velin|$VELIN_URL|ride"
+  echo "kindle-palmos|$SHELF_URL|"
+  echo "palmdb|$SHELF_URL/classics|"
+  for x in $SHELF_SOURCES; do
+    n=$(echo "${x%%=*}" | tr -cd 'A-Za-z0-9._-'); case $x in *=*) [ -n "$n" ] && echo "$n|${x#*=}|";; esac
+  done
+}
+
+# merge one source into index.new and urls.new. An id, or a Palm app (creator), taken by an earlier source is
+# skipped. File names stay plain in the index; where each comes from goes to urls.txt.
+merge() {  # merge INDEX NAME URL IDS
+  awk -F'|' -v src="$2" -v base="$3" -v only="$4" -v idx="$D/index.new" -v urls="$D/urls.new" '
+    BEGIN { while ((getline l < idx) > 0) { split(l, f, "|"); id[f[1]] = 1; if (f[7] != "") cr[f[7]] = 1 } close(idx) }
+    { sub(/\r$/, "") }
+    /^#/ || NF < 8 { next }
+    $1 !~ /^[a-z0-9._-]+$/ || id[$1] || ($7 != "" && cr[$7]) { next }
+    only != "" && index(" " only " ", " " $1 " ") == 0 { next }
+    { n = split($5, file, ","); names = ""; list = ""; ok = n > 0
+      for (i = 1; i <= n; i++) {
+        url = file[i]; name = url; sub(/.*\//, "", name); gsub(/%20/, " ", name)
+        if (url !~ /\//) url = base "/apps/" url
+        else if (url !~ /^https:\/\// && !(url ~ /^file:\/\// && base ~ /^file:\/\//)) ok = 0
+        if (name !~ /^[A-Za-z0-9_][A-Za-z0-9 ._+()-]*$/) ok = 0
+        gsub(/ /, "%20", url)
+        sep = i > 1 ? "," : ""; names = names sep name; list = list "" $1 "|" name "|" url "\n"
+      }
+      if (!ok) next
+      id[$1] = 1; if ($7 != "") cr[$7] = 1
+      printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", $1, $2, $3, $4, names, $6, $7, $8, $9, $10, $11, src >> idx
+      printf "%s", list >> urls
+    }' "$1"
+}
+
+getlist() {  # a list is small: a source that stalls must not hold up everything else
+  curl -fsS -m 30 --retry 1 -o "$2" "$1" 2>>./shelf.log || curl -fsS -k -m 30 -o "$2" "$1" 2>>./shelf.log
+}
+
 fetch_index() {
-  if get "$SHELF_URL/index.txt" "$D/index.tmp" && grep -q '|' "$D/index.tmp"; then
-    mv "$D/index.tmp" "$D/index.txt"
-    status "ok $(grep -vc '^#' "$D/index.txt") apps on the shelf"
+  mkdir -p "$D/src"
+  : > "$D/index.new"; : > "$D/urls.new"
+  missing=; main=
+  sources > "$D/sources.tmp"
+  while IFS='|' read -r name url only; do
+    if getlist "$url/index.txt" "$D/src/$name.tmp" < /dev/null && grep -q '|' "$D/src/$name.tmp"; then
+      mv "$D/src/$name.tmp" "$D/src/$name.txt"
+      [ "$name" = kindle-palmos ] && main=1
+    else   # not reachable: the list it gave last time, so that nothing looks like it has gone or changed back
+      rm -f "$D/src/$name.tmp"; missing="$missing $name"
+    fi
+    [ -f "$D/src/$name.txt" ] && merge "$D/src/$name.txt" "$name" "$url" "$only"
+  done < "$D/sources.tmp"
+  rm -f "$D/sources.tmp"
+  if [ -s "$D/index.new" ]; then
+    mv "$D/index.new" "$D/index.txt"; mv "$D/urls.new" "$D/urls.txt"
   else
-    rm -f "$D/index.tmp"; status "error: no answer from GitHub (Wi-Fi on?)"
+    rm -f "$D/index.new" "$D/urls.new"
+  fi
+  if [ -z "$main" ] || [ ! -s "$D/index.txt" ]; then status "error: no answer from GitHub (Wi-Fi on?)"
+  else
+    [ -n "$missing" ] && log "sources not reachable:$missing"
+    status "ok $(grep -c '|' "$D/index.txt") apps on the shelf"
   fi
 }
 
@@ -48,14 +107,18 @@ fetch_app() {
   files=$(echo "$line" | cut -d'|' -f5); sums=$(echo "$line" | cut -d'|' -f6)
   mkdir -p "$D/dl"
   i=1
-  for f in $(echo "$files" | tr ',' ' '); do
+  oldifs=$IFS; IFS=,
+  for f in $files; do
+    IFS=$oldifs
     want=$(echo "$sums" | cut -d',' -f$i); i=$((i + 1))
     case $f in */*|..*) status "error: bad file name $f"; return;; esac
-    url=$(echo "$f" | sed 's/ /%20/g')
-    if ! get "$SHELF_URL/apps/$url" "$D/dl/$f.part"; then rm -f "$D/dl/$f.part"; status "error: download of $f failed"; return; fi
+    url=$(awk -F'|' -v id="$1" -v f="$f" '$1 == id && $2 == f { print $3; exit }' "$D/urls.txt" 2>/dev/null)
+    [ -n "$url" ] || url="$SHELF_URL/apps/$(echo "$f" | sed 's/ /%20/g')"   # a list from before this version
+    if ! get "$url" "$D/dl/$f.part"; then rm -f "$D/dl/$f.part"; status "error: download of $f failed"; return; fi
     if [ "$(sha "$D/dl/$f.part")" != "$want" ]; then rm -f "$D/dl/$f.part"; status "error: $f didn't match its checksum"; return; fi
     mv "$D/dl/$f.part" "$D/dl/$f"
   done
+  IFS=$oldifs
   status "ok $1"
 }
 
@@ -174,7 +237,7 @@ while :; do
     req=$(head -1 "$D/request"); rm -f "$D/request"
     case $req in
       index) fetch_index;;
-      get\ *) fetch_app "$(echo "${req#get }" | tr -cd 'A-Za-z0-9_-')";;
+      get\ *) fetch_app "$(echo "${req#get }" | tr -cd 'A-Za-z0-9._-')";;
       usb) fetch_usb;;
       *) status "error: unknown request";;
     esac

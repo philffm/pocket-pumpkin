@@ -305,7 +305,7 @@ while :; do
   HLPID=$!
   ./wifi.sh &
   WFPID=$!
-  # Ride: the bike display for RideLink on the phone (PALM/Ride)
+  # Ride: the bike display for Velin on the phone (PALM/Ride)
   ./ride.sh &
   RDPID=$!
   # Reader: books on this Kindle, read where they are (PALM/Reader)

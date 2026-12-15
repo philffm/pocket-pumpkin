@@ -1,5 +1,5 @@
--- ride.lua: what RideLink sends (JSON) -> the lines the Ride app draws, through koreader-nav's navstate.lua
--- (ride/navstate.lua, an unchanged copy: tools/sync-ride.sh).
+-- ride.lua: what Velin sends (JSON) -> the lines the Ride app draws, through velin-nav's navstate.lua
+-- (ride/navstate.lua, an unchanged copy of koreader/ridedisplay.koplugin/navstate.lua: tools/sync-palmos.sh).
 --   lua ride.lua model STATE.json [age=seconds] [skip=id]   -> "key|value..." lines, Windows-1252
 --   lua ride.lua error TEXT                                 -> the same for "no phone"
 --   lua ride.lua gateway < /proc/net/route                  -> the phone's address on its hotspot
@@ -73,6 +73,8 @@ local function put(...)
   io.write(table.concat(out, "|"), "\n")
 end
 
+local MAP_W, MAP_H = 402, 300
+local s_state
 local model
 if mode == "error" then
   model = NavState.model(nil, arg[2], {})
@@ -82,9 +84,10 @@ else
   f:close()
   local ok, state = pcall(value)
   if not ok or type(state) ~= "table" then state = nil end
+  s_state = state
   local age, skip = tonumber(arg[3] or ""), arg[4]
   local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil }
-  model = NavState.model(state, not state and "RideLink sent data this can't read" or nil, ctx)
+  model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
   if age and age >= NavState.STALE_AFTER and model.mode == "nav" then model = NavState.stale(model, age, ctx) end
 end
 
@@ -99,10 +102,31 @@ if model.mode == "nav" then
   for _, c in ipairs(model.cells or {}) do put("cell", c[1], c[2], c.action or "") end
   if model.progress then put("progress", tostring(math.floor(model.progress * 100))) end
   for _, n in ipairs(model.notes or {}) do put("note", n) end
+  -- The street map: lines in the app's own pixels (a 402 x 300 box, you at the bottom), the route first.
+  local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, 0.62, 420)
+  if map then
+    put("you", map.you[1], map.you[2])
+    if map.turn then put("turn", map.turn[1], map.turn[2]) end
+    for _, l in ipairs(map.route) do put("rt", table.concat(l.points, ",")) end
+    for _, l in ipairs(map.streets) do put("st", l.major and "1" or "0", table.concat(l.points, ",")) end
+  end
 else
   put("title", model.title)
   for line in tostring(model.detail or ""):gmatch("[^\n]+") do put("detail", line) end
   for _, name in ipairs(model.places or {}) do put("place", name) end
+  -- My bike: the chip, the nearest stations and the picker (the app opens the picker itself)
+  local b = model.bike
+  if b and not model.confirm then
+    put("bike", b.chip, b.note or "")
+    for _, ap in ipairs(b.apps or {}) do put("bapp", ap.id, ap.name) end
+    for i, st in ipairs(b.near or {}) do if i <= 4 then put("bnear", st.id, st.text) end end
+    local state = s_state
+    local pk = state and type(state.bike) == "table" and NavState.bikePick(state.bike)
+    if pk then
+      put("pick", pk.kind, pk.shared_here and "1" or "0", pk.city, pk.remember and "1" or "0")
+      for _, t in ipairs(pk.types) do put("ptype", t.id, t.name, t.on and "1" or "0") end
+    end
+  end
 end
 local m = model.media
 if m then put("media", m.controls and "1" or "0", m.playing and "1" or "0", m.skip and "1" or "0", m.text) end

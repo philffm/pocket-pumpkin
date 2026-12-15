@@ -7,6 +7,7 @@ departures|0.45|Travelling: the way home is no longer offered
 departures|0.41|Keeping an address now saves its nearest stop
 departures|0.40|Tap a connection for changes, platforms and stops; Search button
 departures|0.38|New: trains and buses to your places and calendar
+ride|0.46|Now Velin: a street map on the way, and My bike with the nearest stations
 ride|0.40|New: a bike display for RideLink on your phone
 wiki|0.40|Hold a sentence to highlight it
 wiki|0.38|New: Wikipedia and Wikivoyage, kept for offline

@@ -1,8 +1,8 @@
 #!/bin/sh
-# ride.sh: the Ride app's helper (started by run.sh): a bike display for RideLink, the phone app of
-# koreader-nav. While PALM/Ride/active exists it asks the phone every 2 s and writes PALM/Ride/model (ride.lua).
+# ride.sh: the Ride app's helper (started by run.sh): a bike display for Velin, the phone app of
+# velin-nav. While PALM/Ride/active exists it asks the phone every 2 s and writes PALM/Ride/model (ride.lua).
 #   PALM/Ride/config    two lines: phone address (empty: the hotspot's gateway), pairing code. Left empty, what
-#                       KOReader's Ride display plugin was given is used (its settings are only read)
+#                       KOReader's Velin plugin was given is used (its settings are only read)
 #   PALM/Ride/request   commands from the app, one a line: media/toggle, call/answer, place/7, skip/7 ...
 # Meanwhile "Lock after" is held off (the screen must not lock on a ride); it is put back afterwards.
 cd "$(dirname "$0")"
@@ -36,14 +36,14 @@ while :; do
     mv "$D/request" $T/request
     while read -r cmd; do
       case $cmd in
-        ''|*[!a-z0-9/_-]*) ;;
+        ''|*[!A-Za-z0-9/_.-]*) ;;
         skip/*) skip=${cmd#skip/}; seq= ;;
         *) [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
       esac
     done < $T/request
   fi
   status=000
-  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state${seq:+?since=$seq}")
+  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state?map=1${seq:+&since=$seq}")
   now=$(date +%s)
   if [ "$status" = 200 ]; then
     last=$now
@@ -54,11 +54,11 @@ while :; do
     lua ./ride.lua model $T/state 0 "$skip" > $T/model 2>>./ride.log && publish
   else
     seq=
-    if [ "$status" = 401 ]; then lua ./ride.lua error "Set the pairing code shown in RideLink: Setup." > $T/model && publish
+    if [ "$status" = 401 ]; then lua ./ride.lua error "Set the pairing code shown in Velin: Setup." > $T/model && publish
     elif [ -s $T/state ] && [ $((now - last)) -lt 600 ]; then
       [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" > $T/model && publish
     elif [ -z "$host" ]; then lua ./ride.lua error "Join the phone's hotspot." > $T/model && publish
-    else lua ./ride.lua error "Can't reach RideLink. Is it on, and the Kindle on its hotspot?" > $T/model && publish
+    else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
     fi
   fi
   sleep 2

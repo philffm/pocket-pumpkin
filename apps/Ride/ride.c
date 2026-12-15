@@ -1,5 +1,5 @@
-// Ride: a bike display for RideLink, the phone app of koreader-nav (kindle-palmos). ride.sh asks the phone and
-// runs koreader-nav's own logic; this app draws the lines of PALM/Ride/model and writes what was tapped to
+// Ride: a bike display for Velin, the phone app of velin-nav (kindle-palmos). ride.sh asks the phone and
+// runs velin-nav's own logic; this app draws the lines of PALM/Ride/model and writes what was tapped to
 // PALM/Ride/request. While PALM/Ride/active exists the helper is at work.
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -7,11 +7,11 @@
 #include "../kui.h"
 
 #define BASE "/PALM/Ride"
-#define MAXL 3000
+#define MAXL 8000
 #define MAXPL 6
 
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
-  B_SETUP, B_STRAVA, B_PLACE = 100 };
+  B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_PLACE = 100, B_TYPE = 200, B_GO = 300 };
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
@@ -23,6 +23,19 @@ static const char *head[4], *detail[4], *instr[3], *cellL[4], *cellV[4], *cellA[
 static UInt16 nhead, ndetail, ninstr, ncell, nplace, nnote;
 static const char *media[4], *call[3], *msg[3], *confirm[4];
 static Boolean hasMedia, hasCall, hasMsg, hasConfirm;
+// The street map: polylines in a 402 x 300 box ("x,y,x,y,..."), the route and the streets, you and the turn
+#define MAXRT 6
+#define MAXSTR 48
+static const char *rt[MAXRT], *st[MAXSTR];
+static Boolean stMajor[MAXSTR], hasTurn;
+static UInt16 nrt, nst;
+static Int16 youX, youY, turnX, turnY;
+// My bike: the chip, the nearest stations (with the map apps that can walk there) and the picker
+#define MAXST 3
+#define MAXAPP 3
+static const char *bikeChip, *bikeNote, *bapp[MAXAPP][2], *bnear[MAXST][2], *pick[4], *ptype[6][3];
+static UInt16 nbapp, nbnear, nptype;
+static Boolean hasBike, hasPick, pickOpen;
 
 static UInt32 readFile(const char *path, char *to, UInt32 max) {
   FileRef f;
@@ -53,6 +66,8 @@ static void parse(void) {
   mode_ = "message"; title = "Connecting..."; icon = dist = unit = banner = stale = progress = "";
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
+  nrt = nst = 0; hasTurn = false; youX = 201; youY = 234;
+  hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
   if (noHelper) {   // Shelf brings only this app; ride.sh comes with the system update
     title = "Needs the system update 0.40";
     detail[ndetail++] = "System > Software, then start";
@@ -81,12 +96,24 @@ static void parse(void) {
     else if (!StrCompare(k, "media")) { UInt16 i; for (i = 0; i < 4; i++) media[i] = field(&line); hasMedia = true; }
     else if (!StrCompare(k, "call")) { UInt16 i; for (i = 0; i < 3; i++) call[i] = field(&line); hasCall = true; }
     else if (!StrCompare(k, "msg")) { UInt16 i; for (i = 0; i < 3; i++) msg[i] = field(&line); hasMsg = true; }
+    else if (!StrCompare(k, "rt") && nrt < MAXRT) rt[nrt++] = field(&line);
+    else if (!StrCompare(k, "st") && nst < MAXSTR) { stMajor[nst] = field(&line)[0] == '1'; st[nst++] = field(&line); }
+    else if (!StrCompare(k, "you")) { youX = StrAToI(field(&line)); youY = StrAToI(field(&line)); }
+    else if (!StrCompare(k, "turn")) { turnX = StrAToI(field(&line)); turnY = StrAToI(field(&line)); hasTurn = true; }
+    else if (!StrCompare(k, "bike")) { bikeChip = field(&line); bikeNote = field(&line); hasBike = true; }
+    else if (!StrCompare(k, "bapp") && nbapp < MAXAPP) { bapp[nbapp][0] = field(&line); bapp[nbapp][1] = field(&line); nbapp++; }
+    else if (!StrCompare(k, "bnear") && nbnear < MAXST) { bnear[nbnear][0] = field(&line); bnear[nbnear][1] = field(&line); nbnear++; }
+    else if (!StrCompare(k, "pick")) { UInt16 i; for (i = 0; i < 4; i++) pick[i] = field(&line); hasPick = true; }
+    else if (!StrCompare(k, "ptype") && nptype < 6) { UInt16 i; for (i = 0; i < 3; i++) ptype[nptype][i] = field(&line); nptype++; }
     else if (!StrCompare(k, "confirm")) { UInt16 i; for (i = 0; i < 4; i++) confirm[i] = field(&line); hasConfirm = true; }
   }
+  if (!hasPick || StrCompare(mode_, "message")) pickOpen = false;
 }
 
 // ------------------------------------------------------------------ drawing
 // a filled polygon, scan line by scan line (points in pairs; up to 8 of them)
+static Boolean ink = true;   // false draws white, for a halo
+static Int16 gs = 100;       // the turn arrow's size in percent
 static void fillPoly(const Int16 *pt, UInt16 n) {
   Int16 y, y0 = pt[1], y1 = pt[1];
   UInt16 i, j, k;
@@ -99,36 +126,38 @@ static void fillPoly(const Int16 *pt, UInt16 n) {
       if ((ay <= y) != (by <= y) && nx < 8) xs[nx++] = ax + (bx - ax) * (2 * (y - ay) + 1) / (2 * (by - ay));
     }
     for (i = 1; i < nx; i++) { Int16 v = xs[i]; for (k = i; k && xs[k - 1] > v; k--) xs[k] = xs[k - 1]; xs[k] = v; }
-    for (i = 0; i + 1 < nx; i += 2) if (xs[i + 1] > xs[i]) kFill(xs[i], y, xs[i + 1] - xs[i], 1, true);
+    for (i = 0; i + 1 < nx; i += 2) if (xs[i + 1] > xs[i]) kFill(xs[i], y, xs[i + 1] - xs[i], 1, ink);
   }
 }
 #define TH 11   // half the arrow's width
+#define THS (TH * gs / 100)
 static Int16 isqrt(Int32 v) { Int32 r = v, q = (r + 1) / 2; if (v <= 0) return 0; while (q < r) { r = q; q = (r + v / r) / 2; } return r; }
-static void stroke(Int16 x0, Int16 y0, Int16 x1, Int16 y1) {
+static void strokeT(Int16 x0, Int16 y0, Int16 x1, Int16 y1, Int16 th) {
   Int32 dx = x1 - x0, dy = y1 - y0, len = isqrt(dx * dx + dy * dy);
   Int16 px, py, q[8];
   if (!len) return;
-  px = -dy * TH / len; py = dx * TH / len;
+  px = -dy * th / len; py = dx * th / len;
   q[0] = x0 + px; q[1] = y0 + py; q[2] = x1 + px; q[3] = y1 + py; q[4] = x1 - px; q[5] = y1 - py; q[6] = x0 - px; q[7] = y0 - py;
   fillPoly(q, 4);
 }
+static void stroke(Int16 x0, Int16 y0, Int16 x1, Int16 y1) { strokeT(x0, y0, x1, y1, THS < 1 ? 1 : THS); }
 static void joint(Int16 x, Int16 y) {   // a round-ish knee
-  Int16 q[16] = { x - TH, y - 4, x - 4, y - TH, x + 4, y - TH, x + TH, y - 4, x + TH, y + 4, x + 4, y + TH, x - 4, y + TH, x - TH, y + 4 };
+  Int16 t = THS, k = 4 * gs / 100, q[16] = { x - t, y - k, x - k, y - t, x + k, y - t, x + t, y - k, x + t, y + k, x + k, y + t, x - k, y + t, x - t, y + k };
   fillPoly(q, 8);
 }
 static void headAt(Int16 x, Int16 y, Int16 dx, Int16 dy) {   // the arrow head beyond (x, y), towards (dx, dy)
   Int32 len = isqrt((Int32)dx * dx + (Int32)dy * dy);
   Int16 ux = dx * 100 / len, uy = dy * 100 / len, q[6];
-  q[0] = x + ux * 34 / 100; q[1] = y + uy * 34 / 100;
-  q[2] = x - uy * 28 / 100; q[3] = y + ux * 28 / 100;
-  q[4] = x + uy * 28 / 100; q[5] = y - ux * 28 / 100;
+  q[0] = x + ux * 34 * gs / 10000; q[1] = y + uy * 34 * gs / 10000;
+  q[2] = x - uy * 28 * gs / 10000; q[3] = y + ux * 28 * gs / 10000;
+  q[4] = x + uy * 28 * gs / 10000; q[5] = y - ux * 28 * gs / 10000;
   fillPoly(q, 3);
 }
 // a path of n points and its head; x mirrored for the left turns
 static void arrow(const Int16 *pt, UInt16 n, Int16 cx, Int16 y, Boolean mirror) {
   Int16 p[12];
   UInt16 i;
-  for (i = 0; i < n; i++) { p[2 * i] = cx + (mirror ? -pt[2 * i] : pt[2 * i]); p[2 * i + 1] = y + pt[2 * i + 1]; }
+  for (i = 0; i < n; i++) { p[2 * i] = cx + (mirror ? -pt[2 * i] : pt[2 * i]) * gs / 100; p[2 * i + 1] = y + pt[2 * i + 1] * gs / 100; }
   for (i = 0; i + 1 < n; i++) stroke(p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]);
   for (i = 1; i + 1 < n; i++) joint(p[2 * i], p[2 * i + 1]);
   headAt(p[2 * n - 2], p[2 * n - 1], p[2 * n - 2] - p[2 * n - 4], p[2 * n - 1] - p[2 * n - 3]);
@@ -160,6 +189,24 @@ static void turnIcon(const char *name, Int16 cx, Int16 y) {
   else if (StrStr(name, "slight") || StrStr(name, "exit")) arrow(slight, 3, cx, y, left);
   else if (StrStr(name, "right") || left) arrow(right, 3, cx, y, left);
   else arrow(straight, 2, cx, y, false);
+}
+
+// "x,y,x,y,..." in the map box, drawn at (ox, oy); `join` puts a square at every knee
+static void polyline(const char *s, Coord ox, Coord oy, Int16 half, Boolean join) {
+  Int16 x0 = 0, y0 = 0, x, y;
+  Boolean have = false;
+  while (*s) {
+    x = StrAToI(s); while (*s && *s != ',') s++; if (*s) s++;
+    y = StrAToI(s); while (*s && *s != ',') s++; if (*s) s++;
+    if (have) strokeT(ox + x0, oy + y0, ox + x, oy + y, half);
+    if (join) kFill(ox + x - half, oy + y - half, 2 * half, 2 * half, ink);
+    x0 = x; y0 = y; have = true;
+  }
+}
+// you: an arrow pointing up, with a white edge
+static void youMark(Coord x, Coord y) {
+  Int16 big[8] = { x, y - 26, x + 18, y + 18, x, y + 8, x - 18, y + 18 }, small[8] = { x, y - 20, x + 13, y + 13, x, y + 6, x - 13, y + 13 };
+  ink = false; fillPoly(big, 4); ink = true; fillPoly(small, 4);
 }
 
 static void wrapC(const char *s, Coord y, FontID f) {   // centred, cut to the screen
@@ -224,7 +271,27 @@ static void draw(void) {
     return;
   }
   if (!StrCompare(mode_, "nav")) {
+    Boolean mapped = false;
     if (*stale) { wrapC(stale, 80, largeBoldFont); y = 130; }
+    else if (nrt) {   // the map fills the screen; the turn sits in the bar above it
+      Coord ox = (W - 402) / 2, mt = KTITLE + 60, w;
+      UInt16 j;
+      mapped = true;
+      for (j = 0; j < nst; j++) polyline(st[j], ox, mt, stMajor[j] ? 2 : 1, false);
+      ink = false; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 9, true);
+      ink = true; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 5, true);
+      if (hasTurn) { kFill(ox + turnX - 12, mt + turnY - 12, 24, 24, false); kFrame(ox + turnX - 12, mt + turnY - 12, 24, 24, 4); }
+      youMark(ox + youX, mt + youY);
+      kFill(0, KTITLE - 1, W, 61, false);       // the bar over the top of the map
+      kFill(0, mt - 3, W, 2, true);
+      kFill(0, mt + 300, W, H - mt - 300, false);   // and the foot
+      if (StrCompare(icon, "roundabout") && StrCompare(icon, "finish")) { gs = 30; turnIcon(icon, 36, KTITLE + 4); gs = 100; }
+      w = digits(dist, 0, 0, 34, false);
+      digits(dist, 76, KTITLE + 2, 34, true);
+      kText(unit, 76 + w + 6, KTITLE + 14, largeBoldFont, false);
+      if (ninstr) { char ln[60]; StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0; kText(ln, 76, KTITLE + 38, stdFont, false); }
+      y = H - 52;
+    }
     else {
       Coord w;
       turnIcon(icon, W / 2, KTITLE + 4);
@@ -234,9 +301,9 @@ static void draw(void) {
       kText(unit, (W - w) / 2 + w - kTextW(unit, largeBoldFont), y + 56 - 24, largeBoldFont, false);
       y += 64;
     }
-    for (i = 0; i < ninstr && i < 2; i++, y += 24) wrapC(instr[i], y, largeBoldFont);
-    if (*banner) { kFill(0, y, W, 26, true); kText(banner, (W - kTextW(banner, boldFont)) / 2, y + 3, boldFont, true); y += 28; }
-    if (*progress) { Coord w = (Coord)((Int32)(W - 24) * StrAToI(progress) / 100); kFrame(10, y + 4, W - 20, 10, 2); kFill(12, y + 6, w, 6, true); y += 18; }
+    for (i = 0; !mapped && i < ninstr && i < 2; i++, y += 24) wrapC(instr[i], y, largeBoldFont);
+    if (!mapped && *banner) { kFill(0, y, W, 26, true); kText(banner, (W - kTextW(banner, boldFont)) / 2, y + 3, boldFont, true); y += 28; }
+    if (!mapped && *progress) { Coord w = (Coord)((Int32)(W - 24) * StrAToI(progress) / 100); kFrame(10, y + 4, W - 20, 10, 2); kFill(12, y + 6, w, 6, true); y += 18; }
     for (i = 0; i < ncell; i++) {   // to go, arrive, street or speed
       Coord cw = W / ncell, x = i * cw;
       kText(cellL[i], x + 8, y + 2, stdFont, false);
@@ -251,9 +318,43 @@ static void draw(void) {
     }
     y += 48;
     for (i = 0; i < nnote && y + 20 < H - 70; i++, y += 20) wrapC(note[i], y, stdFont);
+  } else if (pickOpen && hasPick) {
+    Coord half = (W - 60) / 2;
+    wrapC("Which bike?", 60, largeBoldFont);
+    button(B_OWN, "My bike", 30, 100, half - 4, 44, !StrCompare(pick[0], "own"));
+    button(B_SHARED, pick[1][0] == '1' ? "Shared" : "Shared (none)", 30 + half + 4, 100, half - 4, 44, !StrCompare(pick[0], "shared"));
+    y = 160;
+    if (!StrCompare(pick[0], "own"))
+      for (i = 0; i < nptype; i++)
+        button(B_TYPE + i, ptype[i][1], 30 + (i % 2) * (half + 4), y + (i / 2) * 52, half - 4, 44, ptype[i][2][0] == '1');
+    if (!StrCompare(pick[0], "own")) y += 3 * 52 + 8;
+    if (pick[1][0] == '1' && pick[2][0]) {
+      char r[60];
+      StrPrintF(r, "Remember for %s: %s", pick[2], pick[3][0] == '1' ? "on" : "off");
+      button(B_REMEMBER, r, 30, y, W - 60, 40, pick[3][0] == '1');
+      y += 52;
+    }
+    button(B_DONE, "Done", 30, y + 8, W - 60, 44, false);
   } else {
     wrapC(title, 60, largeBoldFont);
     for (i = 0, y = 96; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
+    if (hasBike) {
+      button(B_BIKE, bikeChip, 30, y + 6, W - 60, 38, false);
+      y += 50;
+      if (*bikeNote) { wrapC(bikeNote, y, stdFont); y += 22; }
+      for (i = 0; i < nbnear && y + 80 < H - 90; i++) {
+        UInt16 j;
+        wrapC(bnear[i][1], y, stdFont);
+        y += 22;
+        for (j = 0; j < nbapp; j++) {
+          char g[40];
+          Coord bw = (W - 60) / (nbapp ? nbapp : 1);
+          if (nbapp > 1) StrPrintF(g, "Walk - %s", bapp[j][1]); else StrCopy(g, "Walk");
+          button(B_GO + i * MAXAPP + j, g, 30 + j * bw, y, bw - 4, 34, false);
+        }
+        y += 44;
+      }
+    }
     for (i = 0; i < nplace && y + 46 < H - 90; i++, y += 46) button(B_PLACE + i, place[i], 30, y + 6, W - 60, 38, false);
   }
   // the bottom: a call or a message comes before the music
@@ -323,7 +424,7 @@ static void setup(void) {   // PALM/Ride/config: address, pairing code
     if ((nl = StrChr(code, '\n')) != NULL) *nl = 0;
   }
   { char newCode[12], newHost[42];
-    if (!askText("Pairing code (in RideLink):", newCode, sizeof(newCode), code)) return;
+    if (!askText("Pairing code (in Velin):", newCode, sizeof(newCode), code)) return;
     if (!askText("Phone address (empty: hotspot):", newHost, sizeof(newHost), host)) return;
     StrPrintF(cfg, "%s\n%s\n", newHost, newCode); }
   kWriteFile(BASE, BASE "/config", cfg, StrLen(cfg));
@@ -335,7 +436,17 @@ static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char s[64];
   if (!k) return;
-  if (k->id >= B_PLACE) { StrPrintF(s, "route/%u", k->id - B_PLACE); request(s); }
+  if (k->id >= B_GO) {
+    UInt16 n = k->id - B_GO, st = n / MAXAPP, ap = n % MAXAPP;
+    if (st < nbnear && ap < nbapp) { StrPrintF(s, "bike/go/%s/%s", bnear[st][0], bapp[ap][0]); request(s); }
+  } else if (k->id >= B_TYPE) {
+    if (k->id - B_TYPE < nptype) { StrPrintF(s, "bike/type/%s", ptype[k->id - B_TYPE][0]); request(s); }
+  } else if (k->id == B_BIKE) { pickOpen = true; refresh(true); }
+  else if (k->id == B_DONE) { pickOpen = false; refresh(true); }
+  else if (k->id == B_OWN) request("bike/kind/own");
+  else if (k->id == B_SHARED) request("bike/kind/shared");
+  else if (k->id == B_REMEMBER) request(pick[3][0] == '1' ? "bike/remember/off" : "bike/remember/on");
+  else if (k->id >= B_PLACE) { StrPrintF(s, "route/%u", k->id - B_PLACE); request(s); }
   else if ((k->id == B_PREV || k->id == B_NEXT) && media[2][0] == '1') request(k->id == B_PREV ? "media/back30" : "media/fwd30");
   else if (k->id <= B_DISMISS) request(cmd[k->id]);
   else if (k->id == B_YES) request(confirm[0]);

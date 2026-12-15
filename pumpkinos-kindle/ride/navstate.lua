@@ -50,11 +50,13 @@ end
 
 local function baseModel(state, err)
     if err or type(state) ~= "table" then
-        return { mode = "message", title = "No phone", detail = err or "No data yet" }
+        -- With a wrong or missing address, a button can look for the phone on this network.
+        local scan = err ~= nil and (err:find("^Can't reach") ~= nil or err:find("^Phone address unknown") ~= nil)
+        return { mode = "message", title = "No phone", detail = err or "No data yet", scan = scan or nil }
     end
     local status = str(state.status)
     if status == "no_permission" then
-        return { mode = "message", title = "Grant access", detail = "Open RideLink on the phone and allow CoMaps access." }
+        return { mode = "message", title = "Grant access", detail = "Open Velin on the phone and allow CoMaps access." }
     elseif status == "no_comaps" then
         return { mode = "message", title = "CoMaps not found", detail = "Install CoMaps on the phone." }
     elseif status ~= "navigating" and type(state.arrival) == "table" then
@@ -113,7 +115,7 @@ local function mediaModel(state)
     if type(state) ~= "table" or type(state.media) ~= "table" then return nil end
     local m = state.media
     if m.available ~= true then
-        return { text = "Media: allow access in RideLink", controls = false, playing = false }
+        return { text = "Media: allow access in Velin", controls = false, playing = false }
     end
     local title, artist = str(m.title), str(m.artist)
     local text = "Nothing playing"
@@ -166,15 +168,22 @@ local function percent(label, value, charging)
 end
 
 --- What to say after a tap, when the screen alone doesn't show that it worked.
+--- Why the phone could not start a route, in its own words when it said.
+function NavState.routeFail(model)
+    local why = model and model.route_problem
+    if why and why ~= "" then return "The phone couldn't start the route: " .. why .. "." end
+    return "The phone couldn't start the route. Check Velin's permissions."
+end
+
 function NavState.feedback(action, ok, model)
     local route = action:match("^route/(%d+)$")
     if action == "assistant" then
         return ok and "Assistant opened on your phone. Speak now."
-            or "The phone couldn't open the assistant. In RideLink, allow opening apps."
+            or "The phone couldn't open the assistant. In Velin, allow opening apps."
     elseif route then
         local name = model and model.places and model.places[tonumber(route) + 1] or "your place"
         return ok and ("Opening the route to " .. name .. " on your phone.")
-            or "The phone couldn't start the route. Check RideLink's permissions."
+            or NavState.routeFail(model)
     end
     local dock = action:match("^dock/(.+)$")
     if dock then
@@ -182,21 +191,30 @@ function NavState.feedback(action, ok, model)
             if row.id == dock and ok then return "Opening the route to " .. row.name .. " on your phone." end
         end
         return ok and "Opening the route on your phone."
-            or "The phone couldn't start the route. Check RideLink's permissions."
+            or NavState.routeFail(model)
     end
     if action:match("^place/") then
         return ok and "Opening the route on your phone."
-            or "The phone couldn't start the route. Check RideLink's permissions."
+            or NavState.routeFail(model)
+    end
+    if action == "sos/start" then
+        return not ok and "Could not reach the phone, so no alert was sent. Call the emergency number yourself." or nil
+    elseif action:match("^sos/") then
+        return not ok and "The phone did not answer. Call the emergency number yourself if you need help." or nil
     end
     local app = action:match("^app/(%d+)$")
     if app then
         local row = model and model.apps and model.apps[tonumber(app) + 1]
         return ok and ("Opening " .. (row and row.name or "the app") .. " on your phone.")
-            or "The phone couldn't open the app. Check RideLink's permissions."
+            or "The phone couldn't open the app. Check Velin's permissions."
+    end
+    if action:match("^bike/go/") then
+        return ok and "Opening the route on your phone."
+            or NavState.routeFail(model)
     end
     if action == "strava" then
         return ok and "Starting a Strava recording on your phone."
-            or "The phone couldn't start Strava. Check RideLink's permissions."
+            or "The phone couldn't start Strava. Check Velin's permissions."
     end
     if not ok then return "The phone didn't respond." end
 end
@@ -370,7 +388,78 @@ function NavState.pathModel(path, pois)
                 id = tonumber(poi.id) and string.format("%.0f", tonumber(poi.id)) or nil }
         end
     end
-    return { points = points, turn = xy(path.turn), places = places }
+    local streets = {}
+    for _, st in ipairs(type(path.streets) == "table" and path.streets or {}) do
+        local pts = {}
+        for _, p in ipairs(type(st) == "table" and type(st.p) == "table" and st.p or {}) do pts[#pts + 1] = xy(p) end
+        if #pts >= 2 then streets[#streets + 1] = { major = st.major == true, points = pts } end
+    end
+    return { points = points, turn = xy(path.turn), places = places, streets = streets }
+end
+
+-- Clip the segment a-b to the box 0..w x 0..h (Liang-Barsky); returns x0, y0, x1, y1 or nil.
+local function clipSegment(ax, ay, bx, by, w, h)
+    local t0, t1, dx, dy = 0, 1, bx - ax, by - ay
+    for _, e in ipairs({ { -dx, ax }, { dx, w - ax }, { -dy, ay }, { dy, h - ay } }) do
+        local p, q = e[1], e[2]
+        if p == 0 then
+            if q < 0 then return nil end
+        else
+            local r = q / p
+            if p < 0 then if r > t1 then return nil end if r > t0 then t0 = r end
+            else if r < t0 then return nil end if r < t1 then t1 = r end end
+        end
+    end
+    return ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy
+end
+
+--- The route and the streets around it as polylines in pixels, for a reader that only draws lines.
+-- The rider is at (w / 2, h * 0.78), up is ahead, `scale` is pixels per metre. Lines are cut to the box
+-- and each is { major, points = { x, y, x, y, ... } } (whole pixels); the route comes first, as `route`.
+-- @param path  NavState.pathModel's result
+function NavState.mapLines(path, w, h, scale, max_points)
+    if type(path) ~= "table" or not path.points then return nil end
+    local cx, cy, budget = w / 2, h * 0.78, max_points or 450
+    local function project(points, major)
+        local out, cur = {}, nil
+        for i = 1, #points - 1 do
+            local a, b = points[i], points[i + 1]
+            local x0, y0, x1, y1 = clipSegment(cx + a[1] * scale, cy - a[2] * scale, cx + b[1] * scale, cy - b[2] * scale, w, h)
+            if x0 then
+                x0, y0, x1, y1 = math.floor(x0 + 0.5), math.floor(y0 + 0.5), math.floor(x1 + 0.5), math.floor(y1 + 0.5)
+                if cur and cur[#cur - 1] == x0 and cur[#cur] == y0 then
+                    cur[#cur + 1], cur[#cur + 2] = x1, y1
+                else
+                    cur = { x0, y0, x1, y1 }
+                    out[#out + 1] = { major = major, points = cur }
+                end
+            else
+                cur = nil
+            end
+        end
+        return out
+    end
+    local route = project(path.points, true)
+    local lines, used = {}, 0
+    for _, r in ipairs(route) do used = used + #r.points / 2 end
+    -- Main streets first, so what is left out is the small stuff.
+    for _, major in ipairs({ true, false }) do
+        for _, st in ipairs(path.streets or {}) do
+            if st.major == major then
+                for _, l in ipairs(project(st.points, major)) do
+                    if used + #l.points / 2 > budget then break end
+                    used = used + #l.points / 2
+                    lines[#lines + 1] = l
+                end
+            end
+        end
+    end
+    local turn
+    if path.turn then
+        local x, y = cx + path.turn[1] * scale, cy - path.turn[2] * scale
+        if x >= 0 and x <= w and y >= 0 and y <= h then turn = { math.floor(x + 0.5), math.floor(y + 0.5) } end
+    end
+    return { route = route, streets = lines, turn = turn, you = { math.floor(cx), math.floor(cy) } }
 end
 
 --- The third cell while Strava records. Its notification title reads like
@@ -458,6 +547,81 @@ function NavState.stale(last, age, ctx)
     return m
 end
 
+--- The emergency screens (countdown, sending, sent, failed), taking the whole screen.
+-- `sos` is the phone's own account of where the alert is; nothing here decides anything.
+function NavState.sosModel(sos, header)
+    local names = {}
+    for _, n in ipairs(type(sos.ok) == "table" and #sos.ok > 0 and sos.ok or sos.to or {}) do
+        if str(n) ~= "" then names[#names + 1] = str(n) end
+    end
+    local m = { mode = "sos", phase = str(sos.phase), header = header, to = #names > 0 and table.concat(names, ", ") or "your contacts",
+        dial = sos.dial == true, number = str(sos.number) ~= "" and str(sos.number) or "112" }
+    if m.phase == "countdown" then m.left = math.max(0, math.floor(tonumber(sos.left) or 0)) end
+    if m.phase == "sent" and tonumber(sos.sent_at) then m.sent = os.date("%H:%M", math.floor(tonumber(sos.sent_at) / 1000)) end
+    return m
+end
+
+--- The addresses to try when looking for the phone: this reader's own /24 network, in batches
+-- of `size`, without the reader itself. Returns nil if `ip` isn't a plain IPv4 address.
+function NavState.scanBatches(ip, size)
+    local a, b, c, d = str(ip):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a or tonumber(d) > 255 or tonumber(a) > 255 or tonumber(b) > 255 or tonumber(c) > 255 then return nil end
+    local prefix = a .. "." .. b .. "." .. c .. "."
+    local batches, batch = {}, {}
+    for host = 1, 254 do
+        if host ~= tonumber(d) then
+            batch[#batch + 1] = prefix .. host
+            if #batch >= size then batches[#batches + 1], batch = batch, {} end
+        end
+    end
+    if #batch > 0 then batches[#batches + 1] = batch end
+    return batches
+end
+
+--- Contact with the phone was lost while an alert was running: the reader cannot tell what was sent.
+function NavState.sosLost(header)
+    return { mode = "sos", phase = "lost", header = header, to = "", dial = false }
+end
+
+local BIKE_TYPES = { city = "City", road = "Road", gravel = "Gravel", cargo = "Cargo", folding = "Folding", ebike = "E-bike" }
+NavState.BIKE_ORDER = { "city", "road", "gravel", "cargo", "folding", "ebike" }
+NavState.BIKE_ICONS = { city = "bike_city", road = "bike_road", gravel = "bike_gravel", cargo = "bike_cargo",
+    folding = "bike_folding", ebike = "bike_ebike" }
+
+--- The chip on the ready screen, and the nearest stations when riding a shared bike.
+function NavState.bikeModel(bike)
+    local kind, type_ = str(bike.kind), str(bike.type)
+    local chip
+    if kind == "own" then chip = "My bike · " .. (BIKE_TYPES[type_] or "City")
+    elseif kind == "shared" then chip = "Shared" .. (str(bike.city) ~= "" and (" · " .. str(bike.city)) or " bike")
+    else chip = "Which bike?" end
+    local near = {}
+    if kind == "shared" and type(bike.near) == "table" then
+        for _, st in ipairs(bike.near) do
+            near[#near + 1] = { id = str(st.id), text = string.format("%s · %d bikes, %d docks", str(st.name),
+                tonumber(st.bikes) or 0, tonumber(st.free) or 0) }
+        end
+    end
+    local apps = {}
+    if type(bike.apps) == "table" then
+        for _, a in ipairs(bike.apps) do
+            if str(a.id) ~= "" then apps[#apps + 1] = { id = str(a.id), name = str(a.name) } end
+        end
+    end
+    local note = kind == "shared" and bike.none_near == true and "No shared bikes near you right now" or nil
+    return { chip = chip, apps = apps, note = note, icon = kind == "shared" and "bike_shared" or NavState.BIKE_ICONS[type_] or "bike_city", near = near }
+end
+
+--- The picker: own or shared, the type of an own bike, and whether to remember it for this city.
+function NavState.bikePick(bike)
+    local types = {}
+    for _, t in ipairs(NavState.BIKE_ORDER) do
+        types[#types + 1] = { id = t, name = BIKE_TYPES[t], icon = NavState.BIKE_ICONS[t], on = str(bike.type) == t }
+    end
+    return { kind = str(bike.kind), shared_here = bike.shared_here == true, city = str(bike.city),
+        remember = bike.remember == true, types = types }
+end
+
 function NavState.model(state, err, ctx)
     ctx = ctx or {}
     local model = baseModel(state, err)
@@ -471,10 +635,16 @@ function NavState.model(state, err, ctx)
     local phone = type(state) == "table" and type(state.phone) == "table" and state.phone or {}
     header[#header + 1] = percent("Phone", phone.battery, phone.charging == true)
     header[#header + 1] = percent("Reader", ctx.reader_battery, ctx.reader_charging)
+    if ctx.sleep_on then header[#header + 1] = { text = "Sleep on" } end
     if type(state) == "table" and state.focus == true then header[#header + 1] = { text = "Focus" } end
     -- A cheer takes the header's words for a few seconds.
     if ctx.cheer then header = { { text = ctx.cheer, low = true } } end
+    if type(state) == "table" and str(state.route_problem) ~= "" then model.route_problem = str(state.route_problem) end
     model.header = header
+    -- The emergency button: its ring in the header, and its screens over everything else.
+    local sos = type(state) == "table" and type(state.sos) == "table" and state.sos or nil
+    if sos and str(sos.phase) ~= "" and sos.phase ~= "idle" then return NavState.sosModel(sos, header) end
+    if sos and sos.ready == true then model.sos_button = true end
     -- A newer plugin version is waiting: a small bar on the ready screen, never while riding.
     if ctx.update and model.mode == "message" and model.title == "Ready" then model.update = ctx.update end
 
@@ -488,7 +658,14 @@ function NavState.model(state, err, ctx)
         if #places > 0 then model.places = places end
     end
 
-    -- What the rider switched on, in their order (all of it with an older RideLink).
+    if model.mode == "message" and model.title == "Ready" then model.settings_button = true end
+    -- "My bike": a chip on the ready screen, and the picker behind it.
+    if model.mode == "message" and model.title == "Ready" and type(state) == "table" and type(state.bike) == "table" then
+        model.bike = NavState.bikeModel(state.bike)
+        if ctx.bike_open then model.bikepick, model.places = NavState.bikePick(state.bike), nil end
+    end
+
+    -- What the rider switched on, in their order (all of it with an older Velin).
     local order = type(state) == "table" and type(state.display) == "table" and state.display
         or { "speed", "map", "pois", "sky", "media", "strava", "comms" }
     local shown = {}
@@ -530,7 +707,7 @@ function NavState.model(state, err, ctx)
 
     if model.mode == "nav" then model.profile = NavState.profileModel(state.profile) end
 
-    -- A newer RideLink: it has the place button.
+    -- A newer Velin: it has the place button.
     model.places_button = type(state) == "table" and type(state.display) == "table"
     if model.mode == "nav" and shown.map and not model.call and not model.message then
         model.path = NavState.pathModel(state.path, shown.pois and state.pois or nil)
@@ -543,7 +720,7 @@ function NavState.model(state, err, ctx)
         model.drawer = model.media.queue
     end
 
-    -- App tiles, only if switched on in RideLink.
+    -- App tiles, only if switched on in Velin.
     if type(state) == "table" and type(state.apps) == "table" and #state.apps > 0 then
         model.apps_button = true
         if ctx.apps_open and not model.call then
@@ -629,7 +806,7 @@ function NavState.model(state, err, ctx)
         end
     end
 
-    -- A destination shared to RideLink: ask before it replaces anything.
+    -- A destination shared to Velin: ask before it replaces anything.
     if type(state) == "table" and type(state.pending) == "table" and not model.confirm and not model.call
             and str(state.pending.id) ~= "" and str(state.pending.id) ~= str(ctx.pending_skip) then
         local name = str(state.pending.name)

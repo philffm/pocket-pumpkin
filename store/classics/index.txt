@@ -1,0 +1,3 @@
+# Palm classics, loaded straight from palmdb.net when you ask for one; written by hand (docs/SHELF-SOURCES.md).
+# id|Name|Category|KB|files|sha256s|creator|description|changed|needs|news
+angles|Angles|Games|19|https://palmdb.net/content/files/games-puzzle/angles-math/Angles.prc|210ed7c6f21a497580c27b85417e79e4e4e0b07fbd125d55274c26b75e068368|GNWJ|Guess the angle, ten short quizzes (free, GPLv2)|||

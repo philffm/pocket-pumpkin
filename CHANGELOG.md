@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.46: Shelf reads several sources, Velin from its own repository
+
+- Shelf can read more than one source; yours go in pumpkin/shelf.conf (docs/SHELF-SOURCES.md)
+- Velin, the bike display (the Ride app), comes from its own repository: a street map on the way and My bike
+- After this update, update Ride in Shelf (Shelf itself comes with the update)
+
 ## 0.45: no way home while travelling, Nextcloud with a sync button like the old Palms
 
 - Departures: while you travel, neither the way to work nor home is suggested (update it in Shelf too)
