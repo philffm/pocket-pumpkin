@@ -1,9 +1,6 @@
-version 0.82
+version 0.82.1
 file pumpkin-kindle-armhf.tar.gz
-size 3119871
-sha256 96646d11a266d71c86d4ea9ff9558374e235e89ce50731d6b99b0aaee0ced33b
-- Ride is now the Palm OS side of Velin Ride as velin-nav has it (copied in with its sync script; the code there is the master): a bar over the display with SOS, Voice and Setup, the emergency screens (countdown, sent, not sent, no contact), the street name next to the turn, places and questions about places, a Ready screen like the reader's, bike docks and place badges on the map and under the arrow with "Go" for the best dock, a climb strip, night mode, a music list and a settings page
-- The street map has three levels (all streets, main streets, none): tap the map
-- Ride needs this version: its helper (ride.sh, ride.lua, ride/navstate.lua) is newer; the emoji table of 0.80 is kept in ride.lua
-- Only the simulator with example data has been tried; SOS was not triggered, nothing was sent
-- Mail has its own icon, an envelope; it used the Mastodon speech bubble before
+size 3119780
+sha256 c4b9200ff872e8da5b6cd4b2aaa53d9f15247c8b6de6301df577558f91758107
+- Ride: the numbers that tick along while you ride (the distance, the progress, the kilometres left, the dot and lines of the map) are redrawn when they have moved a step (the distance by 50, 20 or 10 m, the progress by 5 %) and at most every 3 seconds; a new turn, a message or another screen still shows at once
+- Only the changed numbers were ever refreshed before, not the top or the bottom; the cause was how often they changed, not how much

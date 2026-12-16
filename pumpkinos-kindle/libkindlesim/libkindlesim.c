@@ -286,6 +286,7 @@ static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
   if (lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
     fbink_wait_for_complete(f->fbfd, LAST_MARKER);
   fbink_refresh(f->fbfd, y, x, w, h, cfg);
+  debug(DEBUG_INFO, "KINDLE", "refresh x %d y %d w %d h %d mode %d flash %d", x0, y0, x1 - x0, y1 - y0, (int)cfg->wfm_mode, (int)cfg->is_flashing);
   lastX0 = x0; lastY0 = y0; lastX1 = x1; lastY1 = y1; lastAt = now_ms();
 }
 

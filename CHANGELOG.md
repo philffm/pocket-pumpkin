@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.1: Ride refreshes the screen less often (patch, not yet tried on a device)
+
+- Ride: the numbers that tick along while you ride (the distance, the progress, the kilometres left, the dot and lines of the map) are redrawn when they have moved a step (the distance by 50, 20 or 10 m, the progress by 5 %) and at most every 3 seconds; a new turn, a message or another screen still shows at once. In the simulator with a ride of ten updates, the panel was refreshed 8 times instead of 17
+- Only the changed numbers were ever refreshed before, not the top or the bottom; the cause was how often they changed, not how much
+
 ## 0.82: Ride: the new Velin Ride, with SOS, places, bike docks and night mode (not yet tried on a device)
 
 - Ride is now the Palm OS side of Velin Ride as velin-nav has it (copied in with its sync script; the code there is the master): a bar over the display with SOS, Voice and Setup, the emergency screens (countdown, sent, not sent, no contact), the street name next to the turn, places and questions about places, a Ready screen like the reader's, bike docks and place badges on the map and under the arrow with "Go" for the best dock, a climb strip, night mode, a music list and a settings page
