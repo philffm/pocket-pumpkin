@@ -175,7 +175,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $CLPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID 2>/dev/null
   stop_sound
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -334,6 +334,9 @@ while :; do
   # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
   ./mastodon.sh &
   MDPID=$!
+  # Mail: IMAP and SMTP through curl, waits for the app's requests (PALM/Mail); the account stays in /mnt/us/mail.conf and mail.netrc
+  ./mail.sh &
+  MLPID=$!
   # Departures: trains from where you are to your places (PALM/Departures)
   ./departures.sh &
   DPPID=$!
@@ -388,7 +391,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -399,6 +402,7 @@ while :; do
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
+  pkill -f mail.sh 2>/dev/null
   pkill -f departures.sh 2>/dev/null
   pkill -f wiki.sh 2>/dev/null
   pkill -f highlights.sh 2>/dev/null

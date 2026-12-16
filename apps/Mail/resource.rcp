@@ -1,0 +1,63 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Mail"
+  BEGIN
+    MENUITEM "New message" newCmd "N"
+    MENUITEM "Check mail" checkCmd "C"
+    MENUITEM "Search" searchCmd "F"
+    MENUITEM "Mark all read" readAllCmd "R"
+    MENUITEM SEPARATOR
+    MENUITEM "Accounts (sign out)" signOutCmd
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Mail"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 100 FONT 0
+  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+FORM ID MailForm AT (2 14 156 118)
+MODAL
+USABLE
+BEGIN
+  TITLE "New message"
+  LABEL "To:" AUTOID AT (4 16) FONT 0
+  FIELD ID ToField AT (34 15 118 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 100 FONT 0
+  LABEL "Subject:" AUTOID AT (4 29) FONT 0
+  FIELD ID SubField AT (34 28 118 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 100 FONT 0
+  FIELD ID BodyField AT (4 43 148 58) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 2000 FONT 0
+  BUTTON "Send" ID MailSend AT (4 103 40 12)
+  BUTTON "Cancel" ID MailCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Mail"
+  MESSAGE "Mail over IMAP and SMTP, with any provider that has them: three views of the same mail (Inbox, People, Triage), reading, writing, Sent and Drafts.\n\nThe password stays in /mnt/us/mail.netrc, not in Palm OS. Providers that only allow sign-in through a web page (Microsoft, Outlook) don't work; Gmail and iCloud need an app password. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID SignOutAlert
+CONFIRMATION
+BEGIN
+  TITLE "Sign out?"
+  MESSAGE "The account and the mail kept on the Kindle are removed."
+  BUTTONS "Sign out" "Cancel"
+END

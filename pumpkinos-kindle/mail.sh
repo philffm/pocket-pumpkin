@@ -1,0 +1,141 @@
+#!/bin/sh
+# mail.sh: network side of the Mail app (IMAP and SMTP through curl). Started by run.sh. The account lives in /mnt/us/mail.conf (settings)
+# and /mnt/us/mail.netrc (the password, mode 600): Palm OS never sees it, and it is never on a command line (curl --netrc-file).
+# The app writes lines to PALM/Mail/request:
+#   setup              read PALM/Mail/setup.txt (address, password, IMAP server[:port], SMTP server[:port], "ssl" or "none"), keep it, sign in once
+#   check [<box>]      the newest 40 messages of a folder into PALM/Mail/index (uid|flag|name|address|date|subject|id|in-reply-to), flag N = unread
+#   folders            PALM/Mail/boxes: the folders of the account
+#   open <box> <uid>   the message as flat text into PALM/Mail/msg (Windows-1252), marks it read
+#   read|unread <box> <uid>        flag it
+#   trash|archive <box> <uid>      move it to Trash or Archive
+#   send               PALM/Mail/send.txt ("To:", "Subject:", "In-Reply-To:", blank line, text) goes out; a copy is kept in Sent
+#   signout            forget the account
+# and reads PALM/Mail/status: "ok <address>", "setup", "busy ...", "error ...".
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
+cd "$(dirname "$0")"
+D=${MAIL_DIR:-./vfs/app_card/PALM/Mail}
+CONF=${MAIL_CONF:-/mnt/us/mail.conf}
+NETRC=${MAIL_NETRC:-/mnt/us/mail.netrc}
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mail.log; }   # never a password, never a message
+status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
+load() { MAIL_USER=; MAIL_IMAP=; MAIL_SMTP=; MAIL_TLS=ssl; MAIL_NAME=; [ -f "$CONF" ] && . "$CONF"; }
+host() { echo "$1" | sed 's/:.*//'; }
+imap_url() { case $MAIL_TLS in none) echo "imap://$MAIL_IMAP";; *) echo "imaps://$MAIL_IMAP";; esac; }
+smtp_url() { case $MAIL_TLS in none) echo "smtp://$MAIL_SMTP";; *) case $MAIL_SMTP in *:587) echo "smtp://$MAIL_SMTP";; *:*) echo "smtps://$MAIL_SMTP";; *) echo "smtps://$MAIL_SMTP:465";; esac;; esac; }
+cu() { curl -sS -m 60 --netrc-file "$NETRC" "$@" 2>>./mail.log; }
+box_ok() { case $1 in *[!A-Za-z0-9._\ -]*|"") return 1;; esac; return 0; }   # a folder name from the app: letters, digits, . _ - and space only
+uid_ok() { case $1 in *[!0-9]*|"") return 1;; esac; return 0; }
+
+save() {  # save ADDRESS PASSWORD IMAP SMTP TLS
+  umask 077
+  { echo "MAIL_USER='$1'"; echo "MAIL_IMAP='$3'"; echo "MAIL_SMTP='$4'"; echo "MAIL_TLS='$5'"; echo "MAIL_NAME='${6:-}'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
+  { echo "machine $(host "$3") login $1 password $2"; [ "$(host "$3")" = "$(host "$4")" ] || echo "machine $(host "$4") login $1 password $2"; } > "$NETRC.tmp" && mv "$NETRC.tmp" "$NETRC"
+  chmod 600 "$CONF" "$NETRC"
+}
+
+setup() {
+  [ -s "$D/setup.txt" ] || { status "error: nothing to set up"; return; }
+  addr=$(sed -n 1p "$D/setup.txt" | tr -d '\r'); pw=$(sed -n 2p "$D/setup.txt" | tr -d '\r'); imap=$(sed -n 3p "$D/setup.txt" | tr -d '\r')
+  smtp=$(sed -n 4p "$D/setup.txt" | tr -d '\r'); tls=$(sed -n 5p "$D/setup.txt" | tr -d '\r'); rm -f "$D/setup.txt"   # the password is out of the app's folder at once
+  case $addr$imap$smtp in *[!A-Za-z0-9@.:_+-]*|"") status "error: the address or a server has a letter I can't use"; return;; esac
+  case $pw in *" "*|"") status "error: the password is empty or has a space"; return;; esac
+  [ "$tls" = none ] || tls=ssl
+  status "busy signing in"
+  save "$addr" "$pw" "$imap" "$smtp" "$tls" ""
+  load
+  if cu "$(imap_url)/" > "$D/boxes.raw"; then
+    sed -n 's/^\* LIST ([^)]*) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p' "$D/boxes.raw" | tr -d '\r' > "$D/boxes"; rm -f "$D/boxes.raw"
+    status "ok $MAIL_USER"
+  else
+    rm -f "$CONF" "$NETRC" "$D/boxes.raw"; status "error: $imap didn't take the address and password"
+  fi
+}
+
+folders() { cu "$(imap_url)/" | sed -n 's/^\* LIST ([^)]*) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p' | tr -d '\r' > "$D/boxes.tmp" && mv "$D/boxes.tmp" "$D/boxes"; }
+
+check() {  # check BOX
+  box=${1:-INBOX}; box_ok "$box" || return
+  H="$D/hdr/$(echo "$box" | tr ' ' _)"; mkdir -p "$H"
+  status "busy checking $box"
+  all=$(cu -X "UID SEARCH ALL" "$(imap_url)/$(echo "$box" | sed 's/ /%20/g')" | sed -n 's/^\* SEARCH *//p' | tr -d '\r')
+  [ -n "$all" ] || { : > "$D/index.tmp"; mv "$D/index.tmp" "$D/index"; echo "$box" > "$D/index.box"; status "ok $MAIL_USER"; return; }
+  uids=$(echo $all | tr ' ' '\n' | sort -n | tail -n 40)
+  unseen=$(cu -X "UID SEARCH UNSEEN" "$(imap_url)/$(echo "$box" | sed 's/ /%20/g')" | sed -n 's/^\* SEARCH *//p' | tr -d '\r')
+  want=
+  for u in $uids; do [ -s "$H/$u.hdr" ] || want="${want:+$want,}$u"; done
+  if [ -n "$want" ]; then   # one connection for all the headers that are new
+    cu "$(imap_url)/$(echo "$box" | sed 's/ /%20/g');UID={$want};SECTION=HEADER.FIELDS%20(FROM%20SUBJECT%20DATE%20MESSAGE-ID%20IN-REPLY-TO)" -o "$H/#1.hdr" >/dev/null \
+      || { log "headers of $box failed"; status "error: couldn't load the headers"; return; }
+  fi
+  files=; for u in $uids; do files="$files $H/$u.hdr"; done
+  lua ./mail.lua hdr $files 2>>./mail.log | sort -t'|' -k4,4r | awk -F'|' -v un=" $unseen " 'BEGIN{OFS="|"} { f = (index(un, " " $1 " ") ? "N" : "-"); print $1, f, $2, $3, $4, $5, $6, $7 }' > "$D/index.tmp"
+  mv "$D/index.tmp" "$D/index"; echo "$box" > "$D/index.box"
+  # headers of messages that fell out of the newest 40 are dropped
+  for f in "$H"/*.hdr; do u=$(basename "$f" .hdr); echo " $uids " | tr '\n' ' ' | grep -q " $u " || rm -f "$f"; done
+  status "ok $MAIL_USER"
+}
+
+openmsg() {  # openmsg BOX UID
+  box_ok "$1" && uid_ok "$2" || return
+  b=$(echo "$1" | sed 's/ /%20/g'); status "busy opening"
+  cu "$(imap_url)/$b;UID=$2" -o "$D/.eml" || { status "error: couldn't load the message"; return; }
+  mkdir -p "$D/msg"; lua ./mail.lua body "$D/.eml" > "$D/msg/$2.tmp" 2>>./mail.log && mv "$D/msg/$2.tmp" "$D/msg/$2"
+  rm -f "$D/.eml"; cu -X "UID STORE $2 +FLAGS (\\Seen)" "$(imap_url)/$b" >/dev/null
+  status "ok $MAIL_USER"
+}
+
+flag() {  # flag read|unread BOX UID
+  box_ok "$2" && uid_ok "$3" || return
+  case $1 in read) op="+FLAGS";; *) op="-FLAGS";; esac
+  cu -X "UID STORE $3 $op (\\Seen)" "$(imap_url)/$(echo "$2" | sed 's/ /%20/g')" >/dev/null
+}
+
+move() {  # move trash|archive BOX UID
+  box_ok "$2" && uid_ok "$3" || return
+  case $1 in trash) to=Trash;; *) to=Archive;; esac
+  b=$(echo "$2" | sed 's/ /%20/g')
+  cu -X "UID MOVE $3 $to" "$(imap_url)/$b" >/dev/null || { cu -X "UID COPY $3 $to" "$(imap_url)/$b" >/dev/null && cu -X "UID STORE $3 +FLAGS (\\Deleted)" "$(imap_url)/$b" >/dev/null && cu -X "EXPUNGE" "$(imap_url)/$b" >/dev/null; }
+}
+
+send() {
+  [ -s "$D/send.txt" ] || return
+  status "busy sending"
+  lua ./mail.lua build "$MAIL_USER" "$MAIL_NAME" < "$D/send.txt" > "$D/.out.eml" 2>>./mail.log
+  rcpt=$(sed -n 's/^To: *//p' "$D/.out.eml" | head -1 | tr -d '\r' | tr ',;' '\n\n' | sed -n 's/.*<\([^>]*\)>.*/\1/p; t; s/^ *\([^ ]*@[^ ]*\) *$/\1/p')
+  [ -n "$rcpt" ] || { status "error: who is it to? (To: needs an address)"; rm -f "$D/.out.eml"; return; }
+  args=; for r in $rcpt; do args="$args --mail-rcpt $r"; done
+  case $MAIL_TLS in none) tlsflag=;; *) tlsflag="--ssl-reqd";; esac
+  if cu $tlsflag --mail-from "$MAIL_USER" $args -T "$D/.out.eml" "$(smtp_url)"; then
+    rm -f "$D/send.txt"
+    cu -T "$D/.out.eml" "$(imap_url)/Sent" >/dev/null || log "copy to Sent failed"
+    status "ok $MAIL_USER"
+  else
+    log "send failed"; status "error: it didn't go out (it's kept, try again)"   # send.txt stays: the outbox
+  fi
+  rm -f "$D/.out.eml"
+}
+
+mkdir -p "$D"
+load
+if [ -f "$NETRC" ] && [ -n "$MAIL_USER" ]; then status "ok $MAIL_USER"; else status "setup"; fi
+log "mail started"
+while :; do
+  if [ -f "$D/request" ]; then
+    reqs=$(cat "$D/request"); rm -f "$D/request"
+    echo "$reqs" | while read -r cmd a1 a2; do
+      load
+      case $cmd in
+        setup) setup;;
+        signout) rm -f "$CONF" "$NETRC" "$D/index" "$D/index.box" "$D/boxes" "$D/send.txt"; rm -rf "$D/hdr" "$D/msg"; status "setup";;
+        check) [ -f "$NETRC" ] && check "$(echo "$a1 $a2" | sed 's/ *$//')";;
+        folders) [ -f "$NETRC" ] && folders;;
+        open) [ -f "$NETRC" ] && openmsg "$a1" "$a2";;
+        read|unread) [ -f "$NETRC" ] && flag "$cmd" "$a1" "$a2";;
+        trash|archive) [ -f "$NETRC" ] && move "$cmd" "$a1" "$a2";;
+        send) [ -f "$NETRC" ] && send;;
+      esac
+    done
+  fi
+  pause 2
+done

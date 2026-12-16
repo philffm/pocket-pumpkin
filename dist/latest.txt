@@ -1,6 +1,6 @@
-version 0.77
+version 0.78
 file pumpkin-kindle-armhf.tar.gz
-size 3100488
-sha256 ea6ccd3e27eac17621b99b3dceb0603ebd4fd130ab07e7d73c569b931bd092e4
-- Settings: the long list is now three groups, Display, Home and dock, and Lock and power, each with a line of what is set; a group opens its own short page and Done goes back
-- Clock: World time next to the alarm: your city and five more with the time, the difference in hours and today or tomorrow; tap a row to pick another of 29 cities, summer time is built in for Europe, the USA, Sydney and New Zealand
+size 3107369
+sha256 ada117769cc35fad4124bcdfd5c8c9a6ae15460780c6277037048821a7c39102
+- Mail: IMAP and SMTP mail with any provider (Fastmail, iCloud, Gmail, GMX, Yahoo or your own server); Inbox, People and Triage are three views of the same mail, chosen at the top right; read, reply, write, Sent and Drafts, search, Later and Done
+- The system starts mail.sh, the helper behind Mail: it keeps the password in /mnt/us/mail.netrc (mode 600), never in Palm OS and never on a command line

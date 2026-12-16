@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78: Mail: a new app for Shelf, with Inbox, People and Triage (not yet tried on a device)
+
+- Mail: IMAP and SMTP mail with any provider (Fastmail, iCloud, Gmail, GMX, Yahoo or your own server); Inbox, People and Triage are three views of the same mail, chosen at the top right; read, reply, write, Sent and Drafts, search, Later and Done. Install it from Shelf; see docs/MAIL.md
+- The system starts mail.sh, the helper behind Mail: it keeps the password in /mnt/us/mail.netrc (mode 600), never in Palm OS and never on a command line
+
 ## 0.77: Settings in groups, World time in Clock (not yet tried on a device)
 
 - Settings: the long list is now three groups, Display, Home and dock, and Lock and power, each with a line of what is set; a group opens its own short page and Done goes back

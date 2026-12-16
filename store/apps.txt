@@ -35,3 +35,4 @@ ride|Ride|Tools|Ride.prc|Krid|Bike display for Velin on your phone: turns, map, 
 reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML and EPUB books on your Kindle, where they are (needs 0.42)
 monitor|Monitor|Tools|Monitor.prc|Kbtm|How busy your Kindle is: CPU, memory and battery over time, the processes, and the sensors it reports (needs 0.50); Sensors has a Signal page for Wi-Fi levels in your places (needs 0.53)
 graffiti|Graffiti|Tools|Graffiti.prc|Kgrf|Learn the Graffiti strokes, one letter or number at a time (opens the pad with 0.51)
+mail|Mail|Cloud|Mail.prc|Kmal|Mail over IMAP and SMTP with any provider: Inbox, People and Triage views, read, reply, write (needs 0.78)

@@ -25,7 +25,7 @@ measure() {
     BEGIN {
       FS = " "
       split("ncsync.sh=Nextcloud sync,weather.sh=Weather,shelf.sh=Shelf,ha.sh=Home Control,rss.sh=News,mpd.sh=Music server," \
-            "mastodon.sh=Mastodon,departures.sh=Departures,wiki.sh=Wiki,highlights.sh=Highlights,wifi.sh=Wi-Fi,ride.sh=Ride," \
+            "mastodon.sh=Mastodon,mail.sh=Mail,departures.sh=Departures,wiki.sh=Wiki,highlights.sh=Highlights,wifi.sh=Wi-Fi,ride.sh=Ride," \
             "books.sh=Reader,usb.sh=USB watch,claude.sh=Claude,alarm.sh=Alarm,audio.sh=Sound,phone.sh=Phone," \
             "monitor.sh=Monitor,btvoice.sh=Headset mic,pumpkin=Palm OS,dropbear=SSH,baresip=Phone,run=Start script & network", m, ",")
       for (i in m) { split(m[i], kv, "="); nice[kv[1]] = kv[2] }
