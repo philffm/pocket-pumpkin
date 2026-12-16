@@ -47,7 +47,19 @@ https://feeds.npr.org/1001/rss.xml
 https://www.tagesschau.de/xml/rss2/
 https://philwornath.com/api/rss/en.rss'
 
-get() { curl -fsSL -m 60 "$1" 2>/dev/null || curl -fsSL -k -m 60 "$1" 2>>./rss.log; }
+# Short names, typed in News > Add a feed (News puts https:// in front): hn, lobsters, r/<subreddit>, and "hn/best" etc.
+expand() {
+  case $1 in
+    https://hn|http://hn) echo https://news.ycombinator.com/rss;;
+    https://hn/best|http://hn/best) echo https://hnrss.org/best;;
+    https://hn/newest|http://hn/newest) echo https://hnrss.org/newest;;
+    https://lobsters|http://lobsters) echo https://lobste.rs/rss;;
+    https://r/[A-Za-z0-9_]*|http://r/[A-Za-z0-9_]*) echo "https://www.reddit.com/r/${1#*://r/}.rss";;
+    *) echo "$1";;
+  esac
+}
+UA='Mozilla/5.0 (X11; Linux armv7l) PalmOS-Kindle-News'   # reddit turns plain curl away
+get() { curl -fsSL -m 60 -A "$UA" "$1" 2>/dev/null || curl -fsSL -k -m 60 -A "$UA" "$1" 2>>./rss.log; }
 
 # one feed (RSS 2.0 or Atom) on stdin -> "id<TAB>time<TAB>title<TAB>html" lines, then a "#title<TAB>feed title" line
 parse_feed() {
@@ -124,7 +136,7 @@ refresh_manual() {
   while read -r url; do
     case $url in http*) ;; *) continue;; esac
     fid=$((fid + 1))
-    if get "$url" > "$D/feed.tmp" && [ -s "$D/feed.tmp" ]; then
+    if get "$(expand "$url")" > "$D/feed.tmp" && [ -s "$D/feed.tmp" ]; then
       parse_feed < "$D/feed.tmp" > "$D/feed.tsv"
       name=$(grep '^#title' "$D/feed.tsv" | cut -f2 | head -1)
       [ -n "$name" ] || name=$(echo "$url" | sed 's#https*://##; s#/.*##')

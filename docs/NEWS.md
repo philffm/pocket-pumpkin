@@ -27,3 +27,7 @@ Without `/mnt/us/rss.conf`, `rss.sh` fetches each address in `PALM/News/feeds.tx
 
 With a server: 
 `rss.sh` (started by `run.sh`) waits for `PALM/News/request`. **Refresh** fetches the feeds, the newest 50 unread and 25 starred items into `feeds.json`, `unread.json` and `saved.json`; News reads them with a small JSON scanner and turns the articles' HTML into text (Windows-1252). Opening an article queues `read <id>`, the star `saved` / `unsaved`; they reach the server with the next request. Errors go to `pumpkin/rss.log`.
+
+## Short names for popular feeds
+
+In **Add a feed** you can type a short name instead of an address: `hn` (Hacker News front page), `hn/best`, `hn/newest`, `lobsters` (Lobsters) or `r/<subreddit>` (for example `r/kindle`). `rss.sh` turns them into the real addresses. Reddit limits how often it answers; if a subreddit stays empty, try again a few minutes later.

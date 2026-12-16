@@ -1,6 +1,6 @@
-version 0.82.1
+version 0.82.2
 file pumpkin-kindle-armhf.tar.gz
-size 3119780
-sha256 c4b9200ff872e8da5b6cd4b2aaa53d9f15247c8b6de6301df577558f91758107
-- Ride: the numbers that tick along while you ride (the distance, the progress, the kilometres left, the dot and lines of the map) are redrawn when they have moved a step (the distance by 50, 20 or 10 m, the progress by 5 %) and at most every 3 seconds; a new turn, a message or another screen still shows at once
-- Only the changed numbers were ever refreshed before, not the top or the bottom; the cause was how often they changed, not how much
+size 3121453
+sha256 fad7daf09a28c981fdbb88a97d1c6948325614163a4727a63a76f54851548001
+- News > Add a feed: type hn, hn/best, hn/newest, lobsters or r/<subreddit> instead of an address
+- Groundwork for new apps (nothing visible): pumpkin/lib/json.lua, a small JSON reader and writer for helper scripts (tested on Lua 5.1); apps/Template, a starting app; docs/NEW-APP.md, the steps from copy to release

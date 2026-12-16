@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.2: News: short names for Hacker News, Lobsters and Reddit; groundwork for new apps (patch, not yet tried on a device)
+
+- News > Add a feed: type `hn`, `hn/best`, `hn/newest`, `lobsters` or `r/<subreddit>` instead of an address. The helper turns the short name into the real feed address and now sends a browser-like name to the server, since Reddit turns plain curl away. Hacker News and Lobsters answered and read correctly in a test on the Mac; Reddit answered "too many requests" and was not read yet
+- Groundwork for new apps (nothing visible): `pumpkin/lib/json.lua`, a small JSON reader and writer for helper scripts (tested on Lua 5.1); `apps/Template`, a starting app; `docs/NEW-APP.md`, the steps from copy to release
+
 ## 0.82.1: Ride refreshes the screen less often (patch, not yet tried on a device)
 
 - Ride: the numbers that tick along while you ride (the distance, the progress, the kilometres left, the dot and lines of the map) are redrawn when they have moved a step (the distance by 50, 20 or 10 m, the progress by 5 %) and at most every 3 seconds; a new turn, a message or another screen still shows at once. In the simulator with a ride of ten updates, the panel was refreshed 8 times instead of 17

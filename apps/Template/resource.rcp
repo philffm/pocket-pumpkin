@@ -1,0 +1,32 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Template"
+  BEGIN
+    MENUITEM "Refresh" refreshCmd "R"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Template"
+  MESSAGE "A starting point for a new app: a list that a helper script fills, and a tap that asks the helper for something. See docs/NEW-APP.md."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
