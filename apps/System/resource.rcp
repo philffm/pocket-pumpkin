@@ -50,11 +50,11 @@ BEGIN
 END
 
 ALERT ID WifiForgetAlert
-CONFIRMATION
+INFORMATION
 BEGIN
   TITLE "Wi-Fi"
-  MESSAGE "Forget ^1? Its password is removed from this Kindle."
-  BUTTONS "Forget" "Cancel"
+  MESSAGE "To forget ^1, use Kindle OS: Settings, Wi-Fi, tap the network, Forget. Palm OS cannot pick the right entry in the Kindle's list yet."
+  BUTTONS "OK"
 END
 
 ALERT ID SshOffAlert

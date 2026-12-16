@@ -758,13 +758,9 @@ static void wifiConnect(UInt16 i) {
   wnow[0] = 0;
 }
 
-static void wifiForget(UInt16 i) {   // wifi.sh takes the network out of the Kindle's list
-  char n[8];
+static void wifiForget(UInt16 i) {   // the Kindle's own list numbers its networks differently from wpa_cli: forgetting is left to Kindle OS
   if (i >= nnets) return;
-  if (kCustomAlert(WifiForgetAlert, nets[i].name, NULL, NULL) != 0) return;
-  StrPrintF(n, "%u", nets[i].n);
-  writeText("/PALM/Wifi", "/PALM/Wifi/forget", n);
-  if (wnow[0] && !StrCompare(nets[i].name, wnow)) wnow[0] = 0;
+  kCustomAlert(WifiForgetAlert, nets[i].name, NULL, NULL);
 }
 
 // ------------------------------------------------------------------ Wi-Fi sharing (share.sh drives the kindle-repeater extension)

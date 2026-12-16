@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.71: Wi-Fi: switching networks tries to join the one you tap, forgetting is left to Kindle OS (not yet tried on a device)
+
+- System, Wi-Fi: tapping a saved network used `ensureConnection`, which does nothing while the Kindle is connected to any network, so switching only worked from the Kindle's own screen; it now asks the Wi-Fi service to connect to that network by name (`cmConnect`) and falls back to the old call (to be tried on a device)
+- System, Wi-Fi: the x button no longer forgets a network. The Kindle's Wi-Fi service numbers its saved networks differently from `wpa_cli`, and the number sent was never accepted; one test removed a different network than the one chosen. The button now says how to forget a network in Kindle OS (Settings, Wi-Fi, tap the network, Forget)
+
 ## 0.70: System and Settings in one place, values you choose from a list (not yet tried on a device)
 
 - System: a switch at the top right ("System" or "Settings", with a small triangle) opens a list of the two; Exit to Kindle moved to the bottom, where the thumb is
