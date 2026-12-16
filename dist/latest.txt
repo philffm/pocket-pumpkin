@@ -1,6 +1,5 @@
-version 0.72
+version 0.73
 file pumpkin-kindle-armhf.tar.gz
-size 3096622
-sha256 b1a3e143a0cec19ce2b2ce098bb98eaae09df9e9c875d5502d5f2c544662e01c
-- Lock picture: four more patterns, drawn by the Kindle itself like the others: Critical Mass (rows of bikes from the side), Plant-based (a sprout with a fork on top), One planet (a half-dark disc with an orbit and a "you are here" ring) and Crossing (cars on one side of an intersection, bikes on the other)
-- System, Settings: the Lock picture list now has 16 patterns plus Off and Daily; Daily goes through all 16; the list rows are a little narrower to fit
+size 3096867
+sha256 93e50430413ba7c382e1c058e1d100d38adba3271974d49782bd3af6b92f5057
+- System, Update: when an update is on offer, "What's new" is a row that opens a page with every note of the new version, word-wrapped

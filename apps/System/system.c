@@ -12,7 +12,7 @@
 
 #define MAXN 6
 static UInt16 vol = 0xffff;
-static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[MAXN][100], sig[200];
+static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[MAXN][420], sig[200];
 static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
@@ -31,7 +31,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -133,7 +133,7 @@ static Boolean load(void) {   // true when something on the screen changed
     while (*p && nnotes < MAXN) {
       char *e = StrChr(p, '\n');
       if (e) *e = 0;
-      if (p[0] == '-' && p[1] == ' ') { StrNCopy(notes[nnotes], p + 2, 99); notes[nnotes][99] = 0; nnotes++; }
+      if (p[0] == '-' && p[1] == ' ') { StrNCopy(notes[nnotes], p + 2, 419); notes[nnotes][419] = 0; nnotes++; }
       if (!e) break;
       p = e + 1;
     }
@@ -168,6 +168,8 @@ static void drawDock(void);
 static void drawPick(void);
 static void drawShare(void);
 static void drawWifi(void);
+static void drawNews(void);
+static void back(void);
 static void openPage(UInt8 p);
 static void ddDraw(void);
 static void viewButton(const char *now);
@@ -186,6 +188,7 @@ static void drawPage(void) {
   if (page == 6) { drawPick(); return; }
   if (page == 7) { drawWifi(); return; }
   if (page == 8) { drawShare(); return; }
+  if (page == 9) { drawNews(); return; }
   kTitle("System", NULL);
   viewButton("System");
   y = KTITLE + 4;
@@ -227,18 +230,9 @@ static void drawPage(void) {
   StrCopy(v, !StrCompare(autoMode, "weekly") ? "Weekly" : !StrCompare(autoMode, "off") ? "Never" : "Daily");
   kAdd(B_AUTO, "", 0, y, W, 40);   // the whole row cycles the setting
   row("Look for updates", v);
-  if ((avail || ready) && nnotes) {
-    UInt16 i;
-    kText("What's new", 14, y + 8, boldFont, false);
-    y += 32;
-    // one line each, as many as fit above THIS KINDLE (a header and three rows)
-    for (i = 0; i < nnotes && y + 22 <= H - (36 + 6 * 36 + 4); i++) {
-      kText("\x95", 16, y, stdFont, false);
-      FntSetFont(stdFont);
-      WinDrawTruncChars(notes[i], StrLen(notes[i]), 32, y, W - 46);
-      y += 22;
-    }
-    y += 4;
+  if ((avail || ready) && nnotes) {   // the notes have a page of their own: they don't fit between the rows
+    kAdd(B_NEWS, "", 0, y, W, 36);
+    row("What's new  >", "");
   }
   head("THIS KINDLE");
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
@@ -262,6 +256,27 @@ static void drawPage(void) {
   kDrawButton(b, boldFont);
 }
 
+static void drawNews(void) {   // what's new in the version on offer: every note, word-wrapped
+  UInt16 i;
+  kTitle("System", "What's new");
+  y = KTITLE + 10;
+  for (i = 0; i < nnotes; i++) {
+    const char *t = notes[i];
+    kText("\x95", 12, y, stdFont, false);
+    FntSetFont(stdFont);
+    while (*t && y < H - 52) {
+      UInt16 n = FntWordWrap(t, W - 44), len;
+      if (!n) break;
+      len = n;
+      while (len && (t[len - 1] == ' ' || t[len - 1] == '\n')) len--;
+      WinDrawChars(t, len, 28, y);
+      y += FntCharHeight() + 2;
+      t += n;
+    }
+    y += 8;
+  }
+  back();
+}
 static void draw(void) { drawPage(); ddDraw(); }
 static void back(void) { KButton *b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont); }
 
@@ -902,6 +917,7 @@ static void tap(Coord x, Coord yy) {
     case B_BT: openPage(1); draw(); break;
     case B_SOUNDS: openPage(3); draw(); break;
     case B_SET: openPage(4); draw(); break;
+    case B_NEWS: openPage(9); draw(); break;
     case B_BACK:
       if (page == 2) { audio("bt done"); openPage(1); }
       else openPage(page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 4 : 0);   // the dock pages sit under Settings

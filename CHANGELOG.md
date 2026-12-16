@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.73: System, Update: "What's new" has a page of its own (not yet tried on a device)
+
+- System, Update: when an update is on offer, "What's new" is a row that opens a page with every note of the new version, word-wrapped. Since System and Settings were merged (0.70) the notes no longer fitted between the rows, so only the heading was shown; the notes may now be up to 420 characters long.
+
 ## 0.72: four new lock pictures about bikes, plants and the planet (not yet tried on a device)
 
 - Lock picture: four more patterns, drawn by the Kindle itself like the others: Critical Mass (rows of bikes from the side), Plant-based (a sprout with a fork on top), One planet (a half-dark disc with an orbit and a "you are here" ring) and Crossing (cars on one side of an intersection, bikes on the other)
