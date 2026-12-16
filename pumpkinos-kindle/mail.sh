@@ -4,11 +4,11 @@
 # The app writes lines to PALM/Mail/request:
 #   setup              read PALM/Mail/setup.txt (address, password, IMAP server[:port], SMTP server[:port], "ssl" or "none"), keep it, sign in once
 #   check [<box>]      the newest 40 messages of a folder into PALM/Mail/index (uid|flag|name|address|date|subject|id|in-reply-to), flag column: N unread or -, then F flagged or -
-#   folders            PALM/Mail/boxes: the folders of the account
+#   folders            PALM/Mail/boxes: the folders of the account, one per line: name|flags (the server's, e.g. \Archive \All \Trash)
 #   open <box> <uid>   the message as flat text into PALM/Mail/msg (Windows-1252), marks it read
 #   read|unread <box> <uid>        flag it
 #   star|unstar <box> <uid>        the follow-up flag (\Flagged); in index the second letter of the flag column is F when it is set
-#   trash|archive <box> <uid>      move it to Trash or Archive
+#   trash|archive <box> <uid>[,<uid>...]   move it (a list of UIDs goes in one request) to the Trash or the archive folder (the one in PALM/Mail/archive, else the server's \Archive or \All (Gmail: All Mail), else Archive)
 #   send               PALM/Mail/send.txt ("To:", "Subject:", "In-Reply-To:", blank line, text) goes out; a copy is kept in Sent
 #   signout            forget the account
 # and reads PALM/Mail/status: "ok <address>", "setup", "busy ...", "error ...".
@@ -28,6 +28,8 @@ imap_url() { case $MAIL_TLS in none) echo "imap://$MAIL_IMAP";; *) echo "imaps:/
 smtp_url() { case $MAIL_TLS in none) echo "smtp://$MAIL_SMTP";; *) case $MAIL_SMTP in *:587) echo "smtp://$MAIL_SMTP";; *:*) echo "smtps://$MAIL_SMTP";; *) echo "smtps://$MAIL_SMTP:465";; esac;; esac; }
 cu() { curl -sS -m 60 --netrc-file "$NETRC" "$@" 2>>./mail.log; }
 box_ok() { case $1 in *[!A-Za-z0-9._\ -]*|"") return 1;; esac; return 0; }   # a folder name from the app: letters, digits, . _ - and space only
+dest_ok() { case $1 in *[!A-Za-z0-9._\ /\[\]-]*|"") return 1;; esac; return 0; }   # a folder name from the server or the chosen archive: also / [ ]
+set_ok() { case $1 in *[!0-9,]*|""|,*|*,,*|*,) return 1;; esac; return 0; }   # one UID or a list 3,5,9 (one request for all of them)
 uid_ok() { case $1 in *[!0-9]*|"") return 1;; esac; return 0; }
 
 save() {  # save ADDRESS PASSWORD IMAP SMTP TLS
@@ -48,14 +50,14 @@ setup() {
   save "$addr" "$pw" "$imap" "$smtp" "$tls" ""
   load
   if cu "$(imap_url)/" > "$D/boxes.raw"; then
-    sed -n 's/^\* LIST ([^)]*) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p' "$D/boxes.raw" | tr -d '\r' > "$D/boxes"; rm -f "$D/boxes.raw"
+    sed -n 's/^\* LIST (\([^)]*\)) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\2|\1/p' "$D/boxes.raw" | tr -d '\r' > "$D/boxes"; rm -f "$D/boxes.raw"
     status "ok $MAIL_USER"
   else
     rm -f "$CONF" "$NETRC" "$D/boxes.raw"; status "error: $imap didn't take the address and password"
   fi
 }
 
-folders() { cu "$(imap_url)/" | sed -n 's/^\* LIST ([^)]*) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p' | tr -d '\r' > "$D/boxes.tmp" && mv "$D/boxes.tmp" "$D/boxes"; }
+folders() { cu "$(imap_url)/" | sed -n 's/^\* LIST (\([^)]*\)) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\2|\1/p' | tr -d '\r' > "$D/boxes.tmp" && mv "$D/boxes.tmp" "$D/boxes"; }
 
 check() {  # check BOX
   box=${1:-INBOX}; box_ok "$box" || return
@@ -101,11 +103,20 @@ star() {  # star|unstar BOX UID: the follow-up flag (Flagged: the star in Thunde
   cu -X "UID STORE $3 $op (\\Flagged)" "$(imap_url)/$(echo "$2" | sed 's/ /%20/g')" >/dev/null
 }
 
-move() {  # move trash|archive BOX UID
-  box_ok "$2" && uid_ok "$3" || return
-  case $1 in trash) to=Trash;; *) to=Archive;; esac
+special() {  # special NAME-OF-FLAG...: the first folder the server marks with one of the flags (\Archive, \All, \Trash), else empty
+  [ -s "$D/boxes" ] || folders
+  for fl in "$@"; do r=$(grep -i "|.*\\\\$fl\( \|\$\)" "$D/boxes" | head -1 | cut -d'|' -f1); [ -n "$r" ] && { echo "$r"; return; }; done
+}
+
+move() {  # move trash|archive BOX UID[,UID...]
+  box_ok "$2" && set_ok "$3" || return
+  case $1 in
+    trash) to=$(special Trash); [ -n "$to" ] || to=Trash;;
+    *) to=$(head -n1 "$D/archive" 2>/dev/null | tr -d '\r'); [ -n "$to" ] || to=$(special Archive All); [ -n "$to" ] || to=Archive;;   # PALM/Mail/archive: the folder you chose
+  esac
+  dest_ok "$to" || { log "no folder to move to: $to"; return; }
   b=$(echo "$2" | sed 's/ /%20/g')
-  cu -X "UID MOVE $3 $to" "$(imap_url)/$b" >/dev/null || { cu -X "UID COPY $3 $to" "$(imap_url)/$b" >/dev/null && cu -X "UID STORE $3 +FLAGS (\\Deleted)" "$(imap_url)/$b" >/dev/null && cu -X "EXPUNGE" "$(imap_url)/$b" >/dev/null; }
+  cu -X "UID MOVE $3 \"$to\"" "$(imap_url)/$b" >/dev/null || { cu -X "UID COPY $3 \"$to\"" "$(imap_url)/$b" >/dev/null && cu -X "UID STORE $3 +FLAGS (\\Deleted)" "$(imap_url)/$b" >/dev/null && cu -X "EXPUNGE" "$(imap_url)/$b" >/dev/null; }
 }
 
 send() {

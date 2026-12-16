@@ -1,5 +1,6 @@
-version 0.81.1
+version 0.81.2
 file pumpkin-kindle-armhf.tar.gz
-size 3116265
-sha256 9e048adefbb5c967736f154ce28375856f2184946fc4f5d7021cb69b16fec676
-- Mail: Later in Triage sets the flag (the star in Thunderbird and Gmail, the follow-up flag in Outlook and Apple Mail) on the mail server, so it shows on your other devices too, and the Later list also shows what you flagged elsewhere; Done removes the flag and marks the mail read (Done itself stays on the Kindle)
+size 3116760
+sha256 6061985fc91d5468307bb1df3449b9ca2d637fa13b61fb475b3aa33d3d7f47cb
+- Mail: the Done list in Triage has "Archive all": every done mail goes to the archive folder in one request
+- Mail: delete uses the server's own Trash folder (Gmail: [Gmail]/Trash)

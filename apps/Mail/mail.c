@@ -125,6 +125,7 @@ static void saveTriage(void) {
   kWriteFile(BASE, BASE "/triage", buf, StrLen(buf));
   MemPtrFree(buf);
 }
+static Boolean archOn(void);
 static void setTriage(UInt32 uid, char st) {   // L: flag it on the server; D: unflag, mark read, remember it here
   UInt16 i;
   char c[60];
@@ -134,6 +135,7 @@ static void setTriage(UInt32 uid, char st) {   // L: flag it on the server; D: u
   }
   StrPrintF(c, "%s %s %lu", st == 'L' ? "star" : "unstar", box, uid); request(c);
   if (st == 'D') { StrPrintF(c, "read %s %lu", box, uid); request(c); }
+  if (st == 'D' && archOn()) { StrPrintF(c, "archive %s %lu", box, uid); request(c); for (i = 0; i < nmsgs; i++) if (msgs[i].uid == uid) { UInt16 k; for (k = i; k + 1 < nmsgs; k++) msgs[k] = msgs[k + 1]; nmsgs--; break; } return; }
   for (i = 0; i < ntri; i++) if (tri[i].uid == uid) {
     if (st == 'D') tri[i].st = 'D'; else { tri[i] = tri[ntri - 1]; ntri--; }
     saveTriage(); return;
@@ -517,7 +519,30 @@ static void drawRow(UInt16 k, Coord y) {
   WinDrawTruncChars(m->subj, StrLen(m->subj), 22, y + 24, right - 22);
   dots(y + ROWH - 2);
 }
-static UInt16 rowsPerPage(void) { return (H - KTITLE - 8 - 48 - (view == V_TRIAGE ? 40 : 0) - (person[0] || filter[0] ? 30 : 0)) / ROWH; }
+
+// ---- archive: the Done list can go to the archive folder in one request; "Done archives" does it at once for one mail
+static Boolean archOn(void) {
+  FileRef f; if (VFSFileOpen(vol, BASE "/archive.on", vfsModeRead, &f) != errNone) return false; VFSFileClose(f); return true; }
+static void archSet(Boolean on) { if (on) kWriteFile(BASE, BASE "/archive.on", "1", 1); else VFSFileDelete(vol, BASE "/archive.on"); }
+static void dropMsg(UInt16 i) { for (; i + 1 < nmsgs; i++) msgs[i] = msgs[i + 1]; nmsgs--; }
+static void archiveDone(void) {   // every message in the Done list: one request with all the UIDs
+  char list[MAXM * 12 + 24], num[14];
+  UInt16 i, n = 0;
+  StrPrintF(list, "archive %s ", box);
+  for (i = 0; i < nmsgs; i++) if (triOf(msgs[i].uid) == 'D' && matches(&msgs[i])) {
+    StrPrintF(num, n ? ",%lu" : "%lu", msgs[i].uid); StrCat(list, num); n++;
+  }
+  if (!n) return;
+  request(list);
+  for (i = 0; i < nmsgs; ) if (triOf(msgs[i].uid) == 'D' && matches(&msgs[i])) {
+    UInt16 j;
+    for (j = 0; j < ntri; j++) if (tri[j].uid == msgs[i].uid) { tri[j] = tri[ntri - 1]; ntri--; break; }
+    dropMsg(i);
+  } else i++;
+  saveTriage();
+  StrCopy(status, "busy moving"); top = 0;
+}
+static UInt16 rowsPerPage(void) { return (H - KTITLE - 8 - 48 - (view == V_TRIAGE ? 40 : 0) - (view == V_TRIAGE && tab == 2 ? 44 : 0) - (person[0] || filter[0] ? 30 : 0)) / ROWH; }
 
 static void drawSetup(void) {
   static const char *names[6] = { "Fastmail", "iCloud", "Gmail", "GMX", "Yahoo", "Other server" };
@@ -624,6 +649,7 @@ static void draw(void) {
   }
   if (!StrNCompare(status, "error", 5)) { FntSetFont(stdFont); WinDrawTruncChars(status, StrLen(status), 14, H - 66, W - 28); }
   else if (!StrNCompare(status, "busy", 4)) { kText("Working\x85", W - 8 - kTextW("Working\x85", stdFont), H - 66, stdFont, false); }
+  if (view == V_TRIAGE && tab == 2 && nshown) { StrPrintF(t, "Archive all %u", countTri('D')); b = kAdd(6, t, 6, H - 84, W - 12, 34); b->inv = true; kDrawButton(b, boldFont); }
   b = kAdd(2, "New", 6, H - 40, 66, 34); kDrawButton(b, boldFont);
   b = kAdd(3, "Check", 78, H - 40, 84, 34); kDrawButton(b, boldFont);
   if (nshown > per) {
@@ -718,6 +744,7 @@ static void tap(Coord x, Coord y) {
     case 3: StrPrintF(c, "check %s", box); request(c); StrCopy(status, "busy"); break;
     case 4: top = top > per ? top - per : 0; break;
     case 5: if (top + per < nshown) top += per; break;
+    case 6: archiveDone(); break;
     case 20: case 21: case 22: tab = b->id - 20; top = 0; break;
     case 30: person[0] = 0; filter[0] = 0; top = 0; break;
     default:
@@ -735,6 +762,69 @@ static void tapList(Coord x, Coord y) {   // a row of the list opens its message
   if (view == V_PEOPLE && !person[0]) { StrCopy(person, msgs[shown[k]].addr); top = 0; draw(); return; }
   openMsg(shown[k]);
   draw();
+}
+
+
+// ---- Menu > Archive: whether Done archives the mail, and which folder is the archive (the server's own list)
+#define MAXB 40
+static char bname[MAXB][40];
+static UInt8 bspecial[MAXB];
+static UInt16 nbox;
+static void loadBoxes(void) {
+  char *d = readAll(BASE "/boxes"), *p;
+  nbox = 0;
+  if (!d) return;
+  for (p = d; *p && nbox < MAXB; ) {
+    char fl[60];
+    field(&p, bname[nbox], 40); field(&p, fl, sizeof(fl));
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+    bspecial[nbox] = StrStr(fl, "\\Archive") || StrStr(fl, "\\All");
+    if (bname[nbox][0] && StrCompare(bname[nbox], "INBOX")) nbox++;
+  }
+  MemPtrFree(d);
+}
+static void archiveScreen(void) {
+  EventType e;
+  UInt16 pg = 0, per = (H - KTITLE - 150) / 40, i;
+  Int16 redraw = 3;
+  char cur[40];
+  request("folders");
+  for (;;) {
+    char t[64];
+    KButton *b;
+    if (redraw-- > 0) {
+      firstLine(BASE "/archive", cur, sizeof(cur));
+      loadBoxes();
+      kScreen(); kFill(0, 0, W, H, false); kClear(); kTitle("Archive", NULL);
+      StrPrintF(t, "Done archives the mail: %s", archOn() ? "On" : "Off");
+      b = kAdd(1, t, 6, KTITLE + 6, W - 12, 36); b->inv = archOn(); kDrawButton(b, boldFont);
+      FntSetFont(stdFont); StrPrintF(t, "Folder: %s", cur[0] ? cur : "automatic"); fit(t, 10, KTITLE + 52, W - 20, boldFont);
+      b = kAdd(300, "Automatic (the server's archive)", 6, KTITLE + 80, W - 12, 34); b->inv = !cur[0]; kDrawButton(b, stdFont);
+      for (i = 0; i < per && pg * per + i < nbox; i++) {
+        UInt16 k = pg * per + i;
+        StrPrintF(t, "%s%s", bname[k], bspecial[k] ? "  (archive)" : "");
+        b = kAdd(301 + i, t, 6, KTITLE + 120 + i * 40, W - 12, 34); b->inv = !StrCompare(cur, bname[k]); kDrawButton(b, stdFont);
+      }
+      b = kAdd(2, "Back", 6, H - 40, 76, 34); kDrawButton(b, boldFont);
+      if (nbox > per) {
+        b = kAdd(3, "<", W - 90, H - 40, 34, 34); kDrawButton(b, boldFont);
+        b = kAdd(4, ">", W - 46, H - 40, 34, 34); kDrawButton(b, boldFont);
+      }
+    }
+    kGetEvent(&e, SysTicksPerSecond());
+    if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return; }
+    if (e.eType != penDownEvent) { if (e.eType != nilEvent) redraw = 1; else if (redraw < 1 && !nbox) redraw = 1; continue; }
+    b = kHit(e.screenX, e.screenY);
+    if (!b) continue;
+    redraw = 1;
+    if (b->id == 2) return;
+    if (b->id == 1) archSet(!archOn());
+    if (b->id == 3 && pg) pg--;
+    if (b->id == 4 && (pg + 1) * per < nbox) pg++;
+    if (b->id == 300) VFSFileDelete(vol, BASE "/archive");
+    if (b->id > 300 && b->id < 300 + per + 1) { UInt16 k = pg * per + b->id - 301; kWriteFile(BASE, BASE "/archive", bname[k], StrLen(bname[k])); }
+  }
 }
 
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
@@ -795,6 +885,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
           break;
         case readAllCmd: for (i = 0; i < nmsgs; i++) if (msgs[i].flag == 'N') { StrPrintF(c, "read %s %lu", box, msgs[i].uid); request(c); msgs[i].flag = '-'; } break;
         case signOutCmd: if (kAlert(SignOutAlert) == 0) { request("signout"); me[0] = 0; nmsgs = 0; closeMsg(); StrCopy(status, "setup"); } break;
+        case archiveCmd: archiveScreen(); break;
         case aboutCmd: kAlert(AboutAlert); break;
       }
       draw();

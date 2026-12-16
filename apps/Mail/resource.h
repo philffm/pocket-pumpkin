@@ -20,3 +20,4 @@
 #define readAllCmd    4
 #define signOutCmd    5
 #define aboutCmd      6
+#define archiveCmd    7

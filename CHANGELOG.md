@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.81.2: Mail: Archive all in the Done list, and a choice of archive folder (patch, not yet tried on a device)
+
+- Mail: the Done list in Triage has "Archive all": every done mail goes to the archive folder in one request. Menu > Archive... turns on "Done archives the mail" (off at first) and lets you pick the folder from the server's own list; "automatic" uses the folder the server marks as archive (Gmail: All Mail)
+- Mail: delete uses the server's own Trash folder (Gmail: [Gmail]/Trash)
+
 ## 0.81.1: Mail: Later is the follow-up flag on the server (patch, not yet tried on a device)
 
 - Mail: Later in Triage sets the flag (the star in Thunderbird and Gmail, the follow-up flag in Outlook and Apple Mail) on the mail server, so it shows on your other devices too, and the Later list also shows what you flagged elsewhere; Done removes the flag and marks the mail read (Done itself stays on the Kindle)

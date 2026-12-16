@@ -9,6 +9,7 @@ BEGIN
     MENUITEM "Search" searchCmd "F"
     MENUITEM "Mark all read" readAllCmd "R"
     MENUITEM SEPARATOR
+    MENUITEM "Archive..." archiveCmd
     MENUITEM "Accounts (sign out)" signOutCmd
     MENUITEM "About" aboutCmd
   END
