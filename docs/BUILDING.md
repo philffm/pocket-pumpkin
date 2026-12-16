@@ -39,7 +39,7 @@ This produces `Release/libfbink.so.1`, which ships in `pumpkin/bin/`. The libkin
 
 Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/*.h`) next to them, together with `apps/common.h` and `apps/appmain.h` (one level up, as `src/appmain.h`). Home and Lock also need `apps/pin.h` in their folders. Home and System use `apps/dock.h`: copy it one level up, next to `common.h`.
 
-**Lock** and **Emergency** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into both folders, and `apps/emergency.h` next to them in `src/`.
+**Lock**, **Emergency** and **System** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into all three folders, and `apps/emergency.h` next to them in `src/`.
 
 **Nextcloud**, **Lock**, **Today**, **Home** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
 

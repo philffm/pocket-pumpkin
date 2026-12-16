@@ -1,6 +1,6 @@
-version 0.64
+version 0.65
 file pumpkin-kindle-armhf.tar.gz
-size 3080480
-sha256 48bde831928cd13ed29070357ba09fa1d16ecec49ebd7e99303badd896a0a2dc
-- System > Wi-Fi: an "x" beside each saved network takes it out of the Kindle's list, after asking (every entry with that name, its password with it); useful when the Kindle keeps joining a network you don't want instead of your hotspot
-- It uses wpa_cli remove_network and save_config
+size 3091626
+sha256 0b831aa39aa813a280a98bcd712e8252543957f105d93ceceaa96f7a5712d59a
+- System > Wi-Fi > Share: start and stop the kindle-repeater KUAL extension (if installed) from Palm OS, pick the band, see the hotspot name, password, router, devices, and scan a QR code to join (docs/SHARING.md)
+- Forgetting a Wi-Fi network now calls the Kindle's own deleteProfile first, then wpa_cli remove_network as a backstop; only tested with fakes so far

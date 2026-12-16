@@ -8,6 +8,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "../dock.h"
+#include "qrcodegen.h"
 
 #define MAXN 6
 static UInt16 vol = 0xffff;
@@ -30,7 +31,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND };
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -164,6 +165,7 @@ static void drawSounds(void);
 static void drawSettings(void);
 static void drawDock(void);
 static void drawPick(void);
+static void drawShare(void);
 static void drawWifi(void);
 static void openPage(UInt8 p);
 static void draw(void) {
@@ -180,6 +182,7 @@ static void draw(void) {
   if (page == 5) { drawDock(); return; }
   if (page == 6) { drawPick(); return; }
   if (page == 7) { drawWifi(); return; }
+  if (page == 8) { drawShare(); return; }
   kTitle("System", NULL);
   b = kAdd(B_SET, "Settings", W - 248, 4, 90, 26);
   kDrawButton(b, boldFont);
@@ -641,6 +644,7 @@ static void drawWifi(void) {
   if (wtop) { KButton *b = kAdd(B_PREV, "<", W - 110, H - 42, 48, 34); kDrawButton(b, boldFont); }
   if (wtop + wrows < nnets) { KButton *b = kAdd(B_NEXT, ">", W - 56, H - 42, 48, 34); kDrawButton(b, boldFont); }
   back();
+  { KButton *b = kAdd(B_SHARE, "Share", 94, H - 42, 100, 34); kDrawButton(b, boldFont); }
 }
 static void wifiConnect(UInt16 i) {
   char n[8];
@@ -660,10 +664,98 @@ static void wifiForget(UInt16 i) {   // wifi.sh takes the network out of the Kin
   if (wnow[0] && !StrCompare(nets[i].name, wnow)) wnow[0] = 0;
 }
 
+// ------------------------------------------------------------------ Wi-Fi sharing (share.sh drives the kindle-repeater extension)
+static char shareOld[700];
+static UInt8 shareFreq;               // 0 auto (the other band than the router), 1 2.4 GHz, 2 5 GHz
+static Boolean shareInit;
+static const char *const shareArg[3] = { "auto", "2437", "5180" };
+static const char *const shareName[3] = { "auto", "2.4 GHz", "5 GHz" };
+static Boolean shareChanged(void) {
+  char *p = readAll("/PALM/Share/status");
+  Boolean diff = StrNCompare(p ? p : "", shareOld, sizeof(shareOld) - 1) != 0;
+  if (p) { StrNCopy(shareOld, p, sizeof(shareOld) - 1); MemPtrFree(p); } else shareOld[0] = 0;
+  return diff;
+}
+static void shareSend(const char *cmd, const char *arg) {
+  char line[24];
+  StrPrintF(line, "%s %s\n", cmd, arg);
+  writeText("/PALM/Share", "/PALM/Share/request", line);
+}
+static const char *bandOf(const char *mhz) { return !mhz[0] ? "" : StrAToI(mhz) < 3000 ? "2.4 GHz" : "5 GHz"; }
+static void qrEscape(char *out, const char *in, UInt16 room) {   // WIFI:...; the characters \ ; , : " need a backslash
+  UInt16 n = 0;
+  for (; *in && n + 2 < room; in++) { if (*in == '\\' || *in == ';' || *in == ',' || *in == ':' || *in == '"') out[n++] = '\\'; out[n++] = *in; }
+  out[n] = 0;
+}
+static void drawShare(void) {
+  char *p = readAll("/PALM/Share/status"), *q;
+  char ext[12], st[16], err[40], ssid[36], pass[68], gf[8], uf[8], us[36], v[48];
+  UInt16 clients = 0, i;
+  Boolean running, busy;
+  KButton *b;
+  kTitle("System", "Wi-Fi sharing");
+  y = KTITLE + 4;
+  keyValue(p ? p : "", "ext", ext, sizeof(ext));
+  if (!p || !ext[0]) { kText("Looking...", 14, y + 10, stdFont, false); if (p) MemPtrFree(p); back(); return; }
+  if (!StrCompare(ext, "absent")) {
+    kText("Needs the Wi-Fi repeater extension.", 14, y + 10, boldFont, false);
+    kText("Install kindle-repeater (KUAL) on this", 14, y + 44, stdFont, false);
+    kText("Kindle, then open this page again.", 14, y + 66, stdFont, false);
+    MemPtrFree(p); back(); return;
+  }
+  keyValue(p, "state", st, sizeof(st)); keyValue(p, "error", err, sizeof(err));
+  keyValue(p, "go_ssid", ssid, sizeof(ssid)); keyValue(p, "go_pass", pass, sizeof(pass));
+  keyValue(p, "go_freq", gf, sizeof(gf)); keyValue(p, "up_freq", uf, sizeof(uf)); keyValue(p, "up_ssid", us, sizeof(us));
+  running = !StrCompare(st, "running");
+  busy = !StrCompare(st, "starting");
+  if (!running) { keyValue(p, "conf_ssid", ssid, sizeof(ssid)); keyValue(p, "conf_pass", pass, sizeof(pass)); }
+  if (!shareInit) {
+    char f[8]; keyValue(p, "conf_freq", f, sizeof(f));
+    shareFreq = !StrCompare(f, "2437") ? 1 : !StrCompare(f, "5180") ? 2 : 0;
+    shareInit = true;
+  }
+  for (q = p; *q; ) { if (!StrNCompare(q, "client ", 7)) clients++; while (*q && *q != '\n') q++; if (*q) q++; }
+  row("State", running ? "Sharing" : busy ? "Starting..." : !StrCompare(st, "failed") ? "Failed" : "Off");
+  if (!StrCompare(st, "failed") && err[0]) { kText(err, 14, y - 8, stdFont, false); y += 18; }
+  row("Hotspot", ssid);
+  row("Password", pass);
+  row("Band", running ? bandOf(gf) : shareName[shareFreq]);
+  if (running) {
+    StrPrintF(v, "%s %s", us[0] ? us : "?", bandOf(uf));
+    row("Upstream", v);
+    StrPrintF(v, "%u", clients);
+    row("Devices", v);
+    if (ssid[0] && pass[0]) {   // scan to join
+      static uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(7)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(7)];
+      char es[80], ep[140], text[260];
+      qrEscape(es, ssid, sizeof(es)); qrEscape(ep, pass, sizeof(ep));
+      StrPrintF(text, "WIFI:T:WPA;S:%s;P:%s;;", es, ep);
+      if (qrcodegen_encodeText(text, tmp, code, qrcodegen_Ecc_LOW, 1, 7, qrcodegen_Mask_AUTO, true)) {
+        UInt16 size = qrcodegen_getSize(code), cx, cy, m = 2;
+        RectangleType r;
+        Coord room = H - 48 - y - 6;
+        if (size * 3 <= room) m = 3;
+        if (size * m <= room) {
+          Coord ox = (W - size * m) / 2, oy = y + 4;
+          for (cy = 0; cy < size; cy++) for (cx = 0; cx < size; cx++)
+            if (qrcodegen_getModule(code, cx, cy)) { RctSetRectangle(&r, ox + cx * m, oy + cy * m, m, m); WinDrawRectangle(&r, 0); }
+        }
+      }
+    }
+  }
+  MemPtrFree(p);
+  back();
+  b = kAdd(B_SSTART, running || busy ? "Stop" : "Start", 94, H - 42, 90, 34); kDrawButton(b, boldFont);
+  { char l[24]; StrPrintF(l, "Band: %s", shareName[shareFreq]); b = kAdd(B_SBAND, l, 192, H - 42, 130, 34); kDrawButton(b, boldFont); }
+  (void)i;
+}
+
 static void openPage(UInt8 p) {
   page = p;
   if (p == 7) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Wifi"); VFSFileCreate(vol, "/PALM/Wifi/active"); wtop = 0; wpick[0] = 0; }
   else VFSFileDelete(vol, "/PALM/Wifi/active");
+  if (p == 8) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Share"); VFSFileCreate(vol, "/PALM/Share/active"); shareInit = false; shareOld[0] = 0; }
+  else VFSFileDelete(vol, "/PALM/Share/active");
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
   if (p == 2) audio("bt scan");
@@ -685,6 +777,18 @@ static void tap(Coord x, Coord yy) {
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
+  if (b->id == B_SHARE) { openPage(8); draw(); return; }
+  if (b->id == B_SSTART) {
+    char *sp = readAll("/PALM/Share/status"); char st[16];
+    keyValue(sp ? sp : "", "state", st, sizeof(st)); if (sp) MemPtrFree(sp);
+    if (!StrCompare(st, "running") || !StrCompare(st, "starting")) shareSend("stop", "now"); else shareSend("start", shareArg[shareFreq]);
+    draw(); return; }
+  if (b->id == B_SBAND) {
+    char *sp = readAll("/PALM/Share/status"); char st[16];
+    keyValue(sp ? sp : "", "state", st, sizeof(st)); if (sp) MemPtrFree(sp);
+    shareFreq = (shareFreq + 1) % 3;
+    if (!StrCompare(st, "running")) shareSend("band", shareArg[shareFreq]);
+    draw(); return; }
   if (b->id >= 1100 && b->id < 1100 + MAXW) { wifiForget(wtop + b->id - 1100); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }
   if (page == 7 && (b->id == B_PREV || b->id == B_NEXT)) {
@@ -696,7 +800,7 @@ static void tap(Coord x, Coord yy) {
     case B_SET: openPage(4); draw(); break;
     case B_BACK:
       if (page == 2) { audio("bt done"); openPage(1); }
-      else openPage(page == 6 ? 5 : page == 5 ? 4 : 0);   // the dock pages sit under Settings
+      else openPage(page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 4 : 0);   // the dock pages sit under Settings
       load(); draw(); break;
     case B_STANDARD: kDockSet(kDockDefault); kDockWrite(vol, kDockDefault); draw(); break;
     case B_PREV: atop = atop > AROWS ? atop - AROWS : 0; draw(); break;
@@ -754,7 +858,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
       if (page == 7 && wifiChanged()) draw();
-      if (page != 7 && load()) {
+      if (page == 8 && shareChanged()) draw();
+      if (page != 7 && page != 8 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart) askRestart();
@@ -773,6 +878,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   VFSFileDelete(vol, "/PALM/Audio/active");
+  VFSFileDelete(vol, "/PALM/Share/active");
   VFSFileDelete(vol, "/PALM/Wifi/active");
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);

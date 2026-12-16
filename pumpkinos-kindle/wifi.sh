@@ -58,7 +58,10 @@ while :; do
       if [ -n "$name" ]; then
         # every entry with this name (the Kindle can hold it more than once); wpa_cli prints the name as the file has it
         wpa_cli -i wlan0 list_networks 2>/dev/null | awk -F'\t' -v n="$name" 'NR > 1 { s = $2; if (s ~ /^\[.*\]$/) s = substr(s, 2, length(s) - 2); if (s == n) print $1 }' |
-        while read -r id; do wpa_cli -i wlan0 remove_network "$id" >/dev/null 2>>/tmp/wifi.log; done
+        while read -r id; do
+          lipc-set-prop com.lab126.wifid deleteProfile "$id" 2>>/tmp/wifi.log   # the Kindle's own Wi-Fi service keeps the list
+          wpa_cli -i wlan0 remove_network "$id" >/dev/null 2>>/tmp/wifi.log      # and the running supplicant, if it still has it
+        done
         wpa_cli -i wlan0 save_config >/dev/null 2>>/tmp/wifi.log
         echo "$(date '+%F %T') forgot network $i" >> /tmp/wifi.log   # the number, never the name
         state

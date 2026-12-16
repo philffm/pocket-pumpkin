@@ -170,7 +170,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID 2>/dev/null
   stop_sound
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -340,6 +340,9 @@ while :; do
   HLPID=$!
   ./wifi.sh &
   WFPID=$!
+  # Wi-Fi sharing (System > Wi-Fi > Share), through the kindle-repeater extension if it is installed
+  ./share.sh &
+  SRPID=$!
   # Ride: the bike display for Velin on the phone (PALM/Ride)
   ./ride.sh &
   RDPID=$!
@@ -380,7 +383,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -395,6 +398,7 @@ while :; do
   pkill -f wiki.sh 2>/dev/null
   pkill -f highlights.sh 2>/dev/null
   pkill -f wifi.sh 2>/dev/null
+  pkill -f share.sh 2>/dev/null
   pkill -f ride.sh 2>/dev/null
   pkill -f books.sh 2>/dev/null
   pkill -f monitor.sh 2>/dev/null

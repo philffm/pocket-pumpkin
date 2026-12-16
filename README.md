@@ -66,6 +66,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 - **Wiki** (*Shelf*): Wikipedia and the Wikivoyage travel guide, kept for reading without a network ([docs/WIKI.md](docs/WIKI.md)).
 - **Body** (*Shelf*): first aid cards with a CPR counter, and neck and back pain sorted by how urgent; not medical advice ([docs/BODY.md](docs/BODY.md)).
 - **Knowledge** (*Shelf*): notes that link to each other with `[[Title]]`, with backlinks, search and a graph of the neighbours ([docs/KNOWLEDGE.md](docs/KNOWLEDGE.md)).
+- **Wi-Fi sharing** (System ▸ Wi-Fi ▸ Share): start the kindle-repeater extension from Palm OS, with a QR code to join ([docs/SHARING.md](docs/SHARING.md)).
 - **Departures** (*Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](docs/DEPARTURES.md)). The next connection shows on Home and the lock screen.
 - **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), the installed version, updates over Wi-Fi ([docs/UPDATES.md](docs/UPDATES.md)), Bluetooth devices, storage and battery.
 - **Your own Palm apps**: copy `.prc` files over USB and install them from Shelf ([docs/APPS.md](docs/APPS.md)).

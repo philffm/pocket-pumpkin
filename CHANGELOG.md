@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65: Wi-Fi sharing, and forgetting a network uses the Kindle's own call (not yet tried on a device)
+
+- System > Wi-Fi > Share: start and stop the kindle-repeater KUAL extension (if installed) from Palm OS, pick the band, see the hotspot name, password, router, devices, and scan a QR code to join (docs/SHARING.md)
+- Forgetting a Wi-Fi network now calls the Kindle's own `deleteProfile` first, then `wpa_cli remove_network` as a backstop; only tested with fakes so far
+
 ## 0.64: forget saved Wi-Fi networks (not yet tried on a device)
 
 - System > Wi-Fi: an "x" beside each saved network takes it out of the Kindle's list, after asking (every entry with that name, its password with it); useful when the Kindle keeps joining a network you don't want instead of your hotspot

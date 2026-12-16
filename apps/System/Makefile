@@ -1,5 +1,5 @@
 PROGRAM=System
-SOURCE=system.c
+SOURCE=system.c qrcodegen.c
 RCP=resource.rcp
 APPNAME=System
 APPID=Ksys
