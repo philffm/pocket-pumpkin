@@ -268,7 +268,7 @@ if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
 while :; do
   # where Palm OS runs: pumpkin/ itself, or the unlocked copy in RAM
   encrypted && vault_rundir   # also after an update in place, which brings new helpers the RAM folder lacks
-  if encrypted; then cd "$RUN"; export NC_CONF="$RUN/vfs/nextcloud.conf"; else cd "$P"; export NC_CONF="$CONF_PLAIN"; fi
+  if encrypted; then cd "$RUN"; export NC_CONF="$RUN/vfs/nextcloud.conf"; else cd "$P"; unset NC_CONF SYNC_CONF; fi   # plain: the helpers find sync.conf (or the old nextcloud.conf) themselves
   mkdir -p vfs/app_card/PALM/Security
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)

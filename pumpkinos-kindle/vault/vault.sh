@@ -14,7 +14,9 @@ KEY="$RAM/key"
 RUN="$RAM/run"
 VB="$P/bin/vault"
 VUI="$P/bin/vaultui"
-CONF_PLAIN=/mnt/us/nextcloud.conf
+CONF_PLAIN=/mnt/us/nextcloud.conf   # the name of the account file inside the encrypted archive stays this (older versions can open it)
+CONF_NEW=/mnt/us/sync.conf         # the account file since 0.82.4, on the drive
+plain_conf() { if [ -f "$CONF_NEW" ]; then echo "$CONF_NEW"; else echo "$CONF_PLAIN"; fi; }
 
 vlog() { echo "$(date '+%F %T') $*" >> "$P/vault.log"; }
 encrypted() { [ -f "$VAULT" ]; }
@@ -24,7 +26,7 @@ vault_rundir() {
   mkdir -p "$RUN/vfs"
   chmod 700 "$RAM"
   mkdir -p "$P/audio"
-  for f in bin script licenses pumpkin VERSION sounds audio "$P"/*.sh "$P"/*.awk "$P"/*.lua ride; do f=${f##*/}; [ -e "$P/$f" ] && ln -sfn "$P/$f" "$RUN/$f"; done
+  for f in bin script licenses pumpkin VERSION sounds audio "$P"/*.sh "$P"/*.awk "$P"/*.lua ride lib; do f=${f##*/}; [ -e "$P/$f" ] && ln -sfn "$P/$f" "$RUN/$f"; done
   ln -sfn "$P/vfs/app_install" "$RUN/vfs/app_install"
 }
 
@@ -122,7 +124,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       "$VUI" msg "Encrypting" "Palm OS closes, encrypts and starts again. Don't switch off the Kindle." 10
       vault_rundir
       printf '%s\n' "$pass" | "$VB" new "$KEY" || { vlog "on: key failed"; return 0; }
-      cp -a "$P/vfs/app_storage" "$P/vfs/app_card" "$RUN/vfs/" && { [ ! -f "$CONF_PLAIN" ] || cp "$CONF_PLAIN" "$RUN/vfs/nextcloud.conf"; }
+      cp -a "$P/vfs/app_storage" "$P/vfs/app_card" "$RUN/vfs/" && { pc=$(plain_conf); [ ! -f "$pc" ] || cp "$pc" "$RUN/vfs/nextcloud.conf"; }
       "$VUI" msg "Encrypting" "Writing the encrypted copy." 50
       vault_seal || { "$VUI" msg "Encryption failed" "Nothing was changed. See pumpkin/vault.log." -1; rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount; sleep 8; return 0; }
       # check that the passphrase opens it, before anything is deleted
@@ -134,6 +136,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       "$VUI" msg "Encrypting" "Removing the unencrypted data from the drive." 80
       wipe_dir "$P/vfs/app_storage"; wipe_dir "$P/vfs/app_card"
       [ -f "$CONF_PLAIN" ] && wipe_dir "$CONF_PLAIN"
+      [ -f "$CONF_NEW" ] && wipe_dir "$CONF_NEW"
       vlog "on: encrypted"
       return 0 ;;
     change|off)
@@ -151,7 +154,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       else
         "$VUI" msg "Turning off encryption" "Your data goes back to the drive, unencrypted." 30
         mkdir -p "$P/vfs"
-        cp -a "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$P/vfs/" && { [ ! -f "$RUN/vfs/nextcloud.conf" ] || cp "$RUN/vfs/nextcloud.conf" "$CONF_PLAIN"; } || { vlog "off: copy failed"; return 0; }
+        cp -a "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$P/vfs/" && { [ ! -f "$RUN/vfs/nextcloud.conf" ] || cp "$RUN/vfs/nextcloud.conf" "$CONF_NEW"; } || { vlog "off: copy failed"; return 0; }
         rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount
         vlog "off: decrypted"
       fi

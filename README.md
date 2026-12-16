@@ -213,7 +213,7 @@ While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds 
 3. Scan the QR code with your phone, sign in, and tap **Grant access**.
 4. Back on the Kindle, tap **Back** and then the two arrows. The Deck app's menu also has **Sync with Nextcloud**.
 
-The Kindle receives an app password of its own, stored only on the Kindle in `/mnt/us/nextcloud.conf`. To revoke it, go to Nextcloud ▸ Settings ▸ Security. The first sync of a large address book takes a while, and the screen shows each step. More details, including limits, are in [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md).
+The Kindle receives an app password of its own, stored only on the Kindle in `/mnt/us/sync.conf` (an older `nextcloud.conf` is taken over by itself and left in place). To revoke it, go to Nextcloud ▸ Settings ▸ Security. The first sync of a large address book takes a while, and the screen shows each step. More details, including limits, are in [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md).
 
 ## Update
 

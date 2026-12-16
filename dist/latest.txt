@@ -1,6 +1,8 @@
-version 0.82.3
+version 0.82.4
 file pumpkin-kindle-armhf.tar.gz
-size 3121338
-sha256 b30fef48e3ebdef04d9a8726849dce73ab9c35381a44c1b6fd93f8c0823540b9
-- Ride, map view: the map slides with every position and is the biggest part of the screen, so each slide was a large refresh, in dark mode one that soon turned into a flash
-- Why 0.82.1 was not enough: it only throttled the numbers; the sliding map came on top of them
+size 3122669
+sha256 d4b9398d58973e03b6bf544b38cdf88bb13ef9b0afff025279bb7fd16a3e1948
+- The sync helpers keep the account in /mnt/us/sync.conf (SYNC_KIND, SYNC_URL, SYNC_USER, SYNC_PASS) instead of nextcloud.conf, so the same file can later serve other servers (any CalDAV/CardDAV server, WebDAV, S3)
+- At the first start without a sync.conf, an existing nextcloud.conf is copied to it
+- With encrypted data the account file still has its old name inside the encrypted archive, so older versions can open it; the plain copies of both names are removed when encryption is turned on
+- Tested with made-up accounts in a script (tools/syncconf_test.sh: no file, old file only, both, a file from the vault, a broken file, running twice), with the shell of the Mac and the Kindle's BusyBox

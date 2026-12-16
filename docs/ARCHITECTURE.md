@@ -64,7 +64,7 @@ Everything must keep working without Nextcloud and without encryption.
 3. **E-ink first.** Draw once, change only what changed. No animation loops in apps; timers at most once a second (Clock), sleep otherwise. Full-screen redraws are fine only on screen changes.
 4. **Fast paths, not special cases.** Hot drawing goes through the fast span fill (`BmpFillSpan16`) and the dirty-rectangle refresh. Before adding a per-pixel loop, check callgrind (BUILDING.md); 12 Home page turns cost 3.1 G instructions today, and should not grow.
 5. **Polling is cheap or absent.** stat() a file at most once a second; never read or parse in a tight loop.
-6. **Secrets stay on the device.** The Nextcloud password is only in `/mnt/us/nextcloud.conf` (mode 600). Tests never touch it.
+6. **Secrets stay on the device.** The Nextcloud password is only in `/mnt/us/sync.conf` (mode 600; before 0.82.4 `nextcloud.conf`, which is still read when there is no `sync.conf`). Tests never touch it.
 7. **Upstream-shaped patch.** Changes to PumpkinOS are small and marked `kindle-palmos:` in a comment, so the patch rebases and each hunk explains itself.
 8. **Design first.** New screens get variants on the design canvas before code.
 

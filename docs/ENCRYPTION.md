@@ -17,7 +17,7 @@ With encryption on, the same menu offers **Change passphrase** and **Turn off**.
 
 ## How it works
 
-- **`pumpkin/vault.enc`** holds `vfs/app_storage`, `vfs/app_card` and `nextcloud.conf` as one tar archive, encrypted with **ChaCha20-Poly1305** (RFC 8439). The key comes from the passphrase with **PBKDF2-HMAC-SHA256** (120,000 rounds, random salt).
+- **`pumpkin/vault.enc`** holds `vfs/app_storage`, `vfs/app_card` and the account file (`sync.conf`; inside the archive it keeps the name `nextcloud.conf`, so older versions can open it) as one tar archive, encrypted with **ChaCha20-Poly1305** (RFC 8439). The key comes from the passphrase with **PBKDF2-HMAC-SHA256** (120,000 rounds, random salt).
   - A wrong passphrase and a damaged file are both detected. Nothing is ever half-decrypted.
   - The vault is written to `vault.enc.tmp` first and then renamed, so a crash never leaves a broken vault.
 - **At start**, `run.sh` runs `vaultui`. It draws the passphrase screen with FBInk and reads the touchscreen.

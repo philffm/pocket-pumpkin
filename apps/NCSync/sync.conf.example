@@ -1,8 +1,10 @@
-# Copy to /mnt/us/nextcloud.conf and fill in. Create the app password in Nextcloud:
+# Copy to /mnt/us/sync.conf (mode 600) and fill in. For Nextcloud create the app password in
 # Personal settings > Security > Devices & sessions > "Create new app password".
-NC_URL=https://cloud.example.com
-NC_USER=yourname
-NC_PASS=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
+# (An older /mnt/us/nextcloud.conf with NC_URL, NC_USER and NC_PASS is taken over by itself.)
+SYNC_KIND=nextcloud
+SYNC_URL=https://cloud.example.com
+SYNC_USER=yourname
+SYNC_PASS=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
 # Calendar for events created on the Kindle (the last part of the calendar's URL):
 NC_DEFAULT_CAL=personal
 # Only these calendars (space-separated); leave empty for all:

@@ -58,9 +58,9 @@ Setup uses Nextcloud Login Flow v2:
 2. You approve on your phone.
 3. `ncsync.sh` receives an app password.
 
-The password is written to `/mnt/us/nextcloud.conf` with mode 600, outside the Palm folders, and never into the repo. You can revoke it under Nextcloud ▸ Settings ▸ Security.
+The password is written to `/mnt/us/sync.conf` with mode 600, outside the Palm folders, and never into the repo. You can revoke it under Nextcloud ▸ Settings ▸ Security.
 
-For a manual setup, copy `nextcloud.conf.example`. Optional settings:
+For a manual setup, copy `sync.conf.example` (keys `SYNC_URL`, `SYNC_USER`, `SYNC_PASS`; with 0.82.4 the file is called `sync.conf`; an older `nextcloud.conf` with `NC_URL`, `NC_USER` and `NC_PASS` is copied to it at the first start, the old file stays where it is, and it is still read if `sync.conf` is missing). Optional settings:
 
 | Setting | Effect |
 |---|---|

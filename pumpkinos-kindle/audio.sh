@@ -27,7 +27,8 @@ D=./vfs/app_card/PALM/Audio
 MUSIC=${AUDIO_MUSIC:-/mnt/us/palm/Music}
 CACHE=./audio
 STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
-NCCONF=${NC_CONF:-/mnt/us/nextcloud.conf}
+. ./syncconf.sh
+NCCONF=$(sync_conf)
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./audio.log; }
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
@@ -205,7 +206,7 @@ halt() {  # stop what plays
 }
 ncload() {
   NC_URL= NC_USER= NC_PASS=
-  [ -f "$NCCONF" ] && . "$NCCONF"
+  [ -f "$NCCONF" ] && { . "$NCCONF"; sync_map; }
   NC_URL=${NC_URL%/}
   umask 077; printf 'user = "%s:%s"\n' "$NC_USER" "$NC_PASS" > /tmp/audio-curl.cfg; umask 022
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.82.4: The account file is called sync.conf; an older nextcloud.conf is taken over (patch, not yet tried on a device)
+
+- The sync helpers keep the account in `/mnt/us/sync.conf` (`SYNC_KIND`, `SYNC_URL`, `SYNC_USER`, `SYNC_PASS`) instead of `nextcloud.conf`, so the same file can later serve other servers (any CalDAV/CardDAV server, WebDAV, S3). Nothing changes for you
+- At the first start without a `sync.conf`, an existing `nextcloud.conf` is copied to it. The copy is checked (same server, user and password) before it is put in place, has mode 600, and the old file is left as it is. If `sync.conf` is missing the old file is still read, so going back to an older version keeps working
+- With encrypted data the account file still has its old name inside the encrypted archive, so older versions can open it; the plain copies of both names are removed when encryption is turned on
+- Tested with made-up accounts in a script (`tools/syncconf_test.sh`: no file, old file only, both, a file from the vault, a broken file, running twice), with the shell of the Mac and the Kindle's BusyBox. The migration has not run on the Kindle yet and your own `nextcloud.conf` was not touched
+
 ## 0.82.3: Ride redraws the map less often (patch, not yet tried on a device)
 
 - Ride, map view: the map slides with every position and is the biggest part of the screen, so each slide was a large refresh, in dark mode one that soon turned into a flash. The map is now redrawn at most every 12 seconds; between, the numbers (distance, progress, the cells) are redrawn over the map as it was, at most every 5 seconds and only when they moved a step. A new turn, a message or a tap still shows at once. In the simulator, with a route that slides every 2 seconds, the map was redrawn twice in 30 seconds instead of every time

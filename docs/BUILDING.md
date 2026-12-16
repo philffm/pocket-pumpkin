@@ -109,7 +109,7 @@ The tarball holds two folders that unpack into `/mnt/us`:
 
 ```
 pumpkin/
-  run.sh  kual.sh  ncsync.sh  nextcloud.conf.example  pumpkin
+  run.sh  kual.sh  ncsync.sh  sync.conf.example  pumpkin
   bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1 bootui usbask vault vaultui
   script/   pumpkin_kindle.lua
   vfs/app_install/   *.prc (apps), *.pdb (Vexed levels)

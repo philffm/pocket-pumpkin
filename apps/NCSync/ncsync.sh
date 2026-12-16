@@ -10,8 +10,10 @@
 # ETag (If-None-Match, HTTP 304). What was last downloaded is kept in state/. The Palm app only imports files
 # that are in in/, so an unchanged collection costs one small request and no import. Once a day everything is
 # downloaded anyway (the calendar window moves on; a missed change can't stay forever).
-# Settings: /mnt/us/nextcloud.conf (shell syntax, outside the pumpkin folder so updates keep it):
-#   NC_URL=https://cloud.example.com     NC_USER=yourname     NC_PASS=app-password-from-nextcloud
+# Settings: /mnt/us/sync.conf (shell syntax, outside the pumpkin folder so updates keep it; syncconf.sh says how an older
+# nextcloud.conf is taken over):
+#   SYNC_KIND=nextcloud
+#   SYNC_URL=https://cloud.example.com   SYNC_USER=yourname   SYNC_PASS=app-password-from-nextcloud
 #   NC_DEFAULT_CAL=personal              (optional: calendar for events created on the Kindle)
 #   NC_CALENDARS="personal work"         (optional: only these calendars; default all)
 #   NC_DEFAULT_AB=contacts               (optional: address book for contacts created on the Kindle)
@@ -23,7 +25,9 @@
 # They are sent in name order; the answer to a POST is kept as in/r_<name>.json (the new item's id).
 
 cd "$(dirname "$0")"
-CONF=${NC_CONF:-/mnt/us/nextcloud.conf}   # run.sh sets NC_CONF to the RAM copy when the data is encrypted
+. ./syncconf.sh
+CONF=$(sync_conf)   # run.sh sets NC_CONF to the RAM copy when the data is encrypted
+loadconf() { . "$CONF"; sync_map; }
 DIR=./vfs/app_card/PALM/Nextcloud
 mkdir -p "$DIR/in" "$DIR/out"
 
@@ -145,9 +149,9 @@ failures() {   # what didn't work in this sync, in plain words, for the Nextclou
 }
 
 do_sync() {
-  if [ ! -f "$CONF" ]; then status "error: create /mnt/us/nextcloud.conf"; return; fi
+  if [ ! -f "$CONF" ]; then status "error: create /mnt/us/sync.conf"; return; fi
   logged=$(wc -l < ./ncsync.log 2>/dev/null || echo 0)
-  . "$CONF"
+  loadconf
   read_settings
   if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; return; fi
   NC_URL=${NC_URL%/}
@@ -379,9 +383,9 @@ do_login() {
     if [ -n "$pass" ]; then
       server=$(echo "$r" | json server); user=$(echo "$r" | json loginName)
       old_cal=personal; old_list=
-      if [ -f "$CONF" ]; then . "$CONF"; old_cal=${NC_DEFAULT_CAL:-personal}; old_list=$NC_CALENDARS; fi
+      if [ -f "$CONF" ]; then loadconf; old_cal=${NC_DEFAULT_CAL:-personal}; old_list=$NC_CALENDARS; fi
       umask 077
-      printf 'NC_URL=%s\nNC_USER=%s\nNC_PASS=%s\nNC_DEFAULT_CAL=%s\nNC_CALENDARS="%s"\n' "$server" "$user" "$pass" "$old_cal" "$old_list" > "$CONF"
+      printf 'SYNC_KIND=nextcloud\nSYNC_URL=%s\nSYNC_USER=%s\nSYNC_PASS=%s\nNC_DEFAULT_CAL=%s\nNC_CALENDARS="%s"\n' "$server" "$user" "$pass" "$old_cal" "$old_list" > "$CONF"
       echo "$user @ ${server#*://}" > "$DIR/account"; echo "$server" > "$DIR/server"
       echo "Connected as $user." > "$DIR/login_result"
       status "ok setup: connected as $user"
@@ -393,14 +397,14 @@ do_login() {
   rm -f "$DIR/loginurl"
 }
 
-[ -f "$CONF" ] && { . "$CONF"; [ -n "$NC_USER" ] && echo "$NC_USER @ ${NC_URL#*://}" > "$DIR/account"; }
+[ -f "$CONF" ] && { loadconf; [ -n "$NC_USER" ] && echo "$NC_USER @ ${NC_URL#*://}" > "$DIR/account"; }
 log "ncsync started"
 n=0
 while :; do
   n=$((n+1))
   # every 30 seconds: new sketches or expenses go up on their own, when Nextcloud is set up
   if [ $((n % 15)) = 0 ] && [ -f "$CONF" ] && files_pending; then
-    ( . "$CONF"; read_settings; NC_URL=${NC_URL%/}; up=0; fail=0; push_files )
+    ( loadconf; read_settings; NC_URL=${NC_URL%/}; up=0; fail=0; push_files )
   fi
   # Home pushed changed events or contacts: send them, nothing else
   if [ -f "$DIR/push" ] && [ ! -f "$DIR/request" ]; then
