@@ -58,3 +58,5 @@ unicode|0.79|New: language plug-in for UTF-8 text, Cyrillic and Greek
 mail|0.81|Invitations go into Date Book; HTML mail with headings, lists and quotes
 mail|0.81.1|Later in Triage is the follow-up flag on the server
 mail|0.81.2|Archive all in Done; choose the archive folder; delete uses the server's Trash
+unicode|0.81.3|Readable size and baseline for Cyrillic and Greek; 13 emoji pictures
+mail|0.81.3|Long lines without breaks no longer hide the rest; emoji in the subject; emoji pictures

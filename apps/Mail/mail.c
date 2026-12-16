@@ -370,7 +370,18 @@ static UInt16 wrapLines(char *t) {   // line starts into lineAt, bold flags into
     if (t[at] == 1) { bold = true; at++; if (at >= len) break; }
     FntSetFont(bold ? boldFont : stdFont);
     k = FntWordWrap(t + at, W - 20);
-    if (!k) break;
+    if (!k) {   // a word that does not fit and has no place to break (a long address, Chinese without spaces): cut it where the line is full
+      UInt16 j = 1, m = len - at, last = 0;
+      while (j <= m) {
+        if (j < m && ((UInt8)t[at + j] & 0xC0) == 0x80) { j++; continue; }   // inside a UTF-8 character
+        if (t[at + j - 1] == '\n') { last = j; break; }
+        if (FntCharsWidth(t + at, j) > W - 20) break;
+        last = j; j++;
+      }
+      if (!last) { last = 1; while (last < m && ((UInt8)t[at + last] & 0xC0) == 0x80) last++; }
+      k = last;
+    }
+    while (k > 1 && at + k < len && ((UInt8)t[at + k] & 0xC0) == 0x80) k--;   // never cut inside a UTF-8 character
     lineB[n] = bold; lineAt[n++] = at; at += k;
     if (t[at - 1] == '\n') bold = false;
   }
@@ -587,10 +598,10 @@ static void drawMessage(void) {
       a = firstLineOf(tpage); e = a + (tpage == 0 ? c0 : n); if (e > nlines) e = nlines;
     }
     for (i = a; i < e; i++) {
-      char buf[120];
+      char buf[220];   // a line of CJK characters is three bytes each
       UInt16 l = lineAt[i + 1] - lineAt[i];
       if (i + 1 >= nlines) l = StrLen(text) - lineAt[i];
-      if (l > 110) l = 110;
+      if (l > 210) l = 210;
       MemMove(buf, text + lineAt[i], l);
       while (l && (buf[l - 1] == '\n' || buf[l - 1] == ' ')) l--;
       FntSetFont(lineB[i] ? boldFont : stdFont);

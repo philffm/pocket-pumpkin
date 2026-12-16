@@ -40,7 +40,17 @@ local function cp1252_to_utf8_(s)
   end
   return table.concat(out)
 end
-local function utf8_to_cp1252(s) if U8 then return (s:gsub("[\240-\247][\128-\191]*", "?")) end return utf8_to_cp1252_(s) end
+local function u8_one(c)   -- one UTF-8 character that may be an emoji or a joiner: the text for it, else it stays; beyond the BMP no font has it
+  local b, n = c:byte(1), #c
+  local v = (b >= 240 and n == 4) and (b - 240) * 262144 + (c:byte(2) - 128) * 4096 + (c:byte(3) - 128) * 64 + (c:byte(4) - 128)
+         or (b >= 224 and b < 240 and n == 3) and (b - 224) * 4096 + (c:byte(2) - 128) * 64 + (c:byte(3) - 128) or nil
+  if not v then return b >= 240 and "?" or c end
+  if v == 0xFEFF then return "" end
+  local e = emoji(v, true)
+  if e then return e end
+  return v >= 0x10000 and "?" or c
+end
+local function utf8_to_cp1252(s) if U8 then return (s:gsub("[\226\239-\247][\128-\191]*", u8_one)) end return utf8_to_cp1252_(s) end
 local function cp1252_to_utf8(s) if U8 then return s end return cp1252_to_utf8_(s) end
 local function cp1252_to_u(s) return cp1252_to_utf8_(s) end   -- Latin-1 / Windows-1252 text to UTF-8, always
 local function to_cp(text, charset)

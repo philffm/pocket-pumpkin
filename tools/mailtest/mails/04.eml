@@ -1,0 +1,23 @@
+From: Test Scripts <scripts@example.com>
+To: Phil Wornath <phil@example.com>
+Subject: Scripts and emoji test: =?utf-8?b?0J/RgNC40LLQtdGCIOS9oOWlvSDjgZM=?=
+ =?utf-8?b?44KT44Gr44Gh44GvIOyViOuFlSDwn5mC?=
+Date: Wed, 16 Dec 2026 10:00:00 +0100
+Message-ID: <scripts1@example.com>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Latin: Zoë Müller, Škoda, Łódź, café, Ærø, ñandú, İstanbul, Ελλάδα
+
+Russian: Привет, мир! Это тест кириллицы. Москва, Санкт-Петербург, Ёж.
+
+Chinese: 你好，世界！这是中文测试。北京，上海，广州。繁體字：電腦、語言。
+
+Japanese: こんにちは、世界！これは日本語のテストです。カタカナ、漢字、ひらがな。東京。
+
+Korean: 안녕하세요, 세계! 한국어 테스트입니다. 서울, 부산.
+
+Emoji: 🙂 😂 ❤️ 🔥 👍 🎉 ✈️ ☕ 🇩🇪 🇪🇸 🌍 🚲 📅
+
+Mixed line: Meeting 会議 at 15:00 — Встреча 🙂 회의 ✓ see you!

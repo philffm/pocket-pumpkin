@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.81.3: Unicode: readable size, emoji as small pictures; Mail: long lines no longer eat the rest (patch, not yet tried on a device)
+
+- Unicode: the Cyrillic, Greek and other Unscii letters were 8 pixels high next to the Kindle's text and sat above the line (Š, Ł, İ looked broken); they are now drawn twice as large and on the same line
+- Unicode: an emoji page with 13 small pictures (smile, grin, wink, sad, heart, thumbs up and down, fire, star, sun, check, cross, mail); Mail shows them for the matching emoji, other emoji still become short text such as (plane) or are left out
+- Mail: a line with no place to break (Chinese without spaces, a long address) used to stop the message there, so everything after it was missing; it is now cut where the line is full, and never inside a UTF-8 character; lines of up to 70 CJK characters are drawn whole
+- Mail: emoji in the subject and the header lines are mapped like those in the text (they showed "?")
+- Chinese, Japanese and Korean still show "?": they need the Unifont pages (see docs/SCRIPTS.md)
+
 ## 0.81.2: Mail: Archive all in the Done list, and a choice of archive folder (patch, not yet tried on a device)
 
 - Mail: the Done list in Triage has "Archive all": every done mail goes to the archive folder in one request. Menu > Archive... turns on "Done archives the mail" (off at first) and lets you pick the folder from the server's own list; "automatic" uses the folder the server marks as archive (Gmail: All Mail)

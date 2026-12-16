@@ -68,7 +68,14 @@ set("(camera)", "1F4F7 1F4F8")
 set("(lock)", "1F512 1F510")
 set("(key)", "1F511")
 set("", "FE0F FE0E 200D 20E3 200B 1F3FB 1F3FC 1F3FD 1F3FE 1F3FF")   -- variation selectors, joiners, skin tones
-return function(u)
+-- pictures for the Unicode plug-in's emoji page (tools/fonts/emoji_page.py): the characters U+E000.. in this order
+local PIC = { [0]="1F642 1F600 263A 1F60A 1F607 1F60C", "1F603 1F604 1F601 1F606 1F602 1F923 1F605", "1F609 1F61C", "1F641 1F61E 1F622 1F625 1F62D 1F614 1F61F",
+  "2764 1F496 1F495 1F497 1F499 1F49A 1F49B 1F49C 1F9E1 1F60D 1F970 1F618", "1F44D", "1F44E", "1F525", "2B50 1F31F 2728 2605", "2600 1F31E", "2705 2714 2713", "274C 2716 2717 274E", "2709 1F4E7 1F4E9" }
+local pic = {}
+for i = 0, #PIC do for c in PIC[i]:gmatch("%x+") do pic[tonumber(c, 16)] = 0xE000 + i end end
+local function u8(v) return string.char(224 + math.floor(v / 4096), 128 + math.floor(v / 64) % 64, 128 + v % 64) end
+return function(u, rich)   -- rich: the app can draw the pictures (UTF-8 with the Unicode plug-in)
+  if rich and pic[u] then return u8(pic[u]) end
   local s = t[u]
   if s then return s end
   if u >= 0x1F1E6 and u <= 0x1F1FF then return string.char(65 + u - 0x1F1E6) end   -- flags: the two letters of the country
