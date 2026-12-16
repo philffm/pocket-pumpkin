@@ -1,6 +1,5 @@
-version 0.79
+version 0.80
 file pumpkin-kindle-armhf.tar.gz
-size 3107736
-sha256 6c6d9b06861f7399a1c19dff8ebca34363cfc67f47e80704882a41fbdf00d718
-- Mail: the "To:" button opens your Address Book contacts that have an e-mail address; a tap adds it
-- New: Unicode, a language plug-in (Shelf, Tools)
+size 3112617
+sha256 e59e46aa2812b982e5584510c35b45576fb33db99c29467652499c53c8ec9fd9
+- An emoji used to turn into "?" or vanish

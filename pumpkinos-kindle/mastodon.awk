@@ -16,7 +16,7 @@ function chr1252(u) {   # a code point as one Windows-1252 byte, "" if the Palm 
   if (u >= 160 && u < 256) return sprintf("%c", u)
   if (u in cp) return sprintf("%c", cp[u])
   if (u == 8203 || u == 65039 || u == 8205) return ""   # zero width, emoji variation, joiner
-  return ""
+  return emoji(u)   # emoji.awk: a few letters for the usual ones, else nothing
 }
 function utf8(s,  out, i, n, c, u, k) {   # UTF-8 bytes -> Windows-1252
   out = ""; n = length(s)

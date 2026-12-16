@@ -9,6 +9,7 @@ local cp = { [0x20AC]=128,[0x201A]=130,[0x0192]=131,[0x201E]=132,[0x2026]=133,[0
   [0x2014]=151,[0x02DC]=152,[0x2122]=153,[0x0161]=154,[0x203A]=155,[0x0153]=156,[0x017E]=158,[0x0178]=159, [0x00A0]=160 }
 local back = {}; for u, c in pairs(cp) do back[c] = u end
 
+local emoji = (pcall(require, "emoji") and require("emoji")) or function() end   -- emoji.lua: text for emoji
 local U8 = os.getenv("MAIL_UTF8") == "1"   -- the app shows UTF-8 (Unicode plugin): keep the text as it is
 local function utf8_to_cp1252_(s)
   local out, i, n = {}, 1, #s
@@ -16,14 +17,14 @@ local function utf8_to_cp1252_(s)
     local b = s:byte(i); local v
     if b < 128 then out[#out + 1] = string.char(b); i = i + 1
     else
-      if b >= 240 and i + 3 <= n then v = 63; i = i + 4
+      if b >= 240 and i + 3 <= n then v = (b - 240) * 262144 + (s:byte(i + 1) - 128) * 4096 + (s:byte(i + 2) - 128) * 64 + (s:byte(i + 3) - 128); i = i + 4
       elseif b >= 224 and i + 2 <= n then v = (b - 224) * 4096 + (s:byte(i + 1) - 128) * 64 + (s:byte(i + 2) - 128); i = i + 3
       elseif b >= 192 and i + 1 <= n then v = (b - 192) * 64 + (s:byte(i + 1) - 128); i = i + 2
       else v = 63; i = i + 1 end
       if v >= 160 and v < 256 then out[#out + 1] = string.char(v)
       elseif cp[v] then out[#out + 1] = string.char(cp[v])
       elseif v == 0xFEFF or v == 0x200B then
-      else out[#out + 1] = "?" end
+      else out[#out + 1] = emoji(v) or "?" end
     end
   end
   return table.concat(out)

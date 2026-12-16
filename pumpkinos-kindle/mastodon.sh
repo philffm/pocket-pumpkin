@@ -70,7 +70,7 @@ fetch() {  # fetch home|mentions
   status "busy loading"
   api GET "$p" > "$D/.json"
   if ok; then
-    LC_ALL=C awk -v mode="$1" -v now="$(date +%s)" -f ./mastodon.awk "$D/.json" > "$D/$1.tmp" && mv "$D/$1.tmp" "$D/$1"
+    LC_ALL=C awk -v mode="$1" -v now="$(date +%s)" -f ./emoji.awk -f ./mastodon.awk "$D/.json" > "$D/$1.tmp" && mv "$D/$1.tmp" "$D/$1"
     status "ok $(cat "$D/me" 2>/dev/null)"
   else
     log "$p: HTTP $(cat "$D/.code")"; status "error: no answer from $MASTO_SERVER (HTTP $(cat "$D/.code"))"

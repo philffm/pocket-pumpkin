@@ -55,13 +55,15 @@ end
 
 local win = { [8364] = 128, [8218] = 130, [8222] = 132, [8230] = 133, [352] = 138, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146,
   [8220] = 147, [8221] = 148, [8226] = 149, [8211] = 150, [8212] = 151, [353] = 154, [339] = 156, [382] = 158, [376] = 159 }
+local emoji = (pcall(require, "emoji") and require("emoji")) or function() end   -- emoji.lua: text for emoji
 local function palm(t)   -- UTF-8 -> Windows-1252
   return (tostring(t or ""):gsub("[\192-\255][\128-\191]*", function(ch)
     local b = { ch:byte(1, -1) }
     local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
     for i = 2, #b do u = u * 64 + b[i] % 64 end
     if u >= 160 and u < 256 then return string.char(u) end
-    return win[u] and string.char(win[u]) or "?"
+    if win[u] then return string.char(win[u]) end
+    return emoji(u) or "?"
   end))
 end
 if mode == "utf8" then

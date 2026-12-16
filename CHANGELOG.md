@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80: Emoji as letters and symbols in Mail, Wiki, Mastodon, Reader, Departures and Ride (not yet tried on a device)
+
+- An emoji used to turn into "?" or vanish. The usual ones now show as short text: :) :D ;) :( <3 +1 (fire) (check) (sun) and so on, flags as the two letters of the country; the rest is left out. Same table for all (emoji.lua, emoji.awk); see docs/SCRIPTS.md
+
 ## 0.79: Mail picks recipients from Address Book; the Unicode plug-in, first step to other scripts (not yet tried on a device)
 
 - Mail: the "To:" button opens your Address Book contacts that have an e-mail address; a tap adds it
