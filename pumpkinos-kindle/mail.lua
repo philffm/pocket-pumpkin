@@ -9,7 +9,8 @@ local cp = { [0x20AC]=128,[0x201A]=130,[0x0192]=131,[0x201E]=132,[0x2026]=133,[0
   [0x2014]=151,[0x02DC]=152,[0x2122]=153,[0x0161]=154,[0x203A]=155,[0x0153]=156,[0x017E]=158,[0x0178]=159, [0x00A0]=160 }
 local back = {}; for u, c in pairs(cp) do back[c] = u end
 
-local function utf8_to_cp1252(s)
+local U8 = os.getenv("MAIL_UTF8") == "1"   -- the app shows UTF-8 (Unicode plugin): keep the text as it is
+local function utf8_to_cp1252_(s)
   local out, i, n = {}, 1, #s
   while i <= n do
     local b = s:byte(i); local v
@@ -27,7 +28,7 @@ local function utf8_to_cp1252(s)
   end
   return table.concat(out)
 end
-local function cp1252_to_utf8(s)
+local function cp1252_to_utf8_(s)
   local out = {}
   for i = 1, #s do
     local b = s:byte(i); local v = b
@@ -38,9 +39,12 @@ local function cp1252_to_utf8(s)
   end
   return table.concat(out)
 end
+local function utf8_to_cp1252(s) if U8 then return (s:gsub("[\240-\247][\128-\191]*", "?")) end return utf8_to_cp1252_(s) end
+local function cp1252_to_utf8(s) if U8 then return s end return cp1252_to_utf8_(s) end
+local function cp1252_to_u(s) return cp1252_to_utf8_(s) end   -- Latin-1 / Windows-1252 text to UTF-8, always
 local function to_cp(text, charset)
   charset = (charset or "utf-8"):lower()
-  if charset:find("8859%-15") or charset:find("1252") or charset:find("8859%-1") or charset == "latin1" or charset == "us-ascii" then return text end
+  if charset:find("8859%-15") or charset:find("1252") or charset:find("8859%-1") or charset == "latin1" or charset == "us-ascii" then return U8 and cp1252_to_u(text) or text end
   return utf8_to_cp1252(text)
 end
 
@@ -119,7 +123,7 @@ local function strip_html(t)
   t = t:gsub("<[bB][rR]%s*/?>", "\n"):gsub("</[pP]>", "\n\n"):gsub("</[dD][iI][vV]>", "\n"):gsub("</[lL][iI]>", "\n"):gsub("<[lL][iI][^>]*>", "- ")
   t = t:gsub("<[^>]*>", "")
   local ent = { amp = "&", lt = "<", gt = ">", quot = '"', nbsp = " ", apos = "'", euro = "\226\130\172" }
-  t = t:gsub("&#(%d+);", function(n) n = tonumber(n); return n < 128 and string.char(n) or utf8_to_cp1252(cp1252_to_utf8(string.char(n < 256 and n or 63))) end)
+  t = t:gsub("&#(%d+);", function(n) n = tonumber(n); if n < 128 then return string.char(n) end if U8 then if n < 2048 then return string.char(192 + math.floor(n / 64), 128 + n % 64) elseif n < 65536 then return string.char(224 + math.floor(n / 4096), 128 + math.floor(n / 64) % 64, 128 + n % 64) end return "?" end return utf8_to_cp1252_(cp1252_to_utf8_(string.char(n < 256 and n or 63))) end)
   t = t:gsub("&(%a+);", function(e) return ent[e] or "" end)
   return (t:gsub("\n\n\n+", "\n\n"))
 end

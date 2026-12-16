@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.79: Mail picks recipients from Address Book; the Unicode plug-in, first step to other scripts (not yet tried on a device)
+
+- Mail: the "To:" button opens your Address Book contacts that have an e-mail address; a tap adds it
+- New: Unicode, a language plug-in (Shelf, Tools). Apps that ask for it read their text as UTF-8; Cyrillic, Greek and some more blocks are drawn. Mail uses it when it is installed. Chinese, Japanese and Korean are not in it yet; see docs/SCRIPTS.md
+
 ## 0.78: Mail: a new app for Shelf, with Inbox, People and Triage (not yet tried on a device)
 
 - Mail: IMAP and SMTP mail with any provider (Fastmail, iCloud, Gmail, GMX, Yahoo or your own server); Inbox, People and Triage are three views of the same mail, chosen at the top right; read, reply, write, Sent and Drafts, search, Later and Done. Install it from Shelf; see docs/MAIL.md

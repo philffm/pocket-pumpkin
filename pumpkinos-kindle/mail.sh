@@ -19,6 +19,8 @@ CONF=${MAIL_CONF:-/mnt/us/mail.conf}
 NETRC=${MAIL_NETRC:-/mnt/us/mail.netrc}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mail.log; }   # never a password, never a message
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
+# the app asks for UTF-8 text (it has the Unicode plugin) with the file PALM/Mail/utf8; texts kept in the other form are dropped
+u8() { m=0; [ -f "$D/utf8" ] && m=1; [ "$(cat "$D/.mode" 2>/dev/null)" = "$m" ] || { rm -rf "$D/msg"; echo $m > "$D/.mode"; }; echo $m; }
 load() { MAIL_USER=; MAIL_IMAP=; MAIL_SMTP=; MAIL_TLS=ssl; MAIL_NAME=; [ -f "$CONF" ] && . "$CONF"; }
 host() { echo "$1" | sed 's/:.*//'; }
 imap_url() { case $MAIL_TLS in none) echo "imap://$MAIL_IMAP";; *) echo "imaps://$MAIL_IMAP";; esac; }
@@ -69,7 +71,7 @@ check() {  # check BOX
       || { log "headers of $box failed"; status "error: couldn't load the headers"; return; }
   fi
   files=; for u in $uids; do files="$files $H/$u.hdr"; done
-  lua ./mail.lua hdr $files 2>>./mail.log | sort -t'|' -k4,4r | awk -F'|' -v un=" $unseen " 'BEGIN{OFS="|"} { f = (index(un, " " $1 " ") ? "N" : "-"); print $1, f, $2, $3, $4, $5, $6, $7 }' > "$D/index.tmp"
+  MAIL_UTF8=$(u8) lua ./mail.lua hdr $files 2>>./mail.log | sort -t'|' -k4,4r | awk -F'|' -v un=" $unseen " 'BEGIN{OFS="|"} { f = (index(un, " " $1 " ") ? "N" : "-"); print $1, f, $2, $3, $4, $5, $6, $7 }' > "$D/index.tmp"
   mv "$D/index.tmp" "$D/index"; echo "$box" > "$D/index.box"
   # headers of messages that fell out of the newest 40 are dropped
   for f in "$H"/*.hdr; do u=$(basename "$f" .hdr); echo " $uids " | tr '\n' ' ' | grep -q " $u " || rm -f "$f"; done
@@ -80,7 +82,7 @@ openmsg() {  # openmsg BOX UID
   box_ok "$1" && uid_ok "$2" || return
   b=$(echo "$1" | sed 's/ /%20/g'); status "busy opening"
   cu "$(imap_url)/$b;UID=$2" -o "$D/.eml" || { status "error: couldn't load the message"; return; }
-  mkdir -p "$D/msg"; lua ./mail.lua body "$D/.eml" > "$D/msg/$2.tmp" 2>>./mail.log && mv "$D/msg/$2.tmp" "$D/msg/$2"
+  mkdir -p "$D/msg"; MAIL_UTF8=$(u8) lua ./mail.lua body "$D/.eml" > "$D/msg/$2.tmp" 2>>./mail.log && mv "$D/msg/$2.tmp" "$D/msg/$2"
   rm -f "$D/.eml"; cu -X "UID STORE $2 +FLAGS (\\Seen)" "$(imap_url)/$b" >/dev/null
   status "ok $MAIL_USER"
 }
@@ -101,7 +103,7 @@ move() {  # move trash|archive BOX UID
 send() {
   [ -s "$D/send.txt" ] || return
   status "busy sending"
-  lua ./mail.lua build "$MAIL_USER" "$MAIL_NAME" < "$D/send.txt" > "$D/.out.eml" 2>>./mail.log
+  MAIL_UTF8=$(u8) lua ./mail.lua build "$MAIL_USER" "$MAIL_NAME" < "$D/send.txt" > "$D/.out.eml" 2>>./mail.log
   rcpt=$(sed -n 's/^To: *//p' "$D/.out.eml" | head -1 | tr -d '\r' | tr ',;' '\n\n' | sed -n 's/.*<\([^>]*\)>.*/\1/p; t; s/^ *\([^ ]*@[^ ]*\) *$/\1/p')
   [ -n "$rcpt" ] || { status "error: who is it to? (To: needs an address)"; rm -f "$D/.out.eml"; return; }
   args=; for r in $rcpt; do args="$args --mail-rcpt $r"; done

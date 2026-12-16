@@ -1,6 +1,6 @@
-version 0.78
+version 0.79
 file pumpkin-kindle-armhf.tar.gz
-size 3107369
-sha256 ada117769cc35fad4124bcdfd5c8c9a6ae15460780c6277037048821a7c39102
-- Mail: IMAP and SMTP mail with any provider (Fastmail, iCloud, Gmail, GMX, Yahoo or your own server); Inbox, People and Triage are three views of the same mail, chosen at the top right; read, reply, write, Sent and Drafts, search, Later and Done
-- The system starts mail.sh, the helper behind Mail: it keeps the password in /mnt/us/mail.netrc (mode 600), never in Palm OS and never on a command line
+size 3107736
+sha256 6c6d9b06861f7399a1c19dff8ebca34363cfc67f47e80704882a41fbdf00d718
+- Mail: the "To:" button opens your Address Book contacts that have an e-mail address; a tap adds it
+- New: Unicode, a language plug-in (Shelf, Tools)

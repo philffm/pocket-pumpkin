@@ -4,7 +4,11 @@
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
+#include "sec.h"
+#include "AddressDB.h"
+#include "AddrTools.h"
 #include "../kui.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define BASE "/PALM/Mail"
 #define MAXM 40
@@ -164,35 +168,132 @@ static const char *fieldText(FormType *frm, UInt16 id) {
   return s ? s : "";
 }
 
+static void dots(Coord y);
+// ------------------------------------------------------------------ Address Book: pick a recipient
+typedef struct { char name[30], mail[48]; } Contact;
+static Contact *people;
+static UInt16 npeople;
+static void loadContacts(void) {
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'addr', dmModeReadOnly);
+  UInt16 n, i, k;
+  npeople = 0;
+  if (!db) return;
+  if (!people && !(people = MemPtrNew(sizeof(Contact) * 150))) { DmCloseDatabase(db); return; }
+  n = DmNumRecords(db);
+  for (i = 0; i < n && npeople < 150; i++) {
+    AddrDBRecordType r;
+    MemHandle h;
+    if (AddrDBGetRecord(db, i, &r, &h) != errNone) continue;
+    for (k = 0; k < 5; k++) {
+      UInt32 lbl;
+      char *v = r.fields[ad_phone1 + k];
+      switch (k) { case 0: lbl = r.options.phones.phone1; break; case 1: lbl = r.options.phones.phone2; break; case 2: lbl = r.options.phones.phone3; break; case 3: lbl = r.options.phones.phone4; break; default: lbl = r.options.phones.phone5; }
+      if (lbl == emailLabel && v && StrChr(v, '@')) {
+        Contact *c = &people[npeople++];
+        c->name[0] = 0;
+        if (r.fields[ad_firstName]) StrNCopy(c->name, r.fields[ad_firstName], 14);
+        c->name[14] = 0;
+        if (r.fields[ad_name]) { if (c->name[0]) StrCat(c->name, " "); StrNCat(c->name, r.fields[ad_name], 28 - StrLen(c->name)); }
+        if (!c->name[0] && r.fields[ad_company]) StrNCopy(c->name, r.fields[ad_company], 28);
+        StrNCopy(c->mail, v, sizeof(c->mail) - 1); c->mail[sizeof(c->mail) - 1] = 0;
+        break;   // the first e-mail of a contact
+      }
+    }
+    MemHandleUnlock(h);
+  }
+  DmCloseDatabase(db);
+}
+static Boolean pickContact(char *out, UInt16 max) {   // its own small screen; true if one was chosen
+  EventType e;
+  UInt16 pg = 0, per = (H - KTITLE - 60) / ROWH, i;
+  Boolean got = false;
+  Int16 redraw = 3;   // the screen is still settling after the dialog closed, so draw a few times
+  loadContacts();
+  for (;;) {
+    char t[24];
+    KButton *b;
+    if (redraw-- > 0) {
+    kScreen(); kFill(0, 0, W, H, false); kClear(); kTitle("To", NULL);
+    for (i = 0; i < per && pg * per + i < npeople; i++) {
+      Contact *c = &people[pg * per + i];
+      Coord y = KTITLE + 4 + i * ROWH;
+      kAdd(300 + i, "", 0, y, W, ROWH - 2);
+      kText(c->name, 14, y + 4, boldFont, false);
+      FntSetFont(stdFont); WinDrawTruncChars(c->mail, StrLen(c->mail), 14, y + 24, W - 28);
+      dots(y + ROWH - 2);
+    }
+    if (!npeople) { FntSetFont(stdFont); WinDrawChars("No contact with an e-mail address.", 34, 14, KTITLE + 14); }
+    b = kAdd(1, "Cancel", 6, H - 40, 90, 34); kDrawButton(b, boldFont);
+    if (npeople > per) {
+      StrPrintF(t, "%u/%u", pg + 1, (npeople + per - 1) / per);
+      b = kAdd(2, "<", W - 150, H - 40, 34, 34); kDrawButton(b, boldFont);
+      kText(t, W - 108, H - 33, boldFont, false);
+      b = kAdd(3, ">", W - 42, H - 40, 34, 34); kDrawButton(b, boldFont);
+    }
+    }
+    kGetEvent(&e, SysTicksPerSecond());
+    if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return false; }
+    if (e.eType != penDownEvent) { if (e.eType != nilEvent) redraw = 1; continue; }
+    redraw = 1;
+    b = kHit(e.screenX, e.screenY);
+    if (!b) continue;
+    if (b->id == 1) break;
+    if (b->id == 2 && pg) pg--;
+    if (b->id == 3 && (pg + 1) * per < npeople) pg++;
+    if (b->id >= 300 && b->id < 300 + per) { StrNCopy(out, people[pg * per + b->id - 300].mail, max - 1); out[max - 1] = 0; got = true; break; }
+  }
+  return got;
+}
+
+static char cTo[100], cSub[100], cBody[2000];
 static void compose(const Msg *re, const char *quote) {
-  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
-  FormType *frm = FrmInitForm(MailForm);
-  char subj[80];
-  setFieldText(frm, ToField, re ? re->addr : "", 100);
+  UInt16 prev, area;
+  Boolean again = true, first = true;
   if (re) {
-    if (StrNCaselessCompare(re->subj, "re:", 3)) StrPrintF(subj, "Re: %s", re->subj); else StrCopy(subj, re->subj);
-  } else subj[0] = 0;
-  setFieldText(frm, SubField, subj, 100);
-  setFieldText(frm, BodyField, quote ? quote : "", 2000);
-  if (re) FrmSetTitle(frm, "Reply");
-  FrmSetFocus(frm, FrmGetObjectIndex(frm, re ? BodyField : ToField));
-  r = FrmDoDialog(frm);
-  if (r == MailSend && fieldText(frm, ToField)[0] && StrChr(fieldText(frm, ToField), '@')) {
-    UInt16 n = StrLen(fieldText(frm, BodyField)) + 300;
-    char *s = MemPtrNew(n);
-    if (s) {
-      StrPrintF(s, "To: %s\nSubject: %s\n", fieldText(frm, ToField), fieldText(frm, SubField));
-      if (re && re->id[0]) { StrCat(s, "In-Reply-To: "); StrCat(s, re->id); StrCat(s, "\n"); }
-      StrCat(s, "\n"); StrCat(s, fieldText(frm, BodyField));
-      kWriteFile(BASE, BASE "/send.txt", s, StrLen(s));
-      MemPtrFree(s);
-      request("send");
-      StrCopy(status, "busy sending");
+    StrCopy(cTo, re->addr);
+    if (StrNCaselessCompare(re->subj, "re:", 3)) StrPrintF(cSub, "Re: %s", re->subj); else StrCopy(cSub, re->subj);
+  } else { cTo[0] = 0; cSub[0] = 0; }
+  StrNCopy(cBody, quote ? quote : "", sizeof(cBody) - 1); cBody[sizeof(cBody) - 1] = 0;
+  while (again) {
+    FormType *frm;
+    UInt16 r;
+    again = false;
+    prev = WinSetCoordinateSystem(kCoordinatesStandard); area = PINGetInputAreaState();
+    frm = FrmInitForm(MailForm);
+    setFieldText(frm, ToField, cTo, 100);
+    setFieldText(frm, SubField, cSub, 100);
+    setFieldText(frm, BodyField, cBody, 2000);
+    if (re) FrmSetTitle(frm, "Reply");
+    FrmSetFocus(frm, FrmGetObjectIndex(frm, re || !first ? BodyField : ToField));
+    first = false;
+    r = FrmDoDialog(frm);
+    StrNCopy(cTo, fieldText(frm, ToField), 99); cTo[99] = 0;
+    StrNCopy(cSub, fieldText(frm, SubField), 99); cSub[99] = 0;
+    StrNCopy(cBody, fieldText(frm, BodyField), 1999); cBody[1999] = 0;
+    FrmDeleteForm(frm);
+    WinSetCoordinateSystem(prev);
+    PINSetInputAreaState(area);
+    if (r == MailPick) {
+      char m[60];
+      WinSetCoordinateSystem(kCoordinatesDouble);
+      if (pickContact(m, sizeof(m))) {
+        if (cTo[0] && cTo[StrLen(cTo) - 1] != ',' && StrLen(cTo) + StrLen(m) < 96) StrCat(cTo, ", ");
+        if (StrLen(cTo) + StrLen(m) < 99) StrCat(cTo, m);
+      }
+      again = true;
+    } else if (r == MailSend && StrChr(cTo, '@')) {
+      char *s = MemPtrNew(StrLen(cBody) + 400);
+      if (s) {
+        StrPrintF(s, "To: %s\nSubject: %s\n", cTo, cSub);
+        if (re && re->id[0]) { StrCat(s, "In-Reply-To: "); StrCat(s, re->id); StrCat(s, "\n"); }
+        StrCat(s, "\n"); StrCat(s, cBody);
+        kWriteFile(BASE, BASE "/send.txt", s, StrLen(s));
+        MemPtrFree(s);
+        request("send");
+        StrCopy(status, "busy sending");
+      }
     }
   }
-  FrmDeleteForm(frm);
-  WinSetCoordinateSystem(prev);
-  PINSetInputAreaState(area);
 }
 
 // ------------------------------------------------------------------ the list, per view
@@ -457,12 +558,17 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   UInt16 prev;
   UInt32 it = vfsIteratorStart;
+  language_t *lang;
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   { char v[12]; UInt8 i; firstLine(BASE "/view", v, sizeof(v)); for (i = 0; i < 5; i++) if (!StrCompare(v, viewName[i])) view = i; }
   StrCopy(box, boxOf(view));
   loadStatus();
   if (!StrNCompare(status, "ok", 2)) { char c[40]; StrPrintF(c, "check %s", box); request(c); }
+  // with the Unicode plug-in installed the text is UTF-8 (Cyrillic, Greek, ...); mail.sh follows the file PALM/Mail/utf8
+  lang = LanguageInit(langUTF8);
+  if (lang) { LanguageSelect(lang); kWriteFile(BASE, BASE "/utf8", "1", 1); }
+  else VFSFileDelete(vol, BASE "/utf8");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
@@ -514,7 +620,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   if (text) MemPtrFree(text);
+  if (lang) { LanguageSelect(NULL); LanguageFinish(lang); }
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;
 }
+
+// AddressDB.c references this when it creates the database, which Mail never does (Address Book does).
+void ToolsSetDBAttrBits(DmOpenRef dbP, UInt16 attrBits) { (void)dbP; (void)attrBits; }

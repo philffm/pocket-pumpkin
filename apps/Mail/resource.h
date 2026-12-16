@@ -13,6 +13,7 @@
 #define BodyField     1203
 #define MailSend      1204
 #define MailCancel    1205
+#define MailPick      1206
 #define newCmd        1
 #define checkCmd      2
 #define searchCmd     3

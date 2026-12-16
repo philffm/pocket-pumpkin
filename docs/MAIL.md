@@ -7,7 +7,7 @@ Mail over IMAP and SMTP with any provider that has them: Fastmail, iCloud, Gmail
 - **Triage**: Today, Later, Done. Each row has **Later** and **Done**; the list gets shorter as you go.
 - **Sent** and **Drafts** are in the same list.
 
-Open a message to read it (plain text; HTML is turned into text, attachments are listed, links are listed). **Reply** quotes the message; **New** writes a new one. Menu: New message, Check mail, Search (sender and subject), Mark all read, Accounts (sign out), About.
+Open a message to read it (plain text; HTML is turned into text, attachments are listed, links are listed). **Reply** quotes the message; **New** writes a new one; **To:** in the writing window lists your Address Book contacts that have an e-mail address. Menu: New message, Check mail, Search (sender and subject), Mark all read, Accounts (sign out), About.
 
 ## Setting up
 
@@ -17,6 +17,6 @@ Open Mail, pick your provider, type your address and password. Gmail and iCloud 
 
 `mail.sh` (started by `run.sh`) does the network work with curl: the app writes one-line requests to `PALM/Mail/request` (`setup`, `check <folder>`, `open <folder> <uid>`, `read`, `unread`, `trash`, `archive`, `send`, `folders`, `signout`) and reads `PALM/Mail/status`, `index`, `msg/<uid>` and `boxes`. `mail.lua` decodes messages (RFC 2047 words, quoted-printable, base64, multipart, HTML to text, UTF-8 to Windows-1252) and builds the mail you send. The newest 40 messages of a folder are kept; Later and Done are stored in `PALM/Mail/triage` on the Kindle only (they are not IMAP flags).
 
-Not yet: other scripts than Latin (Cyrillic, Chinese, Japanese and Korean show as `?`), attachments you can open, pictures, picking a recipient from Address Book, and checking by itself on a timer.
+Not yet: other scripts than Latin (Cyrillic and Greek show when the Unicode plug-in from Shelf is installed, see SCRIPTS.md; Chinese, Japanese and Korean show as `?`), attachments you can open, pictures, checking by itself on a timer.
 
 `tools/mailtest/fake_mail_server.py` is a small IMAP and SMTP server for testing the helper with curl on a computer.

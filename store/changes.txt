@@ -53,3 +53,5 @@ knowledge|0.75|ELSEWHERE: where a note's title is also in Wiki, Highlights, Trav
 knowledge|0.76|Memos, books, kept Wiki articles and the Travel country are nodes of the graph: a memo that names three notes joins them
 clock|0.77|World time: your city and five more, with the hour difference and today or tomorrow; summer time included
 mail|0.78|New: Inbox, People and Triage views of one mailbox, read, reply, write, search
+mail|0.79|To: picks a recipient from Address Book; UTF-8 text with the Unicode plug-in
+unicode|0.79|New: language plug-in for UTF-8 text, Cyrillic and Greek
