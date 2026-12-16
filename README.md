@@ -6,10 +6,12 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 *The Intro app: a floppy disk travels from 1996 to 2026 and finds the same system on an e-reader, with before and after and how to use it. Nine 1-bit pixel pictures, 37 KB.*
 
+**Watch the film (3:43):** [My Kindle is now a Palm, on YouTube](https://www.youtube.com/watch?v=2U1GoJCUU5Y). A walk through the apps in one take.
+
 ## Before you try it
 
 - **Tested on one device only:** the Kindle 11th gen (2022, the basic model, not the Paperwhite). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
-- **You need a jailbroken Kindle** with KUAL (see [kindlemodding.org](https://kindlemodding.org)) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk; see the [disclaimer](#disclaimer).
+- **You need a jailbroken Kindle** with KUAL (see [kindlemodding.org](https://kindlemodding.org)), or on Véra, which has no KUAL, with the scriptlets under [Start and stop](#start-and-stop) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. This is an unofficial hobby project, not connected to Amazon or Palm. Install at your own risk; see the [disclaimer](#disclaimer).
 - **New releases are often not yet tried on a device**; the [changelog](CHANGELOG.md) lists what changed.
 - **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. The two Bluetooth programs for that are not shipped (the BTstack licence allows personal, non-commercial use only), so you build them yourself.
 
@@ -168,6 +170,7 @@ Either way you get `/mnt/us/pumpkin` (Palm OS) and `/mnt/us/extensions/palmos` (
 ## Start and stop
 
 - **Start**: open KUAL and choose **Palm OS ▸ Start Palm OS**. Over SSH, run `/mnt/us/pumpkin/run.sh` instead.
+- **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PalmOS.sh` and `PalmOS-Stop.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. They show up in the library like books; open `PalmOS` to start Palm OS and `PalmOS-Stop` to stop it (`PalmOS-Free` also stops the Kindle UI, like the KUAL entry of the same name). If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/kindle-palmos/issues) helps a lot.
 - **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop Palm OS**.
 
 While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds the touchscreen for itself) and started again when you exit Palm OS; its SSH server keeps running.

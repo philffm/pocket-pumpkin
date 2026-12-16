@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.81.4: Start without KUAL, for Véra (patch, not tried on a Véra Kindle)
+
+- Jailbreaks such as Véra do not bring KUAL. `pumpkin/scriptlets` has `PalmOS.sh`, `PalmOS-Stop.sh` and `PalmOS-Free.sh`: copy them into the Kindle's `documents` folder and they show up in the library like books, to start and stop Palm OS. The KUAL menu is unchanged; nobody has tried this on a Véra Kindle yet, `kual.log` says what went wrong
+- README: how to start Palm OS without KUAL, and a link to the film on YouTube
+
 ## 0.81.3: Unicode: readable size, emoji as small pictures; Mail: long lines no longer eat the rest (patch, not yet tried on a device)
 
 - Unicode: the Cyrillic, Greek and other Unscii letters were 8 pixels high next to the Kindle's text and sat above the line (Š, Ł, İ looked broken); they are now drawn twice as large and on the same line

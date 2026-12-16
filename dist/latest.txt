@@ -1,9 +1,6 @@
-version 0.81.3
+version 0.81.4
 file pumpkin-kindle-armhf.tar.gz
-size 3117274
-sha256 1299e31fc77d8bc4f6453d70ae639cd11077352b2ecb8e5386be9d07781b0231
-- Unicode: the Cyrillic, Greek and other Unscii letters were 8 pixels high next to the Kindle's text and sat above the line (Š, ?, ? looked broken); they are now drawn twice as large and on the same line
-- Unicode: an emoji page with 13 small pictures (smile, grin, wink, sad, heart, thumbs up and down, fire, star, sun, check, cross, mail); Mail shows them for the matching emoji, other emoji still become short text such as (plane) or are left out
-- Mail: a line with no place to break (Chinese without spaces, a long address) used to stop the message there, so everything after it was missing; it is now cut where the line is full, and never inside a UTF-8 character; lines of up to 70 CJK characters are drawn whole
-- Mail: emoji in the subject and the header lines are mapped like those in the text (they showed "?")
-- Chinese, Japanese and Korean still show "?": they need the Unifont pages (see docs/SCRIPTS.md)
+size 3117695
+sha256 19d54e7cb424a3abaeccd2a91aec1b13e298fa795eb4d0fc6fea81837d2c123b
+- Jailbreaks such as Véra do not bring KUAL
+- README: how to start Palm OS without KUAL, and a link to the film on YouTube
