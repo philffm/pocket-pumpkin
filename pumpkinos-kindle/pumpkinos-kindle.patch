@@ -170,7 +170,7 @@ index 192c469..3e272a3 100644
  
  int sys_gmtime(const uint64_t *t, sys_tm_t *tm);
 diff --git a/src/libpumpkin/Bitmap.c b/src/libpumpkin/Bitmap.c
-index c5cc637..6df14b2 100644
+index c5cc6378..5e1617aa 100644
 --- a/src/libpumpkin/Bitmap.c
 +++ b/src/libpumpkin/Bitmap.c
 @@ -2575,6 +2575,32 @@ static void BmpCopyBit8(UInt8 b, Boolean transp, BitmapType *dst, ColorTableType
@@ -206,6 +206,70 @@ index c5cc637..6df14b2 100644
  #define BmpSetBit16p(offset, dataSize, b) if (offset+1 < dataSize) put2_16(b, bits, offset)
  
  #define BmpSetBit16(offset, dataSize, b, dbl) \
+@@ -2885,6 +2911,63 @@ void BmpSetPixel(BitmapType *bitmapP, Coord x, Coord y, UInt32 value) {
+   BmpPutBit(value, false, bitmapP, x, y, winPaint, false);
+ }
+ 
++// kindle-palmos: what BmpCopyBit does for every pixel of a glyph (1 bit source, 16 bit destination, text, winPaint),
++// with the bitmap fields read once. wx0,wy0: the window position of the first pixel, ox,oy: the window's origin, step:
++// 1, or 2 when each pixel is drawn twice as big. The drawn area comes back in dirty (destination coordinates).
++Boolean BmpBlitText1to16(BitmapType *src, const RectangleType *r, BitmapType *dst, Coord wx0, Coord wy0, Coord ox, Coord oy, Int16 step, Coord cx1, Coord cx2, Coord cy1, Coord cy2, UInt32 tc, UInt32 bc, RectangleType *dirty) {
++  Coord srcWidth, srcHeight, dstWidth, dstHeight, i, j, sx, sy, wx, wy, dx, dy, minx = 0x7fff, miny = 0x7fff, maxx = -1, maxy = -1;
++  UInt16 srcRowBytes, rowBytes = 0, color[2];
++  UInt32 offset, dataSize;
++  UInt8 *sbits, *bits, *srow;
++  Boolean le, leBits, dbl = step == 2;
++
++  if (!src || !dst || (step != 1 && step != 2) || BmpGetBitDepth(src) != 1 || BmpGetBitDepth(dst) != 16) return false;
++
++  BmpGetDimensions(src, &srcWidth, &srcHeight, &srcRowBytes);
++  BmpGetDimensions(dst, &dstWidth, &dstHeight, &rowBytes);
++  BmpGetSizes(dst, &dataSize, NULL);
++  le = BmpLittleEndian(dst);
++  leBits = BmpGetCommonFlag(dst, BitmapFlagLittleEndian);
++  sbits = BmpGetBits(src);
++  bits = BmpGetBits(dst);
++  color[0] = (UInt16)bc;
++  color[1] = (UInt16)tc;
++
++  for (i = 0; i < r->extent.y; i++) {
++    sy = r->topLeft.y + i;
++    if (sy < 0 || sy >= srcHeight) continue;
++    wy = wy0 + step * i;
++    if (wy < cy1 || wy > cy2) continue;
++    dy = oy + wy;
++    if (dy < 0 || dy >= dstHeight) continue;
++    srow = sbits + sy * srcRowBytes;
++    for (j = 0; j < r->extent.x; j++) {
++      sx = r->topLeft.x + j;
++      if (sx < 0 || sx >= srcWidth) continue;
++      wx = wx0 + step * j;
++      if (wx < cx1 || wx > cx2) continue;
++      dx = ox + wx;
++      if (dx < 0 || dx >= dstWidth) continue;
++      offset = dy * rowBytes + dx * 2;
++      BmpSetBit16(offset, dataSize, color[(srow[sx >> 3] >> (7 - (sx & 7))) & 1], dbl);
++      if (dx < minx) minx = dx;
++      if (dx > maxx) maxx = dx;
++      if (dy < miny) miny = dy;
++      if (dy > maxy) maxy = dy;
++    }
++  }
++
++  if (maxx >= 0) {
++    dirty->topLeft.x = minx;
++    dirty->topLeft.y = miny;
++    dirty->extent.x = maxx - minx + 1 + (dbl ? 1 : 0);
++    dirty->extent.y = maxy - miny + 1 + (dbl ? 1 : 0);
++  } else {
++    dirty->extent.x = dirty->extent.y = 0;
++  }
++  return true;
++}
++
+ void BmpCopyBit(BitmapType *src, Coord sx, Coord sy, BitmapType *dst, Coord dx, Coord dy, WinDrawOperation mode, Boolean dbl, Boolean text, UInt32 tc, UInt32 bc) {
+   ColorTableType *srcColorTable, *dstColorTable;
+   UInt32 srcAlpha, srcRed, srcGreen, srcBlue;
 diff --git a/src/libpumpkin/DateTime.c b/src/libpumpkin/DateTime.c
 index 9436cf1..14b6cc1 100644
 --- a/src/libpumpkin/DateTime.c
@@ -1342,7 +1406,7 @@ index fb34258..38f516b 100644
  
  UDAReaderType* UDAMemoryReaderNew(const UInt8* bufferP, UDABufferSize bufferSizeInBytes) {
 diff --git a/src/libpumpkin/Window.c b/src/libpumpkin/Window.c
-index 54f1245..f0657c8 100644
+index 54f1245b..5e02e0b7 100644
 --- a/src/libpumpkin/Window.c
 +++ b/src/libpumpkin/Window.c
 @@ -243,7 +243,12 @@ void *WinReinitModule(void *module) {
@@ -1420,6 +1484,33 @@ index 54f1245..f0657c8 100644
    for (x = x1; x <= x2; x++) {
      c = getPattern(module, module->drawWindow, x, y, pattern);
      d = getPattern(module, module->displayWindow, x, y, pattern);
+@@ -1861,7 +1913,8 @@ void WinBlitBitmap(BitmapType *bitmapP, WinHandle wh, const RectangleType *rect,
+   Coord i, j, iw, id, remwx, remwy, remdx, remdy;
+   Coord x1, y1, x2, y2, wx, wy, dx, dy, dx0, wx0, x0, y0;
+   BitmapCompressionType compression;
+-  Boolean windowEndianness, bitmapEndianness, displayEndianness, bitmapTransp, delete, dblw, dbld, hlfw, hlfd, display, scaleBitmapOff, ok;
++  Boolean windowEndianness, bitmapEndianness, displayEndianness, bitmapTransp, delete, dblw, dbld, hlfw, hlfd, display, scaleBitmapOff, ok, fast = false;
++  RectangleType drawn;
+   char wbuf[64], bbuf[32];
+ 
+   if (bitmapP && wh && rect) {
+@@ -2010,7 +2063,15 @@ void WinBlitBitmap(BitmapType *bitmapP, WinHandle wh, const RectangleType *rect,
+     t1 = sys_get_clock();
+     display = wh == module->displayWindow || WinGetField(wh, WindowFieldBitmapP) == WinGetField(module->displayWindow, WindowFieldBitmapP);
+ 
+-    for (i = 0; i < srcRect.extent.y; i++) {
++    // kindle-palmos: a glyph (text, 1 bit, winPaint) into a 16 bit window goes in one pass, with one dirty rectangle
++    if (text && mode == winPaint && bitmapDepth == 1 && windowDepth == 16 && iw == id && iw != 0) {
++      fast = BmpBlitText1to16(bitmapP, &srcRect, windowBitmap, wx0, wy, x0, y0, iw, x1, x2, y1, y2, tcw, bcw, &drawn);
++      if (fast && drawn.extent.x > 0 && (wh == module->activeWindow || display)) {
++        WinDirtyRegion(wh, drawn.topLeft.x, drawn.topLeft.y, drawn.topLeft.x + drawn.extent.x - 1, drawn.topLeft.y + drawn.extent.y - 1);
++      }
++    }
++
++    for (i = 0; !fast && i < srcRect.extent.y; i++) {
+       wx = wx0;
+       dx = dx0;
+       for (j = 0; j < srcRect.extent.x; j++) {
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
 index aec0fe6..923e454 100644
 --- a/src/libpumpkin/dia.c
@@ -7810,7 +7901,7 @@ index 628a76a..1086fc2 100644
            ev = 0;
            break;
 diff --git a/src/libpumpkin/pumpkin.h b/src/libpumpkin/pumpkin.h
-index 0f2bcaf..ef9078c 100644
+index 0f2bcaf1..55daedfa 100644
 --- a/src/libpumpkin/pumpkin.h
 +++ b/src/libpumpkin/pumpkin.h
 @@ -281,6 +281,11 @@ int pumpkin_dia_enabled(void);
@@ -7825,6 +7916,15 @@ index 0f2bcaf..ef9078c 100644
  int pumpkin_dia_get_state(void);
  int pumpkin_dia_set_graffiti_state(int state);
  int pumpkin_dia_get_taskbar_dimension(int *width, int *height);
+@@ -525,6 +530,8 @@ Boolean BmpGetLittleEndianBits(const BitmapType *bitmapP);
+ void BmpSetLittleEndianBits(const BitmapType *bitmapP, Boolean le);
+ BitmapType *BmpGetBestBitmapEx(BitmapPtr bitmapP, UInt16 density, UInt8 depth, Boolean checkAddr);
+ void BmpPutBit(UInt32 b, Boolean transp, BitmapType *dst, Coord dx, Coord dy, WinDrawOperation mode, Boolean dbl);
++// kindle-palmos: text (a 1 bit glyph, winPaint) into a 16 bit window in one pass; false: not this case, draw it pixel by pixel
++Boolean BmpBlitText1to16(BitmapType *src, const RectangleType *r, BitmapType *dst, Coord wx0, Coord wy0, Coord ox, Coord oy, Int16 step, Coord cx1, Coord cx2, Coord cy1, Coord cy2, UInt32 tc, UInt32 bc, RectangleType *dirty);
+ void BmpCopyBit(BitmapType *src, Coord sx, Coord sy, BitmapType *dst, Coord dx, Coord dy, WinDrawOperation mode, Boolean dbl, Boolean text, UInt32 tc, UInt32 bc);
+ BitmapType *BmpCreate3c(Coord width, Coord height, UInt16 rowBytes, UInt16 density, UInt8 depth, Boolean hasTransparency, UInt32 transparentValue, Boolean indirectColorTable, ColorTableType *colorTableP, UInt16 *error);
+ BitmapType *BmpCreate3(Coord width, Coord height, UInt16 rowBytes, UInt16 density, UInt8 depth, Boolean hasTransparency, UInt32 transparentValue, ColorTableType *colorTableP, UInt16 *error);
 diff --git a/src/libpumpkin/storage.c b/src/libpumpkin/storage.c
 index bbbd548..4c71f1e 100644
 --- a/src/libpumpkin/storage.c

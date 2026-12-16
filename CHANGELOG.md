@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66: text is drawn about six times cheaper (not yet tried on other Kindles)
+
+- A glyph (1 bit, text, paint mode) is now drawn into the 16 bit window in one pass, with one dirty rectangle, instead of pixel by pixel through the whole bitmap API (`BmpBlitText1to16` in the PumpkinOS patch); other drawing is unchanged
+- Measured on the Kindle: opening a Wiki article and turning 10 pages forward and back took 726 CPU ticks (24 busy seconds) instead of about 4,500 (77 busy seconds), one run each, done by hand
+- Six simulator screens (Knowledge, Wiki, Travel) are pixel-identical to before
+
 ## 0.65: Wi-Fi sharing, and forgetting a network uses the Kindle's own call (not yet tried on a device)
 
 - System > Wi-Fi > Share: start and stop the kindle-repeater KUAL extension (if installed) from Palm OS, pick the band, see the hotspot name, password, router, devices, and scan a QR code to join (docs/SHARING.md)
