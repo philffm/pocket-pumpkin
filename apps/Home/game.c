@@ -42,6 +42,7 @@ static Boolean inList(const UInt32 *l, UInt32 c) {
   return false;
 }
 
+static void forgetIcons(void);
 static void scanApps(void) {
   DmSearchStateType st;
   UInt16 card, attr;
@@ -51,6 +52,7 @@ static void scanApps(void) {
   DmOpenRef ref;
   MemHandle h;
   char *p;
+  forgetIcons();
   napps = 0;
   while (napps < MAX_APPS && DmGetNextDatabaseByTypeCreator(first, &st, sysFileTApplication, 0, false, &card, &id) == errNone) {
     first = false;
@@ -141,24 +143,42 @@ static void kindleLaunch(UInt16 i) {   // run.sh starts the program once Palm OS
   EvtAddEventToQueue(&stop);
 }
 
-static void drawAppIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
+// An icon is read from its application's database once and kept (a copy in memory): opening the database again
+// for every icon, on every draw, was most of what turning a page of icons cost. scanApps forgets them.
+static MemPtr iconBmp[MAX_APPS];
+static UInt8 iconTried[MAX_APPS];
+static void forgetIcons(void) {
+  UInt16 k;
+  for (k = 0; k < MAX_APPS; k++) { if (iconBmp[k]) MemPtrFree(iconBmp[k]); iconBmp[k] = NULL; iconTried[k] = 0; }
+}
+static void loadIcon(UInt16 i) {
   DmOpenRef ref;
   MemHandle h;
   BitmapType *bmp;
+  iconTried[i] = 1;
+  if ((ref = DmOpenDatabase(0, apps[i].dbID, dmModeReadOnly)) == NULL) return;
+  if ((h = DmGet1Resource(iconType, 1000)) != NULL) {
+    if ((bmp = MemHandleLock(h)) != NULL) {
+      UInt16 n = BmpSize(bmp);
+      if (n > 0 && n < 20000 && (iconBmp[i] = MemPtrNew(n)) != NULL) MemMove(iconBmp[i], bmp, n);
+      MemHandleUnlock(h);
+    }
+    DmReleaseResource(h);
+  }
+  DmCloseDatabase(ref);
+}
+
+static void drawAppIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
   Coord bw, bh, w;
   char name[32];
   FontID old;
   if (apps[i].dbID == 0) kindleIcon(apps[i].kind, cx, y);
-  else if ((ref = DmOpenDatabase(0, apps[i].dbID, dmModeReadOnly)) != NULL) {
-    if ((h = DmGet1Resource(iconType, 1000)) != NULL) {
-      if ((bmp = MemHandleLock(h)) != NULL) {
-        BmpGetDimensions(bmp, &bw, &bh, NULL);
-        WinDrawBitmap(bmp, cx - bw / 2, y + (22 - bh) / 2);
-        MemHandleUnlock(h);
-      }
-      DmReleaseResource(h);
+  else {
+    if (!iconTried[i]) loadIcon(i);
+    if (iconBmp[i]) {
+      BmpGetDimensions((BitmapType *)iconBmp[i], &bw, &bh, NULL);
+      WinDrawBitmap((BitmapType *)iconBmp[i], cx - bw / 2, y + (22 - bh) / 2);
     }
-    DmCloseDatabase(ref);
   }
   if (!label) return;
   StrCopy(name, apps[i].name);

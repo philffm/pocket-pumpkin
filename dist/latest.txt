@@ -1,9 +1,6 @@
-version 0.68
+version 0.69
 file pumpkin-kindle-armhf.tar.gz
-size 3093730
-sha256 c2b77a804e41d77a6ebb23570c4be390ecef5752fc53a86a469c6e8e95eef123
-- Reader, Wiki, Travel: a quick, long, flat swipe (within 0.4 s, about a third of the width) turns the page, in Travel it goes to the next or previous phrase; holding or a slower drag still marks words, so swiping and highlighting no longer collide (the timing was only tried in the simulator)
-- Claude, Phone, Audio, Alarm, Quiet hour and the MPD remote helpers, and the battery, network and power-saving loops in run.sh, wait with pause (no program started every second or two), like the other helpers since 0.61
-- PALM/net is written only when something it shows changed (the byte counters count only while the connection panel is open), not every 20 seconds
-- Closing a database that was only read no longer rewrites its index file (the Lock app reads the Date Book each minute; PumpkinOS patch in storage.c)
-- When Palm OS ends, run.sh now also stops the MPD remote and Claude helpers (they were left running); playing music is not touched
+size 3093974
+sha256 ebafa81a1cb19c9a23d154a46f1746f8fa72fdeebee0e1e3aa7449172fd600a4
+- Home drew each icon by opening its application's database again, on every draw; the icons are now read once and kept in memory (scanApps forgets them when the list of apps is read again)
+- In the simulator the last draw of Home took 3 instead of 6 timer ticks; the device, where opening a database reads the flash, should gain more

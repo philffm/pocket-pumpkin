@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.69: turning a page of Home icons costs a fraction (not yet tried on a device)
+
+- Home drew each icon by opening its application's database again, on every draw; the icons are now read once and kept in memory (`scanApps` forgets them when the list of apps is read again). Measured on the Kindle before the change: ten page turns of icons took 2,193 CPU ticks (the CPU was close to full for 24 seconds), against about 520 for ten text pages in Wiki
+- In the simulator the last draw of Home took 3 instead of 6 timer ticks; the device, where opening a database reads the flash, should gain more
+
 ## 0.68: quieter in the background (not yet tried on a device)
 
 - Reader, Wiki, Travel: a quick, long, flat swipe (within 0.4 s, about a third of the width) turns the page, in Travel it goes to the next or previous phrase; holding or a slower drag still marks words, so swiping and highlighting no longer collide (the timing was only tried in the simulator)
