@@ -1,8 +1,10 @@
-version 0.82.4
+version 0.83
 file pumpkin-kindle-armhf.tar.gz
-size 3122669
-sha256 d4b9398d58973e03b6bf544b38cdf88bb13ef9b0afff025279bb7fd16a3e1948
-- The sync helpers keep the account in /mnt/us/sync.conf (SYNC_KIND, SYNC_URL, SYNC_USER, SYNC_PASS) instead of nextcloud.conf, so the same file can later serve other servers (any CalDAV/CardDAV server, WebDAV, S3)
-- At the first start without a sync.conf, an existing nextcloud.conf is copied to it
-- With encrypted data the account file still has its old name inside the encrypted archive, so older versions can open it; the plain copies of both names are removed when encryption is turned on
-- Tested with made-up accounts in a script (tools/syncconf_test.sh: no file, old file only, both, a file from the vault, a broken file, running twice), with the shell of the Mac and the Kindle's BusyBox
+size 3126835
+sha256 c83b2889184feace53a0c6941ae3b4d35c32589c3b8b6027c104a6924dce53e9
+- New app Accounts (Shelf, Cloud): add Nextcloud, a CalDAV server (Fastmail, iCloud, Radicale and others), WebDAV, S3 storage, Wallabag or a Kaivou library
+- Accounts are files in /mnt/us/accounts/<name>.conf, mode 600, outside the pumpkin folder
+- The calendar sync (Date Book) now also works with a CalDAV server that is not Nextcloud: the address of the calendars is found when the account is added (from the server's .well-known address or what the server says about the user)
+- With encrypted data the accounts folder goes into the encrypted archive too, and the plain folder is removed when encryption is turned on
+- S3 uses curl's own request signing (--aws-sigv4), nothing is added to the package
+- Tested against a fake server with a made-up user (tools/accounts_fake_server.py, tools/accounts_helper_test.sh: Nextcloud, CalDAV discovery, WebDAV, S3 signed and unsigned, wrong password, no answer, a password with quotes, uses moving between accounts, no password in the log) and tools/accounts_test.sh for the files, with the shell of the Mac and the Kindle's BusyBox

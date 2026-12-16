@@ -64,3 +64,4 @@ ride|0.82|The new Velin Ride: SOS bar, places, bike docks, night mode, music lis
 mail|0.82|Its own icon, an envelope
 ride|0.82.1|Fewer screen refreshes while riding: the numbers in steps and at most every 3 seconds
 ride|0.82.3|The map is redrawn at most every 12 seconds, the numbers every 5: far fewer screen refreshes
+accounts|0.83|New: add several accounts and choose what each is used for

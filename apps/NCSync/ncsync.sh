@@ -26,8 +26,10 @@
 
 cd "$(dirname "$0")"
 . ./syncconf.sh
-CONF=$(sync_conf)   # run.sh sets NC_CONF to the RAM copy when the data is encrypted
-loadconf() { . "$CONF"; sync_map; }
+# The account used here: the one that has calendar, else contacts, notes, deck or files (one account for all of them, for now).
+pick_conf() { for _u in calendar contacts notes deck files; do _c=$(acc_for $_u) && [ -n "$_c" ] && { echo "$_c"; return; }; done; echo "$ACC_DIR/none.conf"; }
+CONF=$(pick_conf)   # looked up again at every sync: accounts come and go
+loadconf() { ACC_CAL_URL= ACC_CARD_URL=; . "$CONF"; sync_map; }
 DIR=./vfs/app_card/PALM/Nextcloud
 mkdir -p "$DIR/in" "$DIR/out"
 
@@ -149,14 +151,16 @@ failures() {   # what didn't work in this sync, in plain words, for the Nextclou
 }
 
 do_sync() {
-  if [ ! -f "$CONF" ]; then status "error: create /mnt/us/sync.conf"; return; fi
+  CONF=$(pick_conf)
+  if [ ! -f "$CONF" ]; then status "error: no account for the calendar, contacts or files yet"; return; fi
   logged=$(wc -l < ./ncsync.log 2>/dev/null || echo 0)
   loadconf
   read_settings
   if ! command -v curl >/dev/null 2>&1; then status "error: curl not found on this Kindle"; return; fi
   NC_URL=${NC_URL%/}
-  BASEURL="$NC_URL/remote.php/dav/calendars/$NC_USER"
-  ABURL="$NC_URL/remote.php/dav/addressbooks/users/$NC_USER"
+  # Nextcloud has its fixed paths; another CalDAV/CardDAV server's were found when the account was added (ACC_CAL_URL, ACC_CARD_URL)
+  BASEURL=${ACC_CAL_URL:-$NC_URL/remote.php/dav/calendars/$NC_USER}; BASEURL=${BASEURL%/}
+  ABURL=${ACC_CARD_URL:-$NC_URL/remote.php/dav/addressbooks/users/$NC_USER}; ABURL=${ABURL%/}
   echo "${NC_DEFAULT_CAL:-personal}" > "$DIR/defaultcal"
   echo "${NC_DEFAULT_AB:-contacts}" > "$DIR/defaultab"
 
@@ -384,8 +388,9 @@ do_login() {
       server=$(echo "$r" | json server); user=$(echo "$r" | json loginName)
       old_cal=personal; old_list=
       if [ -f "$CONF" ]; then loadconf; old_cal=${NC_DEFAULT_CAL:-personal}; old_list=$NC_CALENDARS; fi
-      umask 077
-      printf 'SYNC_KIND=nextcloud\nSYNC_URL=%s\nSYNC_USER=%s\nSYNC_PASS=%s\nNC_DEFAULT_CAL=%s\nNC_CALENDARS="%s"\n' "$server" "$user" "$pass" "$old_cal" "$old_list" > "$CONF"
+      uses=$ACC_FIRST_USES; [ -f "$ACC_DIR/nextcloud.conf" ] && uses=$( SYNC_USES=; . "$ACC_DIR/nextcloud.conf" 2>/dev/null; echo "${SYNC_USES:-$ACC_FIRST_USES}" )
+      acc_save nextcloud Nextcloud nextcloud "$server" "$user" "$pass" "$uses" "NC_DEFAULT_CAL=$(acc_q "$old_cal")" "NC_CALENDARS=$(acc_q "$old_list")"
+      CONF="$ACC_DIR/nextcloud.conf"
       echo "$user @ ${server#*://}" > "$DIR/account"; echo "$server" > "$DIR/server"
       echo "Connected as $user." > "$DIR/login_result"
       status "ok setup: connected as $user"
@@ -397,11 +402,13 @@ do_login() {
   rm -f "$DIR/loginurl"
 }
 
+CONF=$(pick_conf)
 [ -f "$CONF" ] && { loadconf; [ -n "$NC_USER" ] && echo "$NC_USER @ ${NC_URL#*://}" > "$DIR/account"; }
 log "ncsync started"
 n=0
 while :; do
   n=$((n+1))
+  CONF=$(pick_conf)
   # every 30 seconds: new sketches or expenses go up on their own, when Nextcloud is set up
   if [ $((n % 15)) = 0 ] && [ -f "$CONF" ] && files_pending; then
     ( loadconf; read_settings; NC_URL=${NC_URL%/}; up=0; fail=0; push_files )

@@ -24,7 +24,7 @@ measure() {
   cat $P/[0-9]*/stat 2>/dev/null | awk -v prev="$1" -v parent="$PARENT" '
     BEGIN {
       FS = " "
-      split("ncsync.sh=Nextcloud sync,weather.sh=Weather,shelf.sh=Shelf,ha.sh=Home Control,rss.sh=News,mpd.sh=Music server," \
+      split("ncsync.sh=Nextcloud sync,weather.sh=Weather,shelf.sh=Shelf,ha.sh=Home Control,accounts.sh=Accounts,rss.sh=News,mpd.sh=Music server," \
             "mastodon.sh=Mastodon,mail.sh=Mail,departures.sh=Departures,wiki.sh=Wiki,highlights.sh=Highlights,wifi.sh=Wi-Fi,ride.sh=Ride," \
             "books.sh=Reader,usb.sh=USB watch,claude.sh=Claude,alarm.sh=Alarm,audio.sh=Sound,phone.sh=Phone," \
             "monitor.sh=Monitor,btvoice.sh=Headset mic,pumpkin=Palm OS,dropbear=SSH,baresip=Phone,run=Start script & network", m, ",")

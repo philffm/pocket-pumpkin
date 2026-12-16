@@ -15,6 +15,7 @@ clock|Clock|Tools|25|Clock.prc|9721eb9581ff4035703c0da58ff3a53212b03af5a9be8bff6
 expense|Expense|Tools|26|Expense.prc|0ba1dbf311caf494ce046e974a199c49407246e76540e44b4a4070b1276d69ff|Kexp|Spend, split, settle up, CSV|1797035414||
 notepad|Note Pad|Tools|18|NotePad.prc|47cef47a1235a180d7e11bea7ec97999e0115b8775f9ee27dfb93463579f269f|Knpd|Sketches, saved as SVG|1797028427||
 nextcloud|Nextcloud|Cloud|88|Nextcloud.prc|0f4848ec439392ca13b35a749af556d77b18c1d4bb7de44ee6b439272f846f30|NCsy|Sync calendars, contacts, notes and Deck; set up with a QR code|1797286956||0.45: New screen: one big sync button, as on the old Palms; Log and Help~0.38: Lists what the last sync could not fetch
+accounts|Accounts|Cloud|22|Accounts.prc|89ea4dfb801864040cee8d94f02f782ae65143441996ffcb7c71d970d3a21c34|Kacc|Add accounts (Nextcloud, CalDAV, WebDAV, S3, Wallabag) and choose what each is used for (needs 0.83)|1797451103|0.83|0.83: New: add several accounts and choose what each is used for
 deck|Deck|Cloud|30|Deck.prc|8b02c6a0a73e81e018f8c926147ea5eb384faec83176fb04bb76e7c86b20325a|NCdk|Nextcloud Deck boards|1797084718||0.35.1: Card descriptions drawn as Markdown; check boxes tick with a tap
 claude|Claude|Cloud|26|Claude.prc|4790305c8e41fdd91b676e5502986e643520fc0cf93d618f84f5f0645b12378e|KClu|Chat with Claude, follow Claude Code sessions|1797158211||0.37: Chat and your Claude Code sessions, live
 mastodon|Mastodon|Cloud|38|Mastodon.prc|cf393e7f921c068aadc1233f751527ebe65fb7ebf4503b6023886fdeacdfae2d|Kmst|Home timeline and mentions, fav, boost, short posts|1797070671||

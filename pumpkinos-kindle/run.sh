@@ -175,7 +175,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID 2>/dev/null
   stop_sound
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -268,7 +268,7 @@ if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
 while :; do
   # where Palm OS runs: pumpkin/ itself, or the unlocked copy in RAM
   encrypted && vault_rundir   # also after an update in place, which brings new helpers the RAM folder lacks
-  if encrypted; then cd "$RUN"; export NC_CONF="$RUN/vfs/nextcloud.conf"; else cd "$P"; unset NC_CONF SYNC_CONF; fi   # plain: the helpers find sync.conf (or the old nextcloud.conf) themselves
+  if encrypted; then cd "$RUN"; unset NC_CONF SYNC_CONF; export ACC_DIR="$RUN/vfs/accounts" SYNC_OLD="$RUN/vfs/nextcloud.conf" SYNC_NEW="$RUN/vfs/sync.conf"; else cd "$P"; unset NC_CONF SYNC_CONF ACC_DIR SYNC_OLD SYNC_NEW; fi   # plain: the helpers find sync.conf (or the old nextcloud.conf) themselves
   mkdir -p vfs/app_card/PALM/Security
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
@@ -326,6 +326,9 @@ while :; do
   # Home Control (Home Assistant): only works while that app is open and homeassistant.conf exists
   ./ha.sh &
   HAPID=$!
+  # Accounts: checks and stores the accounts (/mnt/us/accounts); waits for the app's requests
+  ./accounts.sh &
+  ACCPID=$!
   # News (FreshRSS / Miniflux): waits for the app's requests
   ./rss.sh &
   RSPID=$!
@@ -391,7 +394,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -399,6 +402,7 @@ while :; do
   pkill btmusic 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
+  pkill -f accounts.sh 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null

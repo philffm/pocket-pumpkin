@@ -15,6 +15,7 @@ RUN="$RAM/run"
 VB="$P/bin/vault"
 VUI="$P/bin/vaultui"
 CONF_PLAIN=/mnt/us/nextcloud.conf   # the name of the account file inside the encrypted archive stays this (older versions can open it)
+ACC_PLAIN=/mnt/us/accounts      # the folder of accounts (0.83): inside the vault it is vfs/accounts
 CONF_NEW=/mnt/us/sync.conf         # the account file since 0.82.4, on the drive
 plain_conf() { if [ -f "$CONF_NEW" ]; then echo "$CONF_NEW"; else echo "$CONF_PLAIN"; fi; }
 
@@ -65,7 +66,7 @@ vault_unlock() {   # 0: data in $RUN, key in $KEY. 1: cancelled
     pass=$("$VUI" unlock -m "$msg" -w "$wait") || { vlog "unlock cancelled"; return 1; }
     "$VUI" msg "Unlocking" "Checking your passphrase. This takes a few seconds." 30
     rm -f "$KEY"
-    rm -rf "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$RUN/vfs/nextcloud.conf"
+    rm -rf "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$RUN/vfs/nextcloud.conf" "$RUN/vfs/accounts" "$RUN/vfs/sync.conf"
     printf '%s\n' "$pass" | "$VB" open "$VAULT" "$KEY" 2>>"$P/vault.log" | tar xf - -C "$RUN/vfs" 2>>"$P/vault.log"
     if [ -s "$KEY" ]; then
       pass=""
@@ -83,7 +84,7 @@ vault_unlock() {   # 0: data in $RUN, key in $KEY. 1: cancelled
 
 vault_seal() {   # write the vault from $RUN (atomic: vault.enc.tmp, then rename)
   [ -s "$KEY" ] && [ -d "$RUN/vfs/app_storage" ] || return 1
-  if (cd "$RUN/vfs" && tar cf - app_storage app_card $( [ -f nextcloud.conf ] && echo nextcloud.conf )) | "$VB" seal "$KEY" "$VAULT" 2>>"$P/vault.log"; then
+  if (cd "$RUN/vfs" && tar cf - app_storage app_card $( [ -f nextcloud.conf ] && echo nextcloud.conf ) $( [ -d accounts ] && echo accounts )) | "$VB" seal "$KEY" "$VAULT" 2>>"$P/vault.log"; then
     touch "$RAM/sealed"; return 0
   fi
   vlog "seal FAILED"; return 1
@@ -91,7 +92,7 @@ vault_seal() {   # write the vault from $RUN (atomic: vault.enc.tmp, then rename
 
 vault_saver() {   # every 5 minutes, when something changed
   while sleep 300; do
-    [ -n "$(find "$RUN/vfs/app_storage" "$RUN/vfs/app_card" -newer "$RAM/sealed" -type f 2>/dev/null | head -1)" ] && vault_seal && vlog "saved"
+    [ -n "$(find "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$RUN/vfs/accounts" -newer "$RAM/sealed" -type f 2>/dev/null | head -1)" ] && vault_seal && vlog "saved"
   done
 }
 
@@ -124,7 +125,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       "$VUI" msg "Encrypting" "Palm OS closes, encrypts and starts again. Don't switch off the Kindle." 10
       vault_rundir
       printf '%s\n' "$pass" | "$VB" new "$KEY" || { vlog "on: key failed"; return 0; }
-      cp -a "$P/vfs/app_storage" "$P/vfs/app_card" "$RUN/vfs/" && { pc=$(plain_conf); [ ! -f "$pc" ] || cp "$pc" "$RUN/vfs/nextcloud.conf"; }
+      cp -a "$P/vfs/app_storage" "$P/vfs/app_card" "$RUN/vfs/" && { pc=$(plain_conf); [ ! -f "$pc" ] || cp "$pc" "$RUN/vfs/nextcloud.conf"; [ ! -d "$ACC_PLAIN" ] || cp -a "$ACC_PLAIN" "$RUN/vfs/accounts"; }
       "$VUI" msg "Encrypting" "Writing the encrypted copy." 50
       vault_seal || { "$VUI" msg "Encryption failed" "Nothing was changed. See pumpkin/vault.log." -1; rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount; sleep 8; return 0; }
       # check that the passphrase opens it, before anything is deleted
@@ -137,6 +138,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       wipe_dir "$P/vfs/app_storage"; wipe_dir "$P/vfs/app_card"
       [ -f "$CONF_PLAIN" ] && wipe_dir "$CONF_PLAIN"
       [ -f "$CONF_NEW" ] && wipe_dir "$CONF_NEW"
+      [ -d "$ACC_PLAIN" ] && wipe_dir "$ACC_PLAIN"
       vlog "on: encrypted"
       return 0 ;;
     change|off)
@@ -154,7 +156,7 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       else
         "$VUI" msg "Turning off encryption" "Your data goes back to the drive, unencrypted." 30
         mkdir -p "$P/vfs"
-        cp -a "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$P/vfs/" && { [ ! -f "$RUN/vfs/nextcloud.conf" ] || cp "$RUN/vfs/nextcloud.conf" "$CONF_NEW"; } || { vlog "off: copy failed"; return 0; }
+        cp -a "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$P/vfs/" && { [ ! -f "$RUN/vfs/nextcloud.conf" ] || cp "$RUN/vfs/nextcloud.conf" "$CONF_NEW"; } && { [ ! -d "$RUN/vfs/accounts" ] || { rm -rf "$ACC_PLAIN"; cp -a "$RUN/vfs/accounts" "$ACC_PLAIN"; }; } || { vlog "off: copy failed"; return 0; }
         rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount
         vlog "off: decrypted"
       fi

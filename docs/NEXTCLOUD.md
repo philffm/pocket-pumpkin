@@ -1,5 +1,7 @@
 # Nextcloud sync
 
+(Since 0.83 the sign-in is an account in the Accounts app, see ACCOUNTS.md; everything below still holds for the Nextcloud account.)
+
 Two-way sync between Nextcloud and the Palm apps:
 
 - Calendar (CalDAV) with Date Book

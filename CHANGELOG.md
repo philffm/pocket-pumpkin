@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.83: Accounts: several services, and you choose what each is used for (not yet tried on a device)
+
+- New app **Accounts** (Shelf, Cloud): add Nextcloud, a CalDAV server (Fastmail, iCloud, Radicale and others), WebDAV, S3 storage, Wallabag or a Kaivou library. One sign-in form for all of them; the Kindle then asks the server what it offers (calendar, contacts, files, notes, Deck) and you tick what the account is used for
+- Accounts are files in `/mnt/us/accounts/<name>.conf`, mode 600, outside the `pumpkin` folder. A use (calendar, files and so on) belongs to one account at a time, so adding a second account moves the uses you give it. Your existing `sync.conf` or `nextcloud.conf` becomes the first account, named Nextcloud, with all its uses on; the old file stays where it is
+- The calendar sync (Date Book) now also works with a CalDAV server that is not Nextcloud: the address of the calendars is found when the account is added (from the server's `.well-known` address or what the server says about the user). Address Book still needs Nextcloud; other servers' contacts are not offered yet. The sync and the Music helper look up the account used for their purpose at every sync
+- With encrypted data the accounts folder goes into the encrypted archive too, and the plain folder is removed when encryption is turned on
+- S3 uses curl's own request signing (`--aws-sigv4`), nothing is added to the package. The Wallabag and Kaivou entries are stored for the parts that will use them; nothing reads them yet
+- Tested against a fake server with a made-up user (`tools/accounts_fake_server.py`, `tools/accounts_helper_test.sh`: Nextcloud, CalDAV discovery, WebDAV, S3 signed and unsigned, wrong password, no answer, a password with quotes, uses moving between accounts, no password in the log) and `tools/accounts_test.sh` for the files, with the shell of the Mac and the Kindle's BusyBox. The app was run in the simulator (list, service choice, sign-in, detail, an error message). Not tried on a device, and no real server was used. Typing in the fields is not covered by the simulator test
+
 ## 0.82.4: The account file is called sync.conf; an older nextcloud.conf is taken over (patch, not yet tried on a device)
 
 - The sync helpers keep the account in `/mnt/us/sync.conf` (`SYNC_KIND`, `SYNC_URL`, `SYNC_USER`, `SYNC_PASS`) instead of `nextcloud.conf`, so the same file can later serve other servers (any CalDAV/CardDAV server, WebDAV, S3). Nothing changes for you
