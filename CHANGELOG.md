@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.3: Ride redraws the map less often (patch, not yet tried on a device)
+
+- Ride, map view: the map slides with every position and is the biggest part of the screen, so each slide was a large refresh, in dark mode one that soon turned into a flash. The map is now redrawn at most every 12 seconds; between, the numbers (distance, progress, the cells) are redrawn over the map as it was, at most every 5 seconds and only when they moved a step. A new turn, a message or a tap still shows at once. In the simulator, with a route that slides every 2 seconds, the map was redrawn twice in 30 seconds instead of every time
+- Why 0.82.1 was not enough: it only throttled the numbers; the sliding map came on top of them. The values 12 and 5 seconds are my guess; if the map feels too slow tell me
+
 ## 0.82.2: News: short names for Hacker News, Lobsters and Reddit; groundwork for new apps (patch, not yet tried on a device)
 
 - News > Add a feed: type `hn`, `hn/best`, `hn/newest`, `lobsters` or `r/<subreddit>` instead of an address. The helper turns the short name into the real feed address and now sends a browser-like name to the server, since Reddit turns plain curl away. Hacker News and Lobsters answered and read correctly in a test on the Mac; Reddit answered "too many requests" and was not read yet
