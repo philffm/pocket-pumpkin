@@ -1,6 +1,7 @@
 // Knowledge: notes that link to each other (kindle-palmos). One text file a note in PALM/Knowledge/<title>.txt.
 // [[Title]] in a note links to another note. A note shows its links and the notes that link to it (backlinks);
-// the graph draws a note with its neighbours in one or two steps. Design: the "Knowledge" board.
+// the graph draws a note with its neighbours in one or two steps. ELSEWHERE lists where the same title is in Wiki,
+// Highlights, Travel and the memos (squares in the graph). Design: the "Knowledge" board.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -78,13 +79,101 @@ static Boolean nextLink(const char **p, char *out) {
   return false;
 }
 
+// ------------------------------------------------------------------ elsewhere: the same words in other apps
+// A note's title is looked up in the kept articles of Wiki, the books of Highlights, the country of Travel and the
+// text of the memos. Each hit is a way into that app and a square in the graph.
+#define MAXEXT 8
+typedef struct { char app[12]; char label[32]; UInt32 creator; } Ext;
+static Ext ext[MAXEXT];
+static UInt16 next_;            // hits for the note extFor
+static UInt16 extFor = 0xFFFF;
+static char xbuf[12000];
+
+static Boolean ciContains(const char *hay, const char *needle) {
+  UInt16 n = StrLen(needle), l = StrLen(hay);
+  if (n < 3) return false;
+  for (; l >= n; hay++, l--) if (!StrNCaselessCompare(hay, needle, n)) return true;
+  return false;
+}
+static void addExt(const char *app, const char *label, UInt32 creator) {
+  Ext *x;
+  if (next_ >= MAXEXT) return;
+  x = &ext[next_++];
+  StrNCopy(x->app, app, sizeof(x->app) - 1); x->app[sizeof(x->app) - 1] = 0;
+  StrNCopy(x->label, label, sizeof(x->label) - 1); x->label[sizeof(x->label) - 1] = 0;
+  x->creator = creator;
+}
+// the field `want` (0 first) of the line at p, up to the separator sep or the end of the line, into out
+static void field(const char *p, char sep, UInt16 want, char *out, UInt16 room) {
+  UInt16 n = 0;
+  while (want && *p && *p != '\n') { if (*p == sep) want--; p++; }
+  while (*p && *p != '\n' && *p != sep && n < room - 1) out[n++] = *p++;
+  out[n] = 0;
+}
+static void findExt(UInt16 i) {
+  const char *t = nm[i], *p;
+  char f[VNAME + 4], lab[32];
+  UInt16 cnt;
+  DmOpenRef db;
+  next_ = 0; extFor = i;
+  // Wiki: "number<TAB>source<TAB>language<TAB>title" a line
+  readFileAt("/PALM/Wiki/list", xbuf, sizeof(xbuf));
+  for (p = xbuf; *p; ) {
+    field(p, '\t', 3, f, sizeof(f));
+    if (f[0] && !StrCaselessCompare(f, t)) { char lg[8]; field(p, '\t', 2, lg, sizeof(lg)); StrPrintF(lab, "%s (%s)", t, lg); addExt("Wiki", lab, 'Kwik'); break; }
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+  }
+  // Highlights: "Kind|Title|text" a line; the lines of one title are counted
+  readFileAt("/PALM/Highlights/palm", xbuf, sizeof(xbuf));
+  cnt = 0;
+  for (p = xbuf; *p; ) {
+    field(p, '|', 1, f, sizeof(f));
+    if (f[0] && !StrCaselessCompare(f, t)) cnt++;
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+  }
+  if (cnt) { StrPrintF(lab, "%u marked passage%s", cnt, cnt == 1 ? "" : "s"); addExt("Highlights", lab, 'Khlt'); }
+  // Travel: the country that is open, or a country page with the title
+  readFileAt("/PALM/Travel/country", xbuf, 64);
+  field(xbuf, '\n', 0, f, sizeof(f));
+  if (f[0] && !StrCaselessCompare(f, t)) addExt("Travel", f, 'Ktrv');
+  // Memo Pad: the memos that hold the title
+  db = DmOpenDatabaseByTypeCreator('DATA', 'memo', dmModeReadOnly);
+  if (db) {
+    UInt16 k, n = DmNumRecords(db);
+    for (k = 0; k < n && next_ < MAXEXT; k++) {
+      MemHandle h = DmQueryRecord(db, k);
+      if (h) {
+        const char *m = (const char *)MemHandleLock(h);
+        if (m && ciContains(m, t)) {
+          UInt16 c = 0;
+          while (m[c] && m[c] != '\n' && c < 30) { lab[c] = m[c]; c++; }
+          lab[c] = 0;
+          addExt("Memo", lab, 'memo');
+        }
+        MemHandleUnlock(h);
+      }
+    }
+    DmCloseDatabase(db);
+  }
+}
+static void ensureExt(UInt16 i) { if (extFor != i) findExt(i); }
+static void launchApp(UInt32 creator) {
+  UInt16 card;
+  LocalID id;
+  DmSearchStateType st;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, creator, true, &card, &id) == errNone)
+    SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
+}
+
 static void loadIndex(void) {
   FileRef dir;
   FileInfoType info;
   char fn[VNAME + 8];
   UInt32 it = vfsIteratorStart;
   UInt16 i, j, k;
-  nn = 0;
+  nn = 0; extFor = 0xFFFF;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, DIR);
   if (VFSFileOpen(vol, DIR, vfsModeRead, &dir) == errNone) {
@@ -309,7 +398,7 @@ static void askNew(void) {
 }
 
 // ------------------------------------------------------------------ the note page: text, links, backlinks
-typedef struct { UInt8 kind; UInt16 a, b; } Row;   // 0 text (a offset, b length), 1 header (a: 0 links, 1 backlinks), 2 note (a index), 3 new note (a: missing[])
+typedef struct { UInt8 kind; UInt16 a, b; } Row;   // 0 text (a offset, b length), 1 header (a: 0 links, 1 backlinks), 2 note (a index), 3 new note (a: missing[]), 4 hit in another app (a: ext[])
 static Row rows[MAXROWS];
 static UInt16 nrows;
 static char missing[8][VNAME];
@@ -358,6 +447,11 @@ static void buildRows(void) {
   if (any) {
     addRow(1, 1, 0);
     for (i = 0; i < nn; i++) if (ADJ(i, cur)) addRow(2, i, 0);
+  }
+  ensureExt(cur);
+  if (next_) {
+    addRow(1, 2, 0);
+    for (i = 0; i < next_; i++) addRow(4, i, 0);
   }
 }
 
@@ -421,7 +515,13 @@ static void drawNote(void) {
       kText(line, 12, y + 2, stdFont, false);
     } else if (r->kind == 1) {
       kFill(8, y + 4, W - 16, 2, true);
-      kText(r->a ? "LINKED FROM" : "LINKS TO", 12, y + 8, boldFont, false);
+      kText(r->a == 2 ? "ELSEWHERE" : r->a ? "LINKED FROM" : "LINKS TO", 12, y + 8, boldFont, false);
+    } else if (r->kind == 4) {
+      Ext *x = &ext[r->a];
+      kText(x->app, 20, y + 6, boldFont, false);
+      kText(x->label, 20 + kTextW(x->app, boldFont) + 10, y + 8, stdFont, false);
+      rule(y + h - 2);
+      kAdd(B_NOTE + i, "", 0, y, W, h);
     } else {
       const char *t = r->kind == 2 ? nm[r->a] : missing[r->a];
       kText(t, 20, y + 6, boldFont, false);
@@ -451,11 +551,13 @@ static void gPlace(void) {
   ng = 0;
   gnode[ng] = gc; gring[ng] = 0; gpar[ng] = 0; ng++;
   for (i = 0; i < nn && ng < 9; i++) if (i != gc && (ADJ(gc, i) || ADJ(i, gc))) { gnode[ng] = i; gring[ng] = 1; gpar[ng] = 0; ng++; }
+  ensureExt(gc);
+  for (i = 0; i < next_ && ng < 9; i++) { gnode[ng] = 0x8000 + i; gring[ng] = 1; gpar[ng] = 0; ng++; }   // squares: the same words in other apps
   n1 = ng - 1;
   if (gsteps == 2) {
     UInt16 k, j;
     for (k = 1; k <= n1; k++)
-      for (j = 0; j < nn && ng < MAXG; j++)
+      if (gnode[k] < 0x8000) for (j = 0; j < nn && ng < MAXG; j++)
         if (!gHas(j) && (ADJ(gnode[k], j) || ADJ(j, gnode[k]))) { gnode[ng] = j; gring[ng] = 2; gpar[ng] = k; ng++; }
   }
   n2 = ng - 1 - n1;
@@ -472,6 +574,12 @@ static void dot(Coord x, Coord y, Coord r, Boolean solid) {
   WinDrawRectangle(&o, r);
   if (!solid) { RctSetRectangle(&in, x - r + 3, y - r + 3, 2 * r - 6, 2 * r - 6); WinEraseRectangle(&in, r - 3); }
 }
+static void box(Coord x, Coord y, Coord r, Boolean solid) {   // a square with soft corners: a place in another app
+  RectangleType o, in;
+  RctSetRectangle(&o, x - r, y - r, 2 * r, 2 * r);
+  WinDrawRectangle(&o, 3);
+  if (!solid) { RctSetRectangle(&in, x - r + 3, y - r + 3, 2 * r - 6, 2 * r - 6); WinEraseRectangle(&in, 1); }
+}
 static void drawGraph(void) {
   UInt16 i;
   Coord by = H - 40;
@@ -487,9 +595,11 @@ static void drawGraph(void) {
   for (i = 0; i < ng; i++) {
     Coord r = i == 0 ? 20 : gring[i] == 1 ? 14 : 9;
     char lab[20];
-    UInt16 n = StrLen(nm[gnode[i]]);
-    dot(gx[i], gy[i], r, i == 0);
-    StrNCopy(lab, nm[gnode[i]], 17); lab[17] = 0; if (n > 17) { lab[15] = '.'; lab[16] = '.'; }
+    Boolean other = gnode[i] >= 0x8000;
+    const char *name = other ? ext[gnode[i] - 0x8000].app : nm[gnode[i]];
+    UInt16 n = StrLen(name);
+    if (other) box(gx[i], gy[i], r - 2, false); else dot(gx[i], gy[i], r, i == 0);
+    StrNCopy(lab, name, 17); lab[17] = 0; if (n > 17) { lab[15] = '.'; lab[16] = '.'; }
     { FontID f = gring[i] == 2 ? stdFont : boldFont;
       Coord tw = kTextW(lab, f), tx = gx[i] - tw / 2;
       if (tx < 4) tx = 4;
@@ -536,12 +646,18 @@ static Boolean handler(EventType *e) {
       else if (id == B_GRAPH) { gc = cur; view = V_GRAPH; }
       else if (id == B_OPEN) { cur = gc; rowTop = 0; view = V_NOTE; }
       else if (id == B_STEPS) gsteps = gsteps == 1 ? 2 : 1;
-      else if (id >= B_NODE) { if (id - B_NODE < ng) gc = gnode[id - B_NODE]; }
+      else if (id >= B_NODE) {
+        if (id - B_NODE < ng) {
+          if (gnode[id - B_NODE] >= 0x8000) launchApp(ext[gnode[id - B_NODE] - 0x8000].creator);
+          else gc = gnode[id - B_NODE];
+        }
+      }
       else if (id >= B_ROW) { UInt16 k = listTop + (id - B_ROW); if (k < nshown) openNote(shown[k]); }
       else if (id >= B_NOTE) {
         Row *r = &rows[id - B_NOTE];
         if (id - B_NOTE < nrows) {
           if (r->kind == 2) openNote(r->a);
+          else if (r->kind == 4) { if (r->a < next_) launchApp(ext[r->a].creator); }
           else if (r->kind == 3) { char t[VNAME]; StrCopy(t, missing[r->a]); newNote(t); }
         }
       }

@@ -1,5 +1,5 @@
-version 0.74
+version 0.75
 file pumpkin-kindle-armhf.tar.gz
-size 3098536
-sha256 8a88c1a19b2a81a330a24a0ccff539d558457fdcf879af19b7f14717be4e25fb
-- Address Book, Beam: words in a contact's note that start with http:// or https:// are written into the vCard QR code as URL lines, so a phone offers them as the person's website; the rest of the note stays a note
+size 3098456
+sha256 d68071e9493a43b09dea9f5f71814a481142551421cf7363dbedc886658ff624
+- Knowledge: a note page has a new ELSEWHERE list: the kept Wiki article with the same title, the Highlights book with that title (and how many passages are marked), the Travel country, and every memo that mentions it

@@ -49,3 +49,4 @@ wiki|0.68|A quick swipe across the page turns it; holding or a slow drag still m
 travel|0.68|Phrases: swipe to the next or the one before
 reader|0.70|Highlighting: no text line is cut in half by the Start and End row
 wiki|0.70|Highlighting: no text line is cut in half by the Start and End row
+knowledge|0.75|ELSEWHERE: where a note's title is also in Wiki, Highlights, Travel and your memos; squares in the graph

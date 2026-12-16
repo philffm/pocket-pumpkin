@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.75: Knowledge: ELSEWHERE shows where a note's title is in other apps (not yet tried on a device)
+
+- Knowledge: a note page has a new ELSEWHERE list: the kept Wiki article with the same title, the Highlights book with that title (and how many passages are marked), the Travel country, and every memo that mentions it. A tap opens that app. The graph draws them as squares next to the round notes, labelled with the app; a tap on a square opens the app. This is an update of the Knowledge app on the Shelf (Shelf shows Update).
+
 ## 0.74: Address Book: a web address in a note travels as the contact's website (not yet tried on a device)
 
 - Address Book, Beam: words in a contact's note that start with http:// or https:// are written into the vCard QR code as URL lines, so a phone offers them as the person's website; the rest of the note stays a note. Before, the address was only note text inside the code.
