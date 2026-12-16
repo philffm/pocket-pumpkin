@@ -41,3 +41,15 @@ The same text-file trick would also serve **Wallabag** and **Readwise Reader** (
 - Check the real size of a library (number of records, bytes) on the user's Nextcloud before choosing N.
 - Unicode: articles are UTF-8; the helper uses the same `u8()` path as Mail (Latin, Cyrillic work; Chinese/Japanese/Korean still need a font).
 - Phase 3 should share code with the plugin instead of copying it, or at least the same test vector, so both sides keep agreeing.
+
+## Decision of 2026-12-16: Kaivou and Wallabag are the read-later sources
+
+Readwise Reader and Instapaper are left out for now (paid, or an older API). Both chosen sources use the same way into the Palm: a helper writes one plain text file per article into `/mnt/us/documents/<source>/`, the Reader app lists it, and its highlights come from KOReader as for any book.
+
+**Wallabag (self-hosted or wallabag.it)**, from what I know of its API (to be checked against a test instance before building):
+- Sign-in: an API client (client id and secret, made in Wallabag under "API clients management") plus user and password; the token comes from `POST /oauth/v2/token` (`grant_type=password`). The refresh token keeps it going. Kept in `sync.conf` with `SYNC_KIND=wallabag` (a new kind next to `nextcloud`, `caldav`, `webdav`, `s3`), mode 600.
+- Reading: `GET /api/entries.json` (unread first, newest N), each entry has title, URL, tags, reading time and `content` as HTML; the helper turns HTML into text with the code Reader and News already have.
+- Back to Wallabag later: archive (`PATCH /api/entries/<id>` with `archive=1`) when the article is finished, as Kaivou's "finished archives it" does. Highlights go to Wallabag's annotations only in a later phase.
+- Size: helper about 4 KB, no new app (0 KB), effort S to M. Test against a Wallabag in a container, with test data only.
+
+**Order:** podcasts and OPDS first (they reuse News and the music player), then Kaivou phase 1, then Wallabag with the same folder trick, then the own list app (phase 2) that shows both.
