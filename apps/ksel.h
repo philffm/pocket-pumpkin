@@ -156,15 +156,20 @@ static void ksBar(void) {
     b->inv = i == 0;
     kDrawButton(b, boldFont);
   }
-  // start and end, a word at a time; over the title, so that no line of the text is hidden
-  kFill(0, 0, W, KTITLE, false);
-  kFill(0, KTITLE - KRULE, W, KRULE, true);
-  kText("Start", 8, 6, boldFont, false);
-  kText("End", W - 8 - kTextW("End", boldFont), 6, boldFont, false);
-  for (i = 0; i < 4; i++) {   // beside the words
-    Coord x = i < 2 ? 16 + kTextW("Start", boldFont) + i * 46 : W - 16 - kTextW("End", boldFont) - 88 + (i - 2) * 46;
-    KButton *b = kAdd(KS_ID + 3 + i, i & 1 ? ">" : "<", x, 0, 42, KTITLE - KRULE);
-    kDrawButton(b, boldFont);
+  // start and end, a word at a time: a row above the buttons, where the thumb is
+  {
+    Coord half = (W - 24) / 2, y = H - 82;
+    kFill(0, y - 4, W, 42, false);
+    kFill(0, y - 4, W, KRULE, true);
+    for (i = 0; i < 2; i++) {
+      const char *name = i ? "End" : "Start";
+      Coord x0 = 8 + i * (half + 8), lw = kTextW(name, boldFont) + 6, bw = (half - lw - 8) / 2, j;
+      kText(name, x0, y + 8, boldFont, false);
+      for (j = 0; j < 2; j++) {
+        KButton *b = kAdd(KS_ID + 3 + i * 2 + j, j ? ">" : "<", x0 + lw + j * (bw + 8), y, bw, 34);
+        kDrawButton(b, boldFont);
+      }
+    }
   }
 }
 
@@ -188,12 +193,14 @@ static Int16 ksAt(Coord x, Coord y) {
 }
 // the pen's next move or release, from the event queue (EvtGetPen can keep saying "down" after a release on the
 // Kindle's driver); false when the pen has been lifted. Waits at most ticks.
+static Boolean ksMoved;   // the last ksTrack saw a move
 static Boolean ksTrack(Coord *x, Coord *y, Int32 ticks) {
   EventType e;
+  ksMoved = false;
   EvtGetEvent(&e, ticks);
   if (e.eType == penUpEvent) return false;
   if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return false; }   // leaving the app: not ours to swallow
-  if (e.eType == penMoveEvent) { *x = e.screenX; *y = e.screenY; }
+  if (e.eType == penMoveEvent) { *x = e.screenX; *y = e.screenY; ksMoved = true; }
   else if (e.eType != nilEvent) SysHandleEvent(&e);
   return true;
 }
@@ -205,7 +212,7 @@ static Boolean ksPen(Coord x, Coord y, void (*redraw)(void)) {
   Coord px = x, py = y;
   Boolean down = true, onLine = false, dragged = false;
   Int16 at, k;
-  for (i = 0; i < ksnl; i++) if (y >= ksl[i].y - 3 && y < ksl[i].y + ksl[i].h + 3 && ksl[i].len) onLine = true;
+  if (ksnl && y >= ksl[0].y - 6 && y < ksl[ksnl - 1].y + ksl[ksnl - 1].h + 6) onLine = true;
   if (!onLine || (at = ksAt(x, y)) < 0) return false;
   ksWord((UInt16)at, &wa, &wb);
   if (wb <= wa) return false;
@@ -233,7 +240,7 @@ static Boolean ksPen(Coord x, Coord y, void (*redraw)(void)) {
     ksa = wa < anchorA ? wa : anchorA; ksb = wb > anchorB ? wb : anchorB;
     dragged = true;
   }
-  if (down && redraw) redraw();
+  if (down && redraw) { redraw(); while ((down = ksTrack(&px, &py, 0)) && ksMoved) ; }
   while (down) {
     if (!(down = ksTrack(&px, &py, SysTicksPerSecond() / 10))) break;
     if (!dragged && !ksFar(x, y, px, py)) continue;
@@ -242,7 +249,12 @@ static Boolean ksPen(Coord x, Coord y, void (*redraw)(void)) {
     ksWord((UInt16)at, &a, &b);
     if (a > anchorA) a = anchorA;
     if (b < anchorB) b = anchorB;
-    if (b > a && (a != ksa || b != ksb)) { ksa = a; ksb = b; if (redraw) redraw(); }
+    if (b > a && (a != ksa || b != ksb)) {
+      ksa = a; ksb = b;
+      if (redraw) redraw();
+      // the redraw took a while: take what piled up meanwhile (the last position, or the pen-up) before the next one
+      while ((down = ksTrack(&px, &py, 0)) && ksMoved) ;
+    }
   }
   return true;
 }

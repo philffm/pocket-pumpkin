@@ -70,7 +70,9 @@ list() {
   began=$(date +%s)
   mkdir -p "$T/meta" "$D/pos"
   : > "$T/all"
-  books | head -n 300 | while IFS= read -r f; do
+  books | head -n 300 > "$T/files"
+  nfiles=$(grep -c . "$T/files")
+  while IFS= read -r f; do
     k=$(key "$f"); name=${f##*/}; name=${name%.*}
     progress "$f" "$k"
     title= who=
@@ -79,10 +81,12 @@ list() {
     [ -z "$title" ] && title=$(printf %s "$name" | tr '_|' '  ' | lu txt)
     pc=; [ -n "$PCT" ] && pc=$(awk -v p="$PCT" 'BEGIN { printf "%d", p * 100 + 0.5 }')
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AT" "$title" "$who" "$pc" "$f" "$k" >> "$T/all"
-  done
+  done < "$T/files"
+  # a scan that finds nothing (a drive that wasn't ready, an unlucky moment) must not wipe a list that worked
+  if [ ! -s "$T/all" ] && [ -s "$D/index" ]; then log "list: the scan found no books ($nfiles files), keeping the old list"; status "ok list"; return; fi
   sort -t "$TAB" -k1,1nr -k2,2f "$T/all" > "$D/index"
   awk -F'\t' '{ printf "%s|%s|%s|%s|%d\n", $6, $4, $2, $3, ($1 > 0) }' "$D/index" > "$D/books"
-  log "list: $(grep -c . "$D/books") books in $(( $(date +%s) - began )) s"
+  log "list: $(grep -c . "$D/books") books ($nfiles files) in $(( $(date +%s) - began )) s"
   status "ok list"
 }
 

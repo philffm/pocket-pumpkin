@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67: highlighting reaches the thumb, the book list survives an empty scan, libpumpkin uses NEON (not yet tried on a device)
+
+- Reader and Wiki: the Start and End arrows for a highlight are now a row above the Highlight, Copy and Cancel buttons, in reach of the thumb, not in the title
+- Highlighting by dragging: a pen-down anywhere in the text block starts it (the nearest line counts), and the moves that piled up during a slow e-ink redraw are taken in one go, so the pen-up is not lost
+- Reader: a book scan that finds no files at all keeps the old list and says so in `books.log`, instead of emptying it and answering "the book is gone"
+- `libpumpkin.so` is built for this Kindle's Cortex-A53 (NEON, VFPv4) on top of the faster text drawing; one hand-run of the Wiki test took 520 CPU ticks (12 busy seconds) against 718 (23) without NEON
+
 ## 0.66: text is drawn about six times cheaper (not yet tried on other Kindles)
 
 - A glyph (1 bit, text, paint mode) is now drawn into the 16 bit window in one pass, with one dirty rectangle, instead of pixel by pixel through the whole bitmap API (`BmpBlitText1to16` in the PumpkinOS patch); other drawing is unchanged

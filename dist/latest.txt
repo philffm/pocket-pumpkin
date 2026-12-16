@@ -1,7 +1,8 @@
-version 0.66
+version 0.67
 file pumpkin-kindle-armhf.tar.gz
-size 3092878
-sha256 ab7b5f6346d625eb6f51c888db97ad6b5c6e083aa8470070e1edb3aed7c9b8fa
-- A glyph (1 bit, text, paint mode) is now drawn into the 16 bit window in one pass, with one dirty rectangle, instead of pixel by pixel through the whole bitmap API (BmpBlitText1to16 in the PumpkinOS patch); other drawing is unchanged
-- Measured on the Kindle: opening a Wiki article and turning 10 pages forward and back took 726 CPU ticks (24 busy seconds) instead of about 4,500 (77 busy seconds), one run each, done by hand
-- Six simulator screens (Knowledge, Wiki, Travel) are pixel-identical to before
+size 3093510
+sha256 da5b013d0833d3c4adc8e177c0b985feae57965d4dc4d77473f20c8ac04ae2c3
+- Reader and Wiki: the Start and End arrows for a highlight are now a row above the Highlight, Copy and Cancel buttons, in reach of the thumb, not in the title
+- Highlighting by dragging: a pen-down anywhere in the text block starts it (the nearest line counts), and the moves that piled up during a slow e-ink redraw are taken in one go, so the pen-up is not lost
+- Reader: a book scan that finds no files at all keeps the old list and says so in books.log, instead of emptying it and answering "the book is gone"
+- libpumpkin.so is built for this Kindle's Cortex-A53 (NEON, VFPv4) on top of the faster text drawing; one hand-run of the Wiki test took 520 CPU ticks (12 busy seconds) against 718 (23) without NEON

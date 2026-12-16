@@ -66,7 +66,7 @@ make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODU
   EXTRA_MODULES="libkindle linux"
 ```
 
-`OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG=` makes an optimized build. Without them, PumpkinOS builds with `-g` (no optimization) and logs every Palm OS trap, which is much slower. `TYPE=release` would also do that, but it defines `MUTE_DEBUG`, which removes all logging, including errors and the power events in `pumpkin.log`. After changing these flags, delete the modules' `.o` files first.
+The shipped `libpumpkin.so` is built with `OPTIMIZATION="-O2 -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -mtune=cortex-a53 -fno-semantic-interposition"` (this Kindle's Cortex-A53 has NEON and VFPv4; other Kindles may not). `OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG=` makes an optimized build. Without them, PumpkinOS builds with `-g` (no optimization) and logs every Palm OS trap, which is much slower. `TYPE=release` would also do that, but it defines `MUTE_DEBUG`, which removes all logging, including errors and the power events in `pumpkin.log`. After changing these flags, delete the modules' `.o` files first.
 
 Run it twice: the parallel link steps race the first time. To rebuild one module, use `make -C src/<module>` with the same variables. The Makefiles don't track header changes, so `touch` the `.c` files after changing a header.
 
