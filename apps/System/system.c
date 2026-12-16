@@ -25,8 +25,8 @@ static UInt16 npaired, nfound;
 static UInt8 page;            // 0 the main page, 1 Bluetooth, 2 add a device, 3 Sounds
 static Boolean evOn[5] = { true, true, true, false, false }, quiet = true;
 static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
-static UInt16 artNo(char c) { return c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'c' ? 10 + c - 'a' : 0; }
-static const char *const artNames[12] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid", "Cascade", "Sticky notes", "Spreadsheet", "Helper" };   // as in lockart.h
+static UInt16 artNo(char c) { return c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'c' ? 10 + c - 'a' : c >= 'e' && c <= 'h' ? 13 + c - 'e' : 0; }
+static const char *const artNames[16] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid", "Cascade", "Sticky notes", "Spreadsheet", "Helper", "Critical Mass", "Plant-based", "One planet", "Crossing" };   // as in lockart.h
 static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "Starting Palm OS", "Taps and keys", "Sync done, new posts" };
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
@@ -278,7 +278,7 @@ static Boolean fileThere(const char *path) {
 // page; a tap on an entry takes it, a tap anywhere else closes the list. While it is open only its entries are buttons.
 static UInt16 ddFor, ddN, ddCur;
 static Coord ddY;                       // the row the list belongs to
-static const char *ddOpt[14];
+static const char *ddOpt[18];
 static const char *const standOpt[3] = { "Off", "Turned left", "Turned right" };
 static const char *const idleOpt[5] = { "Off", "1 min", "5 min", "10 min", "30 min" };
 static const char *const idleVal[5] = { "", "1", "5", "10", "30" };
@@ -477,7 +477,7 @@ static void setting(UInt16 id) {
     case B_ART:   // none, the eight patterns of lockart.h, then a different one each day
       firstLine("/PALM/lockart", k, sizeof(k));
       if (k[0] == 'd') VFSFileDelete(vol, "/PALM/lockart");
-      else { n[0] = !k[0] ? '1' : artNo(k[0]) && artNo(k[0]) < 12 ? "123456789abc"[artNo(k[0])] : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
+      else { n[0] = !k[0] ? '1' : artNo(k[0]) && artNo(k[0]) < 16 ? "123456789abcefgh"[artNo(k[0])] : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
       break;
     case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
     case B_KBD:
@@ -516,8 +516,8 @@ static void openMenu(UInt16 id, Coord rowY) {
       ddCur = !left ? 0 : left <= 31 * 60 ? 1 : left <= 61 * 60 ? 2 : 3;
       break; }
     case B_ART:
-      ddN = 14; ddOpt[0] = "Off"; for (i = 0; i < 12; i++) ddOpt[1 + i] = artNames[i]; ddOpt[13] = "Daily";
-      firstLine("/PALM/lockart", k, sizeof(k)); ddCur = artNo(k[0]) ? artNo(k[0]) : k[0] == 'd' ? 13 : 0; break;
+      ddN = 18; ddOpt[0] = "Off"; for (i = 0; i < 16; i++) ddOpt[1 + i] = artNames[i]; ddOpt[17] = "Daily";
+      firstLine("/PALM/lockart", k, sizeof(k)); ddCur = artNo(k[0]) ? artNo(k[0]) : k[0] == 'd' ? 17 : 0; break;
     case B_KBD:
       ddN = 5; for (i = 0; i < 5; i++) ddOpt[i] = kbdName[i];
       firstLine("/PALM/keyboard", k, sizeof(k)); ddCur = k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0; break;
@@ -538,14 +538,14 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
       break;
     case B_ART:
       if (!n) VFSFileDelete(vol, "/PALM/lockart");
-      else { v[0] = n == 13 ? 'd' : "123456789abc"[n - 1]; v[1] = 0; writeText("/PALM", "/PALM/lockart", v); }
+      else { v[0] = n == 17 ? 'd' : "123456789abcefgh"[n - 1]; v[1] = 0; writeText("/PALM", "/PALM/lockart", v); }
       break;
     case B_KBD: v[0] = '0' + n; v[1] = 0; writeText("/PALM", "/PALM/keyboard", v); break;
   }
 }
 // drawn over the page; from here on only its entries are buttons
 static void ddDraw(void) {
-  Coord rh = ddN > 8 ? 28 : 34, w = 230, x = W - 10 - w, top, h;
+  Coord rh = ddN > 14 ? 22 : ddN > 8 ? 28 : 34, w = 230, x = W - 10 - w, top, h;
   UInt16 i;
   if (!ddFor) return;
   h = ddN * rh + 12;

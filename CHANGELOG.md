@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.72: four new lock pictures about bikes, plants and the planet (not yet tried on a device)
+
+- Lock picture: four more patterns, drawn by the Kindle itself like the others: Critical Mass (rows of bikes from the side), Plant-based (a sprout with a fork on top), One planet (a half-dark disc with an orbit and a "you are here" ring) and Crossing (cars on one side of an intersection, bikes on the other)
+- System, Settings: the Lock picture list now has 16 patterns plus Off and Daily; Daily goes through all 16; the list rows are a little narrower to fit
+
 ## 0.71: Wi-Fi: switching networks tries to join the one you tap, forgetting is left to Kindle OS (not yet tried on a device)
 
 - System, Wi-Fi: tapping a saved network used `ensureConnection`, which does nothing while the Kindle is connected to any network, so switching only worked from the Kindle's own screen; it now asks the Wi-Fi service to connect to that network by name (`cmConnect`) and falls back to the old call (to be tried on a device)

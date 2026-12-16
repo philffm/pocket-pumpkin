@@ -1,6 +1,6 @@
-version 0.71
+version 0.72
 file pumpkin-kindle-armhf.tar.gz
-size 3095214
-sha256 9d552f2743537caee3897353129885de62dd0ce6fbcf9af95f1903aa52dfb96d
-- System, Wi-Fi: tapping a saved network used ensureConnection, which does nothing while the Kindle is connected to any network, so switching only worked from the Kindle's own screen; it now asks the Wi-Fi service to connect to that network by name (cmConnect) and falls back to the old call (to be tried on a device)
-- System, Wi-Fi: the x button no longer forgets a network
+size 3096622
+sha256 b1a3e143a0cec19ce2b2ce098bb98eaae09df9e9c875d5502d5f2c544662e01c
+- Lock picture: four more patterns, drawn by the Kindle itself like the others: Critical Mass (rows of bikes from the side), Plant-based (a sprout with a fork on top), One planet (a half-dark disc with an orbit and a "you are here" ring) and Crossing (cars on one side of an intersection, bikes on the other)
+- System, Settings: the Lock picture list now has 16 patterns plus Off and Daily; Daily goes through all 16; the list rows are a little narrower to fit

@@ -4,10 +4,10 @@
 #ifndef LOCKART_H
 #define LOCKART_H
 
-#define ART_COUNT 12
-static const char *const artName[ART_COUNT] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid", "Cascade", "Sticky notes", "Spreadsheet", "Helper" };
-static UInt16 artFromChar(char c) { return c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'c' ? 10 + c - 'a' : 0; }   // the file holds one character
-static char artToChar(UInt16 n) { return n <= 9 ? '0' + n : 'a' + n - 10; }
+#define ART_COUNT 16
+static const char *const artName[ART_COUNT] = { "Waves", "Rings", "Equalizer", "Dots", "Spiral", "Ridges", "Rays", "Grid", "Cascade", "Sticky notes", "Spreadsheet", "Helper", "Critical Mass", "Plant-based", "One planet", "Crossing" };
+static UInt16 artFromChar(char c) { return c >= '1' && c <= '9' ? c - '0' : c >= 'a' && c <= 'c' ? 10 + c - 'a' : c >= 'e' && c <= 'h' ? 13 + c - 'e' : 0; }   // 'd' is Daily   // the file holds one character
+static char artToChar(UInt16 n) { return n <= 9 ? '0' + n : n <= 12 ? 'a' + n - 10 : 'e' + n - 13; }
 
 static const Int8 artSin[65] = { 0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 51, 54, 57, 60, 63, 65, 68, 71, 73, 76, 78, 81, 83, 85, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116, 117, 118, 120, 121, 122, 122, 123, 124, 125, 125, 126, 126, 126, 127, 127, 127, 127 };
 static Int16 artS(Int32 a) {   // sine, a full turn is 256, the result -127..127
@@ -64,6 +64,23 @@ static void artStadium(Int32 cx, Int32 top, Int32 bottom, Int32 rad, Coord t) { 
   artArc(cx, bottom - rad, rad, 0, 128, t);
   artLine(cx - rad, top + rad, cx - rad, bottom - rad, t);
   artLine(cx + rad, top + rad, cx + rad, bottom - rad, t);
+}
+
+static void artLeaf(Int32 x0, Int32 y0, Int32 x1, Int32 y1, Int32 wm) {   // a leaf from the stem (x0,y0) to its tip, wm wide at the middle
+  Int32 k, dx = x1 - x0, dy = y1 - y0, len = artSqrt(dx * dx + dy * dy), n;
+  if (!len) return;
+  n = len / 2 + 2;
+  for (k = 0; k <= n; k++) {
+    Int32 cx = x0 * 16 + dx * 16 * k / n, cy = y0 * 16 + dy * 16 * k / n, hw = wm * 16 * artS(128 * k / n) / 127;
+    artLineF(cx + dy * hw / len, cy - dx * hw / len, cx - dy * hw / len, cy + dx * hw / len, artT * 2);
+  }
+}
+static void artEllipse(Int32 cx, Int32 cy, Int32 rx, Int32 ry, Coord t) {
+  Int32 i, x0 = (cx + rx) * 16, y0 = cy * 16, x, y;
+  for (i = 1; i <= 64; i++) {
+    x = cx * 16 + rx * 16 * artC(i * 4) / 127; y = cy * 16 + ry * 16 * artS(i * 4) / 127;
+    artLineF(x0, y0, x, y, t); x0 = x; y0 = y;
+  }
 }
 
 static void artDraw(UInt16 n, Coord w, Coord h) {
@@ -173,6 +190,51 @@ static void artDraw(UInt16 n, Coord w, Coord h) {
       artRect(176, 14, 114, 74, false); artFrame(176, 14, 114, 74, artT > 1 ? 3 : 2);
       artLine(184, 88, 150, 104, artT * 2); artLine(208, 88, 150, 104, artT * 2);
       for (j = 0; j < 3; j++) artRect(188, 28 + j * 18, 90 - ((j * 31) % 36), 5, true);
+      break;
+    case 13:  // Critical Mass: bikes from the side, rows of them
+      for (j = 0; j < 5; j++)
+        for (i = 0; i < 4; i++) {
+          Int32 bx = 12 + i * 72 + (j & 1) * 34, by = 40 + j * 52;
+          if (bx > 250) continue;
+          artRing(bx, by, 11, artT); artRing(bx + 36, by, 11, artT);                     // wheels
+          artLine(bx, by, bx + 14, by, artT); artLine(bx + 14, by, bx + 10, by - 20, artT); artLine(bx + 10, by - 20, bx, by, artT);
+          artLine(bx + 14, by, bx + 31, by - 20, artT); artLine(bx + 10, by - 20, bx + 31, by - 20, artT); artLine(bx + 31, by - 20, bx + 36, by, artT);
+          artLine(bx + 31, by - 20, bx + 31, by - 27, artT * 2); artLine(bx + 31, by - 27, bx + 39, by - 27, artT * 2);   // handlebar
+          artLine(bx + 4, by - 23, bx + 15, by - 23, artT * 2);                          // saddle
+        }
+      break;
+    case 14:  // Plant-based: a sprout, two big leaves, a small fork on top
+      artRect(30, 238, 240, 5, true);
+      artRect(148, 92, 4, 148, true);
+      artLeaf(150, 206, 62, 160, 24); artLeaf(150, 206, 238, 160, 24);
+      artLeaf(150, 152, 98, 116, 17); artLeaf(150, 152, 202, 116, 17);
+      artRect(134, 82, 32, 6, true);
+      artRect(134, 22, 5, 62, true); artRect(147, 22, 6, 62, true); artRect(161, 22, 5, 62, true);
+      break;
+    case 15:  // One planet: a half-dark disc, a thin orbit, "you are here"
+      for (i = -100; i < 100; i += 2) { Int32 hw = artSqrt(100 * 100 - i * i); artRect(150 - hw, 136 + i, hw, 2, true); }
+      artRing(150, 136, 100, artT * 2);
+      artRing(150, 136, 114, artT);
+      for (i = -2; i <= 2; i++) { Int32 yy = 136 + i * 28, hw = artSqrt(100 * 100 - (i * 28) * (i * 28)); artLine(150 + 8, yy, 150 + hw - 6, yy, artT); }
+      artDot(262, 36, 70);                                     // a small moon
+      artRing(190, 112, 11, artT * 2);                         // you are here
+      artLine(190, 100, 190, 70, artT * 2); artLine(190, 70, 182, 79, artT * 2); artLine(190, 70, 198, 79, artT * 2);
+      break;
+    case 16:  // Crossing: where the cars were, the bikes are (left arm cars, right arm bikes)
+      artRect(0, 95, 110, 3, true); artRect(0, 173, 110, 3, true); artRect(190, 95, 110, 3, true); artRect(190, 173, 110, 3, true);
+      artRect(110, 0, 3, 95, true); artRect(110, 175, 3, 90, true); artRect(188, 0, 3, 95, true); artRect(188, 175, 3, 90, true);
+      for (i = 0; i < 6; i++) { artRect(i * 20 + 2, 134, 10, 3, true); artRect(194 + i * 20, 134, 10, 3, true); }
+      for (i = 0; i < 4; i++) { artRect(149, 4 + i * 22, 3, 10, true); artRect(149, 184 + i * 22, 3, 10, true); }
+      for (i = 0; i < 2; i++) { artRect(10 + i * 48, 104, 28, 14, true); artRect(18 + i * 48, 107, 12, 8, false); artDot(16 + i * 48, 121, 40); artDot(32 + i * 48, 121, 40); }   // two cars
+      for (i = 0; i < 3; i++) {   // bikes in both lanes of the right arm, one in the left arm's other lane
+        Int32 bx = 214 + i * 30;
+        artRing(bx, 118, 7, artT); artRing(bx + 16, 118, 7, artT); artLine(bx + 8, 108, bx + 16, 118, artT); artLine(bx + 8, 108, bx, 118, artT); artLine(bx + 2, 106, bx + 10, 106, artT);
+        artRing(bx, 156, 7, artT); artRing(bx + 16, 156, 7, artT); artLine(bx + 8, 146, bx + 16, 156, artT); artLine(bx + 8, 146, bx, 156, artT); artLine(bx + 2, 144, bx + 10, 144, artT);
+      }
+      artRing(24, 156, 7, artT); artRing(40, 156, 7, artT); artLine(32, 146, 40, 156, artT); artLine(32, 146, 24, 156, artT); artLine(26, 144, 34, 144, artT);
+      artRing(131, 40, 7, artT); artRing(147, 40, 7, artT); artLine(139, 30, 147, 40, artT); artLine(139, 30, 131, 40, artT);
+      artRing(164, 214, 7, artT); artRing(180, 214, 7, artT); artLine(172, 204, 180, 214, artT); artLine(172, 204, 164, 214, artT);
+      artDot(150, 135, 90);                                    // the middle of the crossing
       break;
     default:  // Grid
       for (j = 0; j < 27; j++)
