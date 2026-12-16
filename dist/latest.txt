@@ -1,7 +1,5 @@
-version 0.81
+version 0.81.1
 file pumpkin-kindle-armhf.tar.gz
-size 3116006
-sha256 bb70b190ac4515042f0e8d4c1eab09bb2156d3e4bb07a26a72b48566c08dc778
-- Mail: a mail with an invitation (.ics) shows a card with the title, time, place and what Date Book already has then; "Add to Date Book" puts it in (with a simple repeat), and the Nextcloud sync sends it on
-- Mail: long names and subjects are cut with "..." instead of running under the buttons
-- Mail: HTML mail keeps some structure: headings and table headers in bold, lists with bullets or numbers, quotes with ">", table cells separated by "|", a picture shows its description in brackets
+size 3116265
+sha256 9e048adefbb5c967736f154ce28375856f2184946fc4f5d7021cb69b16fec676
+- Mail: Later in Triage sets the flag (the star in Thunderbird and Gmail, the follow-up flag in Outlook and Apple Mail) on the mail server, so it shows on your other devices too, and the Later list also shows what you flagged elsewhere; Done removes the flag and marks the mail read (Done itself stays on the Kindle)

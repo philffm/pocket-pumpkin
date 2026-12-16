@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.81.1: Mail: Later is the follow-up flag on the server (patch, not yet tried on a device)
+
+- Mail: Later in Triage sets the flag (the star in Thunderbird and Gmail, the follow-up flag in Outlook and Apple Mail) on the mail server, so it shows on your other devices too, and the Later list also shows what you flagged elsewhere; Done removes the flag and marks the mail read (Done itself stays on the Kindle)
+
 ## 0.81: Mail: invitations go into Date Book, HTML mail with headings, lists and quotes (not yet tried on a device)
 
 - Mail: a mail with an invitation (.ics) shows a card with the title, time, place and what Date Book already has then; "Add to Date Book" puts it in (with a simple repeat), and the Nextcloud sync sends it on. UTC times are shown in your time zone

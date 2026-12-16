@@ -72,7 +72,7 @@ class Imap(asyncio.Protocol):
             self.send(f'* STATUS "{n}" (MESSAGES {len(b)} UNSEEN {un} UIDNEXT {NEXT.get(n, 1)})\r\n{tag} OK done\r\n')
         elif V == 'UID SEARCH':
             b = BOX[self.box]; u = arg.upper()
-            hit = [m['uid'] for m in b if ('UNSEEN' not in u or '\\Seen' not in m['flags'])]
+            hit = [m['uid'] for m in b if ('UNSEEN' not in u or '\\Seen' not in m['flags']) and ('FLAGGED' not in u or '\\Flagged' in m['flags'])]
             mm = re.search(r'UID (\d+):\*', u)
             if mm: hit = [x for x in hit if x >= int(mm.group(1))]
             self.send('* SEARCH ' + ' '.join(map(str, hit)) + f'\r\n{tag} OK done\r\n')

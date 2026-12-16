@@ -3,10 +3,11 @@
 # and /mnt/us/mail.netrc (the password, mode 600): Palm OS never sees it, and it is never on a command line (curl --netrc-file).
 # The app writes lines to PALM/Mail/request:
 #   setup              read PALM/Mail/setup.txt (address, password, IMAP server[:port], SMTP server[:port], "ssl" or "none"), keep it, sign in once
-#   check [<box>]      the newest 40 messages of a folder into PALM/Mail/index (uid|flag|name|address|date|subject|id|in-reply-to), flag N = unread
+#   check [<box>]      the newest 40 messages of a folder into PALM/Mail/index (uid|flag|name|address|date|subject|id|in-reply-to), flag column: N unread or -, then F flagged or -
 #   folders            PALM/Mail/boxes: the folders of the account
 #   open <box> <uid>   the message as flat text into PALM/Mail/msg (Windows-1252), marks it read
 #   read|unread <box> <uid>        flag it
+#   star|unstar <box> <uid>        the follow-up flag (\Flagged); in index the second letter of the flag column is F when it is set
 #   trash|archive <box> <uid>      move it to Trash or Archive
 #   send               PALM/Mail/send.txt ("To:", "Subject:", "In-Reply-To:", blank line, text) goes out; a copy is kept in Sent
 #   signout            forget the account
@@ -64,6 +65,7 @@ check() {  # check BOX
   [ -n "$all" ] || { : > "$D/index.tmp"; mv "$D/index.tmp" "$D/index"; echo "$box" > "$D/index.box"; status "ok $MAIL_USER"; return; }
   uids=$(echo $all | tr ' ' '\n' | sort -n | tail -n 40)
   unseen=$(cu -X "UID SEARCH UNSEEN" "$(imap_url)/$(echo "$box" | sed 's/ /%20/g')" | sed -n 's/^\* SEARCH *//p' | tr -d '\r')
+  flagged=$(cu -X "UID SEARCH FLAGGED" "$(imap_url)/$(echo "$box" | sed 's/ /%20/g')" | sed -n 's/^\* SEARCH *//p' | tr -d '\r')
   want=
   for u in $uids; do [ -s "$H/$u.hdr" ] || want="${want:+$want,}$u"; done
   if [ -n "$want" ]; then   # one connection for all the headers that are new
@@ -71,7 +73,7 @@ check() {  # check BOX
       || { log "headers of $box failed"; status "error: couldn't load the headers"; return; }
   fi
   files=; for u in $uids; do files="$files $H/$u.hdr"; done
-  MAIL_UTF8=$(u8) lua ./mail.lua hdr $files 2>>./mail.log | sort -t'|' -k4,4r | awk -F'|' -v un=" $unseen " 'BEGIN{OFS="|"} { f = (index(un, " " $1 " ") ? "N" : "-"); print $1, f, $2, $3, $4, $5, $6, $7 }' > "$D/index.tmp"
+  MAIL_UTF8=$(u8) lua ./mail.lua hdr $files 2>>./mail.log | sort -t'|' -k4,4r | awk -F'|' -v un=" $unseen " -v fl=" $flagged " 'BEGIN{OFS="|"} { f = (index(un, " " $1 " ") ? "N" : "-") (index(fl, " " $1 " ") ? "F" : "-"); print $1, f, $2, $3, $4, $5, $6, $7 }' > "$D/index.tmp"
   mv "$D/index.tmp" "$D/index"; echo "$box" > "$D/index.box"
   # headers of messages that fell out of the newest 40 are dropped
   for f in "$H"/*.hdr; do u=$(basename "$f" .hdr); echo " $uids " | tr '\n' ' ' | grep -q " $u " || rm -f "$f"; done
@@ -91,6 +93,12 @@ flag() {  # flag read|unread BOX UID
   box_ok "$2" && uid_ok "$3" || return
   case $1 in read) op="+FLAGS";; *) op="-FLAGS";; esac
   cu -X "UID STORE $3 $op (\\Seen)" "$(imap_url)/$(echo "$2" | sed 's/ /%20/g')" >/dev/null
+}
+
+star() {  # star|unstar BOX UID: the follow-up flag (Flagged: the star in Thunderbird and Gmail, the flag in Outlook and Apple Mail)
+  box_ok "$2" && uid_ok "$3" || return
+  case $1 in star) op="+FLAGS";; *) op="-FLAGS";; esac
+  cu -X "UID STORE $3 $op (\\Flagged)" "$(imap_url)/$(echo "$2" | sed 's/ /%20/g')" >/dev/null
 }
 
 move() {  # move trash|archive BOX UID
@@ -134,6 +142,7 @@ while :; do
         folders) [ -f "$NETRC" ] && folders;;
         open) [ -f "$NETRC" ] && openmsg "$a1" "$a2";;
         read|unread) [ -f "$NETRC" ] && flag "$cmd" "$a1" "$a2";;
+        star|unstar) [ -f "$NETRC" ] && star "$cmd" "$a1" "$a2";;
         trash|archive) [ -f "$NETRC" ] && move "$cmd" "$a1" "$a2";;
         send) [ -f "$NETRC" ] && send;;
       esac

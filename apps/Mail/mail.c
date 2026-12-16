@@ -19,7 +19,7 @@
 #define MAXL 500
 #define ROWH 46
 
-typedef struct { UInt32 uid; char flag, name[30], addr[40], date[14], subj[64], id[60]; } Msg;
+typedef struct { UInt32 uid; char flag, star, name[30], addr[40], date[14], subj[64], id[60]; } Msg;
 static Msg msgs[MAXM];
 static UInt16 nmsgs;
 static UInt16 vol = 0xffff;
@@ -110,7 +110,12 @@ static void loadTriage(void) {
   }
   MemPtrFree(d);
 }
-static char triOf(UInt32 uid) { UInt16 i; for (i = 0; i < ntri; i++) if (tri[i].uid == uid) return tri[i].st; return 0; }
+static char triOf(UInt32 uid) {   // D (done, kept here on the Kindle), L (later: the message has the follow-up flag on the server), or 0
+  UInt16 i;
+  for (i = 0; i < ntri; i++) if (tri[i].uid == uid && tri[i].st == 'D') return 'D';
+  for (i = 0; i < nmsgs; i++) if (msgs[i].uid == uid) return msgs[i].star ? 'L' : 0;
+  return 0;
+}
 static void saveTriage(void) {
   char *buf = MemPtrNew(ntri * 16 + 4), line[20];
   UInt16 i;
@@ -120,12 +125,21 @@ static void saveTriage(void) {
   kWriteFile(BASE, BASE "/triage", buf, StrLen(buf));
   MemPtrFree(buf);
 }
-static void setTriage(UInt32 uid, char st) {
+static void setTriage(UInt32 uid, char st) {   // L: flag it on the server; D: unflag, mark read, remember it here
   UInt16 i;
-  for (i = 0; i < ntri; i++) if (tri[i].uid == uid) { tri[i].st = st; saveTriage(); return; }
-  if (ntri < MAXT) { tri[ntri].uid = uid; tri[ntri].st = st; ntri++; saveTriage(); }
+  char c[60];
+  for (i = 0; i < nmsgs; i++) if (msgs[i].uid == uid) {
+    msgs[i].star = st == 'L';
+    if (st == 'D') msgs[i].flag = '-';
+  }
+  StrPrintF(c, "%s %s %lu", st == 'L' ? "star" : "unstar", box, uid); request(c);
+  if (st == 'D') { StrPrintF(c, "read %s %lu", box, uid); request(c); }
+  for (i = 0; i < ntri; i++) if (tri[i].uid == uid) {
+    if (st == 'D') tri[i].st = 'D'; else { tri[i] = tri[ntri - 1]; ntri--; }
+    saveTriage(); return;
+  }
+  if (st == 'D' && ntri < MAXT) { tri[ntri].uid = uid; tri[ntri].st = 'D'; ntri++; saveTriage(); }
 }
-
 static void loadIndex(void) {
   char *d = readAll(BASE "/index"), *p, bx[24];
   nmsgs = 0;
@@ -136,7 +150,7 @@ static void loadIndex(void) {
     Msg *m = &msgs[nmsgs];
     char num[16], fl[4];
     field(&p, num, sizeof(num)); m->uid = (UInt32)StrAToI(num);
-    field(&p, fl, sizeof(fl)); m->flag = fl[0];
+    field(&p, fl, sizeof(fl)); m->flag = fl[0]; m->star = fl[1] == 'F';
     field(&p, m->name, sizeof(m->name)); field(&p, m->addr, sizeof(m->addr)); field(&p, m->date, sizeof(m->date));
     field(&p, m->subj, sizeof(m->subj)); field(&p, m->id, sizeof(m->id));
     while (*p && *p != '\n') p++;
