@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.77: Settings in groups, World time in Clock (not yet tried on a device)
+
+- Settings: the long list is now three groups, Display, Home and dock, and Lock and power, each with a line of what is set; a group opens its own short page and Done goes back
+- Clock: World time next to the alarm: your city and five more with the time, the difference in hours and today or tomorrow; tap a row to pick another of 29 cities, summer time is built in for Europe, the USA, Sydney and New Zealand
+
 ## 0.76: Knowledge: memos, books, kept articles and the country are nodes of the graph (not yet tried on a device)
 
 - Knowledge: the items of other apps are nodes of the graph now: each memo, each book or article with passages you marked, each kept Wiki article (with what Wiki says is related to it) and the Travel country. They are the squares; a note and an item are joined when one names the other's title, so a memo that names three notes ties them together.

@@ -20,6 +20,8 @@ static Boolean speakerView;           // choosing the alarm's speakers
 static char btText[1024], favText[200], devLabel[MAXDEV][40], favLabel[40];
 static char *devMac[MAXDEV], *devName[MAXDEV];
 static UInt16 ndev;
+static Boolean worldView;             // the world time list
+enum { B_WORLD = 150, W_BACK = 151, W_ROW = 160 };
 enum { B_5 = 5, B_10 = 10, B_25 = 25, B_30 = 30, B_45 = 45, B_PLUS = 100, B_PAUSE, B_END, B_ALARM,
   A_HM, A_HP, A_MM, A_MP, A_DAYS, A_ONOFF, A_TRY, A_DONE, A_SPEAKERS, A_BACK, A_DEV };
 
@@ -120,6 +122,88 @@ static void toggleSpeaker(const char *mac) {
   kWriteFile("/PALM/Alarm", "/PALM/Alarm/speakers", out, StrLen(out));
 }
 
+// ------------------------------------------------------------------ world time
+// No time zone database on the Kindle: a short list of cities with the standard offset and the daylight saving rule.
+// The home city says which zone the Kindle's own clock is in; the others are worked out from it.
+typedef struct { const char *name; Int16 std; UInt8 rule; } City;   // rule: 0 none, 1 Europe, 2 USA, 3 Sydney, 4 New Zealand
+static const City cities[] = {
+  { "Berlin", 60, 1 }, { "Amsterdam", 60, 1 }, { "Madrid", 60, 1 }, { "London", 0, 1 }, { "Lisbon", 0, 1 },
+  { "Athens", 120, 1 }, { "Istanbul", 180, 0 }, { "Moscow", 180, 0 }, { "Cairo", 120, 0 }, { "Nairobi", 180, 0 },
+  { "Cape Town", 120, 0 }, { "Dubai", 240, 0 }, { "Delhi", 330, 0 }, { "Bangkok", 420, 0 }, { "Singapore", 480, 0 },
+  { "Shanghai", 480, 0 }, { "Tokyo", 540, 0 }, { "Seoul", 540, 0 }, { "Sydney", 600, 3 }, { "Auckland", 720, 4 },
+  { "Honolulu", -600, 0 }, { "Anchorage", -540, 2 }, { "Los Angeles", -480, 2 }, { "Denver", -420, 2 },
+  { "Chicago", -360, 2 }, { "Mexico City", -360, 0 }, { "New York", -300, 2 }, { "Sao Paulo", -180, 0 }, { "Reykjavik", 0, 0 }
+};
+#define NCITY ((UInt16)(sizeof(cities) / sizeof(cities[0])))
+typedef struct { UInt8 home, city[5]; } World;
+static World wd;                       // preference 2
+
+static UInt32 atUtc(Int16 year, UInt8 month, UInt8 day, Int32 minutes) {   // seconds of that date and minutes into the day
+  DateTimeType d;
+  MemSet(&d, sizeof(d), 0);
+  d.year = year; d.month = month; d.day = day;
+  return TimDateTimeToSeconds(&d) + (UInt32)(minutes * 60);
+}
+static UInt8 nthSunday(Int16 year, UInt8 month, Int16 n) {   // n = 1, 2, ... or -1: the last Sunday
+  UInt8 dow = DayOfWeek(month, 1, year), first = 1 + (7 - dow) % 7, last = DaysInMonth(month, year);
+  if (n > 0) return first + 7 * (n - 1);
+  return first + 7 * ((last - first) / 7);
+}
+static Boolean dstOn(const City *c, UInt32 utc) {
+  DateTimeType d;
+  Int32 std = c->std;
+  UInt32 a, b;
+  TimSecondsToDateTime(utc + (UInt32)(std * 60), &d);
+  switch (c->rule) {
+    case 1: a = atUtc(d.year, 3, nthSunday(d.year, 3, -1), 60); b = atUtc(d.year, 10, nthSunday(d.year, 10, -1), 60); return utc >= a && utc < b;
+    case 2: a = atUtc(d.year, 3, nthSunday(d.year, 3, 2), 120 - std); b = atUtc(d.year, 11, nthSunday(d.year, 11, 1), 60 - std); return utc >= a && utc < b;
+    case 3: a = atUtc(d.year, 10, nthSunday(d.year, 10, 1), 120 - std); b = atUtc(d.year, 4, nthSunday(d.year, 4, 1), 120 - std); return utc >= a || utc < b;
+    case 4: a = atUtc(d.year, 9, nthSunday(d.year, 9, -1), 120 - std); b = atUtc(d.year, 4, nthSunday(d.year, 4, 1), 120 - std); return utc >= a || utc < b;
+  }
+  return false;
+}
+static Int32 offsetMin(const City *c, UInt32 utc) { return c->std + (dstOn(c, utc) ? 60 : 0); }
+static UInt32 utcNow(void) {   // the Kindle's clock is in the home city's zone
+  const City *h = &cities[wd.home];
+  UInt32 local = now(), guess = local - (UInt32)(h->std * 60);
+  return local - (UInt32)(offsetMin(h, guess) * 60);
+}
+static void saveWorld(void) { PrefSetAppPreferences(CREATOR, 2, 1, &wd, sizeof(wd), true); }
+
+static void drawWorld(void) {
+  UInt16 i;
+  Coord y = KTITLE + 6, rowH = 58;
+  UInt32 utc = utcNow();
+  Int32 offHome = offsetMin(&cities[wd.home], utc);
+  Int32 dayHome = (Int32)((utc + (UInt32)(offHome * 60)) / 86400);
+  kScreen(); kClear(); kFill(0, 0, W, H, false);
+  kTitle("World time", "");
+  for (i = 0; i < 6; i++) {
+    const City *c = &cities[i == 0 ? wd.home : wd.city[i - 1]];
+    Int32 off = offsetMin(c, utc), diff = off - offHome, dd = (Int32)((utc + (UInt32)(off * 60)) / 86400) - dayHome;
+    DateTimeType d;
+    char t[8], sub[40];
+    TimSecondsToDateTime(utc + (UInt32)(off * 60), &d);
+    StrPrintF(t, "%02d:%02d", d.hour, d.minute);
+    if (i == 0) StrPrintF(sub, "Here (tap to change)");
+    else {
+      const char *day = dd < 0 ? "yesterday" : dd > 0 ? "tomorrow" : "today";
+      Int32 a = diff < 0 ? -diff : diff;
+      if (diff % 60) StrPrintF(sub, "%s%ld:%02ld h, %s", diff < 0 ? "-" : "+", (long)(a / 60), (long)(a % 60), day);
+      else StrPrintF(sub, "%s%ld h, %s", diff < 0 ? "-" : "+", (long)(a / 60), day);
+    }
+    kText(c->name, 12, y + 4, boldFont, false);
+    kText(sub, 12, y + 28, stdFont, false);
+    kText(t, W - 12 - kTextW(t, largeBoldFont), y + 10, largeBoldFont, false);
+    { Coord x; for (x = 8; x < W - 8; x += 4) WinDrawPixel(x, y + rowH - 2); }
+    kAdd(W_ROW + i, "", 0, y, W, rowH);
+    y += rowH;
+  }
+  kText("Tap a city to change it", 12, y + 8, stdFont, false);
+  kAdd(W_BACK, "Back", 12, H - 46, 90, 38);
+  { UInt16 k; for (k = 0; k < nkb; k++) if (kb[k].id == W_BACK) kDrawButton(&kb[k], boldFont); }
+}
+
 // ------------------------------------------------------------------ screen
 static Coord clockY = 42, ruleY = 114, labelY = 122, timerY = 150, leftY = 258, barY = 286, chipY = 342;
 
@@ -140,7 +224,8 @@ static void layout(void) {
       kAdd(B_END, "End", 12 + 2 * (bw + 10), by, bw, 38);
     } else {   // no timer: the bottom row is the alarm
       if (al.on) StrPrintF(alarmLabel, "Alarm %02d:%02d", al.hour, al.min); else StrCopy(alarmLabel, "Alarm off");
-      kAdd(B_ALARM, alarmLabel, 12, by, W - 24, 38);
+      kAdd(B_ALARM, alarmLabel, 12, by, (W - 24 - 10) * 5 / 8, 38);
+      kAdd(B_WORLD, "World", 12 + (W - 24 - 10) * 5 / 8 + 10, by, (W - 24 - 10) * 3 / 8, 38);
     }
   }
 }
@@ -255,6 +340,7 @@ static void drawAll(void) {
     kTextC("tap to stop", W / 2, 200, stdFont);
     return;
   }
+  if (worldView) { drawWorld(); return; }
   if (speakerView) { drawSpeakers(); return; }
   if (alarmView) { drawAlarm(); return; }
   layout();
@@ -280,7 +366,14 @@ static void tap(Coord x, Coord y) {
   if (alarmRinging) { kWriteFile("/PALM/Alarm", "/PALM/Alarm/stop", "1\n", 2); alarmRinging = false; drawAll(); return; }
   if (ringing) { ringing = false; s.running = false; drawAll(); return; }
   if ((b = kHit(x, y)) == NULL) return;
+  if (worldView) {
+    if (b->id == W_BACK) worldView = false;
+    else if (b->id == W_ROW) wd.home = (wd.home + 1) % NCITY;
+    else if (b->id > W_ROW && b->id < W_ROW + 6) { UInt8 *c = &wd.city[b->id - W_ROW - 1]; *c = (*c + 1) % NCITY; }
+    saveWorld(); drawAll(); return;
+  }
   if (b->id == B_ALARM) alarmView = true;
+  else if (b->id == B_WORLD) worldView = true;
   else if (b->id > B_ALARM) {
     if (b->id == A_HM) al.hour = (al.hour + 23) % 24;
     else if (b->id == A_HP) al.hour = (al.hour + 1) % 24;
@@ -326,6 +419,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (s.running && !s.paused && remaining() <= 0) s.running = false;   // it ran out while Clock was closed
   size = sizeof(al);
   if (PrefGetAppPreferences(CREATOR, 1, &al, &size, true) == noPreferenceFound || size != sizeof(al)) { MemSet(&al, sizeof(al), 0); al.hour = 7; al.weekdays = true; }
+  size = sizeof(wd);
+  if (PrefGetAppPreferences(CREATOR, 2, &wd, &size, true) == noPreferenceFound || size != sizeof(wd) || wd.home >= NCITY) {
+    wd.home = 0; wd.city[0] = 2; wd.city[1] = 3; wd.city[2] = 26; wd.city[3] = 16; wd.city[4] = 18;   // Madrid, London, New York, Tokyo, Sydney
+  }
+  worldView = false;
   speakerView = false; alarmView = false; alarmRinging = exists("/PALM/Alarm/ringing");
   area = PINGetInputAreaState();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
@@ -356,6 +454,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         Int32 key;
         TimSecondsToDateTime(now(), &d);
         key = d.minute + 100 * ((remaining() + 59) / 60);
+        if (worldView) { if (key != shown) { shown = key; drawWorld(); } continue; }
         if (key != shown || (s.running && !s.paused && remaining() <= 61)) { shown = key; drawClock(); drawTimer(); }
       }
       continue;

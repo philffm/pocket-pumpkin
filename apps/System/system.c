@@ -31,7 +31,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3 };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -164,6 +164,7 @@ static void drawBT(void);
 static void drawAdd(void);
 static void drawSounds(void);
 static void drawSettings(void);
+static void drawGroup(void);
 static void drawDock(void);
 static void drawPick(void);
 static void drawShare(void);
@@ -184,6 +185,7 @@ static void drawPage(void) {
   if (page == 2) { drawAdd(); return; }
   if (page == 3) { drawSounds(); return; }
   if (page == 4) { drawSettings(); return; }
+  if (page >= 10 && page <= 12) { drawGroup(); return; }
   if (page == 5) { drawDock(); return; }
   if (page == 6) { drawPick(); return; }
   if (page == 7) { drawWifi(); return; }
@@ -339,37 +341,55 @@ static UInt16 startScreen(void) {
   for (i = 1; i < 4; i++) if (!StrCompare(w, startWord[i])) return i;
   return 0;
 }
-static void drawSettings(void) {
+static void drawSettings(void) {   // the top: groups, each with a line of what is set; a group opens its own short page
   char v[40], k[8];
   kTitle("System", NULL);
   viewButton("Settings");
   y = KTITLE + 4;
+  StrCopy(v, fileThere("/PALM/dark") ? "Dark" : "Light"); if (fileThere("/PALM/boldtext")) StrCat(v, ", bold");
+  StrCat(v, "  >"); item(B_G1, "Display", v);
+  StrPrintF(v, "%s", startName[startScreen()]);
+  StrCat(v, "  >"); item(B_G2, "Home and dock", v);
+  firstLine("/PALM/autolock", k, sizeof(k));
+  if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "never locks");
+  StrCat(v, "  >"); item(B_G3, "Lock and power", v);
+  item(B_SETUP, "Set up, step by step", ">");
+  back();
+}
+static void drawGroup(void) {
+  char v[40], k[8];
+  kTitle(page == 10 ? "Display" : page == 11 ? "Home and dock" : "Lock and power", NULL);
+  viewButton("Settings");
+  y = KTITLE + 4;
+  if (page == 10) {
   item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
   item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
-  itemMenu(B_START, "Home screen", startName[startScreen()]);
   firstLine("/PALM/nightstand", k, sizeof(k));
   itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
+  firstLine("/PALM/lockart", k, sizeof(k));
+  itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
+  } else if (page == 11) {
+  itemMenu(B_START, "Home screen", startName[startScreen()]);
+  item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
+  firstLine("/PALM/keyboard", k, sizeof(k));
+  itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  firstLine("/PALM/Weather/place", v, 20);
+  if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
+  item(B_WEATHER, "Weather", v);
+  item(B_DOCK, "Dock buttons", ">");
+  } else {
   item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
   item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
   firstLine("/PALM/autolock", k, sizeof(k));
   if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
   itemMenu(B_IDLE, "Lock after", v);
-  firstLine("/PALM/lockart", k, sizeof(k));
   { UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL;   // Quiet hour: Wi-Fi off until then (quiet.sh)
     if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
     else StrCopy(v, "Off");
     itemMenu(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
-  itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
-  item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
-  firstLine("/PALM/keyboard", k, sizeof(k));
-  itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
   item(B_PIN, "PIN lock", ">");
   item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
-  firstLine("/PALM/Weather/place", v, 20);
-  if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
-  item(B_WEATHER, "Weather", v);
-  item(B_DOCK, "Dock buttons", ">");
-  item(B_SETUP, "Set up, step by step", ">");
+  }
   back();
 }
 static void toggle(const char *path, const char *not) {   // a flag file; "not": the one it can't go with
@@ -515,7 +535,7 @@ static void openMenu(UInt16 id, Coord rowY) {
   UInt16 i;
   ddFor = id; ddY = rowY; ddCur = 0;
   switch (id) {
-    case B_VIEW: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = viewOpt[i]; ddCur = page == 4 ? 1 : 0; break;
+    case B_VIEW: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = viewOpt[i]; ddCur = page == 4 || page >= 10 ? 1 : 0; break;
     case B_START: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = startName[i]; ddCur = startScreen(); break;
     case B_STAND:
       ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
@@ -543,7 +563,7 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
   char v[12];
   ddFor = 0;
   switch (id) {
-    case B_VIEW: if ((n == 1) != (page == 4)) openPage(n == 1 ? 4 : 0); return;
+    case B_VIEW: if ((n == 1) != (page == 4 || page >= 10)) openPage(n == 1 ? 4 : 0); return;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
     case B_IDLE: if (!n) VFSFileDelete(vol, "/PALM/autolock"); else writeText("/PALM", "/PALM/autolock", idleVal[n]); break;
@@ -918,9 +938,10 @@ static void tap(Coord x, Coord yy) {
     case B_SOUNDS: openPage(3); draw(); break;
     case B_SET: openPage(4); draw(); break;
     case B_NEWS: openPage(9); draw(); break;
+    case B_G1: case B_G2: case B_G3: openPage(10 + b->id - B_G1); draw(); break;
     case B_BACK:
       if (page == 2) { audio("bt done"); openPage(1); }
-      else openPage(page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 4 : 0);   // the dock pages sit under Settings
+      else openPage(page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 11 : page >= 10 ? 4 : page == 4 ? 0 : 0);   // the dock pages sit under Settings
       load(); draw(); break;
     case B_STANDARD: kDockSet(kDockDefault); kDockWrite(vol, kDockDefault); draw(); break;
     case B_PREV: atop = atop > AROWS ? atop - AROWS : 0; draw(); break;
