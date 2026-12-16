@@ -1,5 +1,7 @@
-version 0.80
+version 0.81
 file pumpkin-kindle-armhf.tar.gz
-size 3112617
-sha256 e59e46aa2812b982e5584510c35b45576fb33db99c29467652499c53c8ec9fd9
-- An emoji used to turn into "?" or vanish
+size 3116006
+sha256 bb70b190ac4515042f0e8d4c1eab09bb2156d3e4bb07a26a72b48566c08dc778
+- Mail: a mail with an invitation (.ics) shows a card with the title, time, place and what Date Book already has then; "Add to Date Book" puts it in (with a simple repeat), and the Nextcloud sync sends it on
+- Mail: long names and subjects are cut with "..." instead of running under the buttons
+- Mail: HTML mail keeps some structure: headings and table headers in bold, lists with bullets or numbers, quotes with ">", table cells separated by "|", a picture shows its description in brackets

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.81: Mail: invitations go into Date Book, HTML mail with headings, lists and quotes (not yet tried on a device)
+
+- Mail: a mail with an invitation (.ics) shows a card with the title, time, place and what Date Book already has then; "Add to Date Book" puts it in (with a simple repeat), and the Nextcloud sync sends it on. UTC times are shown in your time zone
+- Mail: long names and subjects are cut with "..." instead of running under the buttons
+- Mail: HTML mail keeps some structure: headings and table headers in bold, lists with bullets or numbers, quotes with ">", table cells separated by "|", a picture shows its description in brackets
+
 ## 0.80: Emoji as letters and symbols in Mail, Wiki, Mastodon, Reader, Departures and Ride (not yet tried on a device)
 
 - An emoji used to turn into "?" or vanish. The usual ones now show as short text: :) :D ;) :( <3 +1 (fire) (check) (sun) and so on, flags as the two letters of the country; the rest is left out. Same table for all (emoji.lua, emoji.awk); see docs/SCRIPTS.md

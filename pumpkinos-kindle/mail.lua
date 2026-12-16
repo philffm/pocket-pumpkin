@@ -119,14 +119,74 @@ local function address(v)   -- "Name <a@b>" -> name, address
   return name, addr
 end
 
+local function ucp(n)   -- a code point as text for what the app shows (UTF-8 for the Unicode plug-in, else Windows-1252)
+  if n < 128 then return string.char(n) end
+  if U8 then
+    if n < 2048 then return string.char(192 + math.floor(n / 64), 128 + n % 64) end
+    if n < 65536 then return string.char(224 + math.floor(n / 4096), 128 + math.floor(n / 64) % 64, 128 + n % 64) end
+    return emoji(n) or ""
+  end
+  if n >= 160 and n < 256 then return string.char(n) end
+  if cp[n] then return string.char(cp[n]) end
+  return emoji(n) or "?"
+end
+local named = { amp = 38, lt = 60, gt = 62, quot = 34, apos = 39, nbsp = 32, euro = 8364, hellip = 8230, ndash = 8211, mdash = 8212, bull = 8226,
+  lsquo = 8216, rsquo = 8217, ldquo = 8220, rdquo = 8221, laquo = 171, raquo = 187, copy = 169, reg = 174, trade = 8482, middot = 183, shy = 0,
+  auml = 228, ouml = 246, uuml = 252, Auml = 196, Ouml = 214, Uuml = 220, szlig = 223, eacute = 233, egrave = 232, agrave = 224, ccedil = 231 }
+local function entities(t)
+  t = t:gsub("&#[xX](%x+);", function(h) return ucp(tonumber(h, 16)) end)
+  t = t:gsub("&#(%d+);", function(n) return ucp(tonumber(n)) end)
+  return (t:gsub("&(%a+);", function(e) local n = named[e]; if n == nil then return "" end if n == 0 then return "" end return ucp(n) end))
+end
+
+-- HTML to plain text with a little structure: headings and header cells start a line with byte 1 (the app draws the
+-- paragraph bold), lists get bullets or numbers, a quote gets "> ", table cells are separated by " | ", pictures show their alt text
 local function strip_html(t)
-  t = t:gsub("<[sS][tT][yY][lL][eE].-</[sS][tT][yY][lL][eE]>", ""):gsub("<[sS][cC][rR][iI][pP][tT].-</[sS][cC][rR][iI][pP][tT]>", "")
-  t = t:gsub("<[bB][rR]%s*/?>", "\n"):gsub("</[pP]>", "\n\n"):gsub("</[dD][iI][vV]>", "\n"):gsub("</[lL][iI]>", "\n"):gsub("<[lL][iI][^>]*>", "- ")
-  t = t:gsub("<[^>]*>", "")
-  local ent = { amp = "&", lt = "<", gt = ">", quot = '"', nbsp = " ", apos = "'", euro = "\226\130\172" }
-  t = t:gsub("&#(%d+);", function(n) n = tonumber(n); if n < 128 then return string.char(n) end if U8 then if n < 2048 then return string.char(192 + math.floor(n / 64), 128 + n % 64) elseif n < 65536 then return string.char(224 + math.floor(n / 4096), 128 + math.floor(n / 64) % 64, 128 + n % 64) end return "?" end return utf8_to_cp1252_(cp1252_to_utf8_(string.char(n < 256 and n or 63))) end)
-  t = t:gsub("&(%a+);", function(e) return ent[e] or "" end)
-  return (t:gsub("\n\n\n+", "\n\n"))
+  t = t:gsub("<[sS][tT][yY][lL][eE].-</[sS][tT][yY][lL][eE]>", ""):gsub("<[sS][cC][rR][iI][pP][tT].-</[sS][cC][rR][iI][pP][tT]>", ""):gsub("<!%-%-.-%-%->", "")
+  t = t:gsub("<[hH][eE][aA][dD].-</[hH][eE][aA][dD]>", "")
+  local out, lists, quote, firstcell = {}, {}, 0, true
+  local function put(s) out[#out + 1] = s end
+  local function brk(n) put("\n" .. (n == 2 and "\n" or "")) end
+  local pos = 1
+  while true do
+    local s, e, tag = t:find("<([^>]*)>", pos)
+    local text = t:sub(pos, (s or #t + 1) - 1)
+    if text ~= "" then text = text:gsub("%s+", " "); put((entities(text))) end
+    if not s then break end
+    pos = e + 1
+    local close, name = tag:match("^(/?)%s*([%w]+)")
+    name = name and name:lower() or ""
+    if name == "br" then put("\n")
+    elseif name == "p" or name == "div" or name == "section" or name == "article" then brk(close == "/" and name == "p" and 2 or 1)
+    elseif name:match("^h[1-6]$") then if close == "" then brk(2); put("\1") else brk(2) end
+    elseif name == "ul" or name == "ol" then
+      if close == "" then lists[#lists + 1] = { ord = name == "ol", n = 0 }; brk(1) else lists[#lists] = nil; brk(1) end
+    elseif name == "li" and close == "" then
+      local l = lists[#lists]; local ind = string.rep("  ", math.max(0, #lists - 1))
+      if l and l.ord then l.n = l.n + 1; put("\n" .. ind .. l.n .. ". ") else put("\n" .. ind .. ucp(8226) .. " ") end
+    elseif name == "blockquote" then if close == "" then quote = quote + 1; put("\3") else quote = quote - 1; put("\4") end brk(1)
+    elseif name == "hr" then put("\n--------\n")
+    elseif name == "tr" then if close == "" then firstcell = true else brk(1) end
+    elseif (name == "td" or name == "th") and close == "" then
+      if not firstcell then put(" | ") elseif name == "th" then put("\1") end
+      firstcell = false
+    elseif name == "img" and close == "" then
+      local alt = tag:match('[aA][lL][tT]%s*=%s*"([^"]*)"') or tag:match("[aA][lL][tT]%s*=%s*'([^']*)'")
+      if alt and #alt > 1 then put("[" .. entities(alt) .. "]") end
+    end
+  end
+  local text = table.concat(out)
+  -- quotes: lines between \3 and \4 get "> "
+  local res, depth = {}, 0
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    local d0 = depth
+    for c in line:gmatch("[\3\4]") do depth = depth + (c == "\3" and 1 or -1) end
+    line = line:gsub("[\3\4]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if d0 > 0 or depth > 0 then line = (line ~= "" and (string.rep("> ", math.max(d0, depth)) .. line) or "") end
+    res[#res + 1] = line
+  end
+  text = table.concat(res, "\n")
+  return (text:gsub("\n\n\n+", "\n\n"):gsub("^%s+", ""))
 end
 
 -- walk the MIME tree: collect the best text and the attachments
@@ -152,7 +212,9 @@ local function walk(head, body, acc)
   local fname = param(h["content-disposition"] or "", "filename") or param(h["content-type"] or "", "name")
   local data = body
   if enc == "base64" then data = unb64(body) elseif enc == "quoted-printable" then data = unqp(body, false) end
-  if disp:match("^attachment") or (fname and not mime:match("^text/")) then
+  if mime == "text/calendar" or (fname and fname:lower():match("%.ics$")) then
+    acc.ics = acc.ics or data
+  elseif disp:match("^attachment") or (fname and not mime:match("^text/")) then
     acc.att[#acc.att + 1] = { name = decode_header(fname or "attachment"), size = #data }
   elseif mime == "text/plain" then
     if not acc.plain then acc.plain = to_cp(data, param(h["content-type"] or "", "charset")) end
@@ -162,8 +224,65 @@ local function walk(head, body, acc)
   end
 end
 
+-- an invitation (iCalendar): the first VEVENT as one line  \2EVENT|start|end|allday|repeat|title|place|organizer
+-- times are YYYYMMDDHHMM, with a Z when they are UTC (the app turns them into your time); repeat is "type,every,until,days" or 0
+local function ics_event(data)
+  data = data:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\n[ \t]", "")
+  local ev = data:match("BEGIN:VEVENT\n(.-)\nEND:VEVENT"); if not ev then return nil end
+  local function prop(name)
+    for line in ev:gmatch("[^\n]+") do
+      local k, v = line:match("^([%w%-]+)[^:]*:(.*)$")
+      if k and k:upper() == name then return v, line:match("^[^:]*") end
+    end
+  end
+  local function unesc(v) return ((v or ""):gsub("\\n", " "):gsub("\\N", " "):gsub("\\,", ","):gsub("\;", ";"):gsub("\\\\", "\\"):gsub("|", "/")) end
+  local sv, sp = prop("DTSTART"); if not sv then return nil end
+  local allday = sp:upper():find("VALUE=DATE") and not sp:upper():find("DATE%-TIME") or #sv == 8
+  local function when(v) local y, m, d, H, M, z = v:match("^(%d%d%d%d)(%d%d)(%d%d)T?(%d*)(%d*)%d*(Z?)"); if not y then return nil end
+    H = H ~= "" and H or "00"; M = M ~= "" and M or "00"
+    if #H == 1 then H = "0" .. H end
+    return y .. m .. d .. H:sub(1, 2) .. (M:sub(1, 2) ~= "" and M:sub(1, 2) or "00") .. (allday and "" or z) end
+  local st = when(sv); if not st then return nil end
+  local evv = prop("DTEND"); local en = evv and when(evv) or st
+  local function dn(y, m, d) -- days since 1970
+    y = m <= 2 and y - 1 or y; local era = math.floor(y / 400); local yoe = y - era * 400
+    local doy = math.floor((153 * (m > 2 and m - 3 or m + 9) + 2) / 5) + d - 1
+    return era * 146097 + yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy - 719468 end
+  local function civil(z) z = z + 719468; local era = math.floor(z / 146097); local doe = z - era * 146097
+    local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+    local y = yoe + era * 400; local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100)); local mp = math.floor((5 * doy + 2) / 153)
+    local d = doy - math.floor((153 * mp + 2) / 5) + 1; local m = mp < 10 and mp + 3 or mp - 9; if m <= 2 then y = y + 1 end
+    return y, m, d end
+  local rep = "0"
+  local rr = prop("RRULE")
+  if rr then
+    local f = rr:match("FREQ=(%a+)"); local iv = tonumber(rr:match("INTERVAL=(%d+)")) or 1
+    local types = { DAILY = 1, WEEKLY = 2, MONTHLY = 4, YEARLY = 5 }
+    local ty = types[f or ""]
+    if ty then
+      local y, m, d = tonumber(st:sub(1, 4)), tonumber(st:sub(5, 6)), tonumber(st:sub(7, 8))
+      local days = rr:match("BYDAY=([%w,%-%+]+)"); local mask = 0
+      local names = { SU = 0, MO = 1, TU = 2, WE = 3, TH = 4, FR = 5, SA = 6 }
+      local ndays = 0
+      if days then for dd in days:gmatch("%a%a") do if names[dd] then mask = mask + 2 ^ names[dd]; ndays = ndays + 1 end end end
+      local until_ = rr:match("UNTIL=(%d%d%d%d%d%d%d%d)"); local count = tonumber(rr:match("COUNT=(%d+)"))
+      if not until_ and count and (ndays <= 1 or ty ~= 2) then
+        local last = dn(y, m, d)
+        if ty == 1 then last = last + (count - 1) * iv elseif ty == 2 then last = last + (count - 1) * 7 * iv
+        elseif ty == 4 then local mm = m - 1 + (count - 1) * iv; local yy, m2 = civil(dn(y + math.floor(mm / 12), mm % 12 + 1, 1)); last = dn(y + math.floor(mm / 12), mm % 12 + 1, math.min(d, 28))
+        else last = dn(y + (count - 1) * iv, m, math.min(d, 28)) end
+        local ey, em, ed = civil(last); until_ = string.format("%04d%02d%02d", ey, em, ed)
+      end
+      rep = ty .. "," .. iv .. "," .. (until_ or "0") .. "," .. (ty == 2 and (mask ~= 0 and mask or 0) or 0)
+    end
+  end
+  local org, op = prop("ORGANIZER"); local oname = op and op:match('CN="?([^";:]+)') or nil
+  org = oname or (org and org:gsub("^[mM][aA][iI][lL][tT][oO]:", "")) or ""
+  return table.concat({ "\2EVENT", st, en, allday and "1" or "0", rep, unesc(prop("SUMMARY") or ""), unesc(prop("LOCATION") or ""), unesc(org) }, "|")
+end
+
 local function readall(f) local fh = f == "-" and io.stdin or assert(io.open(f, "rb")); local s = fh:read("*a"); if fh ~= io.stdin then fh:close() end; return s end
-local function clean(s) return (s:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[%z\1-\8\11\12\14-\31]", "")) end
+local function clean(s) return (s:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[%z\2-\8\11\12\14-\31]", "")) end
 
 local cmd = arg[1]
 if cmd == "hdr" then
@@ -182,6 +301,7 @@ elseif cmd == "body" then
   local h = parse_headers(head); local acc = { att = {} }
   walk(head, body, acc)
   local text = clean(acc.plain or acc.html or "")
+  if acc.ics then local ok, evl = pcall(ics_event, acc.ics); if ok and evl then io.write(evl, "\n") end end
   local name, addr = address(h["from"]); local tn, ta = address(h["to"])
   io.write("From: ", name, " <", addr, ">\n", "To: ", tn, "\n", "Date: ", (h["date"] or ""):gsub(" [+-]%d%d%d%d.*$", ""), "\n", "Subject: ", decode_header(h["subject"] or ""), "\n\n")
   io.write(text:gsub("%s+$", ""), "\n")

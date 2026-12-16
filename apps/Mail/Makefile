@@ -1,5 +1,5 @@
 PROGRAM=Mail
-SOURCE=mail.c AddressDB.c
+SOURCE=mail.c AddressDB.c DateDB.c
 RCP=resource.rcp
 APPNAME=Mail
 APPID=Kmal

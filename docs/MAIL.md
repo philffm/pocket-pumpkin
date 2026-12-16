@@ -7,7 +7,7 @@ Mail over IMAP and SMTP with any provider that has them: Fastmail, iCloud, Gmail
 - **Triage**: Today, Later, Done. Each row has **Later** and **Done**; the list gets shorter as you go.
 - **Sent** and **Drafts** are in the same list.
 
-Open a message to read it (plain text; HTML is turned into text, attachments are listed, links are listed). **Reply** quotes the message; **New** writes a new one; **To:** in the writing window lists your Address Book contacts that have an e-mail address. Menu: New message, Check mail, Search (sender and subject), Mark all read, Accounts (sign out), About.
+Open a message to read it (HTML is turned into text with some structure: headings in bold, lists, quotes, table cells; attachments and links are listed). A mail with an **invitation** (.ics) starts with a card: title, time (in your time zone), place, and what Date Book already has then; **Add to Date Book** puts it in, with a daily, weekly, monthly or yearly repeat; the Nextcloud sync sends it on. Accepting or declining by mail is not there yet, and a repeat with several weekdays and a count is kept without an end. **Reply** quotes the message; **New** writes a new one; **To:** in the writing window lists your Address Book contacts that have an e-mail address. Menu: New message, Check mail, Search (sender and subject), Mark all read, Accounts (sign out), About.
 
 ## Setting up
 

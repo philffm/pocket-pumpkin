@@ -5,6 +5,9 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "sec.h"
+#include "sections.h"
+#include "DateDB.h"
+#include "Datebook.h"
 #include "AddressDB.h"
 #include "AddrTools.h"
 #include "../kui.h"
@@ -29,6 +32,11 @@ static UInt16 top, ddOpen;
 static Int16 cur = -1;     // the message shown in full (index in msgs)
 static char *text;         // its text
 static UInt16 lineAt[MAXL], nlines, tpage;
+static UInt8 lineB[MAXL];   // 1 = the paragraph is drawn bold (the helper puts byte 1 in front of headings)
+// an invitation in the message (the helper's first line, \2EVENT|...): shown as a card, added to Date Book on a tap
+typedef struct { Boolean ok, added, allDay; DateTimeType s, e; UInt8 rtype, rfreq, ron; UInt16 rend; char title[60], place[60], org[40], msg[48]; } Ev;
+static Ev ev;
+#define CARDH 134
 static Boolean waiting;
 static struct { UInt32 uid; char st; } tri[MAXT];   // triage: L later, D done
 static UInt16 ntri;
@@ -69,6 +77,19 @@ static void request(const char *line) {
 }
 static const char *boxOf(UInt8 v) { return v == V_SENT ? "Sent" : v == V_DRAFTS ? "Drafts" : "INBOX"; }
 
+// text that stops at a width (WinDrawTruncChars does not clip in this coordinate mode): cut at a character boundary, add "..."
+static void fit(const char *str, Coord x, Coord y, Coord w, FontID f) {
+  char b[100];
+  UInt16 n = StrLen(str);
+  if (n > 96) n = 96;
+  MemMove(b, str, n); b[n] = 0;
+  if (kTextW(b, f) > w) {
+    while (n > 0 && kTextW(b, f) + kTextW("...", f) > w) { n--; while (n > 0 && (b[n] & 0xC0) == 0x80) n--; b[n] = 0; }
+    StrCat(b, "...");
+  }
+  kText(b, x, y, f, false);
+}
+#define WinDrawTruncChars(s, l, x, y, w) fit(s, x, y, w, FntGetFont())
 static void field(char **p, char *out, UInt16 max) {   // the next |-separated field
   UInt16 i = 0;
   while (**p && **p != '|' && **p != '\n') { if (out && i < max - 1) out[i++] = **p; (*p)++; }
@@ -218,7 +239,7 @@ static Boolean pickContact(char *out, UInt16 max) {   // its own small screen; t
       Contact *c = &people[pg * per + i];
       Coord y = KTITLE + 4 + i * ROWH;
       kAdd(300 + i, "", 0, y, W, ROWH - 2);
-      kText(c->name, 14, y + 4, boldFont, false);
+      fit(c->name, 14, y + 4, W - 28, boldFont);
       FntSetFont(stdFont); WinDrawTruncChars(c->mail, StrLen(c->mail), 14, y + 24, W - 28);
       dots(y + ROWH - 2);
     }
@@ -325,18 +346,134 @@ static void buildList(void) {
 }
 
 // ------------------------------------------------------------------ drawing
-static UInt16 wrapLines(const char *t) {   // line starts into lineAt; the text is Windows-1252 with \n
+static UInt16 wrapLines(char *t) {   // line starts into lineAt, bold flags into lineB; the text is Windows-1252 with \n, byte 1 starts a bold paragraph
   UInt16 n = 0, len = StrLen(t), at = 0;
-  FntSetFont(stdFont);
+  Boolean bold = false;
   while (at < len && n < MAXL) {
-    UInt16 k = FntWordWrap(t + at, W - 20);
+    UInt16 k;
+    if (t[at] == 1) { bold = true; at++; if (at >= len) break; }
+    FntSetFont(bold ? boldFont : stdFont);
+    k = FntWordWrap(t + at, W - 20);
     if (!k) break;
-    lineAt[n++] = at; at += k;
+    lineB[n] = bold; lineAt[n++] = at; at += k;
+    if (t[at - 1] == '\n') bold = false;
   }
   lineAt[n] = len;
+  FntSetFont(stdFont);
   return n;
 }
 static UInt16 pageLines(void) { return (H - KTITLE - 8 - 48) / 22; }
+static UInt16 cap0(void) { return ev.ok ? pageLines() - CARDH / 22 : pageLines(); }
+static UInt16 firstLineOf(UInt16 p) { return p == 0 ? 0 : cap0() + (p - 1) * pageLines(); }
+static UInt16 pagesOfText(void) { UInt16 c = cap0(), n = pageLines(); return nlines <= c ? 1 : 1 + (nlines - c + n - 1) / n; }
+
+// ---- the invitation: parse, show, add to Date Book
+static UInt32 secsOf(const char *ts, Boolean *utc, DateTimeType *dt) {   // "YYYYMMDDHHMM" or with a Z
+  char b[8];
+  MemSet(dt, sizeof(DateTimeType), 0);
+  StrNCopy(b, ts, 4); b[4] = 0; dt->year = StrAToI(b);
+  StrNCopy(b, ts + 4, 2); b[2] = 0; dt->month = StrAToI(b);
+  StrNCopy(b, ts + 6, 2); b[2] = 0; dt->day = StrAToI(b);
+  StrNCopy(b, ts + 8, 2); b[2] = 0; dt->hour = StrAToI(b);
+  StrNCopy(b, ts + 10, 2); b[2] = 0; dt->minute = StrAToI(b);
+  *utc = StrLen(ts) > 12 && ts[12] == 'Z';
+  return TimDateTimeToSeconds(dt);
+}
+static void toLocal(const char *ts, DateTimeType *out) {
+  Boolean utc;
+  UInt32 sec = secsOf(ts, &utc, out);
+  if (utc) {
+    Int32 off = ((Int32)PrefGetPreference(prefTimeZone) + (Int32)PrefGetPreference(prefDaylightSavingAdjustment)) * 60;
+    TimSecondsToDateTime(sec + off, out);
+  }
+}
+static void parseEvent(char *line) {   // line: "\2EVENT|start|end|allday|repeat|title|place|organizer" (no newline)
+  char *p = line + 6, st[20], en[20], ad[4], rp[40], num[24];
+  MemSet(&ev, sizeof(ev), 0);
+  if (*p == '|') p++;
+  field(&p, st, sizeof(st)); field(&p, en, sizeof(en)); field(&p, ad, sizeof(ad)); field(&p, rp, sizeof(rp));
+  field(&p, ev.title, sizeof(ev.title)); field(&p, ev.place, sizeof(ev.place)); field(&p, ev.org, sizeof(ev.org));
+  if (StrLen(st) < 8) return;
+  ev.allDay = ad[0] == '1';
+  if (ev.allDay) { StrCat(st, "0000"); StrCat(en, "0000"); }
+  toLocal(st, &ev.s); toLocal(en, &ev.e);
+  ev.rend = 0xffff;
+  if (rp[0] > '0') {
+    char *q = rp;
+    field(&q, num, sizeof(num)); ev.rtype = StrAToI(num);
+    q = StrChr(rp, ','); if (q) { q++; ev.rfreq = StrAToI(q); q = StrChr(q, ','); }
+    if (q) {
+      char u[12]; UInt16 k = 0; q++;
+      while (*q && *q != ',' && k < 11) u[k++] = *q++;
+      u[k] = 0;
+      if (k == 8) { ev.rend = ((StrAToI(u) / 10000 - firstYear) << 9) | (((StrAToI(u) / 100) % 100) << 5) | (StrAToI(u) % 100); }
+      q = StrChr(q, ',');
+      if (q) ev.ron = StrAToI(q + 1);
+    }
+    if (ev.rfreq == 0) ev.rfreq = 1;
+  }
+  ev.ok = ev.title[0] != 0 || ev.s.year != 0;
+}
+static void dateLine(char *out) {
+  static const char *dn[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+  static const char *mn[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+  UInt16 dow = DayOfWeek(ev.s.month, ev.s.day, ev.s.year);
+  if (ev.allDay) StrPrintF(out, "%s %d %s, all day", dn[dow], ev.s.day, mn[ev.s.month - 1]);
+  else StrPrintF(out, "%s %d %s, %02d:%02d-%02d:%02d", dn[dow], ev.s.day, mn[ev.s.month - 1], ev.s.hour, ev.s.minute, ev.e.hour, ev.e.minute);
+}
+static void conflict(char *out) {   // what Date Book already has then
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadOnly);
+  UInt16 i;
+  out[0] = 0;
+  if (!db) { StrCopy(out, "Date Book has no entries yet."); return; }
+  for (i = 0; i < DmNumRecords(db) && !out[0]; i++) {
+    ApptDBRecordType r;
+    MemHandle h;
+    if (ApptGetRecord(db, i, &r, &h) != errNone) continue;
+    if (!r.repeat && r.when->date.year == ev.s.year - firstYear && r.when->date.month == ev.s.month && r.when->date.day == ev.s.day) {
+      Boolean timed = r.when->startTime.hours != 0xff;
+      UInt16 a = r.when->startTime.hours * 60 + r.when->startTime.minutes, z = r.when->endTime.hours * 60 + r.when->endTime.minutes;
+      UInt16 es = ev.s.hour * 60 + ev.s.minute, ee = ev.e.hour * 60 + ev.e.minute;
+      if (!timed || ev.allDay || (a < ee && es < z)) StrPrintF(out, "Then: %.40s%s", r.description ? r.description : "", timed ? "" : " (all day)");
+    }
+    MemHandleUnlock(h);
+  }
+  DmCloseDatabase(db);
+  if (!out[0]) StrCopy(out, "Nothing else then.");
+}
+static void addEvent(void) {
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadWrite);
+  ApptDBRecordType r;
+  ApptDateTimeType when;
+  RepeatInfoType rp;
+  char note[110];
+  UInt16 idx;
+  if (!db) { StrCopy(ev.msg, "Open Date Book once first."); return; }
+  MemSet(&r, sizeof(r), 0); MemSet(&when, sizeof(when), 0); MemSet(&rp, sizeof(rp), 0);
+  when.date.year = ev.s.year - firstYear; when.date.month = ev.s.month; when.date.day = ev.s.day;
+  if (ev.allDay) { when.startTime.hours = when.startTime.minutes = 0xff; when.endTime.hours = when.endTime.minutes = 0xff; }
+  else {
+    when.startTime.hours = ev.s.hour; when.startTime.minutes = ev.s.minute;
+    if (ev.e.year == ev.s.year && ev.e.month == ev.s.month && ev.e.day == ev.s.day && (ev.e.hour > ev.s.hour || (ev.e.hour == ev.s.hour && ev.e.minute >= ev.s.minute))) { when.endTime.hours = ev.e.hour; when.endTime.minutes = ev.e.minute; }
+    else { when.endTime.hours = 23; when.endTime.minutes = 55; }
+  }
+  r.when = &when;
+  r.description = ev.title[0] ? ev.title : "(invitation)";
+  note[0] = 0;
+  if (ev.place[0]) StrCopy(note, ev.place);
+  if (ev.org[0]) { if (note[0]) StrCat(note, "\n"); StrCat(note, "From "); StrCat(note, ev.org); }
+  r.note = note[0] ? note : NULL;
+  if (ev.rtype) {
+    rp.repeatType = ev.rtype == 1 ? repeatDaily : ev.rtype == 2 ? repeatWeekly : ev.rtype == 4 ? repeatMonthlyByDate : repeatYearly;
+    rp.repeatFrequency = ev.rfreq;
+    MemMove(&rp.repeatEndDate, &ev.rend, sizeof(UInt16));
+    if (rp.repeatType == repeatWeekly) rp.repeatOn = ev.ron ? ev.ron : (1 << DayOfWeek(ev.s.month, ev.s.day, ev.s.year));
+    r.repeat = &rp;
+  }
+  if (ApptNewRecord(db, &r, &idx) == errNone) { ev.added = true; StrCopy(ev.msg, "Added to Date Book."); }
+  else StrCopy(ev.msg, "Could not add it.");
+  DmCloseDatabase(db);
+}
 
 static void dots(Coord y) { Coord x; for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y); }
 static void drawRow(UInt16 k, Coord y) {
@@ -346,8 +483,8 @@ static void drawRow(UInt16 k, Coord y) {
   FntSetFont(stdFont);
   if (view == V_PEOPLE && !person[0]) {
     UInt16 u = unreadOf(m->addr);
-    kText(m->name, 14, y + 6, boldFont, false);
-    kText(m->addr, 14, y + 24, stdFont, false);
+    fit(m->name, 14, y + 6, W - 76, boldFont);
+    fit(m->addr, 14, y + 24, W - 76, stdFont);
     if (u) { StrPrintF(t, "%u", u); { KButton *b = kAdd(900 + k, t, W - 56, y + 6, 44, 32); b->inv = true; kDrawButton(b, boldFont); } }
     else { KButton *b = kAdd(900 + k, "0", W - 56, y + 6, 44, 32); kDrawButton(b, boldFont); }
     dots(y + ROWH - 2);
@@ -360,7 +497,7 @@ static void drawRow(UInt16 k, Coord y) {
     b = kAdd(1100 + k, "Done", W - 62, y + 6, 52, 32); b->inv = true; b->off = tab == 2; kDrawButton(b, stdFont);
   }
   if (m->flag == 'N') { RectangleType r; RctSetRectangle(&r, 8, y + 12, 8, 8); WinDrawRectangle(&r, 4); }
-  kText(m->name, 22, y + 4, boldFont, false);
+  fit(m->name, 22, y + 4, right - 22 - (view != V_TRIAGE ? 56 : 0), boldFont);
   if (view != V_TRIAGE) { char d[8]; StrPrintF(d, "%c%c.%c%c", m->date[6], m->date[7], m->date[4], m->date[5]); kText(d, W - 10 - kTextW(d, stdFont), y + 6, stdFont, false); }
   FntSetFont(stdFont);
   WinDrawTruncChars(m->subj, StrLen(m->subj), 22, y + 24, right - 22);
@@ -388,20 +525,46 @@ static void drawSetup(void) {
 
 static void drawMessage(void) {
   KButton *b;
-  UInt16 i, n = pageLines(), a, e;
-  char t[16];
+  UInt16 i, n = pageLines(), a, e, c0 = cap0(), pages = pagesOfText();
+  Coord y0 = KTITLE + 6;
+  char t[64];
   kTitle("Mail", "Message");
   if (waiting || !text) { kText("Loading\x85", 14, KTITLE + 16, stdFont, false); }
   else {
-    a = tpage * n; e = a + n; if (e > nlines) e = nlines;
-    for (i = a; i < e; i++) { char buf[120]; UInt16 l = lineAt[i + 1] - lineAt[i]; if (l > 110) l = 110; MemMove(buf, text + lineAt[i], l); while (l && (buf[l - 1] == '\n' || buf[l - 1] == ' ')) l--; WinDrawChars(buf, l, 10, KTITLE + 6 + (i - a) * 22); }
+    if (tpage == 0 && ev.ok) {   // the invitation card
+      RectangleType r;
+      RctSetRectangle(&r, 8, y0, W - 16, CARDH - 10);
+      WinDrawRectangleFrame(simpleFrame, &r);
+      FntSetFont(boldFont); WinDrawTruncChars(ev.title[0] ? ev.title : "Invitation", StrLen(ev.title[0] ? ev.title : "Invitation"), 16, y0 + 4, W - 32);
+      FntSetFont(stdFont);
+      dateLine(t); WinDrawChars(t, StrLen(t), 16, y0 + 26);
+      if (ev.place[0]) WinDrawTruncChars(ev.place, StrLen(ev.place), 16, y0 + 46, W - 32);
+      if (!ev.msg[0]) conflict(t); else StrCopy(t, ev.msg);
+      WinDrawTruncChars(t, StrLen(t), 16, y0 + 66, W - 32);
+      if (!ev.added) { b = kAdd(16, "Add to Date Book", 16, y0 + 84, 200, 34); kDrawButton(b, boldFont); }
+      y0 += CARDH;
+      a = 0; e = c0 < nlines ? c0 : nlines;
+    } else {
+      a = firstLineOf(tpage); e = a + (tpage == 0 ? c0 : n); if (e > nlines) e = nlines;
+    }
+    for (i = a; i < e; i++) {
+      char buf[120];
+      UInt16 l = lineAt[i + 1] - lineAt[i];
+      if (i + 1 >= nlines) l = StrLen(text) - lineAt[i];
+      if (l > 110) l = 110;
+      MemMove(buf, text + lineAt[i], l);
+      while (l && (buf[l - 1] == '\n' || buf[l - 1] == ' ')) l--;
+      FntSetFont(lineB[i] ? boldFont : stdFont);
+      WinDrawChars(buf, l, 10, y0 + (i - a) * 22);
+    }
+    FntSetFont(stdFont);
   }
   b = kAdd(10, "Back", 6, H - 40, 66, 34); kDrawButton(b, boldFont);
   b = kAdd(11, "Reply", 78, H - 40, 76, 34); kDrawButton(b, boldFont);
   if (view == V_TRIAGE) { b = kAdd(12, "Done", 160, H - 40, 70, 34); b->inv = true; kDrawButton(b, boldFont); }
   else { b = kAdd(13, "Delete", 160, H - 40, 86, 34); kDrawButton(b, boldFont); }
-  if (text && nlines > n) {
-    StrPrintF(t, "%u/%u", tpage + 1, (nlines + n - 1) / n);
+  if (text && pages > 1) {
+    StrPrintF(t, "%u/%u", tpage + 1, pages);
     b = kAdd(14, "<", W - 120, H - 40, 34, 34); kDrawButton(b, boldFont);
     b = kAdd(15, ">", W - 42, H - 40, 34, 34); kDrawButton(b, boldFont);
     kText(t, W - 82 + (kTextW("10/10", boldFont) - kTextW(t, boldFont)) / 2 - 8, H - 33, boldFont, false);
@@ -469,12 +632,17 @@ static void loadMsgText(void) {
   if (text) { MemPtrFree(text); text = NULL; }
   StrPrintF(path, BASE "/msg/%lu", msgs[cur].uid);
   text = readAll(path);
+  ev.ok = false;
+  if (text && text[0] == 2) {   // an invitation: the first line is the event
+    char *nl = StrChr(text, '\n');
+    if (nl) { *nl = 0; parseEvent(text); MemMove(text, nl + 1, StrLen(nl + 1) + 1); }
+  }
   if (text) { nlines = wrapLines(text); tpage = 0; waiting = false; }
 }
 static void openMsg(UInt16 idx) {
   char cmd[48], path[64];
   FileRef f;
-  cur = idx; tpage = 0;
+  cur = idx; tpage = 0; ev.ok = false;
   if (text) { MemPtrFree(text); text = NULL; }
   StrPrintF(path, BASE "/msg/%lu", msgs[idx].uid);
   if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); loadMsgText(); StrPrintF(cmd, "read %s %lu", box, msgs[idx].uid); request(cmd); }
@@ -525,7 +693,8 @@ static void tap(Coord x, Coord y) {
       case 12: setTriage(msgs[cur].uid, 'D'); closeMsg(); break;
       case 13: StrPrintF(c, "trash %s %lu", box, msgs[cur].uid); request(c); { UInt16 i; for (i = cur; i + 1 < nmsgs; i++) msgs[i] = msgs[i + 1]; nmsgs--; } closeMsg(); break;
       case 14: if (tpage) tpage--; break;
-      case 15: if ((tpage + 1) * pageLines() < nlines) tpage++; break;
+      case 15: if (tpage + 1 < pagesOfText()) tpage++; break;
+      case 16: addEvent(); break;
     }
     draw(); return;
   }
@@ -594,7 +763,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == keyDownEvent && (e.data.keyDown.chr == vchrPageDown || e.data.keyDown.chr == vchrPageUp)) {
-      if (cur >= 0) { if (e.data.keyDown.chr == vchrPageDown && (tpage + 1) * pageLines() < nlines) tpage++; if (e.data.keyDown.chr == vchrPageUp && tpage) tpage--; }
+      if (cur >= 0) { if (e.data.keyDown.chr == vchrPageDown && tpage + 1 < pagesOfText()) tpage++; if (e.data.keyDown.chr == vchrPageUp && tpage) tpage--; }
       else { UInt16 per = rowsPerPage(); if (e.data.keyDown.chr == vchrPageDown && top + per < nshown) top += per; if (e.data.keyDown.chr == vchrPageUp) top = top > per ? top - per : 0; }
       draw();
       continue;
@@ -628,3 +797,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
 
 // AddressDB.c references this when it creates the database, which Mail never does (Address Book does).
 void ToolsSetDBAttrBits(DmOpenRef dbP, UInt16 attrBits) { (void)dbP; (void)attrBits; }
+
+// DateDB.c references the Date Book preferences; Mail only adds an entry
+Int16 DatebookLoadPrefs(DatebookPreferenceType *prefsP) {
+  MemSet(prefsP, sizeof(DatebookPreferenceType), 0);
+  return 0;
+}
