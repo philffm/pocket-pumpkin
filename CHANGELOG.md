@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83.1: Date Book shows the new day after midnight (patch, not yet tried on a device)
+
+- Date Book kept showing yesterday when the Kindle stayed on past midnight, in the day view and in the agenda. It now wakes once a minute and, when the day has changed, loads the open view again for the new day (day, week, month and agenda). If you were looking at today, the date moves on with it; another day you had opened stays. A dialog on top is left alone until it is closed
+- Checked in the simulator with the start day set to the day before: the day view changed from 15 to 16 Dec after about a minute. The wake-up each minute only compares two dates, so the screen is not refreshed otherwise. Not tried on a device, and not at a real midnight
+
 ## 0.83: Accounts: several services, and you choose what each is used for (not yet tried on a device)
 
 - New app **Accounts** (Shelf, Cloud): add Nextcloud, a CalDAV server (Fastmail, iCloud, Radicale and others), WebDAV, S3 storage, Wallabag or a Kaivou library. One sign-in form for all of them; the Kindle then asks the server what it offers (calendar, contacts, files, notes, Deck) and you tick what the account is used for

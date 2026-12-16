@@ -8141,3 +8141,65 @@ index 247ce587..09ea87c4 100644
  	}
  
  	for (i = firstPhoneField; i <= lastPhoneField; i++)
+diff --git a/src/DateBook/Datebook.c b/src/DateBook/Datebook.c
+index acf9464c..c9094b1b 100644
+--- a/src/DateBook/Datebook.c
++++ b/src/DateBook/Datebook.c
+@@ -1672,7 +1672,8 @@ Int32 TimeToWait()
+ 	
+ 	if (!TimeDisplayed)
+ 		{
+-		return evtWaitForever;
++		// kindle-palmos: wake up once a minute, so a new day can be noticed (see CheckNewDay)
++		return 60 * sysTicksPerSecond;
+ 		}
+ 	
+ 	timeRemaining = TimeDisplayTick - TimGetTicks();
+@@ -1826,9 +1827,38 @@ static void PreprocessEvent (EventType* event)
+  *			grant 2/2/99	Use TimeToWait() for time to wait for next event
+  *
+  ***********************************************************************/
++// kindle-palmos: the Kindle stays on for days, and Date Book used to go on showing yesterday after midnight.
++// When the day changes, a view that showed the old today (day, week, month, agenda) is loaded again for the new one.
++// A dialog on top, or the list of another day, is left alone; the check is tried again at the next wake-up.
++static void CheckNewDay (void)
++{
++	static DateType lastToday;
++	DateType today;
++	UInt16 id;
++
++	DateSecondsToDate (TimGetSeconds (), &today);
++	if (lastToday.year == 0)
++		{
++		lastToday = today;
++		return;
++		}
++	if (DateToInt (today) == DateToInt (lastToday))
++		return;
++
++	id = FrmGetActiveFormID ();
++	if (id != DayView && id != WeekView && id != MonthView && id != AgendaView)
++		return;
++
++	if (DateToInt (Date) == DateToInt (lastToday))
++		Date = today;
++	lastToday = today;
++	FrmGotoForm (id);
++}
++
+ static void EventLoop (void)
+ {
+ 	UInt16 error;
++	CheckNewDay ();
+ 	EventType event;
+ 
+ 	#if WRISTPDA
+@@ -1838,6 +1868,8 @@ static void EventLoop (void)
+ 	do
+ 		{
+ 		EvtGetEvent (&event, TimeToWait());
++		if (event.eType == nilEvent)
++			CheckNewDay ();
+ //EvtPrintEvent("EventLoop", &event);
+ 		
+ 		PreprocessEvent (&event);

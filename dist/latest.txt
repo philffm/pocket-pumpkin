@@ -1,10 +1,6 @@
-version 0.83
+version 0.83.1
 file pumpkin-kindle-armhf.tar.gz
-size 3126835
-sha256 c83b2889184feace53a0c6941ae3b4d35c32589c3b8b6027c104a6924dce53e9
-- New app Accounts (Shelf, Cloud): add Nextcloud, a CalDAV server (Fastmail, iCloud, Radicale and others), WebDAV, S3 storage, Wallabag or a Kaivou library
-- Accounts are files in /mnt/us/accounts/<name>.conf, mode 600, outside the pumpkin folder
-- The calendar sync (Date Book) now also works with a CalDAV server that is not Nextcloud: the address of the calendars is found when the account is added (from the server's .well-known address or what the server says about the user)
-- With encrypted data the accounts folder goes into the encrypted archive too, and the plain folder is removed when encryption is turned on
-- S3 uses curl's own request signing (--aws-sigv4), nothing is added to the package
-- Tested against a fake server with a made-up user (tools/accounts_fake_server.py, tools/accounts_helper_test.sh: Nextcloud, CalDAV discovery, WebDAV, S3 signed and unsigned, wrong password, no answer, a password with quotes, uses moving between accounts, no password in the log) and tools/accounts_test.sh for the files, with the shell of the Mac and the Kindle's BusyBox
+size 3128379
+sha256 01ab6b547269fb5ecffd7b2ae3494d25c22f3c1e6870650d7d31682b3f6a695c
+- Date Book kept showing yesterday when the Kindle stayed on past midnight, in the day view and in the agenda
+- Checked in the simulator with the start day set to the day before: the day view changed from 15 to 16 Dec after about a minute
