@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.74: Address Book: a web address in a note travels as the contact's website (not yet tried on a device)
+
+- Address Book, Beam: words in a contact's note that start with http:// or https:// are written into the vCard QR code as URL lines, so a phone offers them as the person's website; the rest of the note stays a note. Before, the address was only note text inside the code.
+
 ## 0.73: System, Update: "What's new" has a page of its own (not yet tried on a device)
 
 - System, Update: when an update is on offer, "What's new" is a row that opens a page with every note of the new version, word-wrapped. Since System and Settings were merged (0.70) the notes no longer fitted between the rows, so only the heading was shown; the notes may now be up to 420 characters long.

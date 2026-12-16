@@ -8072,3 +8072,72 @@ index 05123b1..e494077 100644
      }
    }
  
+diff --git a/src/AddressBook/AddressTransfer.c b/src/AddressBook/AddressTransfer.c
+index 247ce587..09ea87c4 100644
+--- a/src/AddressBook/AddressTransfer.c
++++ b/src/AddressBook/AddressTransfer.c
+@@ -1066,11 +1066,61 @@ void TransferExportVCard(DmOpenRef dbP, Int16 index, AddrDBRecordType *recordP,
+ 		PdiWritePropertyStr(pdiRefNum, writer, "TITLE", kPdiSemicolonFields, 1);
+ 		PdiWritePropertyValue(pdiRefNum, writer, recordP->fields[ad_title], kPdiWriteText);
+ 	}
+-	// Emit a note
++	// Emit a note. Web addresses in it (words starting with http:// or https://) go out as URL lines, so that a phone
++	// shows them as the person's website; what is left of the note stays a note.
+ 	if (recordP->fields[ad_note] != NULL)
+ 	{
+-		PdiWriteProperty(pdiRefNum, writer, kPdiPRN_NOTE);
+-		PdiWritePropertyValue(pdiRefNum, writer, recordP->fields[ad_note], kPdiWriteMultiline);
++		const Char *src = recordP->fields[ad_note];
++		UInt32 len = StrLen(src);
++		Char *rest = (Char *) MemPtrNew(len + 1);
++		Char *word = (Char *) MemPtrNew(len + 1);
++		if (rest != NULL && word != NULL)
++		{
++			UInt32 r = 0;
++			while (*src)
++			{
++				UInt32 w = 0;
++				while (*src == ' ' || *src == '\n' || *src == '\t')
++					rest[r++] = *src++;
++				while (*src && *src != ' ' && *src != '\n' && *src != '\t')
++					word[w++] = *src++;
++				word[w] = 0;
++				if (!StrNCompare(word, "http://", 7) || !StrNCompare(word, "https://", 8))
++				{
++					PdiWriteProperty(pdiRefNum, writer, kPdiPRN_URL);
++					PdiWritePropertyValue(pdiRefNum, writer, word, kPdiWriteText);
++				}
++				else
++				{
++					UInt32 k;
++					for (k = 0; k < w; k++)
++						rest[r++] = word[k];
++				}
++			}
++			rest[r] = 0;
++			// trim the blanks the removed addresses left behind
++			while (r && (rest[r - 1] == ' ' || rest[r - 1] == '\n' || rest[r - 1] == '\t'))
++				rest[--r] = 0;
++			{
++				Char *start = rest;
++				while (*start == ' ' || *start == '\n' || *start == '\t')
++					start++;
++				if (*start)
++				{
++					PdiWriteProperty(pdiRefNum, writer, kPdiPRN_NOTE);
++					PdiWritePropertyValue(pdiRefNum, writer, start, kPdiWriteMultiline);
++				}
++			}
++		}
++		else
++		{
++			PdiWriteProperty(pdiRefNum, writer, kPdiPRN_NOTE);
++			PdiWritePropertyValue(pdiRefNum, writer, recordP->fields[ad_note], kPdiWriteMultiline);
++		}
++		if (rest != NULL)
++			MemPtrFree(rest);
++		if (word != NULL)
++			MemPtrFree(word);
+ 	}
+ 
+ 	for (i = firstPhoneField; i <= lastPhoneField; i++)
