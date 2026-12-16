@@ -47,3 +47,5 @@ wiki|0.67|Highlight: Start and End arrows are a row above the buttons; dragging 
 reader|0.68|A quick swipe across the page turns it; holding or a slow drag still marks words
 wiki|0.68|A quick swipe across the page turns it; holding or a slow drag still marks words
 travel|0.68|Phrases: swipe to the next or the one before
+reader|0.70|Highlighting: no text line is cut in half by the Start and End row
+wiki|0.70|Highlighting: no text line is cut in half by the Start and End row

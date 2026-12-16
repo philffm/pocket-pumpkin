@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.70: System and Settings in one place, values you choose from a list (not yet tried on a device)
+
+- System: a switch at the top right ("System" or "Settings", with a small triangle) opens a list of the two; Exit to Kindle moved to the bottom, where the thumb is
+- Settings: the values with a choice (Home screen, Night stand, Lock after, Quiet hour, Lock picture, Keyboard) open a list of all their entries instead of going to the next one with every tap; the rows are a little tighter, so Done no longer covers the last one
+- Reader and Wiki: while words are marked, a text line that would run into the Start and End row is left out, so no line is cut in half (seen on the Kindle)
+
 ## 0.69: turning a page of Home icons costs a fraction (not yet tried on a device)
 
 - Home drew each icon by opening its application's database again, on every draw; the icons are now read once and kept in memory (`scanApps` forgets them when the list of apps is read again). Measured on the Kindle before the change: ten page turns of icons took 2,193 CPU ticks (the CPU was close to full for 24 seconds), against about 520 for ten text pages in Wiki

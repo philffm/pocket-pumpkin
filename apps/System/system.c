@@ -31,7 +31,8 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW };
+#define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
@@ -168,7 +169,9 @@ static void drawPick(void);
 static void drawShare(void);
 static void drawWifi(void);
 static void openPage(UInt8 p);
-static void draw(void) {
+static void ddDraw(void);
+static void viewButton(const char *now);
+static void drawPage(void) {
   char v[48];
   KButton *b;
   Boolean avail = !StrNCompare(state, "available ", 10), ready = !StrNCompare(state, "ready ", 6);
@@ -184,10 +187,7 @@ static void draw(void) {
   if (page == 7) { drawWifi(); return; }
   if (page == 8) { drawShare(); return; }
   kTitle("System", NULL);
-  b = kAdd(B_SET, "Settings", W - 248, 4, 90, 26);
-  kDrawButton(b, boldFont);
-  b = kAdd(B_EXIT, "Exit to Kindle", W - 150, 4, 142, 26);   // in the title bar: the rest needs the room
-  kDrawButton(b, boldFont);
+  viewButton("System");
   y = KTITLE + 4;
   head("SOFTWARE");
   row("Palm OS for Kindle", version[0] ? version : "...");
@@ -258,8 +258,11 @@ static void draw(void) {
     kAdd(B_SSH, "", 0, y, W, 36);
     row("SSH server", v);
   }
+  b = kAdd(B_EXIT, "Exit to Kindle", 6, H - 42, 150, 34);   // where the thumb is
+  kDrawButton(b, boldFont);
 }
 
+static void draw(void) { drawPage(); ddDraw(); }
 static void back(void) { KButton *b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont); }
 
 // ------------------------------------------------------------------ Settings: everything in one place
@@ -269,15 +272,47 @@ static Boolean fileThere(const char *path) {
   VFSFileClose(f);
   return true;
 }
+
+// ------------------------------------------------------------------ drop-down lists
+// A value with a choice opens a list of its entries (ddFor: which setting, or B_VIEW: System or Settings) over the
+// page; a tap on an entry takes it, a tap anywhere else closes the list. While it is open only its entries are buttons.
+static UInt16 ddFor, ddN, ddCur;
+static Coord ddY;                       // the row the list belongs to
+static const char *ddOpt[14];
+static const char *const standOpt[3] = { "Off", "Turned left", "Turned right" };
+static const char *const idleOpt[5] = { "Off", "1 min", "5 min", "10 min", "30 min" };
+static const char *const idleVal[5] = { "", "1", "5", "10", "30" };
+static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
+static const char *const viewOpt[2] = { "System", "Settings" };
+static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD; }
+static void triangle(Coord x, Coord cy) {   // a small filled one pointing down: this value is a list
+  Coord k;
+  for (k = 0; k < 5; k++) WinDrawLine(x + k, cy + k - 2, x + 8 - k, cy + k - 2);
+}
 static const char *kbdName[5] = { "QWERTZ Deutsch", "QWERTY English", "AZERTY Fran\xE7" "ais", "QWERTY Espa\xF1ol", "QWERTY Nordic" };
 static void audio(const char *line);
 static void item(UInt16 id, const char *label, const char *value) {
   Coord x;
-  kAdd(id, "", 0, y, W, 26);
-  kText(label, 14, y + 3, stdFont, false);
-  kText(value, W - 14 - kTextW(value, boldFont), y + 3, boldFont, false);
-  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 24);
-  y += 26;
+  kAdd(id, "", 0, y, W, 23);
+  kText(label, 14, y + 2, stdFont, false);
+  kText(value, W - 14 - kTextW(value, boldFont), y + 2, boldFont, false);
+  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 21);
+  y += 23;
+}
+static void itemMenu(UInt16 id, const char *label, const char *value) {   // like item, with the sign of a list
+  Coord x;
+  kAdd(id, "", 0, y, W, 23);
+  kText(label, 14, y + 2, stdFont, false);
+  kText(value, W - 30 - kTextW(value, boldFont), y + 2, boldFont, false);
+  triangle(W - 22, y + 9);
+  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 21);
+  y += 23;
+}
+// the switch between System and Settings, top right: shows where you are, opens the list of the two
+static void viewButton(const char *now) {
+  KButton *b = kAdd(B_VIEW, now, W - 138, 4, 130, 26);
+  kDrawButton(b, boldFont);
+  triangle(W - 28, 16);
 }
 // Home's start screen: one word in PALM/launcher (apps/Home/launchers.h)
 static const char *startWord[] = { "classic", "daily", "write", "town" };
@@ -291,27 +326,28 @@ static UInt16 startScreen(void) {
 }
 static void drawSettings(void) {
   char v[40], k[8];
-  kTitle("System", "Settings");
+  kTitle("System", NULL);
+  viewButton("Settings");
   y = KTITLE + 4;
   item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
   item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
-  item(B_START, "Home screen", startName[startScreen()]);
+  itemMenu(B_START, "Home screen", startName[startScreen()]);
   firstLine("/PALM/nightstand", k, sizeof(k));
-  item(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
+  itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
   item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
   item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
   firstLine("/PALM/autolock", k, sizeof(k));
   if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
-  item(B_IDLE, "Lock after", v);
+  itemMenu(B_IDLE, "Lock after", v);
   firstLine("/PALM/lockart", k, sizeof(k));
   { UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL;   // Quiet hour: Wi-Fi off until then (quiet.sh)
     if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
     else StrCopy(v, "Off");
-    item(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
-  item(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
+    itemMenu(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
+  itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
-  item(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
   item(B_PIN, "PIN lock", ">");
   item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
   firstLine("/PALM/Weather/place", v, 20);
@@ -457,6 +493,73 @@ static void setting(UInt16 id) {
     case B_SETUP: inHome("setup"); return;
   }
   draw();
+}
+// the entries of the list for this setting and the one now chosen
+static void openMenu(UInt16 id, Coord rowY) {
+  char k[8];
+  UInt16 i;
+  ddFor = id; ddY = rowY; ddCur = 0;
+  switch (id) {
+    case B_VIEW: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = viewOpt[i]; ddCur = page == 4 ? 1 : 0; break;
+    case B_START: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = startName[i]; ddCur = startScreen(); break;
+    case B_STAND:
+      ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
+      firstLine("/PALM/nightstand", k, sizeof(k)); ddCur = k[0] == '1' ? 1 : k[0] == '2' ? 2 : 0; break;
+    case B_IDLE:
+      ddN = 5; for (i = 0; i < 5; i++) ddOpt[i] = idleOpt[i];
+      firstLine("/PALM/autolock", k, sizeof(k));
+      for (i = 1; i < 5; i++) if (!StrCompare(k, idleVal[i])) ddCur = i;
+      break;
+    case B_QHOUR: {
+      UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL, left = end > now ? end - now : 0;
+      ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = qhOpt[i];
+      ddCur = !left ? 0 : left <= 31 * 60 ? 1 : left <= 61 * 60 ? 2 : 3;
+      break; }
+    case B_ART:
+      ddN = 14; ddOpt[0] = "Off"; for (i = 0; i < 12; i++) ddOpt[1 + i] = artNames[i]; ddOpt[13] = "Daily";
+      firstLine("/PALM/lockart", k, sizeof(k)); ddCur = artNo(k[0]) ? artNo(k[0]) : k[0] == 'd' ? 13 : 0; break;
+    case B_KBD:
+      ddN = 5; for (i = 0; i < 5; i++) ddOpt[i] = kbdName[i];
+      firstLine("/PALM/keyboard", k, sizeof(k)); ddCur = k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0; break;
+  }
+}
+static void takeMenu(UInt16 n) {   // entry n of the open list
+  UInt16 id = ddFor;
+  char v[12];
+  ddFor = 0;
+  switch (id) {
+    case B_VIEW: if ((n == 1) != (page == 4)) openPage(n == 1 ? 4 : 0); return;
+    case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
+    case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
+    case B_IDLE: if (!n) VFSFileDelete(vol, "/PALM/autolock"); else writeText("/PALM", "/PALM/autolock", idleVal[n]); break;
+    case B_QHOUR:
+      if (!n) VFSFileDelete(vol, "/PALM/quiet");
+      else { UInt32 now = TimGetSeconds() - 2082844800UL; StrPrintF(v, "%lu", now + (n == 1 ? 30UL : n == 2 ? 60UL : 120UL) * 60); writeText("/PALM", "/PALM/quiet", v); }
+      break;
+    case B_ART:
+      if (!n) VFSFileDelete(vol, "/PALM/lockart");
+      else { v[0] = n == 13 ? 'd' : "123456789abc"[n - 1]; v[1] = 0; writeText("/PALM", "/PALM/lockart", v); }
+      break;
+    case B_KBD: v[0] = '0' + n; v[1] = 0; writeText("/PALM", "/PALM/keyboard", v); break;
+  }
+}
+// drawn over the page; from here on only its entries are buttons
+static void ddDraw(void) {
+  Coord rh = ddN > 8 ? 28 : 34, w = 230, x = W - 10 - w, top, h;
+  UInt16 i;
+  if (!ddFor) return;
+  h = ddN * rh + 12;
+  top = ddFor == B_VIEW ? 34 : ddY + 28;
+  if (top + h > H - 4) top = H - 4 - h;
+  if (top < 4) top = 4;
+  kClear();
+  kFill(x - 4, top - 4, w + 8, h + 8, true);
+  kFill(x - 2, top - 2, w + 4, h + 4, false);
+  for (i = 0; i < ddN; i++) {
+    KButton *b = kAdd((UInt16)(B_DD + i), ddOpt[i], x + 4, top + 6 + i * rh, w - 8, rh - 4);
+    b->inv = i == ddCur;
+    kDrawButton(b, boldFont);
+  }
 }
 static void drawBT(void) {
   KButton *b;
@@ -765,7 +868,12 @@ static void openPage(UInt8 p) {
 static void tap(Coord x, Coord yy) {
   KButton *b = kHit(x, yy);
   char line[40];
+  if (ddFor) {   // the list is open: an entry, or anywhere else to close it
+    if (b && b->id >= B_DD && b->id < B_DD + 14) takeMenu(b->id - B_DD);
+    else ddFor = 0;
+    draw(); return; }
   if (!b) return;
+  if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
   if (b->id >= 300 && b->id < 300 + MAXD) { StrPrintF(line, "bt connect %s", paired[b->id - 300].mac); audio(line); draw(); return; }
   if (b->id >= 400 && b->id < 400 + MAXD) { StrPrintF(line, "bt disconnect %s", paired[b->id - 400].mac); audio(line); btConn[0] = 0; draw(); return; }
   if (b->id >= 500 && b->id < 500 + MAXD) {

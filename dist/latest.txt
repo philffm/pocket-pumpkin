@@ -1,6 +1,7 @@
-version 0.69
+version 0.70
 file pumpkin-kindle-armhf.tar.gz
-size 3093974
-sha256 ebafa81a1cb19c9a23d154a46f1746f8fa72fdeebee0e1e3aa7449172fd600a4
-- Home drew each icon by opening its application's database again, on every draw; the icons are now read once and kept in memory (scanApps forgets them when the list of apps is read again)
-- In the simulator the last draw of Home took 3 instead of 6 timer ticks; the device, where opening a database reads the flash, should gain more
+size 3095390
+sha256 3e9ba84b9a566fd1745323f66010513d7666c5d361e55c0a8d21db39e8643e90
+- System: a switch at the top right ("System" or "Settings", with a small triangle) opens a list of the two; Exit to Kindle moved to the bottom, where the thumb is
+- Settings: the values with a choice (Home screen, Night stand, Lock after, Quiet hour, Lock picture, Keyboard) open a list of all their entries instead of going to the next one with every tap; the rows are a little tighter, so Done no longer covers the last one
+- Reader and Wiki: while words are marked, a text line that would run into the Start and End row is left out, so no line is cut in half (seen on the Kindle)

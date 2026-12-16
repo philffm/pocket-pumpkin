@@ -136,8 +136,9 @@ static void ksLine(const char *s, UInt16 len, Coord x, Coord y, FontID f) {
   UInt16 from = (UInt16)(s - ksText), to = from + len, i, n, k;
   FontID old = FntSetFont(f);
   Coord h = FntCharHeight(), px, pw;
-  WinDrawChars(s, len, x, y);
+  if (!(ksn && y + h > H - 86)) WinDrawChars(s, len, x, y);   // a line that reaches into the bar (Start and End row) is left out while marking
   if (ksnl < KS_LINES) { KsLine *l = &ksl[ksnl++]; l->s = s; l->len = len; l->x = x; l->y = y; l->h = h; l->f = f; }
+  if (ksn && y + h > H - 86) { FntSetFont(old); return; }
   for (k = 0; k < ksnk; k++) if (ksPart(s, from, to, ksk[k].a, ksk[k].b, x, &i, &n, &px, &pw)) kFill(px, y + h - 2, pw, 3, true);
   if (ksn && ksPart(s, from, to, ksa, ksb, x, &i, &n, &px, &pw)) { kFill(px, y, pw, h, true); WinDrawInvertedChars(ksText + i, n, px, y); }
   FntSetFont(old);
