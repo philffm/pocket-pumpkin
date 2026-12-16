@@ -50,3 +50,4 @@ travel|0.68|Phrases: swipe to the next or the one before
 reader|0.70|Highlighting: no text line is cut in half by the Start and End row
 wiki|0.70|Highlighting: no text line is cut in half by the Start and End row
 knowledge|0.75|ELSEWHERE: where a note's title is also in Wiki, Highlights, Travel and your memos; squares in the graph
+knowledge|0.76|Memos, books, kept Wiki articles and the Travel country are nodes of the graph: a memo that names three notes joins them

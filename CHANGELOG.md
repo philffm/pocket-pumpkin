@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.76: Knowledge: memos, books, kept articles and the country are nodes of the graph (not yet tried on a device)
+
+- Knowledge: the items of other apps are nodes of the graph now: each memo, each book or article with passages you marked, each kept Wiki article (with what Wiki says is related to it) and the Travel country. They are the squares; a note and an item are joined when one names the other's title, so a memo that names three notes ties them together.
+- Knowledge: tap any node to bring it to the middle, one or two steps around it; Open shows the note, or opens the app of the item. ELSEWHERE on a note lists every item that is joined to it. Update it in Shelf.
+
 ## 0.75: Knowledge: ELSEWHERE shows where a note's title is in other apps (not yet tried on a device)
 
 - Knowledge: a note page has a new ELSEWHERE list: the kept Wiki article with the same title, the Highlights book with that title (and how many passages are marked), the Travel country, and every memo that mentions it. A tap opens that app. The graph draws them as squares next to the round notes, labelled with the app; a tap on a square opens the app. This is an update of the Knowledge app on the Shelf (Shelf shows Update).

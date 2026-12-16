@@ -1,5 +1,6 @@
-version 0.75
+version 0.76
 file pumpkin-kindle-armhf.tar.gz
-size 3098456
-sha256 d68071e9493a43b09dea9f5f71814a481142551421cf7363dbedc886658ff624
-- Knowledge: a note page has a new ELSEWHERE list: the kept Wiki article with the same title, the Highlights book with that title (and how many passages are marked), the Travel country, and every memo that mentions it
+size 3098452
+sha256 8d20369e8eceb077bdb933d436966d3110be190c840030587871834b0a54ede3
+- Knowledge: the items of other apps are nodes of the graph now: each memo, each book or article with passages you marked, each kept Wiki article (with what Wiki says is related to it) and the Travel country
+- Knowledge: tap any node to bring it to the middle, one or two steps around it; Open shows the note, or opens the app of the item
