@@ -7926,7 +7926,7 @@ index 0f2bcaf1..55daedfa 100644
  BitmapType *BmpCreate3c(Coord width, Coord height, UInt16 rowBytes, UInt16 density, UInt8 depth, Boolean hasTransparency, UInt32 transparentValue, Boolean indirectColorTable, ColorTableType *colorTableP, UInt16 *error);
  BitmapType *BmpCreate3(Coord width, Coord height, UInt16 rowBytes, UInt16 density, UInt8 depth, Boolean hasTransparency, UInt32 transparentValue, ColorTableType *colorTableP, UInt16 *error);
 diff --git a/src/libpumpkin/storage.c b/src/libpumpkin/storage.c
-index bbbd548..4c71f1e 100644
+index bbbd5488..628abbee 100644
 --- a/src/libpumpkin/storage.c
 +++ b/src/libpumpkin/storage.c
 @@ -1222,6 +1222,7 @@ Err DmReleaseRecord(DmOpenRef dbP, UInt16 index, Boolean dirty) {
@@ -7945,6 +7945,15 @@ index bbbd548..4c71f1e 100644
                      } else {
                        debug(DEBUG_ERROR, "STOR", "DmCloseDatabase dirty record %d but database is read only", i);
                      }
+@@ -1801,7 +1803,7 @@ Err DmCloseDatabase(DmOpenRef dbP) {
+ 
+                 }
+               }
+-              StoWriteIndex(sto, db);
++              if (dbRef->mode & dmModeWrite) StoWriteIndex(sto, db);   // kindle-palmos: closing a database that was only read rewrote its index every time (Lock reads the Date Book each minute)
+               break;
+             case STO_TYPE_RES:
+               debug(DEBUG_TRACE, "STOR", "DmCloseDatabase \"%s\" flush %d resources", db->name, db->numRecs);
 @@ -2156,6 +2158,7 @@ Err DmSetRecordInfo(DmOpenRef dbP, UInt16 index, UInt16 *attrP, UInt32 *uniqueID
              err = errNone;
            }

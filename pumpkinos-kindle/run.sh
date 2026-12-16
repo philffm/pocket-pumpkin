@@ -4,6 +4,7 @@
 # If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; start lab126_gui; then start KOReader from KUAL
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 # A build for another kind of firmware cannot start (the package here needs hard-float, 5.16.3 and later): say so
 # before the Kindle screen is paused
 if ! LD_TRACE_LOADED_OBJECTS=1 ./pumpkin >/dev/null 2>&1; then
@@ -153,6 +154,10 @@ network() {
   ans=
   pgrep dropbear >/dev/null 2>&1 && ans="ssh"
   grep -q '^ready' $n/Phone/status 2>/dev/null && ans="${ans:+$ans }phone"
+  # the panel shows the byte counters, so while it is open every answer is written; otherwise only a change
+  key="$st|$sig|$ssid|$ip|${PING:--}|$ans"
+  [ ! -e vfs/app_card/PALM/netwatch ] && [ "$key" = "$NETKEY" ] && [ -f $n/net ] && return 0
+  NETKEY=$key
   { echo "state $st"; echo "signal ${sig:-0}"; echo "ssid $ssid"; echo "ip $ip"; echo "ping ${PING:--}"
     echo "rx ${rx:-0}"; echo "tx ${tx:-0}"; echo "answer $ans"; } > $n/net.tmp && mv $n/net.tmp $n/net
 }
@@ -170,7 +175,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $CLPID 2>/dev/null
   stop_sound
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -291,7 +296,7 @@ while :; do
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs
   ( k=0; while :; do [ $((k % 10)) = 0 ] && battery; network; k=$((k + 1))   # every 20 s: plugging in shows soon
-      if [ -f vfs/app_card/PALM/netwatch ]; then sleep 2; else k=0; sleep 20; fi; done ) &
+      if [ -f vfs/app_card/PALM/netwatch ]; then pause 2; else k=0; pause 20; fi; done ) &
   BTPID=$!
   rm -f vfs/app_card/PALM/asleep
   # power saving (Home menu): let the Kindle sleep while locked (PALM/asleep, written by Lock), keep it awake
@@ -306,7 +311,7 @@ while :; do
       elif [ -n "$was" ]; then
         lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null; was=
       fi
-      sleep 2
+      pause 2
     done ) &
   PSPID=$!
   # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")

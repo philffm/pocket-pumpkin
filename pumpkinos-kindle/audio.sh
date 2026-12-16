@@ -29,6 +29,7 @@ CACHE=./audio
 STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
 NCCONF=${NC_CONF:-/mnt/us/nextcloud.conf}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./audio.log; }
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 mkdir -p "$D" "$CACHE"
 
@@ -688,5 +689,5 @@ while :; do
     [ "$STATE" = play ] && now
     [ -f "$D/active" ] && [ $((tick % 10)) = 0 ] && btstate
   fi
-  sleep 1
+  pause 1
 done

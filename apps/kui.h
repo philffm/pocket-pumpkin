@@ -178,6 +178,24 @@ static void kGetEvent(EventType *e, Int32 timeout) {
   WinSetCoordinateSystem(kMenuOpen() ? kCoordinatesStandard : kCoordinatesDouble);
   EvtGetEvent(e, timeout);
 }
+// a swipe that starts on bare screen: 1 (towards the left: next), -1 (back) or 0 (a tap, or anything slower than 0.4 s);
+// a quick, long, flat stroke. Waits for the pen-up, so call it only when a tap on bare screen does nothing
+static Int16 kSwipe(Coord x, Coord y) {
+  EventType e;
+  Coord px = x, py = y;
+  Boolean down = true;
+  UInt32 t = TimGetTicks();
+  while (down && TimGetTicks() - t < SysTicksPerSecond() * 2 / 5) {
+    EvtGetEvent(&e, 2);
+    if (e.eType == penUpEvent) down = false;
+    else if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return 0; }
+    else if (e.eType == penMoveEvent) { px = e.screenX; py = e.screenY; }
+    else if (e.eType != nilEvent) SysHandleEvent(&e);
+  }
+  if (down) return 0;
+  if ((px - x > 120 || x - px > 120) && ((px - x > 2 * (py - y) && px - x > 2 * (y - py)) || (x - px > 2 * (py - y) && x - px > 2 * (y - py)))) return px < x ? 1 : -1;
+  return 0;
+}
 static Boolean kMenu(EventType *e) {
   UInt16 err, p = WinSetCoordinateSystem(kCoordinatesStandard);
   Boolean h = MenuHandleEvent(NULL, e, &err);

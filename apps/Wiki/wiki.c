@@ -452,7 +452,10 @@ static Boolean handler(EventType *e) {
       KButton *b = kHit(e->screenX, e->screenY);
       if (b && b->id >= KS_ID) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
-      if (view == V_READ && ksPen(e->screenX, e->screenY, draw)) { draw(); return true; }
+      if (view == V_READ && ksPen(e->screenX, e->screenY, draw)) {
+        if (ksSwipe) { if (ksSwipe < 0) { if (rpage) rpage--; } else if (rpage + 1 < rpages) rpage++; ksSwipe = 0; }
+        draw(); return true;
+      }
       return false; }
     default: return false;
   }

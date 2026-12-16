@@ -369,7 +369,7 @@ static Boolean handler(EventType *e) {
       if (b && b->id >= KS_ID && b->id < KS_ID + KS_N) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
       if (view != V_READ) return false;
-      if (ksPen(e->screenX, e->screenY, draw)) { draw(); return true; }
+      if (ksPen(e->screenX, e->screenY, draw)) { if (ksSwipe) { turn(ksSwipe); ksSwipe = 0; } draw(); return true; }
       // a short tap on the page turns it: right for on, the left third for back
       if (!ksActive() && e->screenY > KTITLE && e->screenY < H - 46) { turn(e->screenX > W / 3 ? 1 : -1); draw(); return true; }
       return false; }

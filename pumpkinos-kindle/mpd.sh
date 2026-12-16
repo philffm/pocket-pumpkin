@@ -8,6 +8,7 @@
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Music
 CONF=/mnt/us/mpd.conf
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mpd.log; }
 
 latin() {  # UTF-8 -> Windows-1252 for the letters Palm fonts have
@@ -65,8 +66,8 @@ while :; do
     else
       echo setup > "$D/status"
     fi
-    sleep 3
+    pause 3
   else
-    sleep 3
+    pause 3
   fi
 done

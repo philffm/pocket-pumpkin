@@ -6,6 +6,7 @@
 D=vfs/app_card/PALM/Alarm
 A=vfs/app_card/PALM/Audio
 mkdir -p $D
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 rm -f $D/ringing $D/stop $D/test
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./alarm.log; }
 light() { lipc-set-prop com.lab126.powerd flIntensity "$1" >/dev/null 2>&1; }
@@ -61,5 +62,5 @@ while :; do
       if [ $left = 0 ] && [ "$fired" != "$today $at" ]; then fired="$today $at"; ring; fi
     fi
   fi
-  sleep 5
+  pause 5
 done

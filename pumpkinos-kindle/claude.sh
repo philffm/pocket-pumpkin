@@ -16,6 +16,7 @@ D=./vfs/app_card/PALM/Claude
 CONF=${CLAUDE_CONF:-/mnt/us/claude.conf}
 mkdir -p "$D/answers"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./claude.log; }
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 load() { CLAUDE_URL=; CLAUDE_TOKEN=; CLAUDE_KNOWN=; [ -f "$CONF" ] && . "$CONF"; }
 latin() {  # UTF-8 -> Windows-1252 for the letters Palm fonts have
@@ -135,7 +136,7 @@ poller() {  # in the background: keeps feed.txt current
       403) status "error: the bridge refused the token"; sleep 30;;
       *) status "error: can't reach the bridge at $CLAUDE_URL"; sleep 20;;
     esac
-    if [ ! -f "$D/active" ]; then n=0; while [ $n -lt 60 ] && [ ! -f "$D/active" ]; do sleep 1; n=$((n + 1)); done; fi
+    if [ ! -f "$D/active" ]; then n=0; while [ $n -lt 60 ] && [ ! -f "$D/active" ]; do pause 1; n=$((n + 1)); done; fi
   done
 }
 
@@ -198,5 +199,5 @@ while :; do
       409) : > "$f.sent"; status "error: Allow works only in your own network, not from outside";; esac
   done
   find "$D/answers" -type f -mtime +1 -exec rm -f {} \; 2>/dev/null
-  sleep 1
+  pause 1
 done

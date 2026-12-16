@@ -448,6 +448,10 @@ static Boolean handler(EventType *e) {
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
     case penDownEvent: {
       KButton *b = kHit(e->screenX, e->screenY);
+      if (!b && china == 2 && !trip && !picking) {   // a phrase: swipe to the next or the one before
+        Int16 d = kSwipe(e->screenX, e->screenY);
+        if (d) { shown = (shown + ZH_N + d) % ZH_N; draw(); return true; }
+      }
       if (!b) return false;
       if (b->id == B_PICK) picking = true;
       else if (b->id == B_PHRASES) china = 1;

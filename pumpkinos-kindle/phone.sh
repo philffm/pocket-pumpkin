@@ -22,6 +22,7 @@ STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/
 B=/tmp/baresip
 CAFILES=${SIP_CAFILES:-"/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem"}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./phone.log; }
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 mkdir -p "$D" "$CACHE"
 GST=$(command -v gst-launch || command -v gst-launch-0.10)
@@ -301,5 +302,5 @@ while :; do
   if [ -n "$BT" ]; then   # the app's level meter
     l=$(cat /tmp/btvoice.level 2>/dev/null); [ "${l:-0}" = "${LEVEL:-0}" ] || { LEVEL=$l; callfile; }
   fi
-  sleep 1
+  pause 1
 done

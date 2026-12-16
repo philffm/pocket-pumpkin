@@ -193,6 +193,7 @@ static Int16 ksAt(Coord x, Coord y) {
 }
 // the pen's next move or release, from the event queue (EvtGetPen can keep saying "down" after a release on the
 // Kindle's driver); false when the pen has been lifted. Waits at most ticks.
+static Int16 ksSwipe;     // after ksPen: 1 or -1 when the stroke was a swipe (next, back), else 0; the app clears it
 static Boolean ksMoved;   // the last ksTrack saw a move
 static Boolean ksTrack(Coord *x, Coord *y, Int32 ticks) {
   EventType e;
@@ -212,17 +213,25 @@ static Boolean ksPen(Coord x, Coord y, void (*redraw)(void)) {
   Coord px = x, py = y;
   Boolean down = true, onLine = false, dragged = false;
   Int16 at, k;
+  ksSwipe = 0;
+  if (!ksn) {   // nothing marked yet: it takes a hold or a drag, so that a stray tap does nothing
+    UInt32 t = TimGetTicks();
+    while (down && TimGetTicks() - t < SysTicksPerSecond() * 2 / 5) {   // marking starts after this hold, or at the pen-up
+      down = ksTrack(&px, &py, 2);
+      if (ksFar(x, y, px, py)) dragged = true;
+    }
+    if (!down && !dragged) return false;
+    // a quick, long, flat stroke that is over within the hold time is a swipe, not a marking: the app turns the page
+    if (!down && (px - x > 120 || x - px > 120) && (px - x > 2 * (py - y) && px - x > 2 * (y - py) || x - px > 2 * (py - y) && x - px > 2 * (y - py))) {
+      ksSwipe = px < x ? 1 : -1;
+      return true;
+    }
+  }
   if (ksnl && y >= ksl[0].y - 6 && y < ksl[ksnl - 1].y + ksl[ksnl - 1].h + 6) onLine = true;
   if (!onLine || (at = ksAt(x, y)) < 0) return false;
   ksWord((UInt16)at, &wa, &wb);
   if (wb <= wa) return false;
-  if (!ksn) {   // nothing marked yet: it takes a hold or a drag, so that a stray tap does nothing
-    UInt32 t = TimGetTicks();
-    while (down && !dragged && TimGetTicks() - t < SysTicksPerSecond() * 2 / 5) {
-      down = ksTrack(&px, &py, 2);
-      dragged = ksFar(x, y, px, py);
-    }
-    if (!down && !dragged) return false;
+  if (!ksn) {
     anchorA = wa; anchorB = wb; ksEdit = -1; ksn = 1;
     if (dragged) {   // exactly the words passed
       ksa = wa; ksb = wb;

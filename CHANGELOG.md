@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.68: quieter in the background (not yet tried on a device)
+
+- Reader, Wiki, Travel: a quick, long, flat swipe (within 0.4 s, about a third of the width) turns the page, in Travel it goes to the next or previous phrase; holding or a slower drag still marks words, so swiping and highlighting no longer collide (the timing was only tried in the simulator)
+- Claude, Phone, Audio, Alarm, Quiet hour and the MPD remote helpers, and the battery, network and power-saving loops in `run.sh`, wait with `pause` (no program started every second or two), like the other helpers since 0.61
+- `PALM/net` is written only when something it shows changed (the byte counters count only while the connection panel is open), not every 20 seconds
+- Closing a database that was only read no longer rewrites its index file (the Lock app reads the Date Book each minute; PumpkinOS patch in `storage.c`)
+- When Palm OS ends, `run.sh` now also stops the MPD remote and Claude helpers (they were left running); playing music is not touched
+
 ## 0.67: highlighting reaches the thumb, the book list survives an empty scan, libpumpkin uses NEON (not yet tried on a device)
 
 - Reader and Wiki: the Start and End arrows for a highlight are now a row above the Highlight, Copy and Cancel buttons, in reach of the thumb, not in the title

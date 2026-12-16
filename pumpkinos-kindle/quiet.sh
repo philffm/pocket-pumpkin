@@ -6,6 +6,7 @@
 # network (sync, weather, departures, Wiki) wait.
 Q=${QUIETFILE:-vfs/app_card/PALM/quiet}
 ON=${QUIETMARK:-/tmp/quiet-wifi-off}
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 radio() { lipc-set-prop com.lab126.cmd wirelessEnable "$1" >/dev/null 2>&1; }
 # a quiet hour that was running when Palm OS ended without cleaning up: Wi-Fi is on again, the file is gone
 [ -f "$ON" ] && { radio 1; rm -f "$ON"; }
@@ -19,5 +20,5 @@ while :; do
     [ -f "$ON" ] && { radio 1; rm -f "$ON"; }
     [ -f "$Q" ] && rm -f "$Q"          # over, or not a time
   fi
-  ${QUIETSLEEP:-sleep} 5
+  ${QUIETSLEEP:-pause} 5
 done
