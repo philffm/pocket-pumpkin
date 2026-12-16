@@ -60,3 +60,5 @@ mail|0.81.1|Later in Triage is the follow-up flag on the server
 mail|0.81.2|Archive all in Done; choose the archive folder; delete uses the server's Trash
 unicode|0.81.3|Readable size and baseline for Cyrillic and Greek; 13 emoji pictures
 mail|0.81.3|Long lines without breaks no longer hide the rest; emoji in the subject; emoji pictures
+ride|0.82|The new Velin Ride: SOS bar, places, bike docks, night mode, music list, settings
+mail|0.82|Its own icon, an envelope

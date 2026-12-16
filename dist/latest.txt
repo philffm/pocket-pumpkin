@@ -1,6 +1,9 @@
-version 0.81.4
+version 0.82
 file pumpkin-kindle-armhf.tar.gz
-size 3117695
-sha256 19d54e7cb424a3abaeccd2a91aec1b13e298fa795eb4d0fc6fea81837d2c123b
-- Jailbreaks such as Véra do not bring KUAL
-- README: how to start Palm OS without KUAL, and a link to the film on YouTube
+size 3119871
+sha256 96646d11a266d71c86d4ea9ff9558374e235e89ce50731d6b99b0aaee0ced33b
+- Ride is now the Palm OS side of Velin Ride as velin-nav has it (copied in with its sync script; the code there is the master): a bar over the display with SOS, Voice and Setup, the emergency screens (countdown, sent, not sent, no contact), the street name next to the turn, places and questions about places, a Ready screen like the reader's, bike docks and place badges on the map and under the arrow with "Go" for the best dock, a climb strip, night mode, a music list and a settings page
+- The street map has three levels (all streets, main streets, none): tap the map
+- Ride needs this version: its helper (ride.sh, ride.lua, ride/navstate.lua) is newer; the emoji table of 0.80 is kept in ride.lua
+- Only the simulator with example data has been tried; SOS was not triggered, nothing was sent
+- Mail has its own icon, an envelope; it used the Mastodon speech bubble before

@@ -5,7 +5,6 @@
 #                       KOReader's Velin plugin was given is used (its settings are only read)
 #   PALM/Ride/request   commands from the app, one a line: media/toggle, call/answer, place/7, skip/7 ...
 # Meanwhile "Lock after" is held off (the screen must not lock on a ride); it is put back afterwards.
-[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Ride
 A=./vfs/app_card/PALM/autolock
@@ -20,7 +19,7 @@ publish() {  # publish the model in $T/model if it says something new
   cmp -s $T/model "$D/model" || { cp $T/model "$D/model.new" && mv "$D/model.new" "$D/model"; }
 }
 rm -f "$D/active" "$D/request" "$D/model"; restore
-host= code= seq= last=0 skip= was=
+host= code= seq= last=0 skip= was= lvl= lastlvl= ui= uiuntil=0 ask= askuntil=0   # ui: the list that is open (places, apps), ask: a place being asked about
 while :; do
   if [ ! -f "$D/active" ]; then
     [ -n "$was" ] && { restore; was=; rm -f "$D/model" $T/state; seq=; }
@@ -33,18 +32,32 @@ while :; do
   [ -n "$host" ] || host=$(ko host)
   [ -n "$host" ] || host=$(lua ./ride.lua gateway < /proc/net/route 2>/dev/null)
   case $host in *[!A-Za-z0-9.:-]*) host=;; *:*) ;; ?*) host=$host:8765;; esac
+  lvl=$(tr -cd a-z < "$D/streets" 2>/dev/null)   # all, main or off: a tap on the map changes it
+  [ "$lvl" = "$lastlvl" ] || { lastlvl=$lvl; seq=; }
+  now=$(date +%s)
+  [ -n "$ui" ] && [ "$now" -ge "$uiuntil" ] && ui=
+  [ -n "$ask" ] && [ "$now" -ge "$askuntil" ] && ask=
   if [ -s "$D/request" ]; then
     mv "$D/request" $T/request
     while read -r cmd; do
       case $cmd in
         ''|*[!A-Za-z0-9/_.-]*) ;;
-        skip/*) skip=${cmd#skip/}; seq= ;;
+        skip/*) skip=${cmd#skip/}; ask=; seq= ;;
+        ui/places) if [ "$ui" = places ]; then ui=; else ui=places; uiuntil=$((now + 30)); [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/places"; fi; seq= ;;
+        ui/apps) if [ "$ui" = apps ]; then ui=; else ui=apps; uiuntil=$((now + 30)); fi; seq= ;;
+        ui/ask/*) ask=${cmd#ui/ask/}; askuntil=$((now + 20)); ui=; seq= ;;
+        ui/queue) if [ "$ui" = queue ]; then ui=; else ui=queue; uiuntil=$((now + 30)); fi; seq= ;;
+        media/queue/*) ui=; [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
+        ui/dockask/*) ask=d:${cmd#ui/dockask/}; askuntil=$((now + 20)); ui=; seq= ;;
+        place/*|app/*|dock/*) ask=; ui=; [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
         *) [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
       esac
     done < $T/request
   fi
   status=000
-  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state?map=1${seq:+&since=$seq}")
+  q=map=1; [ "$lvl" = off ] && q=   # no streets wanted: do not ask for them
+  [ -n "$seq" ] && q="${q:+$q&}since=$seq"
+  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state${q:+?$q}")
   now=$(date +%s)
   if [ "$status" = 200 ]; then
     last=$now
@@ -52,15 +65,16 @@ while :; do
       cp $T/new $T/state
       seq=$(sed -n 's/.*"seq": *\([0-9]*\).*/\1/p' $T/new | head -n 1)
     fi
-    lua ./ride.lua model $T/state 0 "$skip" > $T/model 2>>./ride.log && publish
+    lua ./ride.lua model $T/state 0 "$skip" "$ui" "$ask" "$lvl" > $T/model 2>>./ride.log && publish
   else
     seq=
     if [ "$status" = 401 ]; then lua ./ride.lua error "Set the pairing code shown in Velin: Setup." > $T/model && publish
     elif [ -s $T/state ] && [ $((now - last)) -lt 600 ]; then
-      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" > $T/model && publish
+      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" "$ui" "$ask" "$lvl" > $T/model && publish
     elif [ -z "$host" ]; then lua ./ride.lua error "Join the phone's hotspot." > $T/model && publish
     else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
     fi
   fi
-  pause 2
+  nap=2; [ "$(sed -n 1p $T/model 2>/dev/null)" = "mode|sos" ] && nap=1   # the countdown counts seconds
+  sleep $nap
 done

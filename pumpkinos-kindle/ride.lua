@@ -75,7 +75,8 @@ local function put(...)
   io.write(table.concat(out, "|"), "\n")
 end
 
-local MAP_W, MAP_H = 402, 232
+local MAP_W, MAP_H = 402, 186
+local street_level = "all"
 local s_state
 local model
 if mode == "error" then
@@ -88,12 +89,41 @@ else
   if not ok or type(state) ~= "table" then state = nil end
   s_state = state
   local age, skip = tonumber(arg[3] or ""), arg[4]
-  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil }
+  local ui, ask, level = arg[5] or "", arg[6] or "", arg[7] or ""
+  if level ~= "main" and level ~= "off" then level = "all" end
+  street_level = level
+  -- "d:<id>" is a station being asked about, a plain id a place
+  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps", queue_open = ui == "queue",
+    place_ask = ask ~= "" and ask:sub(1, 2) ~= "d:" and ask or nil, dock_ask = ask:sub(1, 2) == "d:" and ask:sub(3) or nil }
   model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
   if age and age >= NavState.STALE_AFTER and model.mode == "nav" then model = NavState.stale(model, age, ctx) end
 end
 
 put("mode", model.mode)
+if model.route_problem then put("rprob", model.route_problem) end
+if model.dark then put("dark", "1") end
+if model.media and model.media.queue then put("qbtn", "1") end
+if model.drawer and model.media and model.media.queue then
+  put("queue", "1")
+  for i, q in ipairs(model.drawer) do
+    if i <= 6 then put("qrow", q.id, q.artist ~= "" and (q.title .. " - " .. q.artist) or q.title) end
+  end
+end
+if model.sos_button then put("sosbtn", "1") end
+if model.places_button then put("pin", "1") end
+if model.apps_button then put("appsbtn", "1") end
+if model.panel then   -- the list behind the pin: kinds nearby, nearest first
+  put("panel", "1")
+  if model.panel.empty then put("pempty", model.panel.empty) end
+  for i, r in ipairs(model.panel.rows or {}) do if i <= 6 then put("prow", r.id or "", r.name, r.dist) end end
+end
+if model.apps then
+  put("apps", "1")
+  for i, a in ipairs(model.apps) do if i <= 6 then put("arow", a.id, a.name) end end
+end
+if model.mode == "sos" then   -- the emergency screens: phase, seconds left, who, may it dial, the number, when sent
+  put("sos", model.phase, model.left or "", model.to, model.dial and "1" or "0", model.number, model.sent or "")
+end
 for _, h in ipairs(model.header or {}) do put("head", h.text) end
 if model.stale then put("stale", model.stale) end
 if model.mode == "nav" then
@@ -104,13 +134,70 @@ if model.mode == "nav" then
   for _, c in ipairs(model.cells or {}) do put("cell", c[1], c[2], c.action or "") end
   if model.progress then put("progress", tostring(math.floor(model.progress * 100))) end
   for _, n in ipairs(model.notes or {}) do put("note", n) end
+  -- The climb ahead: up to 48 heights scaled 0..100, where you are (percent), and the steep stretch just ahead.
+  local pf = model.profile
+  if pf and pf.heights and #pf.heights >= 3 then
+    local lo, hi = math.huge, -math.huge
+    for _, v in ipairs(pf.heights) do lo, hi = math.min(lo, v), math.max(hi, v) end
+    local n, out = math.min(48, #pf.heights), {}
+    for i = 1, n do
+      local v = pf.heights[1 + math.floor((i - 1) * (#pf.heights - 1) / math.max(1, n - 1) + 0.5)]
+      out[i] = math.floor((v - lo) / math.max(10, hi - lo) * 100 + 0.5)
+    end
+    put("prof", math.floor(pf.done * 100), table.concat(out, ","))
+    if pf.climb then put("climb", pf.climb.length, pf.climb.up, pf.climb.grade) end
+  end
   -- The street map: lines in the app's own pixels (a 402 x 232 box, you at the bottom), the route first.
-  local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, 0.62, 420)
+  -- Pixels per metre: fixed, unless stations lie around the goal; then the picture is fitted to take them in.
+  local scale = 0.62
+  if model.path and model.path.docks then
+    local far, side = 150, 40
+    for _, p in ipairs(model.path.points) do far, side = math.max(far, p[2]), math.max(side, math.abs(p[1])) end
+    for _, d in ipairs(model.path.docks) do
+      far, side = math.max(far, math.min(d.y + 30, far * 1.4)), math.max(side, math.min(math.abs(d.x) + 30, side * 2))
+    end
+    scale = math.min(0.62, (MAP_H * 0.78 - 24) / far, (MAP_W / 2 - 24) / side)
+  end
+  local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, scale, 420)
   if map then
+    put("lvl", street_level)
+    if street_level == "off" then map.streets = {}
+    elseif street_level == "main" then
+      local keep = {}
+      for _, s in ipairs(map.streets) do if s.major then keep[#keep + 1] = s end end
+      map.streets = keep
+    end
     put("you", map.you[1], map.you[2])
     if map.turn then put("turn", map.turn[1], map.turn[2]) end
     for _, l in ipairs(map.route) do put("rt", table.concat(l.points, ",")) end
     for _, l in ipairs(map.streets) do put("st", l.major and "1" or "0", table.concat(l.points, ",")) end
+    -- Stations: where they lie in the box, the free docks, whether it is the suggested one, its id.
+    local cx, cy = MAP_W / 2, MAP_H * 0.78
+    for i, d in ipairs(model.path.docks or {}) do
+      if i <= 5 then
+        local px = math.max(16, math.min(MAP_W - 16, math.floor(cx + d.x * scale)))
+        local py = math.max(16, math.min(MAP_H - 16, math.floor(cy - d.y * scale)))
+        put("dk", px, py, d.free, d.best and "1" or "0", d.id)
+      end
+    end
+    -- Places along the way, as little boxes on the map: kind, distance, id.
+    for i, pl in ipairs(model.path.places or {}) do
+      if i <= 3 and pl.id then
+        local px = math.max(30, math.min(MAP_W - 30, math.floor(cx + pl.x * scale)))
+        local py = math.max(14, math.min(MAP_H - 14, math.floor(cy - pl.y * scale)))
+        put("pl", px, py, pl.kind, pl.dist, pl.id)
+      end
+    end
+  end
+  -- The suggested station: a bar under the map with Go.
+  if model.docks and model.docks.on_map and model.docks.best then
+    for _, d in ipairs(model.docks.rows) do
+      if d.id == model.docks.best then put("dbest", d.id, d.name, d.free, d.goal) end
+    end
+  end
+  -- The big arrow without the map: places and stations as badges (slot, kind, distance, direction, id, free).
+  for i, m in ipairs(model.marks or {}) do
+    if i <= 3 then put("mark", m.slot, m.kind, m.dist, m.dir or "", m.id or "", m.free or "") end
   end
 else
   put("title", model.title)
@@ -135,6 +222,9 @@ if m then put("media", m.controls and "1" or "0", m.playing and "1" or "0", m.sk
 if model.call then put("call", model.call.ringing and "1" or "0", model.call.title, model.call.name) end
 if model.message then put("msg", model.message.can_reply and "1" or "0", model.message.from, model.message.text) end
 local c = model.confirm
+if c and not c.action and c.id and c.goal then   -- a station: "Ride to this dock?"
+  c = { action = "dock/" .. c.id, title = "Ride to this dock?", name = c.name, decline = "Keep my route" }
+end
 if c and c.action then
   put("confirm", c.action, c.title, c.name, c.decline or "No")
 end

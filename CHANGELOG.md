@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.82: Ride: the new Velin Ride, with SOS, places, bike docks and night mode (not yet tried on a device)
+
+- Ride is now the Palm OS side of Velin Ride as velin-nav has it (copied in with its sync script; the code there is the master): a bar over the display with SOS, Voice and Setup, the emergency screens (countdown, sent, not sent, no contact), the street name next to the turn, places and questions about places, a Ready screen like the reader's, bike docks and place badges on the map and under the arrow with "Go" for the best dock, a climb strip, night mode, a music list and a settings page
+- The street map has three levels (all streets, main streets, none): tap the map
+- Ride needs this version: its helper (`ride.sh`, `ride.lua`, `ride/navstate.lua`) is newer; the emoji table of 0.80 is kept in `ride.lua`
+- Only the simulator with example data has been tried; SOS was not triggered, nothing was sent
+- Mail has its own icon, an envelope; it used the Mastodon speech bubble before
+
 ## 0.81.4: Start without KUAL, for Véra (patch, not tried on a Véra Kindle)
 
 - Jailbreaks such as Véra do not bring KUAL. `pumpkin/scriptlets` has `PalmOS.sh`, `PalmOS-Stop.sh` and `PalmOS-Free.sh`: copy them into the Kindle's `documents` folder and they show up in the library like books, to start and stop Palm OS. The KUAL menu is unchanged; nobody has tried this on a Véra Kindle yet, `kual.log` says what went wrong
