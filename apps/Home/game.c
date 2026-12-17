@@ -330,7 +330,8 @@ typedef struct { Boolean on; char name[32], mac[20]; } BtInfo;   // connected: n
 static BtInfo bt;
 static UInt32 btAsked;      // a Bluetooth button was tapped: "one moment" until the state changes (at most 10 s)
 static Boolean btWas, btHad;
-static RectangleType btBtn, conBtn;
+static RectangleType btBtn, conBtn, wfBtn;
+static UInt32 wfAsked; static Boolean wfWas;   // the Wi-Fi button was tapped: "one moment" until the state changes (at most 10 s)
 static UInt32 netRead = 0;
 
 static UInt32 numOf(const char *p) { UInt32 v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); return v; }
@@ -440,7 +441,7 @@ static void drawNetPanel(void) {
   static const char *lbl[3] = { "Wi-Fi", "Internet", "Sound" };
   Boolean lit[3];
   RectangleType r;
-  Coord x0 = 8, w = gW - 16, y0 = 18, h = 170, y, i, cell;
+  Coord x0 = 8, w = gW - 16, y0 = 18, h = 188, y, i, cell;
   char t[80], a[16], b[16];
   Boolean on = StrCompare(net.state, "off") != 0, online = !StrCompare(net.state, "online");
   lit[0] = on && net.ssid[0]; lit[1] = online; lit[2] = bt.on && bt.name[0];
@@ -473,7 +474,11 @@ static void drawNetPanel(void) {
   StrPrintF(t, "%s%s", net.ip[0] ? net.ip : "-", StrStr(net.answer, "ssh") ? "  (SSH)" : "");
   panelRow("Address", t, y); y += 16;
   RctSetRectangle(&conBtn, 0, 0, 0, 0);
+  RctSetRectangle(&wfBtn, 0, 0, 0, 0);
   if (btAsked && (bt.on != btWas || (bt.name[0] != 0) != btHad || TimGetTicks() - btAsked > SysTicksPerSecond() * 10)) btAsked = 0;
+  if (wfAsked && (on != wfWas || TimGetTicks() - wfAsked > SysTicksPerSecond() * 10)) wfAsked = 0;
+  panelButton(&wfBtn, wfAsked ? "One moment..." : on ? "Wi-Fi off" : "Wi-Fi on", 14, y);
+  y += 16;
   panelButton(&btBtn, btAsked ? "One moment..." : bt.on ? "Bluetooth off" : "Bluetooth on", 14, y);
   if (!btAsked && bt.on && !bt.name[0] && bt.mac[0]) panelButton(&conBtn, "Connect", btBtn.topLeft.x + btBtn.extent.x + 6, y);
   G_Text("Tap elsewhere to close", 14, y0 + h - 15, stdFont, false);
@@ -494,7 +499,7 @@ static Boolean netRefresh(void) {
 static void netShow(Boolean open) {
   UInt16 vol = pinVol();
   netOpen = open;
-  btAsked = 0;
+  btAsked = 0; wfAsked = 0;
   if (open) {
     writeLine(NULL, "/PALM/netwatch", "1");
     writeLine("/PALM/Audio", "/PALM/Audio/request", "sound modem modem\nbt refresh");   // the handshake (with headphones), fresh Bluetooth
@@ -1118,6 +1123,12 @@ static Boolean MainHandler(EventType *e) {
     case penDownEvent:
       if (netOpen) {   // its buttons; a tap elsewhere closes the panel (and only that)
         char line[40];
+        if (RctPtInRectangle(e->screenX, e->screenY, &wfBtn)) {
+          Boolean wOn = StrCompare(net.state, "off") != 0;
+          writeLine("/PALM/Audio", "/PALM/Audio/request", wOn ? "wifi off" : "wifi on");
+          wfAsked = TimGetTicks(); wfWas = wOn;
+          drawNetPanel();
+          downX = -1; netSwallow = true; return true; }
         if (RctPtInRectangle(e->screenX, e->screenY, &btBtn)) { StrCopy(line, bt.on ? "bt off" : "bt on"); }
         else if (conBtn.extent.x && RctPtInRectangle(e->screenX, e->screenY, &conBtn)) StrPrintF(line, "bt connect %s", bt.mac);
         else if (RctPtInRectangle(e->screenX, e->screenY, &setBtn)) {   // opened on pen up, or System gets the pen

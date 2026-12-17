@@ -18,6 +18,7 @@
 #   sound <name> [<event> [<percent>]]  a system sound (chime, beep, startup, click, pop); <event> is checked
 #                              against Sounds, <percent> makes it quieter than the set volume (the alarm)
 #   bt on|off|scan|pair <mac>|confirm|connect <mac>|disconnect <mac>|forget <mac>|refresh
+#   wifi on|off              the Wi-Fi radio (Home: tap the signal in the title bar)
 # and read PALM/Audio/now ("key: value": state, title, artist, source, elapsed, duration, index, count, volume),
 # list (the list shown: "#src nc|local", "#path ...", then "d|name|saved" or "f|name|saved" lines), found,
 # bt ("enabled 0/1", "connected <name>", "p|mac|name" paired, "f|mac|name" found, "pairing <number>"), saving and
@@ -655,6 +656,7 @@ while :; do
         release) [ "$STATE" = play ] && { halt; STATE=stop; now; }; own_close;;     # btvoice.sh wants the chip
         sound) sound "$a" $b;;          # b: event and percent
         bt) set -- $a $b; bt "$@";;
+        wifi) case $a in on) lipc-set-prop com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1; rm -f /tmp/quiet-wifi-off;; off) lipc-set-prop com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1;; esac;;
         stack) stack "$a";;
       esac
     done 3< "$D/request.run"

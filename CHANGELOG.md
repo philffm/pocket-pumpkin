@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.4: Wi-Fi on and off in the connection panel (patch, not yet tried on a device)
+
+- Tap the signal in the title bar: next to "Bluetooth off" there is now a "Wi-Fi off" / "Wi-Fi on" button. Switching Wi-Fi off ends SSH too; the same button brings it back.
+- Measured on the Kindle (screen on, 15 s each): Wi-Fi costs about 40 to 50 mA, the front light about 5 to 8 mA at level 12 and 35 mA at level 24, the rest about 16 mA. Wi-Fi is the biggest item; power modes (dim, lock, Wi-Fi off while locked) come next.
+
 ## 0.84.3: Mainhattan with pictures; Shelf knows that Unicode is installed (patch, not yet tried on a device)
 
 - Mainhattan: the people of Frankfurt are drawn in 1 bit (a shark in a suit, a banker, the Ebbelwoi landlady, the wild parakeet, a football fan, a fair visitor). Each district has its host on the main screen with a line, the nine goods have icons, and tips, jobs and some price news come with a face. Made by `tools/mainhattan_art/gen_art.py` into `apps/Mainhattan/art.h`. The card dialog is bigger for it.
