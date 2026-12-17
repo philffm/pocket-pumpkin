@@ -35,7 +35,7 @@ ok "vault written" "$([ -s "$VAULT" ] && echo yes)" "yes"
 left=$(ls "$U" | tr '\n' ' ')
 ok "no plain file or folder of the services is left" "$left" ""
 ok "app data wiped from the drive" "$([ -e "$P/vfs/app_storage" ] && echo there || echo gone)" "gone"
-ok "no password in plain text in the folder" "$(grep -rl 'PW-\|TOK-' "$T" --exclude=vault.enc --exclude-dir=ram 2>/dev/null | wc -l | tr -d ' ')" "0"
+ok "no password in plain text in the folder" "$(grep -rl 'PW-\|TOK-' "$T" --exclude=vault.enc --exclude=before-encryption.enc --exclude-dir=ram 2>/dev/null | wc -l | tr -d ' ')" "0"
 L=$(tar tf "$VAULT" | tr '\n' ' ')
 ok "vault holds the accounts folder" "$(echo "$L" | grep -c 'accounts/')" "1"
 mkdir "$T/chk"; tar xf "$VAULT" -C "$T/chk"
@@ -44,4 +44,8 @@ ok "sip password is in the vault" "$(grep -rl PW-SIP-2 "$T/chk" | wc -l | tr -d 
 ok "mastodon token is in the vault" "$(grep -rl TOK-3 "$T/chk" | wc -l | tr -d ' ')" "1"
 ok "nextcloud password is in the vault" "$(grep -rl PW-NC-4 "$T/chk" | wc -l | tr -d ' ')" "1"
 ok "news password is in the vault" "$(grep -rl PW-RSS-5 "$T/chk" | wc -l | tr -d ' ')" "1"
+ok "backup file written" "$([ -s "$P/before-encryption.enc" ] && echo yes)" "yes"
+mkdir "$T/bk"; tar xf "$P/before-encryption.enc" -C "$T/bk"
+ok "backup holds the old mail and sip files" "$(ls "$T/bk/us" | grep -c 'mail.conf\|sip.conf')" "2"
+ok "backup holds the passwords" "$(grep -rl 'PW-MAIL-1' "$T/bk" | wc -l | tr -d ' ')" "2"
 rm -rf "$T"; exit $fail

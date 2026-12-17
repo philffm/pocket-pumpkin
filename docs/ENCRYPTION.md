@@ -29,6 +29,8 @@ With encryption on, the same menu offers **Change passphrase** and **Turn off**.
   - A crash or a pulled battery loses at most the last 5 minutes.
 - **On exit**, the vault is saved and the RAM copy is deleted. If saving fails, the RAM copy is kept until the Kindle restarts, and `pumpkin/vault.log` says so.
 
+- **A backup of the old settings:** when encryption is turned on, the old settings files (Mail, Phone and the others, and the accounts folder) are first put into `pumpkin/before-encryption.enc`, encrypted with the same passphrase, and only then overwritten. It is an extra copy, not a second key: with a forgotten passphrase it is lost too. Delete it when you don't need it any more.
+
 ## Limits
 
 - **Memory:** The unlocked data lives in a RAM disk of its own (`/tmp/palmvault`, tmpfs), limited to half of the memory available when Palm OS starts; `/tmp` itself is too small on the Kindle. The data has to fit twice (the copy and the vault while saving). If it doesn't, the screen says how much is needed and how much is free, and nothing changes. Restarting the Kindle frees memory. `pumpkin/vault.log` has the numbers.

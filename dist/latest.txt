@@ -1,10 +1,5 @@
-version 0.84
+version 0.84.1
 file pumpkin-kindle-armhf.tar.gz
-size 3133275
-sha256 aaf96cbeafa6e56bd1cf97931069048962ae3da620ab174ebca3aca910404190
-- Accounts: Mail, Phone, Mastodon, Claude, Home Assistant, the music player (MPD) and News are accounts of the Accounts app now (accounts/, mode 600), not separate files in /mnt/us
-- Encryption: turning it on first takes over those old files as accounts, seals the vault, checks it, and only then overwrites and deletes the old files
-- Dock keyboard key: one tap opens the keyboard when it is closed (no need for the arrow)
-- Dock drawing: the strip is drawn in runs of one gray level, about five times faster in the simulator (full strip 21.6 ms to 4.0 ms), the same picture
-- E-ink refresh: the thresholds are named settings in libkindle.c (REFRESH_OVERLAP_MS, DU_MAX_DIVISOR and more)
-- Usage log: which app was in front (PALM/Usage/apps.log) and where you read (reading.log), only on the device; the empty file PALM/Usage/off stops it
+size 3133557
+sha256 c910812ec13028fba246eacb1a969af5be6362e060df10371189aad2e98ed441
+- Encryption: before the old settings files (Mail, Phone, Mastodon, Claude, Home Assistant, the music player, News, the accounts folder) are overwritten, they are put into pumpkin/before-encryption.enc, encrypted with the same passphrase

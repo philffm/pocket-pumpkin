@@ -135,7 +135,14 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
         "$VUI" msg "Encryption failed" "The check of the encrypted copy failed. Nothing was changed." -1
         rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount; vlog "on: check failed"; sleep 8; return 0
       fi
-      rm -f "$RAM/check.key"; pass=""
+      rm -f "$RAM/check.key"
+      # a second encrypted copy of the old settings files (same passphrase), before they are overwritten: pumpkin/before-encryption.enc.
+      # Open it with:  printf '%s\n' "$passphrase" | pumpkin/bin/vault open pumpkin/before-encryption.enc /tmp/k | tar xf - -C <folder>
+      pre="$RAM/pre"; rm -rf "$pre"; mkdir -p "$pre/us" && chmod 700 "$pre"
+      for f in $( ACC_DIR="$RUN/vfs/accounts"; . "$P/syncconf.sh"; acc_legacy_done ) "$CONF_PLAIN" "$CONF_NEW"; do [ -f "$f" ] && cp -p "$f" "$pre/us/"; done
+      [ -d "$ACC_PLAIN" ] && cp -a "$ACC_PLAIN" "$pre/us/"
+      if ( cd "$pre" && tar cf - us ) | "$VB" seal "$KEY" "$P/before-encryption.enc" 2>>"$P/vault.log"; then vlog "on: backup of the old settings files written"; else vlog "on: backup FAILED"; fi
+      rm -rf "$pre"; pass=""
       "$VUI" msg "Encrypting" "Removing the unencrypted data from the drive." 80
       wipe_dir "$P/vfs/app_storage"; wipe_dir "$P/vfs/app_card"
       [ -f "$CONF_PLAIN" ] && wipe_dir "$CONF_PLAIN"

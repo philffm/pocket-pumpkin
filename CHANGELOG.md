@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.1: turning encryption on first saves the old settings files, encrypted (patch, not yet tried on a device)
+
+- Encryption: before the old settings files (Mail, Phone, Mastodon, Claude, Home Assistant, the music player, News, the accounts folder) are overwritten, they are put into `pumpkin/before-encryption.enc`, encrypted with the same passphrase. It is an extra copy for the case that something does not work afterwards; delete it when you don't need it. See docs/ENCRYPTION.md.
+
 ## 0.84: Accounts hold all services and are encrypted with the device; the keyboard key opens and swaps; a faster dock; usage log (not yet tried on a device)
 
 - Accounts: Mail, Phone, Mastodon, Claude, Home Assistant, the music player (MPD) and News are accounts of the Accounts app now (`accounts/`, mode 600), not separate files in `/mnt/us`. The helpers take over the old files the first time they run. A Mail setup that was never finished (no password) is taken over too, without a password; Mail asks for it again.
