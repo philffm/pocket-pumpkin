@@ -1,6 +1,9 @@
-version 0.84.4
+version 0.85
 file pumpkin-kindle-armhf.tar.gz
-size 3135067
-sha256 7713ce7b11959b88c723ce035a6134a69cb851a5d39f052bf0b900afdda1929c
-- Tap the signal in the title bar: next to "Bluetooth off" there is now a "Wi-Fi off" / "Wi-Fi on" button
-- Measured on the Kindle (screen on, 15 s each): Wi-Fi costs about 40 to 50 mA, the front light about 5 to 8 mA at level 12 and 35 mA at level 24, the rest about 16 mA
+size 3139379
+sha256 69c85f6fcc0d31cd30b9c7c5cee92b749d82a0b85aeb13fb0374b9100318aff9
+- Settings > Lock and power > Power mode: Normal, Balanced, Saver, Maximum
+- The light dims after a pause (only when it is bright) and comes back at the first touch; locking while dimmed keeps the real level
+- Wi-Fi goes off while locked and back on at the unlock (power.sh); not while music plays or in a quiet hour
+- Measured: Wi-Fi costs 40 to 50 mA, the light 5 to 8 mA at level 12 and 35 mA at level 24, the rest about 16 mA
+- Needs the new libkindle, System and run.sh; dimming and Wi-Fi are tested only with stand-ins and in a measurement, Settings not yet seen in the simulator

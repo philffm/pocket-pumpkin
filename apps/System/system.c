@@ -31,7 +31,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -299,9 +299,21 @@ static const char *ddOpt[18];
 static const char *const standOpt[3] = { "Off", "Turned left", "Turned right" };
 static const char *const idleOpt[5] = { "Off", "1 min", "5 min", "10 min", "30 min" };
 static const char *const idleVal[5] = { "", "1", "5", "10", "30" };
+// Power modes: what the Kindle does when you stop touching it. libkindle dims the light (PALM/powermode), "Lock after" is the
+// lock, power.sh switches Wi-Fi off while locked; the fourth also lets the Kindle really sleep (Power saving).
+static const char *const pmOpt[4] = { "Normal", "Balanced", "Saver", "Maximum" };
+static const char *const pmVal[4] = { "normal", "balanced", "saver", "max" };
+static const char *const pmLock[4] = { "", "5", "1", "1" };   // "Lock after" minutes, none for Normal
+static UInt16 pmNow(void) {
+  char k[12];
+  UInt16 i;
+  firstLine("/PALM/powermode", k, sizeof(k));
+  for (i = 0; i < 4; i++) if (!StrCompare(k, pmVal[i])) return i;
+  return 0;
+}
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
-static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD; }
+static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE; }
 static void triangle(Coord x, Coord cy) {   // a small filled one pointing down: this value is a list
   Coord k;
   for (k = 0; k < 5; k++) WinDrawLine(x + k, cy + k - 2, x + 8 - k, cy + k - 2);
@@ -378,6 +390,7 @@ static void drawGroup(void) {
   item(B_WEATHER, "Weather", v);
   item(B_DOCK, "Dock buttons", ">");
   } else {
+  itemMenu(B_PMODE, "Power mode", pmOpt[pmNow()]);
   item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
   item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
   firstLine("/PALM/autolock", k, sizeof(k));
@@ -540,6 +553,9 @@ static void openMenu(UInt16 id, Coord rowY) {
     case B_STAND:
       ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
       firstLine("/PALM/nightstand", k, sizeof(k)); ddCur = k[0] == '1' ? 1 : k[0] == '2' ? 2 : 0; break;
+    case B_PMODE:
+      ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = pmOpt[i];
+      ddCur = pmNow(); break;
     case B_IDLE:
       ddN = 5; for (i = 0; i < 5; i++) ddOpt[i] = idleOpt[i];
       firstLine("/PALM/autolock", k, sizeof(k));
@@ -566,6 +582,12 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
     case B_VIEW: if ((n == 1) != (page == 4 || page >= 10)) openPage(n == 1 ? 4 : 0); return;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
+    case B_PMODE:   // the mode sets "Lock after" and Power saving too; they can be changed on their own afterwards
+      writeText("/PALM", "/PALM/powermode", pmVal[n]);
+      if (pmLock[n][0]) writeText("/PALM", "/PALM/autolock", pmLock[n]); else VFSFileDelete(vol, "/PALM/autolock");
+      if (n == 3) { writeText("/PALM", "/PALM/powersave", ""); VFSFileDelete(vol, "/PALM/touchwake"); }
+      else VFSFileDelete(vol, "/PALM/powersave");
+      break;
     case B_IDLE: if (!n) VFSFileDelete(vol, "/PALM/autolock"); else writeText("/PALM", "/PALM/autolock", idleVal[n]); break;
     case B_QHOUR:
       if (!n) VFSFileDelete(vol, "/PALM/quiet");
@@ -913,7 +935,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id == B_SHARE) { openPage(8); draw(); return; }

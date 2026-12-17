@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.85: Power modes: dim, lock and Wi-Fi off while locked (not yet tried on a device)
+
+- Settings ▸ Lock and power ▸ Power mode: Normal, Balanced, Saver, Maximum. A mode sets when the light dims, when the Kindle locks and whether Wi-Fi goes off while it is locked (docs/POWER.md). With no choice made nothing changes (Normal).
+- The light dims after a pause (only when it is bright) and comes back at the first touch; locking while dimmed keeps the real level.
+- Wi-Fi goes off while locked and back on at the unlock (`power.sh`); not while music plays or in a quiet hour.
+- Measured: Wi-Fi costs 40 to 50 mA, the light 5 to 8 mA at level 12 and 35 mA at level 24, the rest about 16 mA.
+- Needs the new libkindle, System and run.sh; dimming and Wi-Fi are tested only with stand-ins and in a measurement, Settings not yet seen in the simulator.
+
 ## 0.84.4: Wi-Fi on and off in the connection panel (patch, not yet tried on a device)
 
 - Tap the signal in the title bar: next to "Bluetooth off" there is now a "Wi-Fi off" / "Wi-Fi on" button. Switching Wi-Fi off ends SSH too; the same button brings it back.

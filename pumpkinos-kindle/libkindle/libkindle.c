@@ -49,6 +49,7 @@ typedef struct {
   int fast;             // vfs/app_card/PALM/fast exists (Intro playing): A2 waveform, no periodic flash
   int nframes;          // refreshes since fps_t, written to PALM/fps_now each second in fast mode
   int64_t fps_t;
+  int dimmed;           // the front light is dimmed after a pause (Settings > Power); light still holds the level to go back to
   int light;            // front light level last seen in vfs/app_card/PALM/light (set from Home), -1 none
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   uint8_t *shadow;      // the screen as last sent to the panel (8 bpp): what really changed is refreshed, no more
@@ -757,6 +758,34 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
         debug(DEBUG_INFO, "KINDLE", "front light %d", level);
       }
     }
+    {
+      // Settings > Power: after a pause the front light goes down (only when it is above a level, so a low light stays) and comes
+      // back at the first touch. The level to go back to is f->light; /tmp/pumpkin_dimsave tells the lock code about it.
+      FILE *pf = fopen("vfs/app_card/PALM/powermode", "r");
+      char mode[16] = "";
+      int after = 0, above = 0;
+      if (pf) { if (fscanf(pf, "%15s", mode) != 1) mode[0] = 0; fclose(pf); }
+      if (pf && !strcmp(mode, "balanced")) { after = 30; above = 15; }   // no file: Normal, nothing changes until a mode is chosen
+      else if (!strcmp(mode, "saver") || !strcmp(mode, "max")) { after = 15; above = 8; }
+      if (f->dimmed && (f->locked || after == 0 || f->down || mono_ms() - f->used_at < after * 1000LL)) {
+        char cmd[128];
+        if (!f->locked) {
+          snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.powerd flIntensity %d >/dev/null 2>&1; rm -f /tmp/pumpkin_dimsave &", f->light);
+          if (system(cmd) != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+          debug(DEBUG_INFO, "KINDLE", "front light back to %d", f->light);
+        }
+        f->dimmed = 0;
+      } else if (!f->dimmed && after > 0 && !f->locked && !f->fast && !f->down && f->light >= above &&
+                 mono_ms() - f->used_at >= after * 1000LL) {
+        char cmd[160];
+        int to = f->light / 3 > 1 ? f->light / 3 : 1;
+        snprintf(cmd, sizeof(cmd), "echo %d > /tmp/pumpkin_dimsave; lipc-set-prop com.lab126.powerd flIntensity %d >/dev/null 2>&1 &", f->light, to);
+        if (system(cmd) != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+        f->dimmed = 1;
+        debug(DEBUG_INFO, "KINDLE", "idle: front light %d -> %d", f->light, to);
+      }
+      if (f->dimmed && f->light < 0) f->dimmed = 0;
+    }
     if (dark != f->dark && f->fbp && f->bpp == 8) {
       int x, y;
       for (y = 0; y < f->sh; y++) {
@@ -831,7 +860,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
       if (!lock && system("(lipc-set-prop com.lab126.powerd wakeUp 1; lipc-set-prop com.lab126.deviced enable_touch 1; "
                           "[ -s /tmp/pumpkin_light ] && lipc-set-prop com.lab126.powerd flIntensity $(cat /tmp/pumpkin_light)) >/dev/null 2>&1 &") != 0)
         debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
-      if (lock && system("(lipc-get-prop com.lab126.powerd flIntensity > /tmp/pumpkin_light; "
+      if (lock && system("(if [ -e /tmp/pumpkin_dimsave ]; then mv /tmp/pumpkin_dimsave /tmp/pumpkin_light; else lipc-get-prop com.lab126.powerd flIntensity > /tmp/pumpkin_light; fi; "
                          "lipc-set-prop com.lab126.powerd flIntensity 0; "
                          // touch wake (Home menu): powerd switched touch off for its sleep; switch it on again
                          "if [ -e vfs/app_card/PALM/touchwake ]; then sleep 1; lipc-set-prop com.lab126.deviced enable_touch 1; "

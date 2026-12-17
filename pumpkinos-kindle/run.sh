@@ -178,6 +178,7 @@ stop_sound
 cleanup() {
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID 2>/dev/null
   stop_sound
+  [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # Wi-Fi switched off by the power mode: back on
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
@@ -375,6 +376,8 @@ while :; do
   ALPID=$!
   # Settings > Quiet hour: Wi-Fi off for a while (PALM/quiet holds the end), back on afterwards
   ./quiet.sh &
+  # Settings > Power mode: Wi-Fi off while locked (Balanced after 2 minutes, Saver and Maximum at once)
+  ./power.sh &
   QTPID=$!
   # sound over Bluetooth: music, radio, system sounds, Bluetooth pairing (PALM/Audio)
   ./audio.sh &
@@ -400,6 +403,8 @@ while :; do
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
   pkill -f quiet.sh 2>/dev/null
+  pkill -f power.sh 2>/dev/null
+  [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # not left off when Palm OS ends
   pkill btmusic 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
