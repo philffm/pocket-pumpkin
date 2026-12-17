@@ -1,8 +1,7 @@
-version 0.87
+version 0.87.1
 file pumpkin-kindle-armhf.tar.gz
-size 3256627
-sha256 c2d6d6abe0acac0aa159aa444ab1b52ea28661d8adc0a3fb362a1aaeecb0bc52
-- Stable base
-- One bar under the keys and under the pad
-- One input key in the dock
-- Power modes kept
+size 3256451
+sha256 6758a24e666c84cfd6762c062187c2120e6fe6babfd4b9ab841e3671256bd43d
+- The keyboard and the pad are 94 units tall instead of 104, and the bar under them 28 instead of 34: about 3.6 mm more room for the app
+- The light and sound panel has the same height now, so its three rows are closer together (all still fully shown, the output row was cut off at first)
+- libkindle knows the panel's strip height

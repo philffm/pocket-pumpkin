@@ -4,8 +4,8 @@
 import os
 from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
-W, H = 320, 34
-HW, HH = 1072, 90                       # the same at the panel's pixels (about 3.35 and 2.66 px per unit)
+W, H = 320, 28
+HW, HH = 1072, 74                       # the same at the panel's pixels (about 3.35 and 2.66 px per unit)
 BG = 0xEE
 X = [4, 56, 160, 264, 316]              # cell edges, strip units (dia.c uses the same for taps)
 GLYPH = ['home', 'kbd', 'pad', 'chev-down']
@@ -18,9 +18,9 @@ def bar(on):   # on: index of the open cell (1 keys, 2 pad)
     d.rectangle([0, 0, HW, 3], fill=0)
     for i, n in enumerate(GLYPH):
         x0, x1 = round(X[i] * HW / W) + 5, round(X[i + 1] * HW / W) - 5
-        box = (x0, 10, x1, HH - 8)
+        box = (x0, 7, x1, HH - 5)
         ic = icon(n)
-        ic = ic.resize((round(ic.width * 1.3), round(ic.height * 1.3)), Image.LANCZOS)
+        ic = ic.resize((round(ic.width * 0.9), round(ic.height * 0.9)), Image.LANCZOS)
         cell = Image.new('L', (box[2] - box[0], box[3] - box[1]), BG)
         cell.paste(ic, ((cell.width - ic.width) // 2, (cell.height - ic.height) // 2))
         if i == on: cell = cell.point(lambda v: 255 - min(255, v * 255 // BG))

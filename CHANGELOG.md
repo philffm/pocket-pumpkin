@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.87.1: keyboard and pad 10 percent flatter; the light and sound panel fits (patch, not yet tried on a device)
+
+- The keyboard and the pad are 94 units tall instead of 104, and the bar under them 28 instead of 34: about 3.6 mm more room for the app. The keys keep roughly 4.2 mm.
+- The light and sound panel has the same height now, so its three rows are closer together (all still fully shown, the output row was cut off at first).
+- libkindle knows the panel's strip height. It only shows a strip inverted (as the dock needs it) when it knows the height, and the panel's strip had a new one: it came out dark and garbled.
+
 ## 0.87: One bar under keys and pad, one input key in the dock; libpumpkin and libkindle back on the 0.83.2 base (stable base, not yet fully tried on a device)
 
 - **Stable base.** The black dock band that showed up with 0.84 (dock rows turning black under the open keyboard, only Home's full redraw cleared it) could not be found in the newer dock code, and tests on the Kindle showed 0.83.2's libpumpkin and libkindle never had it. So libpumpkin.so and libkindle.so are built from the 0.83.2 sources again (pumpkinos-kindle.patch is the 0.83.2 patch plus what follows). The apps stay as they were in 0.86.2: the two libraries export the same functions. Left out with that: the faster dock drawing and the keyboard cell of 0.84, the full height for apps when the dock starts closed (0.84.2), the typing text drawn in a fast waveform and the refresh tunables (0.84 to 0.86), and the usage log. They can come back one at a time on this base.

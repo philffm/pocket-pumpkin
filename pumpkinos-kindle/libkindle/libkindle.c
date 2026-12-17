@@ -229,8 +229,9 @@ static int window_render(window_t *window) {
 }
 
 #define DOCK_TEX_H 206   // the DIA texture is 320 x (Graffiti 130 + dock 76): it is drawn inverted
-#define KBD_BAR_H 34   // with the keyboard open the dock is not under it: a slim bar of this height (dia.c)
-#define DOCK_TEX_H_KBD 242   // with the keyboard open: alpha 208 (dia.c KBD_ALPHA_HEIGHT 104) + the slim bar 34
+#define KBD_BAR_H 28   // with the keyboard open the dock is not under it: a slim bar of this height (dia.c)
+#define DOCK_TEX_H_TALL 264   // the panel (light, sound) is as tall as the keyboard, with the dock under it: alpha 188 + 76
+#define DOCK_TEX_H_KBD 216   // with the keyboard open: alpha 188 (dia.c KBD_ALPHA_HEIGHT 94) + the slim bar 28
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
@@ -240,7 +241,7 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
     // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
-    t->invert = (width == 320 && (height == DOCK_TEX_H || height == DOCK_TEX_H_KBD));
+    t->invert = (width == 320 && (height == DOCK_TEX_H || height == DOCK_TEX_H_KBD || height == DOCK_TEX_H_TALL));
   }
   return t;
 }
