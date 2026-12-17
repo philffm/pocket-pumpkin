@@ -353,6 +353,39 @@ static UInt16 readArt(void) {
   if (c == 'd') return 1 + (TimGetSeconds() / 86400) % ART_COUNT;
   return 0;
 }
+// While Reader has a book open (PALM/Reader/reading) and books.sh made its cover (PALM/Reader/cache/cover, a KIM1 picture of
+// at most 380 x 330, 16 grays), the lock screen shows the cover instead of the pattern.
+#define ART_COVER 200
+static Boolean readCover(void) { return fileExists("/PALM/Reader/reading") && fileExists("/PALM/Reader/cache/cover"); }
+static void drawCover(Coord w, Coord top) {   // the cover centred above the strip that starts at top
+  UInt16 vol, err, pw, ph, rowb, rb2 = 0, r;
+  UInt32 it = vfsIteratorStart, size = 0, got = 0;
+  FileRef f;
+  UInt8 *d, *bits;
+  BitmapType *bmp;
+  RectangleType fr;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, "/PALM/Reader/cache/cover", vfsModeRead, &f) != errNone) return;
+  VFSFileSize(f, &size);
+  if (size < 11 || size > 100000 || (d = MemPtrNew(size)) == NULL) { VFSFileClose(f); return; }
+  VFSFileRead(f, size, d, &got);
+  VFSFileClose(f);
+  pw = (UInt16)(d[4] << 8 | d[5]); ph = (UInt16)(d[6] << 8 | d[7]);
+  rowb = ((pw + 3) / 4) * 2;
+  if (got == size && d[0] == 'K' && d[8] == 4 && pw >= 24 && pw <= w && ph >= 24 && ph < top && size >= (UInt32)10 + (UInt32)rowb * ph &&
+      (bmp = BmpCreate3(pw, ph, 0, kDensityDouble, 4, false, 0, NULL, &err)) != NULL) {
+    bits = (UInt8 *)BmpGetBits(bmp);
+    if (bits) {
+      Coord x = (w - pw) / 2, y = (top - ph) / 2;
+      BmpGetDimensions(bmp, NULL, NULL, &rb2);
+      for (r = 0; r < ph; r++) MemMove(bits + (UInt32)r * rb2, d + 10 + (UInt32)r * rowb, rowb);
+      WinDrawBitmap(bmp, x, y);
+      RctSetRectangle(&fr, x - 2, y - 2, pw + 4, ph + 4);
+      WinDrawRectangleFrame(simpleFrame, &fr);
+    }
+    BmpDelete(bmp);
+  }
+  MemPtrFree(d);
+}
 static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and a white strip with the date, the time and the footer
   RectangleType r;
   DateTimeType now;
@@ -361,7 +394,7 @@ static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and 
   Boolean em = emGet(emText, 'O', 0, on, sizeof(on)) && emGet(emText, 'P', 0, who, sizeof(who));   // Emergency > On the picture
   Coord lh = FntLineHeight(), top = h - 175 - (em ? 40 : 0);
   WinScreenLock(winLockCopy);   // many strokes: show the picture once, finished
-  artDraw(art, w, h);
+  if (art == ART_COVER) drawCover(w, top); else artDraw(art, w, h);
   RctSetRectangle(&r, 0, top, w, h - top);
   WinEraseRectangle(&r, 0);
   RctSetRectangle(&r, 0, top, w, 4);
@@ -406,7 +439,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
     WinSetCoordinateSystem(prev);
     return;
   }
-  { UInt16 art = readArt();
+  { UInt16 art = readCover() ? ART_COVER : readArt();
     if (art) { drawArtScreen(art, w, h); WinSetCoordinateSystem(prev); return; } }
   TimSecondsToDateTime(TimGetSeconds(), &now);
 

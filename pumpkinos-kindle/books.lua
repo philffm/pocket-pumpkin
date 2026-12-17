@@ -211,10 +211,19 @@ elseif mode == "opf" then
   local function attr(tag, name) return tag:match("%s" .. name .. '%s*=%s*"([^"]*)"') or tag:match("%s" .. name .. "%s*=%s*'([^']*)'") end
   local title, who = s:match("<dc:title[^>]*>([^<]*)"), s:match("<dc:creator[^>]*>([^<]*)")
   io.write("t\t", field(entities(title or "")):sub(1, 60), "\n", "a\t", field(entities(who or "")):sub(1, 40), "\n")
-  local items = {}
+  local items, coverHref = {}, nil
   for tag in s:gmatch("<[%w]*:?item%s[^>]*>") do
     local id, href = attr(tag, "id"), attr(tag, "href")
     if id and href then items[id] = href end
+    if href and (attr(tag, "properties") or ""):find("cover%-image") then coverHref = href end   -- EPUB 3
+  end
+  if not coverHref then   -- EPUB 2: <meta name="cover" content="the id of an item"/>
+    for tag in s:gmatch("<meta%s[^>]*>") do
+      if attr(tag, "name") == "cover" and items[attr(tag, "content") or ""] then coverHref = items[attr(tag, "content")] end
+    end
+  end
+  if coverHref then   -- the cover: "c<TAB>href" (books.sh makes the lock screen picture of it)
+    io.write("c\t", (entities(coverHref):gsub("#.*", ""):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)), "\n")
   end
   for tag in s:gmatch("<[%w]*:?itemref%s[^>]*>") do
     local href = items[attr(tag, "idref") or ""]

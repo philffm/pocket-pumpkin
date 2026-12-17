@@ -68,6 +68,10 @@ static void loadList(void) {
   nbooks = 0;
   for (p = listText; p && *p && nbooks < MAXB; ) books[nbooks++] = nextField(&p, '\n');
 }
+// The lock screen shows the book's cover while a book is open: Lock looks for this file (and for cache/cover)
+static void reading(Boolean on) {
+  if (on) kWriteFile(BASE, BASE "/reading", "1", 1); else VFSFileDelete(vol, BASE "/reading");
+}
 static void request(const char *line) {
   VFSFileDelete(vol, BASE "/status");
   kWriteFile(BASE, BASE "/request", line, StrLen(line));
@@ -228,6 +232,7 @@ static Boolean openBook(void) {
   goTo(gStart);
   if (!body) return false;
   view = V_READ;
+  reading(true);
   { char t[96]; StrPrintF(t, "%s %s", bookKey, bookTitle); kLog("reading.log", "open", t); }
   savePos();
   return true;
@@ -390,7 +395,7 @@ static void tapped(KButton *b) {
   if (b->id == B_REFRESH) refresh();
   else if (b->id == B_BACK) {
     if (view == V_TOC) view = V_READ;
-    else { view = V_LIST; refresh(); }   // the order and the percent have changed
+    else { view = V_LIST; reading(false); refresh(); }   // the order and the percent have changed
   }
   else if (b->id == B_PREV) turn(-1);
   else if (b->id == B_NEXT) turn(1);
@@ -467,6 +472,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   } while (e.eType != appStopEvent);
+  reading(false);
   if (body) MemPtrFree(body);
   if (listText) MemPtrFree(listText);
   if (bookText) MemPtrFree(bookText);

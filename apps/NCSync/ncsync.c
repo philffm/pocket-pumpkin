@@ -225,7 +225,7 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle("Nextcloud", NULL);
+  kTitle("Sync", NULL);
   if (logView) drawLog(); else drawMain();
   WinSetCoordinateSystem(prev);
 }

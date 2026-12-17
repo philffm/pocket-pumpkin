@@ -8,6 +8,7 @@
 #include "DateDB.h"
 #include "pin.h"
 #include "../ncpush.h"
+#include "iconsets.h"
 #include "../depline.h"
 #include "../dock.h"
 #include "../nowline.h"
@@ -28,7 +29,7 @@ static App apps[MAX_APPS];
 static UInt16 napps;
 static UInt16 shown[MAX_APPS], nshown;
 
-static char *catName[NCAT] = { "All", "Apps", "Games", "Nextcloud", "Kindle" };
+static char *catName[NCAT] = { "All", "Apps", "Games", "Sync", "Kindle" };
 static const UInt32 games[] = { 'F4Rw', 'LtOt', 'T48k', 'mine', 'SGTp', 'Vexd', 'FfmW', 'SnrG', 0 };
 static const UInt32 cloud[] = { 'date', 'addr', 'todo', 'memo', 'NCdk', 'NCsy', 0 };
 
@@ -67,6 +68,7 @@ static void scanApps(void) {
       }
       DmCloseDatabase(ref);
     }
+    if (creator == 'NCsy') StrCopy(apps[napps].name, "Sync");   // the database keeps its name Nextcloud (other apps look it up); the launcher says Sync
     apps[napps].cat = inList(games, creator) ? 2 : inList(cloud, creator) ? 3 : 1;
     napps++;
   }
@@ -168,11 +170,51 @@ static void loadIcon(UInt16 i) {
   DmCloseDatabase(ref);
 }
 
+// The icon style (System > Settings > Display): PALM/iconset says line, tile or two (anything else: the icons of the apps).
+static UInt8 iconSet;   // 0 the apps' own icons, 1 line, 2 tile, 3 two-tone
+static Boolean readLine(const char *path, char *buf, UInt16 max);
+static void readIconSet(void) {
+  char w[12];
+  iconSet = 0;
+  if (!readLine("/PALM/iconset", w, sizeof(w))) return;
+  if (!StrCompare(w, "line")) iconSet = 1; else if (!StrCompare(w, "tile")) iconSet = 2; else if (!StrCompare(w, "two")) iconSet = 3;
+}
+static Int16 glyphOf(UInt32 creator) {
+  Int16 g;
+  for (g = 0; g < ISET_N; g++) if (isetInfo[g].creator[0] == creator || isetInfo[g].creator[1] == creator) return g;
+  return -1;
+}
+// 44 x 44 device pixels (the double of the 22 high icons), drawn as runs of one color
+static void drawGlyph(Int16 g, Coord cx, Coord y) {
+  static const UInt8 gray[4] = { 255, 205, 110, 0 };
+  const unsigned char *d = isetData[iconSet - 1][g];
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  RGBColorType c, old;
+  RectangleType r;
+  Coord px, py, x0 = cx * 2 - ISET_SIZE / 2, yy = y * 2;
+  UInt8 lv, run;
+  for (py = 0; py < ISET_SIZE; py++) {
+    for (px = 0; px < ISET_SIZE; px += run) {
+      lv = (d[(py * ISET_SIZE + px) >> 2] >> (6 - 2 * (px & 3))) & 3;
+      for (run = 1; px + run < ISET_SIZE && ((d[(py * ISET_SIZE + px + run) >> 2] >> (6 - 2 * ((px + run) & 3))) & 3) == lv; run++) ;
+      if (lv == 0) continue;
+      c.index = 0; c.r = c.g = c.b = gray[lv];
+      WinSetForeColorRGB(&c, &old);
+      RctSetRectangle(&r, x0 + px, yy + py, run, 1);
+      WinDrawRectangle(&r, 0);
+      WinSetForeColorRGB(&old, NULL);
+    }
+  }
+  WinSetCoordinateSystem(prev);
+}
+
 static void drawAppIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
   Coord bw, bh, w;
   char name[32];
   FontID old;
-  if (apps[i].dbID == 0) kindleIcon(apps[i].kind, cx, y);
+  Int16 g = apps[i].dbID && iconSet ? glyphOf(apps[i].creator) : -1;
+  if (g >= 0) drawGlyph(g, cx, y);
+  else if (apps[i].dbID == 0) kindleIcon(apps[i].kind, cx, y);
   else {
     if (!iconTried[i]) loadIcon(i);
     if (iconBmp[i]) {
@@ -546,7 +588,7 @@ static void placeLine(Boolean on) {
     if (FrmGetFocus(frm) == q) FrmSetFocus(frm, noFocus);
     FrmHideObject(frm, q);
     openSoon = 0;
-    if (lineOpen) { lineOpen = false; PINSetInputAreaState(pinInputAreaClosed); }
+    lineOpen = false;   // the keyboard stays as it is (a swipe, the Home key, closing the search): only the dock's last key closes it
   }
 }
 static void lineText(char *out, UInt16 max) {
@@ -565,6 +607,7 @@ static void draw(void) {
   Coord i, r, c, per, pages, footY, dep = 0;
   char buf[12];
   readLauncher();
+  readIconSet();
   G_FitForm();
   setTitle();
   placeTrigger();
@@ -657,6 +700,7 @@ static void draw(void) {
 static void openWanted(void);
 // Collecting what changed for Nextcloud starts that app and takes a moment: not before Home is on the screen
 static Boolean pushDue = true;
+static UInt32 startTicks, lastInput;   // when Home started, and the last pen or key event
 static void launch(UInt16 i) {
   remember(apps[i].creator);
   allApps = false; closeTown();
@@ -666,6 +710,7 @@ static void launch(UInt16 i) {
   openWanted();        // System > Settings asked for one of Home's dialogs
   scanApps();          // the app may have installed, updated or removed apps (Shelf): their databases are new
   pushDue = true;      // back home: send a new or changed event or contact, once Home is drawn
+  readIconSet();
   { UInt16 was = mode; readLauncher();   // System may have changed the start screen
     if (was != L_CLASSIC || mode != L_CLASSIC) draw(); }
   updGo();             // System asked to close Palm OS
@@ -989,7 +1034,7 @@ static Boolean setupRow(UInt16 i, char *name, char *sub, char *state) {   // tru
             done = vol != 0xffff && VFSFileOpen(vol, "/PALM/Security/encrypted", vfsModeRead, &f) == errNone;
             if (done) VFSFileClose(f);
             StrCopy(state, done ? "On" : "Set up"); break;
-    case 4: StrCopy(name, "Nextcloud"); StrCopy(sub, "Calendar, contacts, notes, Deck, files");
+    case 4: StrCopy(name, "Sync"); StrCopy(sub, "Nextcloud: calendar, contacts, notes, Deck, files");
             done = readLine("/PALM/Nextcloud/account", buf, 40); StrCopy(state, done ? "On" : "Set up"); break;
     default: StrCopy(name, "Intro"); StrCopy(sub, "One minute: how it all works");
             done = readLine("/PALM/intro_seen", buf, 8); StrCopy(state, "Watch"); break;
@@ -1292,6 +1337,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     loadPrefs();
     { UInt16 vol; UInt32 it = vfsIteratorStart; if (VFSVolumeEnumerate(&vol, &it) == errNone) kDockApply(vol); }   // System > Settings > Dock
     pinAtStart();
+    startTicks = lastInput = TimGetTicks();
     firstStart();
     FrmGotoForm(MainForm);
     do {
@@ -1310,7 +1356,14 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         handled = SysHandleEvent(&e);
         if (hard) draw();
         if (handled) { pushDue = true; continue; } }
-      if (e.eType == nilEvent) { pushDue = false; ncPushIfChanged(); }
+      if (e.eType != nilEvent) lastInput = TimGetTicks();
+      // The check for Nextcloud opens three databases (one is large) and holds the file system for several seconds: not in the
+      // first 40 seconds after the start and not while someone is using the device (nothing touched for 4 seconds).
+      if (e.eType == nilEvent) {
+        UInt32 now = TimGetTicks(), sec = SysTicksPerSecond();
+        if (now - startTicks < 40 * sec || now - lastInput < 4 * sec) pushDue = true;   // later
+        else { pushDue = false; ncPushIfChanged(); }
+      }
       if (MenuHandleEvent(NULL, &e, &err)) continue;
       if (AppHandleEvent(&e)) continue;
       FrmDispatchEvent(&e);

@@ -742,10 +742,10 @@ index 05123b1..e494077 100644
    }
  
 diff --git a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
-index 97df8fc..e723e23 100644
+index 97df8fc..cda5ed4 100644
 --- a/src/libpumpkin/Form.c
 +++ b/src/libpumpkin/Form.c
-@@ -115,6 +115,49 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
+@@ -115,6 +115,53 @@ void FldSetActiveField(FieldType *fldP, Boolean justSet) {
    }
  }
  
@@ -757,11 +757,15 @@ index 97df8fc..e723e23 100644
 +void FrmKindleAutoInput(void) {
 +  static Boolean opened = true;   // we opened it (at start it counts as ours: closed once the first app is idle)
 +  static FieldType *declined;     // the user closed it while this field had the focus
++  static uint32_t owner;          // the app (task) that opened it
 +  FieldType *f;
 +  FormType *frm;
 +  Boolean want;
 +  int state;
 +  if (pumpkin_get_mode() != 1 || !pumpkin_dia_enabled()) return;
++  // Going to another app (the Home key) leaves the keyboard as it is: it is the user's now, and only the chevron
++  // closes it. Without this the next app, having no field, would close what the last one had opened.
++  if (opened && owner && owner != pumpkin_get_taskid()) { opened = false; owner = 0; declined = NULL; }
 +  f = FldGetActiveField();
 +  frm = FrmGetActiveForm();
 +  want = f && f->attr.editable && f->attr.usable && !(frm && frm->diaPolicy == frmDIAPolicyCustom);
@@ -780,7 +784,7 @@ index 97df8fc..e723e23 100644
 +  if (opened && state == 0) { opened = false; declined = f; }   // closed by the user
 +  if (f != declined) declined = NULL;
 +  if (want && state == 0 && !opened && f != declined) {
-+    if (PINSetInputAreaState(pinInputAreaOpen) == errNone) opened = true;
++    if (PINSetInputAreaState(pinInputAreaOpen) == errNone) { opened = true; owner = pumpkin_get_taskid(); }
 +  } else if (!want && opened) {
 +    // not while the pen is down: a tap on a dialog's button would see the dialog move away under it
 +    Coord px, py;
@@ -795,7 +799,7 @@ index 97df8fc..e723e23 100644
  static const char *FrmObjectTypeName(UInt16 type) {
    return (type >= frmFieldObj && type <= frmScrollBarObj) ? frmObjType[type] : "unknown";
  }
-@@ -353,10 +396,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -353,10 +400,12 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
      }
  
      if (formP->diaPolicy == frmDIAPolicyStayOpen && eventP && eventP->eType == frmOpenEvent) {
@@ -810,7 +814,7 @@ index 97df8fc..e723e23 100644
          PINSetInputTriggerState(pinInputTriggerDisabled);
        }
      }
-@@ -365,16 +410,177 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
+@@ -365,16 +414,177 @@ static Boolean FrmDispatchEventInternal(FormType *formP, EventType *eventP) {
    return r;
  }
  
@@ -988,7 +992,7 @@ index 97df8fc..e723e23 100644
    }
  
    return r;
-@@ -1316,6 +1522,7 @@ void FrmDrawForm(FormType *formP) {
+@@ -1316,6 +1526,7 @@ void FrmDrawForm(FormType *formP) {
  
    if (formP && formP->magic == FORM_MAGIC) {
      debug(DEBUG_TRACE, "Form", "FrmDrawForm %d", formP->formId);
@@ -996,7 +1000,7 @@ index 97df8fc..e723e23 100644
      pumpkin_dirty_region_mode(dirtyRegionBegin);
  
      // if this is not done, SimCity draws scrollbars in white
-@@ -1848,11 +2055,9 @@ static UInt16 FrmShowAlert(UInt16 id, AlertTemplateType *alert, char *msg, char
+@@ -1848,11 +2059,9 @@ static UInt16 FrmShowAlert(UInt16 id, AlertTemplateType *alert, char *msg, char
            }
          }
  

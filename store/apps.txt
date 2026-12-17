@@ -16,7 +16,7 @@ calc|Calculator|Tools|Calc.prc|Kclc|Big keys and a tape
 clock|Clock|Tools|Clock.prc|Kclk|Clock, timer and stopwatch
 expense|Expense|Tools|Expense.prc|Kexp|Spend, split, settle up, CSV
 notepad|Note Pad|Tools|NotePad.prc|Knpd|Sketches, saved as SVG
-nextcloud|Nextcloud|Cloud|Nextcloud.prc|NCsy|Sync calendars, contacts, notes and Deck; set up with a QR code
+nextcloud|Sync|Cloud|Nextcloud.prc|NCsy|Sync calendars, contacts, notes and Deck with your Nextcloud; set up with a QR code
 accounts|Accounts|Cloud|Accounts.prc|Kacc|Add accounts (Nextcloud, CalDAV, WebDAV, S3, Wallabag) and choose what each is used for (needs 0.83)
 deck|Deck|Cloud|Deck.prc|NCdk|Nextcloud Deck boards
 claude|Claude|Cloud|Claude.prc|KClu|Chat with Claude, follow Claude Code sessions
@@ -33,7 +33,7 @@ wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline; Lin
 body|Body|Tools|Body.prc|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice
 highlights|Highlights|Tools|Highlights.prc|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)
 ride|Ride|Tools|Ride.prc|Krid|Bike display for Velin on your phone: turns, map, bikes, music, calls, SOS, places (needs 0.82)
-reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML and EPUB books on your Kindle, where they are (needs 0.42)
+reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML and EPUB books on your Kindle, where they are (needs 0.88)
 monitor|Monitor|Tools|Monitor.prc|Kbtm|How busy your Kindle is: CPU, memory and battery over time, the processes, and the sensors it reports (needs 0.50); Sensors has a Signal page for Wi-Fi levels in your places (needs 0.53)
 graffiti|Graffiti|Tools|Graffiti.prc|Kgrf|Learn the Graffiti strokes, one letter or number at a time (opens the pad with 0.51)
 mail|Mail|Cloud|Mail.prc|Kmal|Mail over IMAP and SMTP with any provider: Inbox, People and Triage views, read, reply, write, recipients from Address Book, invitations into Date Book, Later as a flag, archive (needs 0.81.2)

@@ -31,7 +31,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -313,7 +313,7 @@ static UInt16 pmNow(void) {
 }
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
-static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE; }
+static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS; }
 static void triangle(Coord x, Coord cy) {   // a small filled one pointing down: this value is a list
   Coord k;
   for (k = 0; k < 5; k++) WinDrawLine(x + k, cy + k - 2, x + 8 - k, cy + k - 2);
@@ -344,6 +344,15 @@ static void viewButton(const char *now) {
   triangle(W - 28, 16);
 }
 // Home's start screen: one word in PALM/launcher (apps/Home/launchers.h)
+static const char *iconWord[] = { "classic", "line", "tile", "two" };   // PALM/iconset: Home's icon style
+static const char *iconName[] = { "Classic", "Line", "Tile", "Two-tone" };
+static UInt16 iconStyle(void) {
+  char w[12];
+  UInt16 i;
+  firstLine("/PALM/iconset", w, sizeof(w));
+  for (i = 1; i < 4; i++) if (!StrCompare(w, iconWord[i])) return i;
+  return 0;
+}
 static const char *startWord[] = { "classic", "daily", "write", "town" };
 static const char *startName[] = { "Classic grid", "Daily sheet", "Write", "Kiez" };
 static UInt16 startScreen(void) {
@@ -376,6 +385,7 @@ static void drawGroup(void) {
   if (page == 10) {
   item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
   item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
+  itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]);
   firstLine("/PALM/nightstand", k, sizeof(k));
   itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
   firstLine("/PALM/lockart", k, sizeof(k));
@@ -505,6 +515,7 @@ static void setting(UInt16 id) {
     case B_BOLD: toggle("/PALM/boldtext", NULL); break;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
+    case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[(iconStyle() + 1) % 4]); break;
     case B_STAND:
       firstLine("/PALM/nightstand", k, sizeof(k));
       if (k[0] == '2') VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", k[0] == '1' ? "2" : "1");
@@ -550,6 +561,7 @@ static void openMenu(UInt16 id, Coord rowY) {
   switch (id) {
     case B_VIEW: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = viewOpt[i]; ddCur = page == 4 || page >= 10 ? 1 : 0; break;
     case B_START: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = startName[i]; ddCur = startScreen(); break;
+    case B_ICONS: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = iconName[i]; ddCur = iconStyle(); break;
     case B_STAND:
       ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
       firstLine("/PALM/nightstand", k, sizeof(k)); ddCur = k[0] == '1' ? 1 : k[0] == '2' ? 2 : 0; break;
@@ -581,6 +593,7 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
   switch (id) {
     case B_VIEW: if ((n == 1) != (page == 4 || page >= 10)) openPage(n == 1 ? 4 : 0); return;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
+    case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[n]); break;
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
     case B_PMODE:   // the mode sets "Lock after" and Power saving too; they can be changed on their own afterwards
       writeText("/PALM", "/PALM/powermode", pmVal[n]);
@@ -935,7 +948,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id == B_SHARE) { openPage(8); draw(); return; }

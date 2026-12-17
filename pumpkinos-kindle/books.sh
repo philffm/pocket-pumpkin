@@ -98,12 +98,21 @@ epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2:
   unz "$1" "$opf" | lu opf > "$T/opf" || return 1
   dir=${opf%/*}; [ "$dir" = "$opf" ] && dir= || dir=$dir/
   printf '%s\t%s\n' "$(sed -n 's/^t\t//p' "$T/opf" | head -n 1)" "$(sed -n 's/^a\t//p' "$T/opf" | head -n 1)" > "$T/title"
+  # the cover, for the lock screen while this book is open (Lock draws PALM/Reader/cache/cover): 380 x 330, 16 grays
+  ch=$(sed -n 's/^c\t//p' "$T/opf" | head -n 1)
+  if [ -n "$ch" ] && [ -x ./bin/imgdither ]; then
+    path=$dir$ch
+    while :; do case $path in */../*|*/..) path=$(printf %s "$path" | sed 's#[^/]*/\.\./##') ;; *) break ;; esac; done
+    unz "$1" "$path" > "$T/cover.in" 2>/dev/null && ./bin/imgdither "$T/cover.in" "$D/cache/cover" 380 330 4 >/dev/null 2>&1
+    rm -f "$T/cover.in"
+  fi
+  nsp=$(grep -c '^s'"$TAB" "$T/opf")
   total=0
   sed -n 's/^s\t//p' "$T/opf" | while IFS= read -r h; do
     path=$dir$h
     while :; do case $path in */../*|*/..) path=$(printf %s "$path" | sed 's#[^/]*/\.\./##') ;; *) break ;; esac; done
     unz "$1" "$path" | lu html "$1" "$path"; printf '\f'
-    total=$((total + 1)); [ $((total % 10)) = 0 ] && status "busy converting, part $total"
+    total=$((total + 1)); [ $((total % 5)) = 0 ] && status "busy converting, part $total of $nsp"
   done
   return 0
 }
@@ -117,9 +126,23 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
   [ -x ./bin/imgdither ] || bits=0
   export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
-  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits"
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c1"
+  # The converted book stays: the open book is put away as cache.<key> (the two last books are kept, about 4 MB each) and
+  # one that was put away comes back at once; only a book not seen lately is converted.
+  cur=$(cat "$D/cache/stamp" 2>/dev/null)
+  if [ "$cur" != "$stamp" ]; then
+    ck=${cur%% *}
+    if [ -n "$ck" ]; then rm -rf "$D/cache.$ck"; mv "$D/cache" "$D/cache.$ck" 2>/dev/null; touch "$D/cache.$ck"; fi
+    rm -rf "$D/cache"
+    if [ "$(cat "$D/cache.$k/stamp" 2>/dev/null)" = "$stamp" ]; then
+      mv "$D/cache.$k" "$D/cache"; log "open: $k from the kept books"
+    else
+      rm -rf "$D/cache.$k"; mkdir -p "$D/cache"; log "open: converting $k"
+    fi
+    ls -td "$D"/cache.* 2>/dev/null | tail -n +3 | while IFS= read -r old; do rm -rf "$old"; done
+  fi
   if [ "$(cat "$D/cache/stamp" 2>/dev/null)" != "$stamp" ]; then
-    rm -f "$D/cache/"*
+    began=$(date +%s)
     rm -f "$T/title"
     case $f in
       *.[eE][pP][uU][bB])
@@ -134,6 +157,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
     [ -s "$T/title" ] && cp "$T/title" "$D/pos/$k.title"
     rm -f "$D/cache/text"
     echo "$stamp" > "$D/cache/stamp"
+    log "open: converted in $(( $(date +%s) - began )) s"
   fi
   [ -s "$D/pos/$k.title" ] && { t=$(cut -f1 "$D/pos/$k.title"); [ -n "$t" ] && title=$t; }
   progress "$f" "$k"

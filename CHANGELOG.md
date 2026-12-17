@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.88: Icon styles, Sync, covers, books stay converted, the keyboard stays open (not yet fully tried on a device)
+
+- **Icon styles.** System > Settings > Display > Icon style: Classic (the apps' own icons), Line, Tile or Two-tone. 43 icons on one grid, drawn from the design page; apps without one (and Kindle programs) keep their own. Home reads the choice when it comes back to the front.
+- **Sync.** The Nextcloud app is called Sync in the launcher, in its title, in Home's category and on the welcome tile. The database keeps the name Nextcloud (other apps look it up by it).
+- **Mail has its icon.** The envelope of 0.82 was never built into the app.
+- **Nextcloud check later.** Home no longer checks Date Book and Address Book for changes in the first 40 seconds after the start, nor while someone is using the device (nothing touched for 4 seconds). The check opened three databases and held the file system for about 13 seconds at every start, so Palm OS did not answer at first.
+- **Calmer fold in and out.** libkindle sends a big change that includes the keyboard or dock strip once, after nothing was drawn for 220 ms (at most 700 ms), instead of every step.
+- **The keyboard stays open.** Home no longer closes it (the Home key, a swipe, the end of a search), and an app that opened it by itself no longer has the next app close it. Only the dock's last key closes it.
+- **Reader keeps two books.** The last two converted books stay (as cache.<key>, about 4 MB each) and open at once; the wait says "part N of M"; books.log records the time. EPUB covers are made (cache/cover) and Reader notes that a book is open (PALM/Reader/reading) for a lock screen with the cover: Lock draws it, but it was not seen working yet.
+- **Lock, Reader, Home, System, Mail, Sync** are in this package; libpumpkin and libkindle as in 0.87.1 plus the keyboard change and the settling.
+
 ## 0.87.1: keyboard and pad 10 percent flatter; the light and sound panel fits (patch, not yet tried on a device)
 
 - The keyboard and the pad are 94 units tall instead of 104, and the bar under them 28 instead of 34: about 3.6 mm more room for the app. The keys keep roughly 4.2 mm.

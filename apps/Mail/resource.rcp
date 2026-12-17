@@ -62,3 +62,9 @@ BEGIN
   MESSAGE "The account and the mail kept on the Kindle are removed."
   BUTTONS "Sign out" "Cancel"
 END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
