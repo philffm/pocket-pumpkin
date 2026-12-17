@@ -7,6 +7,7 @@
 // with jobs missed (a good name means fewer checks), and tips that may or may not be true.
 #include "resource.h"
 #include "common.h"
+#include "art.h"   // the characters and the goods as 1-bit pictures (tools/mainhattan_art)
 
 #define CREATOR 'FfmW'
 #define DAYS    30
@@ -54,6 +55,25 @@ static UInt16 shownIdx[MAXG], nShown;
 static char *jetNames[NLOC];
 static UInt16 jetMap[NLOC];
 
+// ------------------------------------------------------------------ pictures
+// A picture is runs of black pixels (see art.h). One picture pixel is one unit of the double coordinate system, so the
+// pictures stay sharp on the Kindle's screen while the rest of the app draws in standard coordinates.
+static void drawArtD(const UInt8 *a, Coord x, Coord y, Coord k) {   // x, y in double units, k: size of one picture pixel
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  UInt8 h = a[1], r, q, n;
+  const UInt8 *p = a + 2;
+  RectangleType box;
+  for (r = 0; r < h; r++) {
+    n = *p++;
+    for (q = 0; q < n; q++, p += 2) { RctSetRectangle(&box, x + p[0] * k, y + r * k, p[1] * k, k); WinDrawRectangle(&box, 0); }
+  }
+  WinSetCoordinateSystem(prev);
+}
+static const UInt8 hostOf[NLOC] = { 0, 2, 4, 1, 3, 5 };   // who stands in each district: shark, landlady, fan, banker, parakeet, fair visitor
+static const char *charName[6] = { "Herr Haifisch", "Nadelstreifen", "Frau Bembel", "Sittich", "Der Fan", "Messegast" };
+static const char *charRole[6] = { "the Kredithai", "the banker", "the landlady", "the parakeet", "Eintracht fan", "fair visitor" };
+static const char *hostSay[NLOC] = { "", "Ebbelwoi? Always!", "Eintracht, Eintracht!", "Keep it safe with me.", "Psst. Tips cost money.", "The Messe is in town." };
+
 static const Good *goods(void) { return g.classic ? classic : ffm; }
 static UInt16 ngoods(void) { return g.classic ? 12 : 9; }
 static UInt16 carried(void) { UInt16 i, n = 0; for (i = 0; i < MAXG; i++) n += g.have[i]; return n; }
@@ -74,7 +94,7 @@ static void info(const char *a, const char *b, const char *c) { FrmCustomAlert(I
 // ------------------------------------------------------------------ events (cards)
 static const char *evButtons[3];
 static char evText[300], evTitle[32];
-static Int16 evChoice;
+static Int16 evChoice, evArt = -1;
 
 static Boolean EventHandler(EventType *e) {
   FormType *frm = FrmGetActiveForm();
@@ -93,6 +113,7 @@ static Boolean EventHandler(EventType *e) {
       else FrmHideObject(frm, idx);
     }
     FrmDrawForm(frm);
+    if (evArt >= 0) { drawArtD(artChars[evArt], 12, 34, 2); G_Text(charName[evArt], 60, 32, boldFont, false); G_Text(charRole[evArt], 60, 46, stdFont, false); }
     return true;
   }
   if (e->eType == ctlSelectEvent && e->data.ctlSelect.controlID >= EventB1 && e->data.ctlSelect.controlID <= EventB3) {
@@ -102,13 +123,14 @@ static Boolean EventHandler(EventType *e) {
   return false;
 }
 
-static Int16 card(const char *title, const char *text, const char *b1, const char *b2, const char *b3) {
+static Int16 cardArt(Int16 art, const char *title, const char *text, const char *b1, const char *b2, const char *b3) {
   FormType *frm = FrmInitForm(EventForm), *prev = FrmGetActiveForm();
   EventType e;
   StrNCopy(evTitle, title, 31); evTitle[31] = 0;
   StrNCopy(evText, text, 299); evText[299] = 0;
   evButtons[0] = b1; evButtons[1] = b2; evButtons[2] = b3;
   evChoice = 0;
+  evArt = art;
   FrmSetActiveForm(frm);
   FrmSetEventHandler(frm, EventHandler);
   MemSet(&e, sizeof(e), 0);
@@ -117,8 +139,11 @@ static Int16 card(const char *title, const char *text, const char *b1, const cha
   FrmDoDialog(frm);
   FrmDeleteForm(frm);
   FrmSetActiveForm(prev);
+  evArt = -1;
   return evChoice;
 }
+#define card(...) cardArt(-1, __VA_ARGS__)
+static Int16 goodArt(UInt16 k) { return g.classic ? -1 : k == 1 ? 5 : k == 2 ? 4 : k == 8 || k == 7 ? 2 : k == 0 ? 1 : -1; }
 
 // ------------------------------------------------------------------ game logic
 static void newPrices(Boolean events) {
@@ -134,10 +159,10 @@ static void newPrices(Boolean events) {
       g.price[k] = goods()[k].hi * rnd(3, 5);
       money(g.price[k], a);
       StrPrintF(t, "The tip was right: %s sells for %s.", goods()[k].name, a);
-      card("Prices up", t, "OK", NULL, NULL);
+      cardArt(3, "Prices up", t, "OK", NULL, NULL);
       return;
     }
-    card("The tip", "The tip was nothing. Prices are as usual.", "OK", NULL, NULL);
+    cardArt(3, "The tip", "The tip was nothing. Prices are as usual.", "OK", NULL, NULL);
   }
   if (SysRandom(0) % 100 < 14) {   // a run on something: very high
     UInt16 k = (UInt16)rnd(0, n - 1);
@@ -148,7 +173,7 @@ static void newPrices(Boolean events) {
     else if (!g.classic && k == 8) StrPrintF(t, "Sun's out in %s. Ebbelwoi goes for %s a Bembel.", loc[g.where], a);
     else if (g.classic) StrPrintF(t, "Cops raided a dealer at Konstablerwache. %s is scarce: %s.", goods()[k].name, a);
     else StrPrintF(t, "Everybody in %s wants %s: %s each.", loc[g.where], goods()[k].name, a);
-    card("Prices up", t, "OK", NULL, NULL);
+    cardArt(goodArt(k), "Prices up", t, "OK", NULL, NULL);
   } else if (SysRandom(0) % 100 < 14) {   // a glut: very low
     UInt16 k = (UInt16)rnd(0, n - 1);
     g.price[k] = goods()[k].lo / rnd(3, 6);
@@ -158,7 +183,7 @@ static void newPrices(Boolean events) {
     else if (!g.classic && k == 7) StrPrintF(t, "A cheese truck tipped over on the Zeil. Handk\344s for %s.", a);
     else if (g.classic) StrPrintF(t, "A shipment of %s just landed at the Flughafen. Only %s.", goods()[k].name, a);
     else StrPrintF(t, "Too much %s in %s: %s each.", goods()[k].name, loc[g.where], a);
-    card("Prices down", t, "OK", NULL, NULL);
+    cardArt(goodArt(k), "Prices down", t, "OK", NULL, NULL);
   }
 }
 
@@ -172,6 +197,13 @@ static const char *whoFfm[] = { "Tante Gerda from the Apfelwein festival", "A ba
   "A hotel by the Messe", "The Kiosk at the Berger Straße", "A caterer at the Flughafen" };
 static const char *whoClassic[] = { "A club owner", "A guy with a Porsche", "Some students", "A man in a suit", "A DJ", "A bartender" };
 
+static Int16 jobArt(const Job *j) {   // who offered it: landlady, banker, fan, fair visitor ...
+  static const Int8 who[6] = { 2, 1, 4, 5, 4, 5 };
+  UInt16 i;
+  if (g.classic) return -1;
+  for (i = 0; i < 6; i++) if (j->who == whoFfm[i]) return who[i];
+  return -1;
+}
 static UInt16 activeJobs(void) { UInt16 i, n = 0; for (i = 0; i < NJOBS; i++) if (g.jobs[i].active) n++; return n; }
 
 static void jobText(Job *j, char *t) {
@@ -197,10 +229,10 @@ static void offerJob(void) {
   j.who = g.classic ? whoClassic[SysRandom(0) % 6] : whoFfm[SysRandom(0) % 6];
   money(j.pay, a);
   StrPrintF(t, "%s needs %u %s in %s by day %u and pays %s.\n\nMiss it, and people will talk.", j.who, j.qty, goods()[k].name, loc[j.where], j.due, a);
-  c = card("A job", t, "Take it", "Haggle", "No thanks");
+  c = cardArt(jobArt(&j), "A job", t, "Take it", "Haggle", "No thanks");
   if (c == 1) {   // haggle: more money, or they walk away
-    if (SysRandom(0) % 100 < 50 + g.rep * 6) { j.pay += j.pay / 4; money(j.pay, a); StrPrintF(t, "Deal: %s.", a); card("A job", t, "OK", NULL, NULL); c = 0; }
-    else { card("A job", "They found someone cheaper.", "OK", NULL, NULL); return; }
+    if (SysRandom(0) % 100 < 50 + g.rep * 6) { j.pay += j.pay / 4; money(j.pay, a); StrPrintF(t, "Deal: %s.", a); cardArt(jobArt(&j), "A job", t, "OK", NULL, NULL); c = 0; }
+    else { cardArt(jobArt(&j), "A job", "They found someone cheaper.", "OK", NULL, NULL); return; }
   }
   if (c == 0) { j.active = 1; g.jobs[i] = j; }
 }
@@ -216,13 +248,13 @@ static void checkJobs(void) {
       j->active = 0;
       if (g.rep) g.rep--;
       StrPrintF(t, "You missed the delivery of %u %s to %s. Word gets around.", j->qty, goods()[j->good].name, loc[j->where]);
-      card("Job lost", t, "OK", NULL, NULL);
+      cardArt(jobArt(j), "Job lost", t, "OK", NULL, NULL);
       continue;
     }
     if (j->where == g.where && g.have[j->good] >= j->qty) {
       money(j->pay, a);
       StrPrintF(t, "Deliver %u %s here for %s?", j->qty, goods()[j->good].name, a);
-      if (card("Delivery", t, "Deliver", "Not yet", NULL) == 0) {
+      if (cardArt(jobArt(j), "Delivery", t, "Deliver", "Not yet", NULL) == 0) {
         g.have[j->good] -= j->qty;
         g.cash += j->pay;
         if (g.rep < 5) g.rep++;
@@ -283,7 +315,7 @@ static void travelEvents(void) {
     money(cost, a);
     StrPrintF(t, g.classic ? "A guy at the Konstablerwache says %s will be in short supply tomorrow. The tip costs %s." :
                              "At the Trinkhalle someone whispers: tomorrow everybody wants %s. The tip costs %s.", goods()[k].name, a);
-    if (g.cash >= cost && card("A tip", t, "Pay", "Ignore", NULL) == 0) {
+    if (g.cash >= cost && cardArt(3, "A tip", t, "Pay", "Ignore", NULL) == 0) {
       g.cash -= cost;
       g.tip = (UInt8)(k + 1);
       g.tipTrue = SysRandom(0) % 100 < 65;
@@ -372,7 +404,16 @@ static void draw(void) {
   }
   RctSetRectangle(&box, 2, 48, gW - 4, 1);
   WinDrawRectangle(&box, 0);
-  listY = 50;
+  {   // who is here: a picture, the name and one line
+    UInt8 hc = hostOf[g.where];
+    drawArtD(artChars[hc], 4, 100, 1);
+    G_Text(charName[hc], 30, 56, boldFont, false);
+    if (g.where == SHARKLOC) { money(g.debt, a); StrPrintF(t, "You owe me %s.", a); G_Text(t, 30, 69, stdFont, false); }
+    else G_Text(hostSay[g.where], 30, 69, stdFont, false);
+    RctSetRectangle(&box, 2, 80, gW - 4, 1);
+    WinDrawRectangle(&box, 0);
+  }
+  listY = 82;
   rowsShown = (gH - 15 - listY) / ROWH;
   nShown = 0;
   { UInt16 avail = 0, skip;
@@ -388,7 +429,8 @@ static void draw(void) {
     if (!g.price[i] && !g.have[i]) continue;   // not sold here and you have none
     if (skip) { skip--; continue; }
     shownIdx[nShown] = i;
-    G_Text(goods()[i].name, 2, y, stdFont, false);
+    if (!g.classic) { const UInt8 *ic = artGoods[i]; drawArtD(ic, 4 + (24 - ic[0]) / 2, 2 * y - 2 + (22 - ic[1]) / 2, 1); }
+    G_Text(goods()[i].name, g.classic ? 2 : 15, y, stdFont, false);
     if (g.price[i]) { money(g.price[i], a); G_Text(a, gW - 30 - G_TextW(a, stdFont), y, stdFont, false); }
     else G_Text("-", gW - 36, y, stdFont, false);
     if (g.have[i]) { StrPrintF(a, "%u", g.have[i]); G_Text(a, gW - 3 - G_TextW(a, boldFont), y, boldFont, false); }

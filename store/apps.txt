@@ -10,7 +10,7 @@ minehunt|MineHunt|Games|MineHunt.prc|mine|The classic Palm mine sweeper
 nonogram|Nonogram|Games|Nonogram.prc|KngR|A new picture puzzle every morning
 puzzles|Puzzles|Games|puzzles.prc|SGTp|Simon Tatham's puzzle collection
 vexed|Vexed|Games|vexed-hires.prc,ClassicLevels.pdb,ClassicIILevels.pdb,ChildrensPack.pdb,VarietyPack.pdb|Vexd|Slide blocks, with four level packs
-mainhattan|Mainhattan|Games|Mainhattan.prc|FfmW|Dope Wars in Frankfurt
+mainhattan|Mainhattan|Games|Mainhattan.prc|FfmW|Dope Wars in Frankfurt, now with pictures: the people of each district and an icon for every good
 synergy|Synergy|Games|Synergy.prc|SnrG|Office career from Intern to VP
 calc|Calculator|Tools|Calc.prc|Kclc|Big keys and a tape
 clock|Clock|Tools|Clock.prc|Kclk|Clock, timer and stopwatch

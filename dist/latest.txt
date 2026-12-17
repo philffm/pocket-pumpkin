@@ -1,6 +1,6 @@
-version 0.84.2
+version 0.84.3
 file pumpkin-kindle-armhf.tar.gz
-size 3134476
-sha256 442a5addc8287ccc88ae2df9a26511065aa3ef9a8e6fd34d91ab22a85f740ba2
-- Since 0.84 the dock starts closed, but Home and the other apps still started at the height they had with the keyboard area open, so only about half of the screen was used until the dock was opened and closed once
-- Installing 0.84.1 hung: Palm OS logged that it was stopping, but the process kept running at about 45 % CPU, so the update was never unpacked and the Kindle's own screen stayed paused
+size 3134662
+sha256 d819b159332510725fb2f42ca88c0000a1dbefac6e273b1da35b01094b7dbb4d
+- Mainhattan: the people of Frankfurt are drawn in 1 bit (a shark in a suit, a banker, the Ebbelwoi landlady, the wild parakeet, a football fan, a fair visitor)
+- Shelf: Unicode (a language plug-in, not an app) showed "Get" although it was installed

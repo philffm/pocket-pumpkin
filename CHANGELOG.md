@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.3: Mainhattan with pictures; Shelf knows that Unicode is installed (patch, not yet tried on a device)
+
+- Mainhattan: the people of Frankfurt are drawn in 1 bit (a shark in a suit, a banker, the Ebbelwoi landlady, the wild parakeet, a football fan, a fair visitor). Each district has its host on the main screen with a line, the nine goods have icons, and tips, jobs and some price news come with a face. Made by `tools/mainhattan_art/gen_art.py` into `apps/Mainhattan/art.h`. The card dialog is bigger for it.
+- Shelf: Unicode (a language plug-in, not an app) showed "Get" although it was installed. Shelf now also finds plug-ins; their button says "Active" because there is nothing to open.
+
 ## 0.84.2: Home and the apps use the full height when the dock starts closed; a Palm OS that hangs while closing is ended (patch, not yet tried on a device)
 
 - Since 0.84 the dock starts closed, but Home and the other apps still started at the height they had with the keyboard area open, so only about half of the screen was used until the dock was opened and closed once. They now start at the full height the closed dock leaves.

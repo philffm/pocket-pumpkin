@@ -110,6 +110,20 @@ static LocalID installedApp(const App *a) {
   return id;
 }
 
+// a plug-in (Unicode) is a resource database of another type than "appl": it counts as installed too, but has nothing to open
+static LocalID installedPlugin(const App *a) {
+  DmSearchStateType st;
+  UInt16 card, attr;
+  LocalID id = 0;
+  Boolean first = true;
+  while (DmGetNextDatabaseByTypeCreator(first, &st, 0, creatorOf(a), false, &card, &id) == errNone && id) {
+    first = false;
+    if (DmDatabaseInfo(card, id, NULL, &attr, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) == errNone && (attr & dmHdrAttrResDB)) return id;
+  }
+  return 0;
+}
+static LocalID installedAny(const App *a) { LocalID id = installedApp(a); return id ? id : installedPlugin(a); }
+
 // "id sha" lines of what Shelf installed; an app that came with the base package has no line: for it, the
 // store's file is newer when it changed (index, Unix time) after the app was put on the Kindle (its database date)
 static Boolean installedSha(const App *a, char *sha, UInt16 max) {
@@ -152,11 +166,11 @@ static void rememberSha(const App *a) {
 typedef enum { stGet, stOpen, stUpdate } State;
 static State stateOf(const App *a) {
   char sha[336];
-  if (!installedApp(a)) return stGet;
+  if (!installedAny(a)) return stGet;
   if (installedSha(a, sha, sizeof(sha))) return StrCompare(sha, a->shas) ? stUpdate : stOpen;
   if (a->changed[0]) {
     UInt32 mod = 0, changed = (UInt32)StrAToI(a->changed) + 2082844800UL;   // Unix time to Palm time (1904)
-    LocalID id = installedApp(a);
+    LocalID id = installedAny(a);
     if (id && DmDatabaseInfo(0, id, NULL, NULL, NULL, NULL, &mod, NULL, NULL, NULL, NULL, NULL, NULL) == errNone &&
         changed > mod + 2 * 3600UL) return stUpdate;   // two hours of slack for the time zone
   }
@@ -385,7 +399,7 @@ static void textFit(const char *s, Coord x, Coord y, Coord maxW) {   // cut with
 
 static Boolean inCat(const App *a) {
   if (cat == 0) return true;
-  if (cat == 4) return installedApp(a) != 0;
+  if (cat == 4) return installedAny(a) != 0;
   return !StrCaselessCompare(a->category, cats[cat]);
 }
 
@@ -406,7 +420,7 @@ static void actionButton(UInt16 i, Coord x, Coord y) {
   App *a = &apps[i];
   State s = stateOf(a);
   Boolean sys = s != stOpen && needsSystem(a);
-  KButton *b = kAdd(sys ? B_SYSTEM + i : i, sys ? "System" : s == stGet ? "Get" : s == stUpdate ? "Update" : "Open", x, y, 92, 34);
+  KButton *b = kAdd(sys ? B_SYSTEM + i : i, sys ? "System" : s == stGet ? "Get" : s == stUpdate ? "Update" : installedApp(a) ? "Open" : "Active", x, y, 92, 34);
   b->inv = !sys && s != stOpen;
   kDrawButton(b, boldFont);
 }
