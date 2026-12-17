@@ -19,7 +19,19 @@ api() {  # api OUTFILE SITE LANG name=value...
   gn=$#; while [ $gn -gt 0 ]; do set -- "$@" --data-urlencode "$1"; shift; gn=$((gn - 1)); done
   curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1 (+https://github.com/philffm/kindle-palmos)" --data format=json --data action=query "$@" -o "$o" "$u" 2>>./wiki.log
 }
-utf8() { printf '%s' "$1" | lua ./wiki.lua utf8; }   # what Palm types is Windows-1252
+utf8() { if [ "$WIKI_UTF8" = 1 ]; then printf '%s' "$1"; else printf '%s' "$1" | lua ./wiki.lua utf8; fi; }   # without the Unicode plug-in what Palm types is Windows-1252
+setmode() {  # the app writes PALM/Wiki/utf8 when it shows UTF-8; kept texts follow a change of the mode
+  m=0; [ -f "$D/utf8" ] && m=1
+  old=$(cat "$D/.mode" 2>/dev/null); old=${old:-0}
+  if [ "$old" != "$m" ]; then
+    if [ $m = 1 ]; then c=utf8; else c=latin; fi
+    for f in "$D"/list "$D"/found "$D"/related "$D"/art/*.txt "$D"/art/*.meta; do
+      [ -f "$f" ] && lua ./wiki.lua $c < "$f" > "$f.tmp" 2>>./wiki.log && mv "$f.tmp" "$f"
+    done
+    echo $m > "$D/.mode"
+  fi
+  WIKI_UTF8=$m; export WIKI_UTF8
+}
 drop() {  # drop N: forget one article
   awk -F'\t' -v n="$1" '$1 != n' "$D/list" > "$D/.list" 2>/dev/null; mv "$D/.list" "$D/list"; rm -f "$D/art/$1.txt" "$D/art/$1.meta"
 }
@@ -86,6 +98,7 @@ serve() {
 [ "$1" = test ] && return 0 2>/dev/null
 mkdir -p "$D/art"
 while :; do
+  setmode
   if [ -s "$D/request" ]; then mv "$D/request" "$D/request.run"; serve; rm -f "$D/request.run" $T.json $T.txt $T.rel; fi
   pause 1
 done

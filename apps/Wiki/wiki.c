@@ -8,6 +8,7 @@
 #include "../kui.h"
 #include "../ksel.h"
 #include "../readfont.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define BASE "/PALM/Wiki"
 #define MAXL 40
@@ -471,6 +472,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
   rfLoad();
+  { // with the Unicode plug-in installed the text is UTF-8 (Asian scripts, Cyrillic, emoji); wiki.sh follows the file PALM/Wiki/utf8
+    language_t *ul = LanguageInit(langUTF8);
+    if (ul) { LanguageSelect(ul); kWriteFile(BASE, BASE "/utf8", "1", 1); }
+    else VFSFileDelete(vol, BASE "/utf8");
+  }
   readFile(BASE "/lang", l, sizeof(l));
   lang = 0;
   for (i = 0; i < 4; i++) if (!StrNCompare(l, langId[i], 2)) lang = i;

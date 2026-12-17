@@ -6,6 +6,7 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define CREATOR 'Knws'
 #define BASE "/PALM/News"
@@ -32,6 +33,17 @@ static UInt8 cp1252(UInt32 u) {   // a Unicode letter to Windows-1252, '?' when 
   for (i = 0; i < 32; i++) if (hi[i] == u) return (UInt8)(0x80 + i);
   return '?';
 }
+static Boolean u8;   // the Unicode plug-in is on: texts stay UTF-8 (Asian scripts, Cyrillic, ...)
+// the text for one Unicode character at w: Windows-1252 without the plug-in, else UTF-8 (beyond the BMP only '?', joiners and surrogates go); returns the bytes written
+static UInt16 putU(char *w, UInt32 u) {
+  if (!u8) { w[0] = (char)cp1252(u); return 1; }
+  if (u < 0x80) { w[0] = (char)u; return 1; }
+  if (u < 0x800) { w[0] = (char)(0xC0 | (u >> 6)); w[1] = (char)(0x80 | (u & 0x3F)); return 2; }
+  if (u >= 0xD800 && u < 0xDC00) { w[0] = '?'; return 1; }   // the first half of a pair: an emoji, or another character beyond the BMP
+  if ((u >= 0xDC00 && u < 0xE000) || u == 0x200B || u == 0x200C || u == 0x200D || u == 0xFE0F || u == 0xFEFF) return 0;
+  if (u >= 0x10000) { w[0] = '?'; return 1; }
+  w[0] = (char)(0xE0 | (u >> 12)); w[1] = (char)(0x80 | ((u >> 6) & 0x3F)); w[2] = (char)(0x80 | (u & 0x3F)); return 3;
+}
 // a JSON string at p (just after the opening quote) into out, as Windows-1252; returns the char after the closing quote
 static const char *jstr(const char *p, char *out, UInt32 max) {
   UInt32 n = 0, u;
@@ -49,7 +61,7 @@ static const char *jstr(const char *p, char *out, UInt32 max) {
     else if (((UInt8)*p & 0xF0) == 0xE0 && p[1] && p[2]) { u = (((UInt8)p[0] & 0x0F) << 12) | (((UInt8)p[1] & 0x3F) << 6) | ((UInt8)p[2] & 0x3F); p += 3; }
     else if (((UInt8)*p & 0xF8) == 0xF0) { u = '?'; p += 4; }
     else u = (UInt8)*p++;
-    if (n + 1 < max) out[n++] = (char)cp1252(u);
+    { char b[4]; UInt16 k = putU(b, u), j; if (n + k < max) for (j = 0; j < k; j++) out[n++] = b[j]; }
   }
   if (max) out[n] = 0;
   return *p == '"' ? p + 1 : p;
@@ -62,7 +74,7 @@ static void htmlText(char *s) {
     if (*r == '<') {
       Boolean block = !StrNCaselessCompare(r, "<p", 2) || !StrNCaselessCompare(r, "<br", 3) || !StrNCaselessCompare(r, "</p", 3) ||
                       !StrNCaselessCompare(r, "<li", 3) || !StrNCaselessCompare(r, "<h", 2) || !StrNCaselessCompare(r, "</h", 3) || !StrNCaselessCompare(r, "<div", 4);
-      if (!StrNCaselessCompare(r, "<li", 3)) { if (!nl) *w++ = '\n'; *w++ = '\x95'; *w++ = ' '; nl = false; }
+      if (!StrNCaselessCompare(r, "<li", 3)) { if (!nl) *w++ = '\n'; if (u8) { *w++ = '\xC2'; *w++ = '\xB7'; } else *w++ = '\x95'; *w++ = ' '; nl = false; }
       else if (block && !nl) { *w++ = '\n'; nl = true; }
       while (*r && *r != '>') r++;
       if (*r) r++;
@@ -76,7 +88,7 @@ static void htmlText(char *s) {
       else if (!StrNCompare(e, "nbsp;", 5)) { c = ' '; r += 6; } else if (!StrNCompare(e, "#39;", 4)) { c = '\''; r += 5; }
       else if (*e == '#') { UInt32 u = 0; e++; if (*e == 'x') { e++; while ((*e >= '0' && *e <= '9') || (*e >= 'a' && *e <= 'f')) { u = u * 16 + (*e >= 'a' ? *e - 'a' + 10 : *e - '0'); e++; } }
                             else while (*e >= '0' && *e <= '9') u = u * 10 + (*e++ - '0');
-                            if (*e == ';') { c = (char)cp1252(u); r = (char *)e + 1; } }
+                            if (*e == ';') { UInt16 k = putU(w, u); w += k; if (k) nl = false; r = (char *)e + 1; continue; } }
       if (c) { *w++ = c; nl = false; continue; }
     }
     if (*r == '\n' || *r == '\r' || *r == '\t') { if (!nl && w > s && w[-1] != ' ') *w++ = ' '; r++; continue; }
@@ -431,6 +443,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   if (PrefGetAppPreferences(CREATOR, 0, &tab, &size, true) == noPreferenceFound || tab > 2) tab = 0;
+  { language_t *ul = LanguageInit(langUTF8); if (ul) { LanguageSelect(ul); u8 = true; } }
   load();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

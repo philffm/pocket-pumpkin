@@ -20,6 +20,11 @@ log() { echo "$(date '+%F %T') $*" >> ./books.log; }
 status() { echo "$*" > "$D/status"; }
 lu() { lua ./books.lua "$@" 2>>./books.log; }
 TAB=$(printf '\t')
+setmode() {  # the app writes PALM/Reader/utf8 when it shows UTF-8 (Unicode plugin); a change drops what was kept in the other form
+  m=0; [ -f "$D/utf8" ] && m=1
+  if [ "$(cat "$D/.mode" 2>/dev/null || echo 0)" != "$m" ]; then rm -rf "$T/meta"; rm -f "$D"/pos/*.title; echo $m > "$D/.mode"; fi
+  BOOKS_UTF8=$m; export BOOKS_UTF8
+}
 
 UNZIP=
 if command -v unzip >/dev/null 2>&1; then UNZIP=unzip; elif busybox unzip 2>&1 | grep -q '^Usage'; then UNZIP="busybox unzip"; fi
@@ -126,7 +131,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
   [ -x ./bin/imgdither ] || bits=0
   export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
-  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c1"
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c1 u$BOOKS_UTF8"
   # The converted book stays: the open book is put away as cache.<key> (the two last books are kept, about 4 MB each) and
   # one that was put away comes back at once; only a book not seen lately is converted.
   cur=$(cat "$D/cache/stamp" 2>/dev/null)
@@ -173,6 +178,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
 mkdir -p "$D"; rm -f "$D/request"
 log "start, unzip: ${UNZIP:-none}"
 while :; do
+  setmode
   if [ -f "$D/request" ]; then
     mv "$D/request" "$D/request.run"
     read -r verb n < "$D/request.run"

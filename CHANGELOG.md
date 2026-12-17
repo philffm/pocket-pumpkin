@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.89.1: Reader, Wiki and News show Asian scripts, Cyrillic and emoji (patch; needs the Unicode plug-in from the store, not yet tried on a device)
+
+- **UTF-8 in three more apps.** With the Unicode plug-in installed, Reader, Wiki and News keep the text as UTF-8 like Mail does: Chinese, Japanese, Korean, Greek, Cyrillic, and emoji as pictures (News: emoji show as ?). Without the plug-in nothing changes. Reader and Wiki follow the file `PALM/<app>/utf8` that the app writes; when it changes, Wiki converts its kept articles, Reader converts books again when opened.
+- Pieces of a book are cut between characters, never inside one.
+- Music, Wiki, Reader and News in the store are built smaller (stripped).
+
 ## 0.89: Asian scripts and 181 one-colour emoji (needs the new Unicode plug-in from the store; not yet tried on a device), Music folders
 
 - **Unicode plug-in with Chinese, Japanese and Korean.** Han, kana and Hangul come from GNU Unifont (16 pixel glyphs, 33000 characters); the plug-in grows to 1.5 MB. Update it in Shelf. Mail shows the characters at once; Reader, Wiki and News follow.

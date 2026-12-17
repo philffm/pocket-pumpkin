@@ -7,6 +7,7 @@
 #include "../kui.h"
 #include "../ksel.h"
 #include "../readfont.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define BASE "/PALM/Reader"
 #define MAXB 300
@@ -445,6 +446,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
   rfLoad();
+  { // with the Unicode plug-in installed the books are UTF-8 (Asian scripts, Cyrillic, emoji); books.sh follows the file PALM/Reader/utf8
+    language_t *ul = LanguageInit(langUTF8);
+    if (ul) { LanguageSelect(ul); kWriteFile(BASE, BASE "/utf8", "1", 1); }
+    else VFSFileDelete(vol, BASE "/utf8");
+  }
   view = V_LIST; waiting = 0; message[0] = 0; noHelper = false; listPage = 0;
   listText = bookText = marksText = body = NULL;
   loadList();

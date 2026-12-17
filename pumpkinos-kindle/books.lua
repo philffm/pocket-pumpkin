@@ -14,15 +14,30 @@ local function utf8char(u)
   if u < 128 then return string.char(u) end
   if u < 2048 then return string.char(192 + math.floor(u / 64), 128 + u % 64) end
   if u < 65536 then return string.char(224 + math.floor(u / 4096), 128 + math.floor(u / 64) % 64, 128 + u % 64) end
+  if u < 1114112 then return string.char(240 + math.floor(u / 262144), 128 + math.floor(u / 4096) % 64, 128 + math.floor(u / 64) % 64, 128 + u % 64) end
   return "?"
 end
+local U8 = os.getenv("BOOKS_UTF8") == "1"   -- the app shows UTF-8 (Unicode plugin): keep the text as it is
 local win = { [8364] = 128, [8218] = 130, [402] = 131, [8222] = 132, [8230] = 133, [8224] = 134, [8225] = 135, [710] = 136,
   [8240] = 137, [352] = 138, [8249] = 139, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146, [8220] = 147, [8221] = 148,
   [8226] = 149, [8211] = 150, [8212] = 151, [732] = 152, [8482] = 153, [353] = 154, [8250] = 155, [339] = 156, [382] = 158, [376] = 159,
   [8208] = 45, [8209] = 45, [8210] = 150, [8213] = 151, [8722] = 45, [160] = 32, [8201] = 32, [8202] = 32, [8239] = 32,
   [173] = false, [8203] = false, [65279] = false }
 local emoji = (pcall(require, "emoji") and require("emoji")) or function() end   -- emoji.lua: text for emoji
-local function palm(t)   -- UTF-8 -> Windows-1252
+local function palm_u8(t)   -- UTF-8 stays; emoji become the plugin's pictures (or a word), joiners and soft hyphens go, beyond the BMP only emoji have a font
+  return (tostring(t or ""):gsub("[\226\239-\247][\128-\191]*", function(c)
+    local b, n = c:byte(1), #c
+    local v = (b >= 240 and n == 4) and (b - 240) * 262144 + (c:byte(2) - 128) * 4096 + (c:byte(3) - 128) * 64 + (c:byte(4) - 128)
+           or (b >= 224 and b < 240 and n == 3) and (b - 224) * 4096 + (c:byte(2) - 128) * 64 + (c:byte(3) - 128) or nil
+    if not v then return b >= 240 and "?" or c end
+    if win[v] == false then return "" end
+    local e = emoji(v, true)
+    if e then return e end
+    return v >= 0x10000 and "?" or c
+  end):gsub("\194\173", ""))
+end
+local function palm(t)   -- UTF-8 -> Windows-1252 (or kept as UTF-8)
+  if U8 then return palm_u8(t) end
   return (tostring(t or ""):gsub("[\192-\255][\128-\191]*", function(ch)
     local b = { ch:byte(1, -1) }
     local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
@@ -34,6 +49,9 @@ local function palm(t)   -- UTF-8 -> Windows-1252
     return emoji(u) or "?"
   end))
 end
+local high = {}   -- Windows-1252 bytes 128-159 -> Unicode
+for i, u in ipairs({ 8364, 0, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 0, 381, 0, 0, 8216, 8217, 8220, 8221, 8226,
+                     8211, 8212, 732, 8482, 353, 8250, 339, 0, 382, 376 }) do if u > 0 then high[127 + i] = u end end
 local function field(t) return (palm(t):gsub("[\1-\31|]", " "):gsub("^ +", ""):gsub(" +$", "")) end
 
 local named = { amp = 38, lt = 60, gt = 62, quot = 34, apos = 39, ndash = 8211, mdash = 8212, hellip = 8230, lsquo = 8216,
@@ -125,7 +143,9 @@ local function txt(s)
   s = s:gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\t", " "):gsub("[%z\1-\8\11-\31]", "")
   local rest = s:gsub("[\194-\223][\128-\191]", ""):gsub("[\224-\239][\128-\191][\128-\191]", "")
     :gsub("[\240-\244][\128-\191][\128-\191][\128-\191]", "")
-  if not rest:find("[\128-\255]") then s = palm(s) end   -- else it is Windows-1252 already
+  if not rest:find("[\128-\255]") then s = palm(s)   -- UTF-8
+  elseif U8 then s = s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(high[b] or b) end)   -- Windows-1252: to UTF-8
+  end   -- else it is Windows-1252 already, as the app wants it
   local _, lines = s:gsub("\n", "")
   local _, blank = s:gsub("\n *\n", "")
   if blank > lines / 40 and #s / (lines + 1) < 80 then   -- wrapped by hand: join the lines of a paragraph
@@ -156,6 +176,7 @@ local function split(s, dir)
     while #line > SIZE - 2 do   -- a paragraph longer than a piece: cut at a space
       flush()
       local cut = line:sub(1, SIZE - 2):match(".*() ") or SIZE - 2
+      while cut > 1 and line:byte(cut + 1) and line:byte(cut + 1) >= 128 and line:byte(cut + 1) < 192 do cut = cut - 1 end   -- not inside a UTF-8 character
       buf, size = { line:sub(1, cut) }, cut
       line = line:sub(cut + 1)
     end

@@ -56,7 +56,18 @@ end
 local win = { [8364] = 128, [8218] = 130, [8222] = 132, [8230] = 133, [352] = 138, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146,
   [8220] = 147, [8221] = 148, [8226] = 149, [8211] = 150, [8212] = 151, [353] = 154, [339] = 156, [382] = 158, [376] = 159 }
 local emoji = (pcall(require, "emoji") and require("emoji")) or function() end   -- emoji.lua: text for emoji
-local function palm(t)   -- UTF-8 -> Windows-1252
+local U8 = os.getenv("WIKI_UTF8") == "1"   -- the app shows UTF-8 (Unicode plugin): keep the text as it is
+local function u8_one(c)   -- one UTF-8 character that may be an emoji or a joiner: the picture for it, else it stays; beyond the BMP only emoji have a font
+  local b, n = c:byte(1), #c
+  local v = (b >= 240 and n == 4) and (b - 240) * 262144 + (c:byte(2) - 128) * 4096 + (c:byte(3) - 128) * 64 + (c:byte(4) - 128)
+         or (b >= 224 and b < 240 and n == 3) and (b - 224) * 4096 + (c:byte(2) - 128) * 64 + (c:byte(3) - 128) or nil
+  if not v then return b >= 240 and "?" or c end
+  if v == 0xFEFF then return "" end
+  local e = emoji(v, true)
+  if e then return e end
+  return v >= 0x10000 and "?" or c
+end
+local function palm_cp(t)   -- UTF-8 -> Windows-1252
   return (tostring(t or ""):gsub("[\192-\255][\128-\191]*", function(ch)
     local b = { ch:byte(1, -1) }
     local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
@@ -66,6 +77,11 @@ local function palm(t)   -- UTF-8 -> Windows-1252
     return emoji(u) or "?"
   end))
 end
+local function palm(t)
+  if U8 then return (tostring(t or ""):gsub("[\226\239-\247][\128-\191]*", u8_one)) end
+  return palm_cp(t)
+end
+if mode == "latin" then io.write(palm_cp(s)); os.exit(0) end   -- kept texts back to Windows-1252
 if mode == "utf8" then
   local high = {}
   for u, b in pairs(win) do high[b] = u end
