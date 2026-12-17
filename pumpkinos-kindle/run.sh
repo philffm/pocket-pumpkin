@@ -164,6 +164,7 @@ network() {
 
 # Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
 . ./vault.sh
+. ./watch.sh
 export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from RAM (shelf.sh: software update)
 
 LAUNCH=
@@ -392,7 +393,7 @@ while :; do
   [ -e "$P/.touchtested" ] || BOOTARGS=-t
   [ -e vfs/app_card/PALM/dark ] && BOOTARGS="$BOOTARGS -d"
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
-  ./pumpkin -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+  run_pumpkin "$P/pumpkin.log" -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null

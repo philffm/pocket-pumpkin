@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.2: Home and the apps use the full height when the dock starts closed; a Palm OS that hangs while closing is ended (patch, not yet tried on a device)
+
+- Since 0.84 the dock starts closed, but Home and the other apps still started at the height they had with the keyboard area open, so only about half of the screen was used until the dock was opened and closed once. They now start at the full height the closed dock leaves.
+
+- Installing 0.84.1 hung: Palm OS logged that it was stopping, but the process kept running at about 45 % CPU, so the update was never unpacked and the Kindle's own screen stayed paused. `run.sh` now starts Palm OS through `watch.sh`: when the log says "pit stopping" and the process is still there 20 seconds later, it is ended (a note goes to `kual.log`), and the update or the restart goes on. The cause of the hang itself is not found yet.
+
 ## 0.84.1: turning encryption on first saves the old settings files, encrypted (patch, not yet tried on a device)
 
 - Encryption: before the old settings files (Mail, Phone, Mastodon, Claude, Home Assistant, the music player, News, the accounts folder) are overwritten, they are put into `pumpkin/before-encryption.enc`, encrypted with the same passphrase. It is an extra copy for the case that something does not work afterwards; delete it when you don't need it. See docs/ENCRYPTION.md.

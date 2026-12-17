@@ -1,5 +1,6 @@
-version 0.84.1
+version 0.84.2
 file pumpkin-kindle-armhf.tar.gz
-size 3133557
-sha256 c910812ec13028fba246eacb1a969af5be6362e060df10371189aad2e98ed441
-- Encryption: before the old settings files (Mail, Phone, Mastodon, Claude, Home Assistant, the music player, News, the accounts folder) are overwritten, they are put into pumpkin/before-encryption.enc, encrypted with the same passphrase
+size 3134476
+sha256 442a5addc8287ccc88ae2df9a26511065aa3ef9a8e6fd34d91ab22a85f740ba2
+- Since 0.84 the dock starts closed, but Home and the other apps still started at the height they had with the keyboard area open, so only about half of the screen was used until the dock was opened and closed once
+- Installing 0.84.1 hung: Palm OS logged that it was stopping, but the process kept running at about 45 % CPU, so the update was never unpacked and the Kindle's own screen stayed paused

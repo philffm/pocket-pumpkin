@@ -8530,3 +8530,24 @@ diff --git a/src/libpumpkin/dock_img.h b/src/libpumpkin/dock_img.h
 +0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 +0, 0, 0, 0, 19, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 52,
 +};
+diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -2552,7 +2552,7 @@
+   pumpkin_module.tasks[i].depth = task->depth;
+ 
+   UicInitModule();
+-  if (pumpkin_module.dia && pumpkin_module.mode == 1 && task->density == pumpkin_module.density && dia_get_state(pumpkin_module.dia)) {
++  if (pumpkin_module.dia && pumpkin_module.mode == 1 && task->density == pumpkin_module.density) {   // kindle-palmos: also when the dock starts closed (it did only when it started open)
+     // Kindle: the display bitmap is allocated for the tall screen (Graffiti area closed),
+     // so the display can grow later without reallocating it
+     int gw, gh;
+@@ -3039,7 +3039,7 @@
+       if (pumpkin_module.mode == 1 && pumpkin_module.dia) {
+         // kindle-palmos: start at the size the DIA leaves free (the dock is flatter than Palm's)
+         int mw, mh;
+-        if (dia_get_main_dimension(pumpkin_module.dia, &mw, &mh) == 0 && dia_get_state(pumpkin_module.dia)) data->height = mh;
++        if (dia_get_main_dimension(pumpkin_module.dia, &mw, &mh) == 0) data->height = mh;   // closed: the tall one
+       }
+ 
+       if (pumpkin_module.mode == 0) {
