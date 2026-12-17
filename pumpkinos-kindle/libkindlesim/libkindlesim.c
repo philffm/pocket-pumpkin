@@ -418,6 +418,30 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
                                    : (full ? (on ? dock_on_shown : dock_shown) : (on ? dock_on_shown_c : dock_shown_c));
   const unsigned char *hi = hidden ? (full ? (on ? dock_hi_on_hidden : dock_hi_hidden) : (on ? dock_hi_on_hidden_c : dock_hi_hidden_c))
                                    : (full ? (on ? dock_hi_on_shown : dock_hi_shown) : (on ? dock_hi_on_shown_c : dock_hi_shown_c));
+  // The keyboard is open: its cell holds the touchpad (art from gen.py, only that cell). A probe pixel where the keyboard's
+  // and the touchpad's pictures differ most says which of the two the strip holds.
+  if (!hidden && tc >= DOCK_PAD_X && tc < DOCK_PAD_X + DOCK_PAD_W && dockRow >= DOCK_PAD_Y && dockRow < DOCK_PAD_Y + DOCK_PAD_H) {
+    const unsigned char *plo = full ? (on ? dock_on_pad : dock_pad) : (on ? dock_on_pad_c : dock_pad_c);
+    const unsigned char *phi = full ? (on ? dock_hi_on_pad : dock_hi_pad) : (on ? dock_hi_on_pad_c : dock_hi_pad_c);
+    static int probe[2][2] = { { -1, -1 }, { -1, -1 } };
+    int *pr = &probe[full ? 1 : 0][on ? 1 : 0];
+    if (*pr < 0) {
+      int k, best = -1;
+      for (k = 0; k < DOCK_PAD_W * DOCK_PAD_H; k++) {
+        int kx = DOCK_PAD_X + k % DOCK_PAD_W, ky = DOCK_PAD_Y + k / DOCK_PAD_W, d = abs(nib(lo, ky * DOCK_W + kx) - nib(plo, k));
+        if (d > best) { best = d; *pr = k; }
+      }
+    }
+    int pk = *pr;
+    if (gray565(strip[(DOCK_PAD_Y + pk / DOCK_PAD_W) * DOCK_W + DOCK_PAD_X + pk % DOCK_PAD_W]) == dockRef(nib(plo, pk))) {
+      int hw = full ? DOCK_HI_W : DOCK_HI_CW, hx = hi_i % hw, hy = hi_i / hw;
+      int bx = full ? DOCK_HI_PAD_X : DOCK_HI_PAD_c_X, by = full ? DOCK_HI_PAD_Y : DOCK_HI_PAD_c_Y;
+      int bw = full ? DOCK_HI_PAD_W : DOCK_HI_PAD_c_W, bh = full ? DOCK_HI_PAD_H : DOCK_HI_PAD_c_H;
+      if (hx >= bx && hx < bx + bw && hy >= by && hy < by + bh)
+        return g == dockRef(nib(plo, (dockRow - DOCK_PAD_Y) * DOCK_PAD_W + (tc - DOCK_PAD_X))) ? nib(phi, (hy - by) * bw + (hx - bx)) : -1;
+      return -1;
+    }
+  }
   return g == dockRef(nib(lo, i)) ? nib(hi, hi_i) : -1;
 }
 

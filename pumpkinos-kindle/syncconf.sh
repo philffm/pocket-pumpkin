@@ -128,3 +128,77 @@ acc_set_uses() {   # <id> "<uses>": these uses belong to this account, and leave
     [ "$_new" = "$_old" ] || acc_set_uses_file "$_f" "$_new"
   done
 }
+
+# ---- the other services (0.84): mail, voip, mastodon, claude, homecontrol, music, news
+# Their settings used to be one file each in /mnt/us (mail.conf and mail.netrc, sip.conf, mastodon.conf ...), outside the
+# encrypted data. Now they are accounts like the Nextcloud one: accounts/<kind>.conf, with the service's own KEY=value
+# lines (MAIL_USER ..., SIP_USER ..., MASTO_TOKEN ...) plus SYNC_NAME, SYNC_KIND and SYNC_USES (the use is the service's name).
+#
+# acc_find <use>              the account file of a use, nothing when there is none (no fall-back to sync.conf)
+# acc_take <use> <old file> <kind> <name> [KEY='v' lines]
+#                             the first start after the update: the old file becomes the account of that use (copy, check
+#                             that every old line came over, then rename). The old file stays; run.sh/vault.sh decide about it.
+# svc_put <env path> <use> <kind> <name> [KEY='v' lines]   write the service's account (the file it already has, else <kind>.conf);
+#                             with <env path> (a test) that file is written as before
+# svc_del <env path> <use>    forget the account of that use
+acc_find() {
+  for _f in "$ACC_DIR"/*.conf; do
+    [ -f "$_f" ] || continue
+    _u=$( SYNC_USES=; . "$_f" 2>/dev/null; echo " $SYNC_USES " )
+    case $_u in *" $1 "*) echo "$_f"; return 0;; esac
+  done
+  return 1
+}
+
+acc_take() {
+  _use=$1; _old=$2; _kind=$3; _name=$4; shift 4
+  [ -f "$_old" ] || return 0
+  acc_find "$_use" >/dev/null && return 0
+  _id=$_kind; [ -e "$ACC_DIR/$_id.conf" ] && _id="$_kind-2"
+  mkdir -p "$ACC_DIR" 2>/dev/null && chmod 700 "$ACC_DIR" 2>/dev/null
+  _t="$ACC_DIR/.take.$$"
+  ( umask 077
+    { cat "$_old"; echo; for _x in "$@"; do echo "$_x"; done
+      echo "SYNC_NAME=$(acc_q "$_name")"; echo "SYNC_KIND=$(acc_q "$_kind")"; echo "SYNC_USES=$(acc_q "$_use")"; } > "$_t" ) 2>/dev/null || { rm -f "$_t"; return 1; }
+  grep -v '^$' "$_old" > "$_t.a"
+  grep -v '^SYNC_\|^$' "$_t" | head -n "$(grep -vc '^$' "$_old")" > "$_t.b"
+  if [ -s "$_t.a" ] && cmp -s "$_t.a" "$_t.b" && [ -n "$(. "$_t" 2>/dev/null; echo "$SYNC_USES")" ]; then
+    chmod 600 "$_t"; mv "$_t" "$ACC_DIR/$_id.conf"
+  else rm -f "$_t"; fi
+  rm -f "$_t.a" "$_t.b"
+}
+
+svc_put() {
+  _env=$1; _use=$2; _kind=$3; _name=$4; shift 4
+  if [ -n "$_env" ]; then ( umask 077; for _x in "$@"; do echo "$_x"; done > "$_env.tmp" && mv "$_env.tmp" "$_env" ); chmod 600 "$_env" 2>/dev/null; return 0; fi
+  _f=$(acc_find "$_use"); _id=$_kind
+  if [ -n "$_f" ]; then _id=$(basename "$_f" .conf); _n=$( SYNC_NAME=; . "$_f" 2>/dev/null; echo "$SYNC_NAME" ); [ -z "$_n" ] || _name=$_n; fi
+  acc_save "$_id" "$_name" "$_kind" "" "" "" "$_use" "$@"
+}
+
+svc_del() {
+  if [ -n "$1" ]; then rm -f "$1"; return 0; fi
+  _f=$(acc_find "$2"); [ -z "$_f" ] || rm -f "$_f"
+}
+
+# acc_take_all: every old per-service file in /mnt/us becomes an account (vault.sh, before the data is encrypted; the helpers do the same
+# for their own file). acc_legacy_done prints the old files whose service has an account in ACC_DIR now: only those may be wiped.
+ACC_LEGACY_DIR=${ACC_LEGACY_DIR:-/mnt/us}
+acc_take_all() {
+  acc_migrate
+  _pw=; [ -f "$ACC_LEGACY_DIR/mail.netrc" ] && _pw=$(sed -n 's/^.* password \(.*\)$/\1/p' "$ACC_LEGACY_DIR/mail.netrc" | head -n 1)
+  acc_take mail "$ACC_LEGACY_DIR/mail.conf" mail Mail "MAIL_PASS=$(acc_q "$_pw")"
+  acc_take voip "$ACC_LEGACY_DIR/sip.conf" voip Phone
+  acc_take mastodon "$ACC_LEGACY_DIR/mastodon.conf" mastodon Mastodon
+  acc_take claude "$ACC_LEGACY_DIR/claude.conf" claude Claude
+  acc_take homecontrol "$ACC_LEGACY_DIR/homeassistant.conf" homeassistant "Home Assistant"
+  acc_take music "$ACC_LEGACY_DIR/mpd.conf" mpd "Music player (MPD)"
+  acc_take news "$ACC_LEGACY_DIR/rss.conf" rss News
+}
+acc_legacy_done() {
+  for _p in mail:mail.conf mail:mail.netrc voip:sip.conf mastodon:mastodon.conf claude:claude.conf homecontrol:homeassistant.conf music:mpd.conf news:rss.conf; do
+    _lf="$ACC_LEGACY_DIR/${_p#*:}"
+    [ -f "$_lf" ] && acc_find "${_p%%:*}" >/dev/null && echo "$_lf"
+  done
+  return 0
+}

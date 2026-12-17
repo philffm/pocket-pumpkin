@@ -157,3 +157,20 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 - [Palm OS SDK Reference: Palm OS Resources](https://www.fuw.edu.pl/~michalj/palmos/UIResources.html) (alert types)
 - [Zen of Palm](https://ia804601.us.archive.org/33/items/zen-of-palm/zenofpalm.pdf), PalmSource, 2003 (philosophy)
 - [Palm OS Programming, 2nd ed., ch. 3](https://www.oreilly.com/library/view/palm-os-programming/1565928563/ch03s01.html) (alerts)
+
+## Refresh thresholds (libkindle)
+
+The numbers that decide how the e-ink panel is refreshed are named settings at the top of `pumpkinos-kindle/libkindle/libkindle.c`, each with a comment, and can be set with `-D` when building. The defaults:
+
+| Name | Default | What it does |
+|---|---|---|
+| `REFRESH_OVERLAP_MS` | 600 | wait for a refresh still running when the next one overlaps it |
+| `BAND_GAP_ROWS` | 24 | changed rows closer than this are one band |
+| `MAX_BANDS` | 6 | more bands than this are drawn as one |
+| `BIG_CHANGE_PERCENT` | 40 | a change over this share of the screen is drawn as a whole |
+| `DU_MAX_DIVISOR`, `GL16_MAX_DIVISOR` | 12, 8 | the screen share up to which the fast (DU) or the grey (GL16) waveform is used |
+| `FLASH_AFTER_SCREENS`, `FLASH_AFTER_SCREENS_DARK` | 5, 2 | whole-screen changes before one cleaning flash (dark pages sooner) |
+| `FLASH_QUIET_MS` | 600 | the flash waits for this much quiet |
+| `TYPE_WINDOW_MS`, `TYPE_CLEAN_MS` | 1500, 700 | while typing, text above the keyboard is drawn fast; one clean pass follows after a pause |
+
+The empty file `PALM/typeslow` turns the fast typing path off. The simulator (`libkindlesim.c`) does not have the typing path. Not judged on the panel yet.

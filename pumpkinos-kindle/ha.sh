@@ -9,8 +9,15 @@
 # The app's commands arrive as PALM/HomeAssistant/request, one a line: "toggle <entity_id>" or "on <entity_id>".
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
+. ./syncconf.sh
 D=./vfs/app_card/PALM/HomeAssistant
-CONF=/mnt/us/homeassistant.conf
+CONF=
+# the account: an account of the Accounts app with the use "homecontrol" (encrypted with the rest when the device is); the first time
+# the old /mnt/us/homeassistant.conf is taken over
+resolve() {
+  acc_migrate; acc_take homecontrol /mnt/us/homeassistant.conf homeassistant "Home Assistant"
+  CONF=$(acc_find homecontrol) || CONF=
+}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./ha.log; }
 
 api() {  # api METHOD /path [json]: prints the answer; the token never leaves this script
@@ -62,7 +69,8 @@ mkdir -p "$D"
 log "ha started"
 n=0
 while :; do
-  if [ -f "$CONF" ] && [ -f "$D/active" ]; then
+  [ -f "$D/active" ] && resolve
+  if [ -n "$CONF" ] && [ -f "$CONF" ] && [ -f "$D/active" ]; then
     . "$CONF"; HA_URL=${HA_URL%/}
     if [ -s "$D/request" ]; then
       mv "$D/request" "$D/request.run"
@@ -71,7 +79,7 @@ while :; do
       sleep 1; refresh; n=1
     elif [ $((n % 15)) = 0 ]; then refresh; fi
     n=$((n + 1))
-  elif [ -f "$D/active" ] && [ ! -f "$CONF" ]; then
+  elif [ -f "$D/active" ]; then
     echo "setup" > "$D/status"
   fi
   pause 2

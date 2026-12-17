@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension>
   <information>
-    <name>Palm OS</name>
+    <name>PumpkinOS</name>
     <version>1.0</version>
     <author>philffm</author>
     <id>palmos</id>

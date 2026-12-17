@@ -6,8 +6,15 @@
 # and, when the queue changed, PALM/Music/queue ("pos|title|artist|seconds" lines).
 # The app's commands come as PALM/Music/request lines: pause, play, next, previous, volume <0-100>, playpos <n>.
 cd "$(dirname "$0")"
+. ./syncconf.sh
 D=./vfs/app_card/PALM/Music
-CONF=/mnt/us/mpd.conf
+CONF=
+# the account: an account of the Accounts app with the use "music" (encrypted with the rest when the device is); the first time
+# the old /mnt/us/mpd.conf is taken over
+resolve() {
+  acc_migrate; acc_take music /mnt/us/mpd.conf mpd "Music player (MPD)"
+  CONF=$(acc_find music) || CONF=
+}
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mpd.log; }
 
@@ -49,7 +56,8 @@ mkdir -p "$D"
 log "mpd started"
 while :; do
   if [ -f "$D/active" ]; then
-    if [ -f "$CONF" ]; then
+    resolve
+    if [ -n "$CONF" ] && [ -f "$CONF" ]; then
       . "$CONF"
       if [ -s "$D/request" ]; then
         mv "$D/request" "$D/request.run"

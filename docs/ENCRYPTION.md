@@ -1,6 +1,6 @@
 # Encryption
 
-Optional. When it's on, your Palm data is stored encrypted on the Kindle and can't be read over USB or SSH. The data covered is the Palm databases (Date Book, Address Book, Memo Pad, To Do, Deck, all apps), the Nextcloud files and the Nextcloud app password.
+Optional. When it's on, your Palm data is stored encrypted on the Kindle and can't be read over USB or SSH. The data covered is the Palm databases (Date Book, Address Book, Memo Pad, To Do, Deck, all apps), the Nextcloud files and every account of the Accounts app (Nextcloud, Mail, Phone, Mastodon, Claude, Home Assistant, music player, News). Not covered: the Kindle's own Wi-Fi and Bluetooth keys, books and music on the drive, and the log files of the helpers.
 
 - **Full start of Palm OS**: you type your passphrase on an on-screen keyboard, before Palm OS runs.
 - **Wake from sleep**: only the PIN, if you set one (System ▸ Settings ▸ PIN lock).

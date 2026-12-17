@@ -84,6 +84,8 @@ static void savePos(void) {
   StrPrintF(path, BASE "/pos/%s", bookKey);
   StrPrintF(s, "%lu %lu\n", here(), total);
   kWriteFile(BASE "/pos", path, s, StrLen(s));
+  StrPrintF(s, "%s %lu %lu", bookKey, here(), total);
+  kLog("reading.log", "page", s);   // where you are; the reading time is the time between these lines
 }
 static Boolean inHead;   // a heading's wrapped lines stay bold
 static void startAt(const char *p) {
@@ -176,6 +178,7 @@ static Boolean openBook(void) {
   goTo(gStart);
   if (!body) return false;
   view = V_READ;
+  { char t[96]; StrPrintF(t, "%s %s", bookKey, bookTitle); kLog("reading.log", "open", t); }
   savePos();
   return true;
 }

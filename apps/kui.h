@@ -165,6 +165,31 @@ static void kAudio(const char *line) {
   VFSFileClose(f);
 }
 
+// the usage log (screen time, reading): one line "<seconds> <kind> <text>" appended to PALM/Usage/<file>, on TimGetSeconds' clock.
+// It stays on the Kindle, in the encrypted data when that is on. A file over 1 MB starts again from empty.
+static void kLog(const char *file, const char *kind, const char *text) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart, size = 0;
+  FileRef f;
+  char path[48], head[32];
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, "/PALM/Usage");
+  if (VFSFileOpen(vol, "/PALM/Usage/off", vfsModeRead, &f) == errNone) { VFSFileClose(f); return; }   // the file "off": nothing is recorded
+  StrPrintF(path, "/PALM/Usage/%s", file);
+  if (VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  if (size > 1000000) { VFSFileResize(f, 0); size = 0; }
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  StrPrintF(head, "%lu %s ", TimGetSeconds(), kind);
+  VFSFileWrite(f, StrLen(head), head, NULL);
+  VFSFileWrite(f, StrLen(text), text, NULL);
+  VFSFileWrite(f, 1, "\n", NULL);
+  VFSFileClose(f);
+}
+
 // alerts and dialogs are drawn in standard coordinates: switch for them and back
 static UInt16 kAlert(UInt16 id) { UInt16 p = WinSetCoordinateSystem(kCoordinatesStandard), r = FrmAlert(id); WinSetCoordinateSystem(p); return r; }
 static UInt16 kCustomAlert(UInt16 id, const char *a, const char *b, const char *c) {

@@ -1,6 +1,7 @@
 #!/bin/sh
-# mastodon.sh: network side of the Mastodon app. Started by run.sh. The account lives in /mnt/us/mastodon.conf
-# (MASTO_SERVER, MASTO_CLIENT_ID, MASTO_CLIENT_SECRET, MASTO_TOKEN; mode 600): Palm OS never sees the token.
+# mastodon.sh: network side of the Mastodon app. Started by run.sh. The account is an account of the Accounts app
+# (accounts/mastodon.conf: MASTO_SERVER, MASTO_CLIENT_ID, MASTO_CLIENT_SECRET, MASTO_TOKEN; mode 600, encrypted with the rest
+# when the device is); older versions kept /mnt/us/mastodon.conf, which the first start takes over. Palm OS never sees the token.
 # The app writes lines to PALM/Mastodon/request:
 #   setup <server>     register the app on the server, write the sign-in address to PALM/Mastodon/auth_url
 #   code <code>        trade the code shown after signing in (on a phone, via the QR code) for a token
@@ -12,17 +13,22 @@
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
+. ./syncconf.sh
 D=./vfs/app_card/PALM/Mastodon
-CONF=${MASTO_CONF:-/mnt/us/mastodon.conf}
+CONF=
 REDIRECT="urn:ietf:wg:oauth:2.0:oob"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mastodon.log; }
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
-load() { MASTO_SERVER=; MASTO_CLIENT_ID=; MASTO_CLIENT_SECRET=; MASTO_TOKEN=; [ -f "$CONF" ] && . "$CONF"; }
+# the account: MASTO_CONF (a test) or accounts/<id>.conf with the use "mastodon"; the first time the old file is taken over
+resolve() {
+  if [ -n "${MASTO_CONF:-}" ]; then CONF=$MASTO_CONF; return; fi
+  acc_migrate; acc_take mastodon /mnt/us/mastodon.conf mastodon Mastodon
+  CONF=$(acc_find mastodon) || CONF=
+}
+load() { MASTO_SERVER=; MASTO_CLIENT_ID=; MASTO_CLIENT_SECRET=; MASTO_TOKEN=; resolve; [ -n "$CONF" ] && [ -f "$CONF" ] && . "$CONF"; }
 save() {
-  umask 077
-  { echo "MASTO_SERVER='$MASTO_SERVER'"; echo "MASTO_CLIENT_ID='$MASTO_CLIENT_ID'"; echo "MASTO_CLIENT_SECRET='$MASTO_CLIENT_SECRET'"
-    echo "MASTO_TOKEN='$MASTO_TOKEN'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
-  chmod 600 "$CONF"
+  svc_put "${MASTO_CONF:-}" mastodon mastodon Mastodon "MASTO_SERVER=$(acc_q "$MASTO_SERVER")" "MASTO_CLIENT_ID=$(acc_q "$MASTO_CLIENT_ID")" \
+    "MASTO_CLIENT_SECRET=$(acc_q "$MASTO_CLIENT_SECRET")" "MASTO_TOKEN=$(acc_q "$MASTO_TOKEN")"
 }
 jget() { sed -n "s/.*\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -1; }   # a string field of a small JSON answer
 api() {  # api METHOD /path [curl args]: the answer on stdout, the HTTP code in $D/.code
@@ -115,7 +121,7 @@ while :; do
       case $cmd in
         setup) setup "$arg";;
         code) code "$arg";;
-        signout) rm -f "$CONF" "$D/home" "$D/mentions" "$D/me" "$D/auth_url"; status "setup";;
+        signout) svc_del "${MASTO_CONF:-}" mastodon; rm -f "$D/home" "$D/mentions" "$D/me" "$D/auth_url"; status "setup";;
         home|mentions) [ -n "$MASTO_TOKEN" ] && { [ -s "$D/me" ] || whoami; fetch "$cmd"; };;
         fav|unfav|boost|unboost) [ -n "$MASTO_TOKEN" ] && act "$cmd" "$arg";;
         post) [ -n "$MASTO_TOKEN" ] && post "$arg";;

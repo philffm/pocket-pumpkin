@@ -8222,3 +8222,311 @@ diff --git a/src/DateBook/DateDay.c b/src/DateBook/DateDay.c
  	TblRedrawTable (table);
  	DayViewDrawTimeBars ();
  }
+diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -95,6 +95,7 @@
+   int panel_mode, panel_state;     // kindle-palmos: what to go back to when the panel closes
+   int panel_swallow;               // the tap that closed it is not for the app
+   int marks_drawn;                 // dock_marks_state() when the outlines were last drawn
++  int want_kbd, pref_loaded;       // kindle-palmos: the input the user chose last: 1 keyboard, 0 Graffiti (PALM/inputpref)
+ };
+ // kindle-palmos: the dock button of the app in front (ICON_HOME or ICON_HARD1..4), -1: none of them
+ #define ACTIVE_HOME 100
+@@ -129,22 +130,49 @@
+ // the icon row: six equal cells on the dock strip
+ static const int dock_cells[DOCK_CELLS] = { ICON_HOME, ICON_MENU, ICON_FIND, ICON_KBD, ICON_SUN, ICON_UP_DOWN };
+ 
++// The keyboard is open: its cell shows the touchpad, the way to Graffiti (the cell art of dockgen/gen.py)
++static int dock_pad_wanted(dia_t *dia) { return dia->state && dia->mode != DIA_MODE_GRAF && dia->mode != DIA_MODE_PANEL; }
++
++static unsigned char region_buf[DOCK_W * DOCK_H];
++
++// One fill with the level most of the region has, then the other levels as runs of one line each. Drawing a pixel at a time
++// was one window call for every pixel of the strip (about 24,000 for a whole dock); this is a few thousand lines.
+ static void dock_blit(dia_t *dia, int x0, int y0, int w, int h, int on) {   // region of the strip; on: active
++  const unsigned char *pad = dock_pad_wanted(dia) ? (dock_full ? (on ? dock_on_pad : dock_pad) : (on ? dock_on_pad_c : dock_pad_c)) : NULL;
+   const unsigned char *img = dock_full
+     ? (dia->state ? (on ? dock_on_shown : dock_shown) : (on ? dock_on_hidden : dock_hidden))
+     : (dia->state ? (on ? dock_on_shown_c : dock_shown_c) : (on ? dock_on_hidden_c : dock_hidden_c));
++  unsigned char *px = region_buf;   // the region's levels, one a byte (a pass over the nibbles, no drawing)
+   RGBColorType c, old;
++  RectangleType r;
+   Coord top = dia->alpha_height;
+-  int level, x, y;
++  int level, bg, count[16] = { 0 }, x, y, x1;
+ 
++  if (w <= 0 || h <= 0 || w * h > (int)sizeof(region_buf)) return;
++  for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
++    int i = (y0 + y) * DOCK_W + x0 + x, v;
++    if (pad && x0 + x >= DOCK_PAD_X && x0 + x < DOCK_PAD_X + DOCK_PAD_W && y0 + y >= DOCK_PAD_Y && y0 + y < DOCK_PAD_Y + DOCK_PAD_H) {
++      i = (y0 + y - DOCK_PAD_Y) * DOCK_PAD_W + (x0 + x - DOCK_PAD_X);
++      v = (i & 1) ? (pad[i >> 1] & 0x0f) : (pad[i >> 1] >> 4);
++    } else v = (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4);
++    px[y * w + x] = (unsigned char)v;
++    count[v]++;
++  }
++  for (bg = 0, level = 1; level < 16; level++) if (count[level] > count[bg]) bg = level;
++  c.index = 0;
++  c.r = c.g = c.b = 255 - (bg * 255) / 15;
++  WinSetForeColorRGB(&c, &old);
++  RctSetRectangle(&r, x0, top + y0, w, h);
++  WinDrawRectangle(&r, 0);
+   for (level = 0; level < 16; level++) {
+-    c.index = 0;
++    if (level == bg || !count[level]) continue;
+     c.r = c.g = c.b = 255 - (level * 255) / 15;
+-    WinSetForeColorRGB(&c, level == 0 ? &old : NULL);
+-    for (y = y0; y < y0 + h; y++) for (x = x0; x < x0 + w; x++) {
+-      int i = y * DOCK_W + x;
+-      int v = (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4);
+-      if (v == level) WinDrawPixel(x, top + y);
++    WinSetForeColorRGB(&c, NULL);
++    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
++      if (px[y * w + x] != level) continue;
++      for (x1 = x; x1 + 1 < w && px[y * w + x1 + 1] == level; x1++);
++      WinDrawLine(x0 + x, top + y0 + y, x0 + x1, top + y0 + y);
++      x = x1;
+     }
+   }
+   WinSetForeColorRGB(&old, NULL);
+@@ -322,6 +350,37 @@
+   if (!state) dia_set_state(dia, 0);
+ }
+ 
++// kindle-palmos: the input the user chose last (keyboard or Graffiti) is what opens next, also after a restart.
++// The area itself is closed at every start.
++static void pref_load(dia_t *dia) {
++  char s[16] = "";
++  FILE *f;
++  if (dia->pref_loaded) return;
++  dia->pref_loaded = 1;
++  if ((f = fopen(PALM_DIR "/inputpref", "r")) != NULL) { if (fscanf(f, "%15s", s) != 1) s[0] = 0; fclose(f); }
++  dia->want_kbd = s[0] == 'k';
++}
++
++static void pref_set(dia_t *dia, int kbd) {
++  pref_load(dia);
++  if (dia->want_kbd == kbd) return;
++  dia->want_kbd = kbd;
++  put_file(PALM_DIR "/inputpref", kbd ? "keyboard\n" : "graffiti\n");
++}
++
++static void dia_keys_mode(dia_t *dia) {   // the keys of the chosen layout, upper case when shift or caps is on
++  pumpkin_kbd_check();   // a new layout chosen in Home
++  dia_set_mode(dia, (dia->graffiti_state == GRAFFITI_SHIFT || dia->graffiti_state == GRAFFITI_CAPS) ? DIA_MODE_UPPER : DIA_MODE_LOWER);
++}
++
++// the area was opened (by the arrow, by an app, by the keyboard button): in the input the user chose last
++static void pref_apply(dia_t *dia) {
++  if (dia->mode == DIA_MODE_PANEL) return;
++  pref_load(dia);
++  if (dia->want_kbd && dia->mode == DIA_MODE_GRAF) dia_keys_mode(dia);
++  else if (!dia->want_kbd && dia->mode != DIA_MODE_GRAF) dia_set_mode(dia, DIA_MODE_GRAF);
++}
++
+ // The active look (pressed, or what is open: the app in front, the keyboard, the panel behind the sun) comes from
+ // the same art, drawn filled by dockgen/gen.py; libkindle swaps in its sharp pixels.
+ static void dock_on(dia_t *dia, int r) {
+@@ -515,7 +574,7 @@
+     dia->taskbar_height = dia->graffiti_height - dia->alpha_height;
+     dia->graffiti_alpha = -1;
+     dia->trigger = 1;
+-    dia->state = 1;
++    dia->state = 0;   // kindle-palmos: closed at start (the first picture is the closed dock, nothing flashes open)
+     dia->sel = -1;
+     dia->mode = DIA_MODE_GRAF;
+     dia->graffiti_dirty = 1;
+@@ -1072,24 +1131,20 @@
+           //}
+           break;
+         case ICON_KBD:
+-          switch (dia->mode) {
+-            case DIA_MODE_GRAF:
+-              pumpkin_kbd_check();   // kindle-palmos: a new layout chosen in Home
+-              dia_set_mode(dia, (dia->graffiti_state == GRAFFITI_SHIFT || dia->graffiti_state == GRAFFITI_CAPS) ? DIA_MODE_UPPER : DIA_MODE_LOWER);
+-              break;
+-            case DIA_MODE_LOWER:
+-            case DIA_MODE_UPPER:
+-            case DIA_MODE_ALT:
+-              dia_set_mode(dia, DIA_MODE_NUMBER);
+-              break;
+-            case DIA_MODE_NUMBER:
+-              dia_set_mode(dia, DIA_MODE_GRAF);
+-              break;
+-            case DIA_MODE_PANEL:   // from the panel straight to the keys
+-              pumpkin_kbd_check();
+-              dia_set_state(dia, 1);
+-              dia_set_mode(dia, DIA_MODE_LOWER);
+-              break;
++          // kindle-palmos: closed: opens with the keyboard; open with the keyboard: its cell shows the touchpad and
++          // takes you to Graffiti; open with Graffiti: the keyboard. What was chosen last opens next time.
++          if (dia->mode == DIA_MODE_PANEL) {   // from the panel straight to the keys
++            pref_set(dia, 1);
++            dia_set_state(dia, 1);
++            dia_keys_mode(dia);
++          } else if (!dia->state) {
++            if (dia->trigger) { pref_set(dia, 1); dia_set_state(dia, 1); }
++          } else if (dia->mode == DIA_MODE_GRAF) {
++            pref_set(dia, 1);
++            dia_keys_mode(dia);
++          } else {
++            pref_set(dia, 0);
++            dia_set_mode(dia, DIA_MODE_GRAF);
+           }
+           break;
+         case ICON_UP_DOWN:
+@@ -1278,7 +1333,9 @@
+       return 0;
+     }
+     if (dia->state != state) {
++      int was = dia->state;
+       dia->state = state;
++      if (state && !was) pref_apply(dia);   // kindle-palmos: opens with the input chosen last
+       if (dia->state == 0) {
+         // erase DIA (minus taskbar) with white
+         raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
+diff --git a/src/libpumpkin/pumpkin.c b/src/libpumpkin/pumpkin.c
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -2081,6 +2081,30 @@
+   SysNotifyBroadcast(&notify);
+ }
+ 
++// kindle-palmos: screen time. Which app came to the front and when, one line each in PALM/Usage/apps.log:
++// "<seconds> app <creator>", on the device's own clock (seconds since 1904 on its local time, as TimGetSeconds counts). The
++// lock screen is an app too, so the time it was locked shows as well. Nothing leaves the Kindle from here; the folder
++// is inside the encrypted data when that is on. Older than about 1 MB: the file is kept as apps.log.old and a new one starts.
++#include <stdio.h>
++static void pumpkin_usage_log(const char *file, const char *kind, const char *what) {
++  char path[64];
++  FILE *f;
++  if ((f = fopen("vfs/app_card/PALM/Usage/off", "r")) != NULL) { fclose(f); return; }   // the file "off" there: nothing is recorded
++  sys_mkdir("vfs/app_card/PALM");
++  sys_mkdir("vfs/app_card/PALM/Usage");
++  snprintf(path, sizeof(path), "vfs/app_card/PALM/Usage/%s", file);
++  if ((f = fopen(path, "a")) == NULL) return;
++  if (ftell(f) > 1000000) {
++    char old[72];
++    fclose(f);
++    snprintf(old, sizeof(old), "%s.old", path);
++    rename(path, old);
++    if ((f = fopen(path, "a")) == NULL) return;
++  }
++  fprintf(f, "%lu %s %s\n", (unsigned long)(sys_time() + pumpkin_dt()), kind, what);
++  fclose(f);
++}
++
+ // kindle-palmos: tell the dock which of its buttons belongs to the app now in front. Apps opened from Home run
+ // nested, so the one underneath is marked again when they return. Returns the creator that was in front.
+ static UInt32 pumpkin_front_app(UInt32 creator) {
+@@ -2089,6 +2113,10 @@
+   UInt32 prev = front, hard;
+   int i, button = creator == 'Khom' ? 4 : -1;
+ 
++  if (creator != front) {
++    char c[5] = { (char)(creator >> 24), (char)(creator >> 16), (char)(creator >> 8), (char)creator, 0 };
++    pumpkin_usage_log("apps.log", "app", creator ? c : "none");
++  }
+   front = creator;
+   for (i = 0; creator && button < 0 && i < 4; i++) {
+     hard = PrefGetPreference(prefHard1CharAppCreator + i);
+diff --git a/src/libpumpkin/dock_img.h b/src/libpumpkin/dock_img.h
+--- a/src/libpumpkin/dock_img.h
++++ b/src/libpumpkin/dock_img.h
+@@ -3065,3 +3065,95 @@
+ 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
+ 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
+ };
++#define DOCK_PAD_X 162
++#define DOCK_PAD_Y 3
++#define DOCK_PAD_W 49
++#define DOCK_PAD_H 26
++static const unsigned char dock_pad[637] = {
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 255, 255, 255, 255,
++255, 255, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 234, 102, 102, 102, 102, 102, 105, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 250, 0, 0, 0, 0, 0, 0, 8, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 239, 65, 153, 153, 153, 153, 153, 146, 46, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 243, 63, 255,
++255, 255, 255, 255, 97, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 239, 51, 238, 238, 238, 238, 238, 245, 30, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 243, 62, 238, 238, 238, 238, 239, 81, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 239, 51, 255, 255, 255, 255, 255, 246, 30, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 243,
++24, 136, 136, 136, 136, 136, 49, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 64, 0, 0, 0, 0, 0, 0, 45,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 243, 24, 136, 134, 5, 136, 136, 49, 222, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 239, 65, 154, 170, 128, 106, 170, 163, 46, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 250, 0, 0, 0, 0, 0, 0, 8, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 234, 102, 102, 102, 102, 102,
++105, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 255, 255, 255, 255, 255, 255, 254, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++};
++static const unsigned char dock_on_pad[637] = {
++33, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 18, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 5, 152, 153, 153, 153, 152, 150, 0, 0, 0, 0, 0,
++0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 5, 255, 255, 255, 255, 255, 255, 247, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0,
++0, 0, 0, 0, 0, 190, 102, 102, 102, 102, 102, 93, 208, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 12, 192, 0,
++0, 0, 0, 0, 158, 16, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 204, 0, 0, 0, 0, 0, 10, 225, 0, 0,
++0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 12, 192, 0, 0, 0, 0, 0, 174, 16, 0, 0, 0, 0, 0, 0, 0, 18, 0,
++0, 0, 0, 0, 0, 0, 0, 204, 0, 0, 0, 0, 0, 9, 225, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 11,
++231, 119, 119, 119, 119, 118, 206, 16, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 191, 255, 255, 255, 255, 255, 255, 209,
++0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 12, 231, 119, 120, 250, 119, 118, 206, 16, 0, 0, 0, 0, 0, 0, 0,
++18, 0, 0, 0, 0, 0, 0, 0, 0, 190, 85, 85, 127, 132, 85, 92, 208, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0,
++0, 5, 255, 255, 255, 255, 255, 255, 247, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 5, 153, 153, 153, 153, 153,
++150, 0, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 4, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
++};
++static const unsigned char dock_pad_c[637] = {
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 239, 255, 255, 255, 255,
++255, 255, 255, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 253, 118, 102, 102, 102, 102, 102, 102, 123, 254, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 236, 32, 0, 0, 0, 0, 0, 0, 0, 10, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 239, 112, 89, 153, 153, 153, 153, 153, 153, 112, 62, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 246, 10, 255, 255,
++255, 255, 255, 255, 253, 2, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 239, 96, 159, 238, 238, 238, 238, 238, 238, 192, 46, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 246, 9, 254, 238, 238, 238, 238, 238, 236, 2, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 239, 96, 175, 255, 255, 255, 255, 255, 255, 208, 46, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 246, 5,
++136, 136, 136, 136, 136, 136, 135, 2, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 239, 96, 0, 0, 0, 0, 0, 0, 0, 0,
++62, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 246, 5, 136, 136, 133, 4, 136, 136, 135, 2, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 239, 112, 90, 170, 170, 112, 74, 170, 170, 112, 62, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++236, 32, 0, 0, 0, 0, 0, 0, 0, 10, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 253, 118, 102, 102, 102, 102, 102,
++102, 123, 254, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 239, 255, 255, 255, 255, 255, 255, 255, 254, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238,
++};
++static const unsigned char dock_on_pad_c[637] = {
++17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 32, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 2, 121, 137, 153, 153, 153, 153, 137, 132, 0, 0, 0, 0,
++0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 223, 255, 255, 255, 255, 255, 255, 255, 245, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0,
++0, 0, 0, 0, 143, 165, 102, 102, 102, 102, 102, 101, 143, 192, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 9, 245, 0, 0,
++0, 0, 0, 0, 2, 252, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 159, 80, 0, 0, 0, 0, 0, 0, 47, 192, 0,
++0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 9, 245, 0, 0, 0, 0, 0, 0, 2, 252, 0, 0, 0, 0, 0, 0, 0, 16, 0,
++0, 0, 0, 0, 0, 0, 159, 80, 0, 0, 0, 0, 0, 0, 47, 192, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 9, 250,
++119, 119, 119, 119, 119, 119, 120, 252, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 159, 255, 255, 255, 255, 255, 255, 255, 255,
++192, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 9, 249, 103, 119, 121, 251, 119, 119, 120, 252, 0, 0, 0, 0, 0, 0, 0,
++16, 0, 0, 0, 0, 0, 0, 0, 143, 165, 85, 84, 143, 164, 85, 85, 127, 192, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
++2, 223, 255, 255, 255, 255, 255, 255, 255, 245, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 2, 121, 153, 153, 153, 153, 153,
++153, 132, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++0, 0, 0, 0, 19, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 52,
++};

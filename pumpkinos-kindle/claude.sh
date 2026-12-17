@@ -12,13 +12,21 @@
 # "ok", "setup", "busy ..." or "error ...". While the app is open (PALM/Claude/active) the feed is held open
 # (long poll: changes show at once); otherwise it is fetched once a minute.
 cd "$(dirname "$0")"
+. ./syncconf.sh
 D=./vfs/app_card/PALM/Claude
-CONF=${CLAUDE_CONF:-/mnt/us/claude.conf}
+CONF=
+# the account: an account of the Accounts app with the use "claude" (encrypted with the rest when the device is); the first time
+# the old /mnt/us/claude.conf is taken over
+resolve() {
+  if [ -n "${CLAUDE_CONF:-}" ]; then CONF=$CLAUDE_CONF; return; fi
+  acc_migrate; acc_take claude /mnt/us/claude.conf claude "Claude"
+  CONF=$(acc_find claude) || CONF=
+}
 mkdir -p "$D/answers"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./claude.log; }
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
-load() { CLAUDE_URL=; CLAUDE_TOKEN=; CLAUDE_KNOWN=; [ -f "$CONF" ] && . "$CONF"; }
+load() { CLAUDE_URL=; CLAUDE_TOKEN=; CLAUDE_KNOWN=; resolve; [ -n "$CONF" ] && [ -f "$CONF" ] && . "$CONF"; }
 latin() {  # UTF-8 -> Windows-1252 for the letters Palm fonts have
   LC_ALL=C awk 'BEGIN { split("8364 8218 402 8222 8230 8224 8225 710 8240 352 8249 338 381 8216 8217 8220 8221 8226 8211 8212 732 8482 353 8250 339 382 376", u, " ")
       split("128 130 131 132 133 134 135 136 137 138 139 140 142 145 146 147 148 149 150 151 152 153 154 155 156 158 159", c, " ")
@@ -157,7 +165,7 @@ setup() {
   status "busy checking $u"
   code=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' -H "X-Token: $t" "$u/feed?v=0&wait=0" 2>>./claude.log)
   case $code in
-    200) umask 077; { echo "CLAUDE_URL='$u'"; echo "CLAUDE_TOKEN='$t'"; echo "CLAUDE_KNOWN='${known% }'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"; chmod 600 "$CONF"
+    200) svc_put "${CLAUDE_CONF:-}" claude claude Claude "CLAUDE_URL=$(acc_q "$u")" "CLAUDE_TOKEN=$(acc_q "$t")" "CLAUDE_KNOWN=$(acc_q "${known% }")"
          log "connected to $u"; status ok;;
     403) status "error: the bridge refused the token";;
     *) status "error: no bridge at $u (is it running? same network or Tailscale?)";;

@@ -1,12 +1,12 @@
 {
   "items": [
     {
-      "name": "Palm OS",
+      "name": "PumpkinOS",
       "priority": 1,
       "items": [
-        { "name": "Start Palm OS", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
-        { "name": "Start Palm OS, stop Kindle UI (frees memory)", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh free", "exitmenu": true },
-        { "name": "Stop Palm OS", "priority": 3, "action": "killall pumpkin", "exitmenu": true }
+        { "name": "Start PumpkinOS", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
+        { "name": "Start PumpkinOS, stop Kindle UI (frees memory)", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh free", "exitmenu": true },
+        { "name": "Stop PumpkinOS", "priority": 3, "action": "killall pumpkin", "exitmenu": true }
       ]
     }
   ]

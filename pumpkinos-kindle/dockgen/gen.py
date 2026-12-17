@@ -57,11 +57,12 @@ def regions():   # x, y, w, h and a pixel that is light when plain and black whe
         r.append((x - 22, ROW, 44, H - ROW, x, ROW + 8))
     return r
 
-def strip(shown, hw):
+def strip(shown, hw, pad=False):
     im = Image.new('L', (hw, HH), BG)
     ImageDraw.Draw(im).rectangle([0, 0, hw, 3], fill=0)
     for i, n in enumerate(CELLS):
         n = ('chev-down' if shown else 'chev-up') if n == 'chev' else n
+        if n == 'kbd' and pad: n = 'pad'   # the keyboard is open: the cell offers the touchpad (Graffiti) instead
         paste(im, n, hw / len(CELLS) * (i + .5), HROW / 2 + 2, 1.2)
     for x, n in zip(CENTERS, ['date', 'contacts', 'updown', 'todo', 'memo']):
         paste(im, n, x * hw / W, HROW + (HH - HROW) / 2)
@@ -69,6 +70,7 @@ def strip(shown, hw):
 
 def pack(im):
     q = [(v * 15 + 127) // 255 for v in im.getdata()]
+    if len(q) % 2: q.append(0)
     return [q[i] << 4 | q[i + 1] for i in range(0, len(q), 2)]
 
 def array(name, data, n, per, sep):
@@ -90,6 +92,23 @@ for suffix, hw in (('', HW), ('_c', HWC)):
             if on: im = activate(im, hw)
             small += array(f'dock_{on}{k}{suffix}', pack(im.resize((W, H), Image.LANCZOS)), W * H // 2, 32, ', ')
             hi += array(f'dock_hi_{on}{k}{suffix}', pack(im), hw * HH // 2, 48, ',')
+# The keyboard cell while the keyboard is open (the touchpad icon): only that cell, plain and active, for the shown
+# strip. dia.c and libkindle put it over the cell of dock_shown.
+KC = CELLS.index('kbd')
+def hbox(hw):
+    x, y, w, h = cell_box(KC)
+    return (round(x * hw / W), round(y * HH / H), round((x + w) * hw / W), round((y + h) * HH / H))
+x, y, w, h = cell_box(KC)
+small += [f'#define DOCK_PAD_X {x}', f'#define DOCK_PAD_Y {y}', f'#define DOCK_PAD_W {w}', f'#define DOCK_PAD_H {h}']
+for suffix, hw in (('', HW), ('_c', HWC)):
+    for on in ('', 'on_'):
+        im = strip(True, hw, True)
+        if on: im = activate(im, hw)
+        small += array(f'dock_{on}pad{suffix}', pack(im.resize((W, H), Image.LANCZOS).crop((x, y, x + w, y + h))), w * h // 2, 32, ', ')
+        b = hbox(hw)
+        hi += array(f'dock_hi_{on}pad{suffix}', pack(im.crop(b)), (b[2] - b[0]) * (b[3] - b[1]) // 2 + 1, 48, ',')
+    b = hbox(hw)
+    hi += [f'#define DOCK_HI_PAD{suffix}_X {b[0]}', f'#define DOCK_HI_PAD{suffix}_Y {b[1]}', f'#define DOCK_HI_PAD{suffix}_W {b[2] - b[0]}', f'#define DOCK_HI_PAD{suffix}_H {b[3] - b[1]}']
 open(f'{HERE}/dock_img.h', 'w').write('\n'.join(small) + '\n')
 open(f'{HERE}/dock_hi.h', 'w').write('\n'.join(hi) + '\n')
 if os.environ.get('PREVIEW'): strip(True, HWC).save(os.environ['PREVIEW'])

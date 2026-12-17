@@ -1,6 +1,8 @@
 #!/bin/sh
-# mail.sh: network side of the Mail app (IMAP and SMTP through curl). Started by run.sh. The account lives in /mnt/us/mail.conf (settings)
-# and /mnt/us/mail.netrc (the password, mode 600): Palm OS never sees it, and it is never on a command line (curl --netrc-file).
+# mail.sh: network side of the Mail app (IMAP and SMTP through curl). Started by run.sh. The account is an account of the
+# Accounts app (accounts/mail.conf, mode 600, encrypted with the rest when the device is: see syncconf.sh); older versions kept it in
+# /mnt/us/mail.conf and mail.netrc, which the first start takes over. Palm OS never sees the password, and it is never on a
+# command line: a netrc file made from the account (accounts/.mail.netrc) is what curl reads (--netrc-file).
 # The app writes lines to PALM/Mail/request:
 #   setup              read PALM/Mail/setup.txt (address, password, IMAP server[:port], SMTP server[:port], "ssl" or "none"), keep it, sign in once
 #   check [<box>]      the newest 40 messages of a folder into PALM/Mail/index (uid|flag|name|address|date|subject|id|in-reply-to), flag column: N unread or -, then F flagged or -
@@ -15,14 +17,37 @@
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
+. ./syncconf.sh
 D=${MAIL_DIR:-./vfs/app_card/PALM/Mail}
-CONF=${MAIL_CONF:-/mnt/us/mail.conf}
-NETRC=${MAIL_NETRC:-/mnt/us/mail.netrc}
+CONF=
+NETRC=${MAIL_NETRC:-$ACC_DIR/.mail.netrc}
+OLDCONF=/mnt/us/mail.conf; OLDNETRC=/mnt/us/mail.netrc
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mail.log; }   # never a password, never a message
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 # the app asks for UTF-8 text (it has the Unicode plugin) with the file PALM/Mail/utf8; texts kept in the other form are dropped
 u8() { m=0; [ -f "$D/utf8" ] && m=1; [ "$(cat "$D/.mode" 2>/dev/null)" = "$m" ] || { rm -rf "$D/msg"; echo $m > "$D/.mode"; }; echo $m; }
-load() { MAIL_USER=; MAIL_IMAP=; MAIL_SMTP=; MAIL_TLS=ssl; MAIL_NAME=; [ -f "$CONF" ] && . "$CONF"; }
+# the account of the Mail app: MAIL_CONF (a test) or accounts/<id>.conf with the use "mail"; the first time the old files are taken over
+resolve() {
+  if [ -n "${MAIL_CONF:-}" ]; then CONF=$MAIL_CONF; return; fi
+  acc_migrate
+  CONF=$(acc_find mail) || {
+    pw=; [ -f "$OLDNETRC" ] && pw=$(sed -n 's/^.* password \(.*\)$/\1/p' "$OLDNETRC" | head -n 1)
+    acc_take mail "$OLDCONF" mail Mail "MAIL_PASS=$(acc_q "$pw")"
+    CONF=$(acc_find mail) || CONF=
+  }
+}
+# the netrc curl reads, made from the account (MAIL_PASS); next to the account, so it is encrypted with it
+mk_netrc() {
+  [ -z "${MAIL_CONF:-}" ] && [ -n "$MAIL_PASS" ] && [ -n "$MAIL_USER" ] || return 0
+  ( umask 077
+    { echo "machine $(host "$MAIL_IMAP") login $MAIL_USER password $MAIL_PASS"
+      [ "$(host "$MAIL_IMAP")" = "$(host "$MAIL_SMTP")" ] || echo "machine $(host "$MAIL_SMTP") login $MAIL_USER password $MAIL_PASS"; } > "$NETRC.tmp" && mv "$NETRC.tmp" "$NETRC" )
+}
+load() {
+  MAIL_USER=; MAIL_PASS=; MAIL_IMAP=; MAIL_SMTP=; MAIL_TLS=ssl; MAIL_NAME=
+  resolve; [ -n "$CONF" ] && [ -f "$CONF" ] && . "$CONF"
+  if [ -z "$CONF" ] && [ -z "${MAIL_CONF:-}" ]; then rm -f "$NETRC"; else mk_netrc; fi
+}
 host() { echo "$1" | sed 's/:.*//'; }
 imap_url() { case $MAIL_TLS in none) echo "imap://$MAIL_IMAP";; *) echo "imaps://$MAIL_IMAP";; esac; }
 smtp_url() { case $MAIL_TLS in none) echo "smtp://$MAIL_SMTP";; *) case $MAIL_SMTP in *:587) echo "smtp://$MAIL_SMTP";; *:*) echo "smtps://$MAIL_SMTP";; *) echo "smtps://$MAIL_SMTP:465";; esac;; esac; }
@@ -34,9 +59,13 @@ uid_ok() { case $1 in *[!0-9]*|"") return 1;; esac; return 0; }
 
 save() {  # save ADDRESS PASSWORD IMAP SMTP TLS
   umask 077
-  { echo "MAIL_USER='$1'"; echo "MAIL_IMAP='$3'"; echo "MAIL_SMTP='$4'"; echo "MAIL_TLS='$5'"; echo "MAIL_NAME='${6:-}'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
-  { echo "machine $(host "$3") login $1 password $2"; [ "$(host "$3")" = "$(host "$4")" ] || echo "machine $(host "$4") login $1 password $2"; } > "$NETRC.tmp" && mv "$NETRC.tmp" "$NETRC"
-  chmod 600 "$CONF" "$NETRC"
+  if [ -n "${MAIL_CONF:-}" ]; then   # a test: the settings and the netrc as before
+    { echo "MAIL_USER='$1'"; echo "MAIL_IMAP='$3'"; echo "MAIL_SMTP='$4'"; echo "MAIL_TLS='$5'"; echo "MAIL_NAME='${6:-}'"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
+    { echo "machine $(host "$3") login $1 password $2"; [ "$(host "$3")" = "$(host "$4")" ] || echo "machine $(host "$4") login $1 password $2"; } > "$NETRC.tmp" && mv "$NETRC.tmp" "$NETRC"
+    chmod 600 "$CONF" "$NETRC"
+  else
+    svc_put "" mail mail Mail "MAIL_USER=$(acc_q "$1")" "MAIL_PASS=$(acc_q "$2")" "MAIL_IMAP=$(acc_q "$3")" "MAIL_SMTP=$(acc_q "$4")" "MAIL_TLS=$(acc_q "$5")" "MAIL_NAME=$(acc_q "${6:-}")"
+  fi
 }
 
 setup() {
@@ -53,7 +82,7 @@ setup() {
     sed -n 's/^\* LIST (\([^)]*\)) "[^"]*" "\{0,1\}\([^"]*\)"\{0,1\}.*/\2|\1/p' "$D/boxes.raw" | tr -d '\r' > "$D/boxes"; rm -f "$D/boxes.raw"
     status "ok $MAIL_USER"
   else
-    rm -f "$CONF" "$NETRC" "$D/boxes.raw"; status "error: $imap didn't take the address and password"
+    svc_del "${MAIL_CONF:-}" mail; rm -f "$NETRC" "$D/boxes.raw"; status "error: $imap didn't take the address and password"
   fi
 }
 
@@ -148,7 +177,7 @@ while :; do
       load
       case $cmd in
         setup) setup;;
-        signout) rm -f "$CONF" "$NETRC" "$D/index" "$D/index.box" "$D/boxes" "$D/send.txt"; rm -rf "$D/hdr" "$D/msg"; status "setup";;
+        signout) svc_del "${MAIL_CONF:-}" mail; rm -f "$NETRC" "$D/index" "$D/index.box" "$D/boxes" "$D/send.txt"; rm -rf "$D/hdr" "$D/msg"; status "setup";;
         check) [ -f "$NETRC" ] && check "$(echo "$a1 $a2" | sed 's/ *$//')";;
         folders) [ -f "$NETRC" ] && folders;;
         open) [ -f "$NETRC" ] && openmsg "$a1" "$a2";;

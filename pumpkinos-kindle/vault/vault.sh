@@ -124,6 +124,8 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       pass=$("$VUI" new) || return 0
       "$VUI" msg "Encrypting" "Palm OS closes, encrypts and starts again. Don't switch off the Kindle." 10
       vault_rundir
+      # the older settings files of Mail, Phone, Mastodon ... become accounts first, so that they are encrypted with the rest
+      ( ACC_DIR=$ACC_PLAIN; . "$P/syncconf.sh"; acc_take_all ) 2>>"$P/vault.log"
       printf '%s\n' "$pass" | "$VB" new "$KEY" || { vlog "on: key failed"; return 0; }
       cp -a "$P/vfs/app_storage" "$P/vfs/app_card" "$RUN/vfs/" && { pc=$(plain_conf); [ ! -f "$pc" ] || cp "$pc" "$RUN/vfs/nextcloud.conf"; [ ! -d "$ACC_PLAIN" ] || cp -a "$ACC_PLAIN" "$RUN/vfs/accounts"; }
       "$VUI" msg "Encrypting" "Writing the encrypted copy." 50
@@ -139,6 +141,8 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
       [ -f "$CONF_PLAIN" ] && wipe_dir "$CONF_PLAIN"
       [ -f "$CONF_NEW" ] && wipe_dir "$CONF_NEW"
       [ -d "$ACC_PLAIN" ] && wipe_dir "$ACC_PLAIN"
+      # the old files of those services: only where the encrypted accounts hold the service now
+      for f in $( ACC_DIR="$RUN/vfs/accounts"; . "$P/syncconf.sh"; acc_legacy_done ); do wipe_dir "$f"; done
       vlog "on: encrypted"
       return 0 ;;
     change|off)

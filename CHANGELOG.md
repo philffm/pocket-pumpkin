@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.84: Accounts hold all services and are encrypted with the device; the keyboard key opens and swaps; a faster dock; usage log (not yet tried on a device)
+
+- Accounts: Mail, Phone, Mastodon, Claude, Home Assistant, the music player (MPD) and News are accounts of the Accounts app now (`accounts/`, mode 600), not separate files in `/mnt/us`. The helpers take over the old files the first time they run. A Mail setup that was never finished (no password) is taken over too, without a password; Mail asks for it again.
+- Encryption: turning it on first takes over those old files as accounts, seals the vault, checks it, and only then overwrites and deletes the old files. Everything the services need is inside the encrypted data. Not covered: Wi-Fi and Bluetooth keys of the Kindle itself, books and music on the drive, the helper logs.
+- Dock keyboard key: one tap opens the keyboard when it is closed (no need for the arrow). While a keyboard is open the key shows the touchpad, a tap goes back to Graffiti. The last choice is kept (`PALM/inputpref`). The dock starts closed at boot and no longer flashes up first.
+- Dock drawing: the strip is drawn in runs of one gray level, about five times faster in the simulator (full strip 21.6 ms to 4.0 ms), the same picture.
+- E-ink refresh: the thresholds are named settings in `libkindle.c` (`REFRESH_OVERLAP_MS`, `DU_MAX_DIVISOR` and more). While you type, the text above the keyboard is drawn fast and cleaned once after a pause (the empty file `PALM/typeslow` switches that off). Judged only on the panel, not seen yet.
+- Usage log: which app was in front (`PALM/Usage/apps.log`) and where you read (`reading.log`), only on the device; the empty file `PALM/Usage/off` stops it. See docs/USAGE.md.
+- KUAL: the entry is called "PumpkinOS" (it was "Palm OS").
+
 ## 0.83.2: Date Book redraws the whole day when you switch by hand; the News helper knows podcast episodes (patch, not yet tried on a device)
 
 - Date Book, day view: when you change the day (the arrows, a weekday letter, a date picked), the table of events is now cleared and drawn again as a whole, so nothing of the last day's items can stay on the screen. Before, only the rows marked as changed were redrawn. The midnight change of 0.83.1 loads the whole view again anyway. Checked in the simulator (switching days works; the simulator has no events to show, so the redraw of items itself is not seen there)

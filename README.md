@@ -169,9 +169,9 @@ Either way you get `/mnt/us/pumpkin` (Palm OS) and `/mnt/us/extensions/palmos` (
 
 ## Start and stop
 
-- **Start**: open KUAL and choose **Palm OS ▸ Start Palm OS**. Over SSH, run `/mnt/us/pumpkin/run.sh` instead.
+- **Start**: open KUAL and choose **PumpkinOS ▸ Start PumpkinOS**. Over SSH, run `/mnt/us/pumpkin/run.sh` instead.
 - **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PalmOS.sh` and `PalmOS-Stop.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. They show up in the library like books; open `PalmOS` to start Palm OS and `PalmOS-Stop` to stop it (`PalmOS-Free` also stops the Kindle UI, like the KUAL entry of the same name). If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/kindle-palmos/issues) helps a lot.
-- **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop Palm OS**.
+- **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop PumpkinOS**.
 
 While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds the touchscreen for itself) and started again when you exit Palm OS; its SSH server keeps running.
 

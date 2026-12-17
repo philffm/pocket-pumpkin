@@ -1,7 +1,7 @@
 #!/bin/sh
 # rss.sh: network side of News. Two modes:
-#  - Your own reader server (FreshRSS, Miniflux, anything with the Fever API), when /mnt/us/rss.conf exists
-#    (outside the pumpkin folder, mode 600):
+#  - Your own reader server (FreshRSS, Miniflux, anything with the Fever API), when there is an account for it in the Accounts app
+#    (accounts/rss.conf, mode 600; an older /mnt/us/rss.conf is taken over):
 #      RSS_URL=https://freshrss.example.org/api/fever.php     (Miniflux: https://miniflux.example.org/fever/)
 #      RSS_USER=you
 #      RSS_PASS=the API password (FreshRSS: profile > API password; Miniflux: settings > integrations > Fever)
@@ -16,7 +16,12 @@ PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/News
-CONF=/mnt/us/rss.conf
+. ./syncconf.sh
+CONF=
+# the reader server is an account of the Accounts app (use "news"); the older /mnt/us/rss.conf is taken over
+resolve() {
+  acc_migrate; CONF=$(acc_find news) || { acc_take news "${ACC_LEGACY_DIR:-/mnt/us}/rss.conf" rss News; CONF=$(acc_find news) || CONF=; }
+}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./rss.log; }
 
 fever() {  # fever QUERY [extra form fields]: POSTs the api key, prints the JSON answer
@@ -207,7 +212,8 @@ log "rss started"
 while :; do
   if [ -f "$D/request" ]; then
     mv "$D/request" "$D/request.run"
-    if [ -f "$CONF" ]; then
+    resolve
+    if [ -n "$CONF" ] && [ -f "$CONF" ]; then
       . "$CONF"; KEY=$(printf '%s:%s' "$RSS_USER" "$RSS_PASS" | md5sum | cut -d' ' -f1)
       while read -r verb id; do
         case $verb in

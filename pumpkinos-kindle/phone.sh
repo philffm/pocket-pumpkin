@@ -1,6 +1,7 @@
 #!/bin/sh
 # phone.sh: the Phone app's network side (experimental): SIP calls with baresip (BSD), fetched from the store on
-# first use like ffmpeg. Started by run.sh; does nothing until /mnt/us/sip.conf exists:
+# first use like ffmpeg. Started by run.sh; does nothing until there is an account with the use "voip" (accounts/voip.conf,
+# made by the app or by the Accounts app; older versions kept /mnt/us/sip.conf, which the first start takes over). The file has:
 #   SIP_USER=phil  SIP_DOMAIN=sipgate.de  SIP_PASS=...  [SIP_SERVER=sipconnect.sipgate.de]  [SIP_NAME=Phil]
 # TLS: SIP_SERVER=tls (the address's own server), tls:host:port, or host:port;transport=tls. The call's sound is
 # then encrypted too (SRTP; end it with ;srtp, or SIP_MEDIAENC=srtp, for a server with TLS but no encrypted audio).
@@ -14,9 +15,18 @@
 # ("state idle|incoming|calling|ringing|talking", "peer <number or name>", "since <unix time>", "mic usb|bt|none",
 # "muted 0|1") and recent ("<unix time>|in|out|missed|<peer>|<seconds>|<local dd.mm. HH:MM>" lines, newest first).
 cd "$(dirname "$0")"
+. ./syncconf.sh
 D=./vfs/app_card/PALM/Phone
 AD=./vfs/app_card/PALM/Audio
-CONF=${SIP_CONF:-/mnt/us/sip.conf}
+CONF=
+OLDCONF=/mnt/us/sip.conf
+# the account: SIP_CONF (a test) or accounts/<id>.conf with the use "voip"; the first time the old sip.conf is taken over
+resolve() {
+  if [ -n "${SIP_CONF:-}" ]; then CONF=$SIP_CONF; return; fi
+  acc_migrate; acc_take voip "$OLDCONF" voip Phone
+  CONF=$(acc_find voip) || CONF=
+}
+resolve
 CACHE=./audio
 STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
 B=/tmp/baresip
@@ -60,13 +70,24 @@ sq() { printf "'"; printf %s "$1" | sed "s/'/'\\\\''/g"; printf "'"; }   # quote
 write_conf() {  # write_conf ADDRESS PASSWORD SERVER NAME (UTF-8; an empty password keeps the saved one)
   u=${1%@*}; dom=${1#*@}
   [ "$u" != "$1" ] && [ -n "$u" ] && [ -n "$dom" ] || { status "error: type the address as name@server"; return 1; }
+  resolve
   pw=$2; [ -n "$pw" ] || pw=$( [ -f "$CONF" ] && . "$CONF" && printf %s "$SIP_PASS" )
   [ -n "$pw" ] || { status "error: type the password"; return 1; }
+  # the other keys of the account (SIP_JITTER, SIP_MEDIAENC ...) are kept
+  more=$( [ -f "$CONF" ] && grep -Ev '^(SIP_(USER|DOMAIN|PASS|SERVER|NAME)=|SYNC_)|^$' "$CONF" )
+  set -- "$u" "$dom" "$pw" "$3" "$4"
+  tmp=/tmp/phone-conf.$$
   ( umask 077
-    { printf 'SIP_USER=%s\nSIP_DOMAIN=%s\nSIP_PASS=%s\n' "$(sq "$u")" "$(sq "$dom")" "$(sq "$pw")"
-      [ -n "$3" ] && [ "$3" != - ] && printf 'SIP_SERVER=%s\n' "$(sq "$3")"
-      [ -n "$4" ] && printf 'SIP_NAME=%s\n' "$(sq "$4")"; } > "$CONF" )
-  chmod 600 "$CONF" 2>/dev/null; return 0
+    { printf 'SIP_USER=%s\nSIP_DOMAIN=%s\nSIP_PASS=%s\n' "$(sq "$1")" "$(sq "$2")" "$(sq "$3")"
+      [ -n "$4" ] && [ "$4" != - ] && printf 'SIP_SERVER=%s\n' "$(sq "$4")"
+      [ -n "$5" ] && printf 'SIP_NAME=%s\n' "$(sq "$5")"
+      [ -z "$more" ] || printf '%s\n' "$more"; } > "$tmp" )
+  if [ -n "${SIP_CONF:-}" ]; then mv "$tmp" "$SIP_CONF"; chmod 600 "$SIP_CONF" 2>/dev/null
+  else
+    set --; while IFS= read -r l; do set -- "$@" "$l"; done < "$tmp"
+    rm -f "$tmp"; svc_put "" voip voip Phone "$@"
+  fi
+  resolve; return 0
 }
 save_account() {  # the app's account screen: read its file, delete it, then write sip.conf
   [ -f "$D/account" ] || return 1
@@ -130,7 +151,8 @@ wifi_rest() { [ -f /tmp/phone-wifi ] && { iw dev wlan0 set power_save on 2>/dev/
 
 # ------------------------------------------------------------------ baresip
 start_baresip() {
-  [ -f "$CONF" ] || { status setup; return 1; }
+  resolve
+  [ -n "$CONF" ] && [ -f "$CONF" ] || { status setup; return 1; }
   . "$CONF"
   # baresip2 adds G.722 (HD): a new name, so it is fetched even where the older one is already there
   BS=baresip2; tool $BS || { [ -x "$CACHE/baresip" ] && BS=baresip; } || return 1
@@ -276,7 +298,7 @@ rm -f "$D/account"
 wifi_rest   # left off by a phone that was stopped mid-call
 settings
 callfile
-if [ -f "$CONF" ]; then start_baresip; else status setup; fi   # a failed start keeps its own message
+if [ -n "$CONF" ] && [ -f "$CONF" ]; then start_baresip; else status setup; fi   # a failed start keeps its own message
 log "phone started"
 trap 'quiet; headset_off; wifi_rest; exit 0' INT TERM HUP   # leaving Palm OS during a call: Bluetooth comes back
 while :; do
@@ -291,11 +313,13 @@ while :; do
         hangup) say "/hangup"; ended; log "hung up"; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;
         dtmf) printf %s "$a" | tr -cd '0-9*#' | fold -w1 | while read -r k; do say "$k"; sleep 0.2; done;;
-        signout) stop_baresip; rm -f "$CONF"; settings; status setup;;
+        signout) stop_baresip; svc_del "${SIP_CONF:-}" voip; resolve; settings; status setup;;
       esac
     done < "$D/request.run"
     rm -f "$D/request.run"
   fi
+  # an account made meanwhile (the Accounts app writes the same file) starts the phone
+  if [ -z "$BPID" ] && [ "$(cat "$D/status" 2>/dev/null)" = setup ]; then resolve; [ -n "$CONF" ] && [ -f "$CONF" ] && { settings; start_baresip; }; fi
   [ -n "$BPID" ] && ! kill -0 "$BPID" 2>/dev/null && { log "baresip ended: $(why)"; BPID=; status "error: the phone stopped: $(why)"; quiet; STATE=idle; callfile; }
   [ -n "$BPID" ] && watch
   overdue
