@@ -1,5 +1,5 @@
-version 0.86.1
+version 0.86.2
 file pumpkin-kindle-armhf.tar.gz
-size 3183574
-sha256 e703165d4d54c8e0b3e6bccc9ffa853f90cec45ee76981f0d19c6044ead741ae
-- On a Kindle the dock under an open keyboard stayed black (with a few light patches) across other apps, until Home redrew everything
+size 3182249
+sha256 fae6749ecd0ff6b7654eb7a716a8ec04c8395734b4b26ff074dff805e5b5207a
+- 0.86.1 looked for a dock that was white where it should have ink; the real fault (the dock rows under an open keyboard come out as the exact inverse in other apps, seen in the framebuffer) is a different one, so the check never did anything

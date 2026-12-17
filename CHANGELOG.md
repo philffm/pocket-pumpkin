@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.86.2: the dock check of 0.86.1 is taken out again (patch, not yet tried on a device)
+
+- 0.86.1 looked for a dock that was white where it should have ink; the real fault (the dock rows under an open keyboard come out as the exact inverse in other apps, seen in the framebuffer) is a different one, so the check never did anything. libkindle is back to the 0.86 code. The black bar under an open keyboard is not fixed yet.
+
 ## 0.86.1: a black dock under the open keyboard is drawn from its picture (patch, not yet tried on a device)
 
 - On a Kindle the dock under an open keyboard stayed black (with a few light patches) across other apps, until Home redrew everything. The picture in the framebuffer was black itself (read over SSH while it showed), so it is not the e-ink panel. Where the strip's dock rows are not a dock (the probe pixel is white where a dock has ink), libkindle now draws the plain dock from its picture and writes one line to the log ("dock rows of the strip are not a dock"). The cause in the strip is not found; the marks of the open app are missing until the strip is right again.
