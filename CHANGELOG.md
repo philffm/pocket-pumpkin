@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.86.1: a black dock under the open keyboard is drawn from its picture (patch, not yet tried on a device)
+
+- On a Kindle the dock under an open keyboard stayed black (with a few light patches) across other apps, until Home redrew everything. The picture in the framebuffer was black itself (read over SSH while it showed), so it is not the e-ink panel. Where the strip's dock rows are not a dock (the probe pixel is white where a dock has ink), libkindle now draws the plain dock from its picture and writes one line to the log ("dock rows of the strip are not a dock"). The cause in the strip is not found; the marks of the open app are missing until the strip is right again.
+
 ## 0.86: Pictures in EPUB books, dithered (not yet tried on a device)
 
 - Reader: the pictures of an EPUB show in the text, on a line of their own, centred. On opening a book the Kindle takes each picture out of the EPUB and makes it small and dithered (`bin/imgdither`, a small C tool): fitted into the page (370 x 330), never enlarged, contrast stretched, then black and white by error diffusion. A 480 x 300 picture is about 18 KB. Covers made as an SVG with one image work too; bullets and rules under 24 pixels are left out; a picture it can't read shows its description in brackets.

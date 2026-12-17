@@ -1,9 +1,5 @@
-version 0.86
+version 0.86.1
 file pumpkin-kindle-armhf.tar.gz
-size 3182257
-sha256 26370545d08c34a599e2a21acc192390a68c7a44e1ef6f459a2daed6c7f7ea58
-- Reader: the pictures of an EPUB show in the text, on a line of their own, centred
-- PALM/Reader/pictures holds 1 (black and white, the default), 4 (16 grays) or 0 (no pictures; the book is then converted again)
-- Opening a book takes longer the more pictures it has (the first time only: the small pictures stay in the book's cache)
-- Tested: the converter on a test EPUB (Lua 5.1, busybox unzip, in the VM) and the page in the simulator
-- tools/imgdither holds the source (with PumpkinOS's copy of stb_image, public domain), tools/build-imgdither.sh builds it for the Kindle
+size 3183574
+sha256 e703165d4d54c8e0b3e6bccc9ffa853f90cec45ee76981f0d19c6044ead741ae
+- On a Kindle the dock under an open keyboard stayed black (with a few light patches) across other apps, until Home redrew everything

@@ -481,6 +481,19 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
     for (k = 0; k < DOCK_W * DOCK_ROW; k++) if (abs(nib(sh, k) - nib(hd, k)) > best) { best = abs(nib(sh, k) - nib(hd, k)); chev[full] = k; }
   }
   int hidden = gray565(strip[chev[full]]) == dockRef(nib(hd, chev[full]));
+  // Seen on a Kindle (framebuffer read while it showed): with the keyboard open the dock rows of the strip were wrong all over,
+  // so the dock came out black with a few light patches, for as long as the strip stayed (Home's full redraw cured it). When the
+  // probe pixel is neither of the two docks dia.c draws, the strip's dock part can't be trusted: show the plain dock from
+  // the sharp picture instead (without the marks of the open app until the strip is right again), and say so once.
+  {
+    int raw = gray565(strip[chev[full]]);
+    if (raw >= 200 && raw != dockRef(nib(hd, chev[full])) && raw != dockRef(nib(sh, chev[full]))) {   // white where a dock has its ink
+      static int said;
+      if (!said) { said = 1; debug(DEBUG_ERROR, "KINDLE", "dock rows of the strip are not a dock (probe %d, shown %d, hidden %d): drawn from the picture",
+                                   raw, dockRef(nib(sh, chev[full])), dockRef(nib(hd, chev[full]))); }
+      return nib(full ? dock_hi_shown : dock_hi_shown_c, hi_i);
+    }
+  }
   const unsigned char *lo = hidden ? (full ? (on ? dock_on_hidden : dock_hidden) : (on ? dock_on_hidden_c : dock_hidden_c))
                                    : (full ? (on ? dock_on_shown : dock_shown) : (on ? dock_on_shown_c : dock_shown_c));
   const unsigned char *hi = hidden ? (full ? (on ? dock_hi_on_hidden : dock_hi_hidden) : (on ? dock_hi_on_hidden_c : dock_hi_hidden_c))
