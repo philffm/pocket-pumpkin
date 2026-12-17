@@ -8,7 +8,7 @@
 #include "../kui.h"
 
 #define BASE "/PALM/Audio"
-#define MAXR 60
+#define MAXR 190   // ids: row 100+i, the right end 300+i, the play button of a folder 500+i
 static UInt16 vol = 0xffff;
 #include "mpdview.h"
 
@@ -24,7 +24,8 @@ static char nState[8], nTitle[48], nArtist[40];
 static UInt32 nElapsed, nDur;
 static Boolean nFav;          // what plays is a favorite
 static UInt16 nIndex;         // its place in the queue
-static Coord listTop, rowH = 46;
+static Coord listTop, rowH = 48;
+static UInt16 pgStack[12], pgDepth;   // the page of each folder we came from, so back lands where we were
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *p) {
@@ -319,10 +320,17 @@ static void draw(void) {
   if (source == S_RADIO) StrCopy(t, view ? "Stations found" : "Your stations");
   else if (source == S_NC && view == 1) StrCopy(t, "Your music folders");
   else if (source == S_NC && view == 2) { if (path[0]) StrPrintF(t, "< %s", path); else StrCopy(t, "Choose a folder"); }
-  else if (path[0]) StrPrintF(t, "< %s", path);
+  else if (path[0]) StrCopy(t, path);
   else StrCopy(t, source == S_QUEUE ? "Up next" : source == S_FAV ? "Your favorites" : source == S_NC ? "Your music folders" : "Kept on the Kindle");
-  FntSetFont(boldFont); WinDrawTruncChars(t, StrLen(t), 10, y + 6, W - 140);
-  if (source != S_RADIO && path[0] && view != 1) kAdd(51, "", 0, y, W - 130, 30);   // tap: one folder up
+  FntSetFont(boldFont);
+  if (source != S_RADIO && path[0] && view != 1) {   // a Back button, and the path from its end: ... > Jazz > Album
+    Coord hx = 54, hw = (pages > 1 ? W - 130 : W - 12) - hx;
+    UInt16 n = StrLen(t), cut = 0;
+    k = kAdd(51, "\x8B Back", 4, y - 2, 48, 36); kDrawButton(k, boldFont);
+    while (cut < n && FntCharsWidth(t + cut, n - cut) + (cut ? FntCharsWidth("\x85", 1) : 0) > hw) cut++;
+    if (cut) { WinDrawChars("\x85", 1, hx, y + 6); WinDrawChars(t + cut, n - cut, hx + FntCharsWidth("\x85", 1), y + 6); }
+    else WinDrawChars(t, n, hx, y + 6);
+  } else WinDrawTruncChars(t, StrLen(t), 10, y + 6, W - 140);
   if (view && source == S_RADIO) kAdd(52, "", 0, y, W - 130, 30);
   if (pages > 1) {
     k = kAdd(53, "<", W - 120, y, 34, 30); kDrawButton(k, boldFont);
@@ -355,8 +363,8 @@ static void draw(void) {
     FntSetFont(r->t == 'd' || (source == S_QUEUE && !i) ? boldFont : stdFont);   // the queue starts with what plays
     { UInt16 n = StrLen(r->name);   // a playlist without its .m3u
       if (r->t == 'p') { if (n > 5 && !StrCaselessCompare(r->name + n - 5, ".m3u8")) n -= 5; else if (n > 4 && !StrCaselessCompare(r->name + n - 4, ".m3u")) n -= 4; }
-      WinDrawTruncChars(r->name, n, x, y + (r->info[0] ? 3 : 12), W - x - 64); }
-    if (r->info[0]) { FntSetFont(stdFont); WinDrawTruncChars(r->info, StrLen(r->info), x, y + 23, W - x - 60); }
+      WinDrawTruncChars(r->name, n, x, y + (r->info[0] ? 4 : 13), W - x - (r->t == 'd' ? 120 : 64)); }
+    if (r->info[0]) { FntSetFont(stdFont); WinDrawTruncChars(r->info, StrLen(r->info), x, y + 24, W - x - 60); }
     if (source == S_RADIO) {   // the star: in your stations, or add one found
       Coord sx = W - 40, sy = y + 12;
       if (!view) { static const char *star[11] = { "    ##    ", "    ##    ", "   ####   ", "##########", " ######## ", "  ######  ", "  ######  ", " ###  ### ", " ##    ## ", "##      ##", "          " };
@@ -375,7 +383,12 @@ static void draw(void) {
       kText("Remove", W - 62, y + 12, stdFont, false);
       kAdd((UInt16)(300 + i), "", W - 70, y, 70, rowH);
     }
-    kAdd((UInt16)(100 + i), "", 0, y, W - 56, rowH);
+    if (r->t == 'd' && (source == S_NC || source == S_LOCAL) && !view) {   // play this folder: a triangle left of Save
+      Coord px = W - 112;
+      kFill(px + 18, y + 12, 3, 24, true); kFill(px + 21, y + 14, 3, 20, true); kFill(px + 24, y + 16, 3, 16, true); kFill(px + 27, y + 18, 3, 12, true); kFill(px + 30, y + 21, 3, 6, true);
+      kAdd((UInt16)(500 + i), "", px, y, 54, rowH);
+    }
+    kAdd((UInt16)(100 + i), "", 0, y, source != S_RADIO && r->t == 'd' && (source == S_NC || source == S_LOCAL) && !view ? W - 112 : W - 56, rowH);
     dotted(y + rowH - 2);
     y += rowH;
   }
@@ -412,7 +425,7 @@ static void draw(void) {
 
 // ------------------------------------------------------------------ taps
 static void openSource(UInt8 s) {
-  source = s; view = 0; page = 0; popup = false; nrows = 0; aSig[0] = 0; vis = false; lightBack();
+  source = s; view = 0; page = 0; pgDepth = 0; popup = false; nrows = 0; aSig[0] = 0; vis = false; lightBack();
   if (s == S_NC) request("open nc");
   if (s == S_LOCAL) request("open local");
   if (s == S_FAV) request("open fav");
@@ -435,7 +448,7 @@ static void tap(Coord x, Coord y) {
   if (!b) { if (source == S_MPD) mTap(x, y); return; }
   switch (b->id) {
     case 50: popup = !popup; break;
-    case 51: request("up"); page = 0; break;   // also while choosing a folder
+    case 51: request("up"); page = pgDepth ? pgStack[--pgDepth] : 0; break;   // also while choosing a folder
     case 52: view = 0; page = 0; aSig[0] = 0; loadAll(); break;
     case 53: if (page) page--; break;
     case 54: if (page + 1 < pages) page++; break;
@@ -463,8 +476,10 @@ static void tap(Coord x, Coord y) {
         else if (source == S_NC && view == 1) { }
         else if (source == S_NC && view == 2) { StrPrintF(line, "pick %u", i); page = 0; request(line); }
         else { StrPrintF(line, rows[i].t == 'd' ? "open %s %u" : "play %u", source == S_NC ? "nc" : "local", i);
-               if (rows[i].t != 'd') StrPrintF(line, "play %u", i); else page = 0;
+               if (rows[i].t != 'd') StrPrintF(line, "play %u", i); else { if (pgDepth < 12) pgStack[pgDepth++] = page; page = 0; }
                request(line); }
+      } else if (b->id >= 500 && b->id < 500 + MAXR) {   // play this folder
+        StrPrintF(line, "playdir %s %u", source == S_NC ? "nc" : "local", b->id - 500); request(line);
       } else if (b->id >= 300 && b->id < 300 + MAXR) {   // the right end of a row
         UInt16 i = b->id - 300;
         if (source == S_RADIO) { if (view) { editStations(-1, (Int16)i); StrPrintF(line, "Added %s.", rows[i].name); StrCopy(aStatus, "ok"); }

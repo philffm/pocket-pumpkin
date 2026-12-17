@@ -9,6 +9,7 @@
 #   open nc|local [<i>]        (songs are named by their tags: see "tags" below) list your Nextcloud music folders, or the offline copies, or open entry <i> of the list
 #   up                         one folder up
 #   play <i>                   play entry <i> of the list and the songs after it, or a playlist (.m3u)
+#   playdir nc|local <i>        open folder <i> and play everything in it (the play button of a folder row)
 #   playall                    play every song in this folder and the folders inside it
 #   save <i> | unsave <i>      keep entry <i> (folder, song, playlist) offline in /mnt/us/palm/Music, or remove it
 #   sync                       fetch what is new in what you keep offline (also done after each start)
@@ -641,6 +642,7 @@ while :; do
         sync) sync;;
         play) case $a in *[!0-9]*|'') ;; *) playat "$a";; esac;;
         playall) playall;;
+        playdir) case $a in nc|local) openlist "$a" "$b"; playall;; esac;;   # the play button of a folder row: open it, then play all
         save) case $a in *[!0-9]*|'') ;; *) save "$a";; esac;;
         unsave) case $a in *[!0-9]*|'') ;; *) unsave "$a";; esac;;
         pause) [ "$STATE" = play ] && { kill -STOP -"$PID" 2>/dev/null; STATE=pause; PAUSED=$(date +%s); now; };;
