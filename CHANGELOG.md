@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.86: Pictures in EPUB books, dithered (not yet tried on a device)
+
+- Reader: the pictures of an EPUB show in the text, on a line of their own, centred. On opening a book the Kindle takes each picture out of the EPUB and makes it small and dithered (`bin/imgdither`, a small C tool): fitted into the page (370 x 330), never enlarged, contrast stretched, then black and white by error diffusion. A 480 x 300 picture is about 18 KB. Covers made as an SVG with one image work too; bullets and rules under 24 pixels are left out; a picture it can't read shows its description in brackets.
+- `PALM/Reader/pictures` holds 1 (black and white, the default), 4 (16 grays) or 0 (no pictures; the book is then converted again). There is no setting in the Reader for it yet.
+- Opening a book takes longer the more pictures it has (the first time only: the small pictures stay in the book's cache).
+- Tested: the converter on a test EPUB (Lua 5.1, busybox unzip, in the VM) and the page in the simulator. The ARM build of imgdither is not run yet (it needs only glibc 2.4).
+- `tools/imgdither` holds the source (with PumpkinOS's copy of stb_image, public domain), `tools/build-imgdither.sh` builds it for the Kindle.
+
 ## 0.85: Power modes: dim, lock and Wi-Fi off while locked (not yet tried on a device)
 
 - Settings ▸ Lock and power ▸ Power mode: Normal, Balanced, Saver, Maximum. A mode sets when the light dims, when the Kindle locks and whether Wi-Fi goes off while it is locked (docs/POWER.md). With no choice made nothing changes (Normal).

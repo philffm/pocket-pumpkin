@@ -1,5 +1,6 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+reader|0.86|Pictures in EPUB books: made small and dithered to black and white on the Kindle (PALM/Reader/pictures: 1, 4 for 16 grays, 0 off)
 mainhattan|0.84.3|Pictures: who stands in each district, icons for the goods, faces on the cards
 reader|0.84|Writes where you read to a small log on the device (switch off with PALM/Usage/off)
 reader|0.49|"Aa" switches between three text sizes

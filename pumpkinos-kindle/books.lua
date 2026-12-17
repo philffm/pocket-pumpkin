@@ -2,7 +2,9 @@
 --   meta FILE          a KOReader metadata.<ext>.lua -> "percent<TAB>title<TAB>author" then "m<TAB>highlight" lines
 --   container          (stdin: META-INF/container.xml) -> the path of the OPF
 --   opf                (stdin: the OPF) -> "t<TAB>title", "a<TAB>author", "s<TAB>href" in reading order
---   html | txt         (stdin) -> the text in Windows-1252; a heading is a line starting with byte 1
+--   html | txt         (stdin) -> the text in Windows-1252; a heading is a line starting with byte 1; a picture is a line
+--                      "byte 3, id, width, height" (html EPUB-FILE CHAPTER-PATH makes it: the picture is taken out of the
+--                      EPUB and made small by imgdither into CACHE/i<id>; settings come from BOOKS_* environment variables)
 --   split DIR          (stdin: that text, byte 12 between chapters) -> DIR/c1.txt ..; "c<TAB>start" for each piece,
 --                      "h<TAB>offset<TAB>heading" for the chapter list, "l<TAB>length"
 -- Lua 5.1 (the Kindle's).
@@ -54,18 +56,62 @@ local function entities(t)
   end))
 end
 
+local function attrof(tag, name) return tag:match("%s" .. name .. '%s*=%s*"([^"]*)"') or tag:match("%s" .. name .. "%s*=%s*'([^']*)'") end
+local function shq(t) return "'" .. t:gsub("'", "'\\''") .. "'" end
+local function pdec(t) return (t:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
+local function norm(path)   -- a/b/../c -> a/c
+  local out = {}
+  for part in path:gmatch("[^/]+") do
+    if part == ".." then out[#out] = nil elseif part ~= "." then out[#out + 1] = part end
+  end
+  return table.concat(out, "/")
+end
+-- a picture of the book: the line for it, or "" (not a picture we can use, or Pictures are off)
+local ctx   -- set for html with an EPUB: { epub, dir, cache, unzip, tool, w, h, bits }
+local function picture(src, alt)
+  local line = ""
+  if alt and alt:find("%S") then line = "\n[" .. alt:gsub("[\n\1-\31]", " "):sub(1, 80) .. "]\n" end
+  if not ctx or ctx.bits == "0" or not src or src:find("^%a[%w+.-]*:") then return line end
+  local zp = norm(ctx.dir .. pdec((entities(src):gsub("#.*", ""))))
+  local h = 5381
+  for i = 1, #zp do h = (h * 33 + zp:byte(i)) % 4294967296 end
+  local id = string.format("%x", h)
+  local out = ctx.cache .. "/i" .. id
+  local f = io.open(out, "rb")
+  if not f then
+    local tmp = ctx.cache .. "/.in"
+    os.execute(ctx.unzip .. " -p " .. shq(ctx.epub) .. " " .. shq((zp:gsub("[%[%]*?\\]", "\\%0"))) .. " > " .. shq(tmp) .. " 2>/dev/null")
+    local pr = io.popen(shq(ctx.tool) .. " " .. shq(tmp) .. " " .. shq(out) .. " " .. ctx.w .. " " .. ctx.h .. " " .. ctx.bits .. " 2>/dev/null")
+    if pr then pr:read("*l"); pr:close() end
+    os.remove(tmp)
+    f = io.open(out, "rb")
+  end
+  if not f then return line end
+  local hd = f:read(10); f:close()
+  if not hd or #hd < 10 or hd:sub(1, 4) ~= "KIM1" then os.remove(out); return line end
+  local w, ht = hd:byte(5) * 256 + hd:byte(6), hd:byte(7) * 256 + hd:byte(8)
+  if w < 24 or ht < 24 then os.remove(out); return "" end   -- a bullet, a rule, a spacer
+  return "\n\3" .. id .. " " .. w .. " " .. ht .. "\n"
+end
+
 local function html(s)
   s = s:gsub("^\239\187\191", "")
   if s:find('charset=["\']?[Ii][Ss][Oo]%-8859') or s:find('charset=["\']?[Ww]indows%-125') or s:find('encoding=["\'][Ii][Ss][Oo]%-8859') then
     s = s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(b) end)
   end
   s = s:gsub("<!%-%-.-%-%->", ""):gsub("<(/?)(%a[%w:]*)", function(a, n) return "<" .. a .. n:lower() end)
+  s = s:gsub("<svg[%s>].-</svg%s*>", function(b)   -- a cover is often an svg with one image
+    local tag = b:match("<image[%s/][^>]*>")
+    local src = tag and (attrof(tag, "xlink:href") or attrof(tag, "href"))
+    return src and ('<img src="' .. src .. '">') or " "
+  end)
   for _, t in ipairs({ "head", "script", "style", "svg" }) do
     s = s:gsub("<" .. t .. "[%s>].-</" .. t .. "%s*>", " "):gsub("<" .. t .. ">.-</" .. t .. "%s*>", " ")
   end
   s = s:gsub("<[?!][^>]*>", ""):gsub("[\1-\32]+", " ")
   s = s:gsub("<h[1-6][^>]*>", "\n\1"):gsub("</h[1-6]%s*>", "\n")
   s = s:gsub("<li[%s>/][^>]*>", "\n\226\128\162 "):gsub("<li>", "\n\226\128\162 ")
+  s = s:gsub("<img[%s/][^>]*>", function(tag) return picture(attrof(tag, "src"), attrof(tag, "alt")) end)
   local block = { p = true, div = true, br = true, tr = true, blockquote = true, section = true, article = true, table = true,
     ul = true, ol = true, li = true, hr = true, dt = true, dd = true, pre = true, figure = true, figcaption = true, body = true }
   s = s:gsub("</?([%a][%w:]*)[^>]*>", function(n) return block[n] and "\n" or "" end)
@@ -177,7 +223,14 @@ elseif mode == "opf" then
       io.write("s\t", href, "\n")
     end
   end
-elseif mode == "html" then io.write(html(s))
+elseif mode == "html" then
+  if arg2 and os.getenv("BOOKS_TOOL") then   -- an EPUB chapter: its pictures come out of the book
+    local cp = arg[3] or ""
+    ctx = { epub = arg2, dir = (cp:match("^(.*/)") or ""), cache = os.getenv("BOOKS_CACHE"), unzip = os.getenv("BOOKS_UNZIP"),
+      tool = os.getenv("BOOKS_TOOL"), w = os.getenv("BOOKS_IMGW") or "370", h = os.getenv("BOOKS_IMGH") or "330",
+      bits = os.getenv("BOOKS_IMGBITS") or "1" }
+  end
+  io.write(html(s))
 elseif mode == "txt" then io.write(txt(s))
 elseif mode == "split" then split(s, arg2)
 else os.exit(2) end

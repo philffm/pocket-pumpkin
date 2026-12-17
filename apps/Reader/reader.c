@@ -92,7 +92,56 @@ static void startAt(const char *p) {
   while (p > body && p[-1] != '\n') p--;
   inHead = *p == 1;
 }
+// A picture is a line of its own: byte 3, the file's id, width and height ("\3868e87c3 370 231"). books.sh made the file
+// (PALM/Reader/cache/i<id>) small and dithered; the line is as high as the picture and a little more.
+#define PICGAP 12
+static Boolean picInfo(const char *p, char *id, UInt16 idMax, Coord *w, Coord *h) {
+  UInt16 n = 0;
+  if (*p != 3) return false;
+  p++;
+  while (*p && *p != ' ' && *p != '\n' && n + 1 < idMax) id[n++] = *p++;
+  id[n] = 0;
+  while (*p == ' ') p++;
+  *w = (Coord)toNum(p);
+  while (*p >= '0' && *p <= '9') p++;
+  while (*p == ' ') p++;
+  *h = (Coord)toNum(p);
+  return n > 0 && *w > 0 && *h > 0;
+}
+static void drawPicture(const char *p, Coord y) {   // the picture on the line at p, centred, with its top at y
+  char id[12], path[40];
+  Coord pw, ph;
+  UInt32 got;
+  char *d;
+  BitmapType *bmp;
+  UInt16 err;
+  UInt8 depth, *bits;
+  if (!picInfo(p, id, sizeof(id), &pw, &ph)) return;
+  StrPrintF(path, BASE "/cache/i%s", id);
+  if ((d = slurp(path, 100000)) == NULL) return;
+  got = (UInt32)((UInt8)d[4] << 8 | (UInt8)d[5]);
+  depth = (UInt8)d[8];
+  if (got == (UInt32)pw && (UInt16)((UInt8)d[6] << 8 | (UInt8)d[7]) == ph && (depth == 1 || depth == 4) &&
+      (bmp = BmpCreate3(pw, ph, 0, kDensityDouble, depth, false, 0, NULL, &err)) != NULL) {
+    bits = (UInt8 *)BmpGetBits(bmp);
+    if (bits) {
+      UInt16 rowb = depth == 1 ? ((pw + 15) / 16) * 2 : ((pw + 3) / 4) * 2, rb2 = 0;
+      BmpGetDimensions(bmp, NULL, NULL, &rb2);
+      if (rb2 == rowb) MemMove(bits, d + 10, (UInt32)rowb * ph);
+      else { UInt16 r; for (r = 0; r < ph; r++) MemMove(bits + (UInt32)r * rb2, d + 10 + (UInt32)r * rowb, rowb); }
+      WinDrawBitmap(bmp, (W - pw) / 2, y + PICGAP / 2);
+    }
+    BmpDelete(bmp);
+  }
+  MemPtrFree(d);
+}
 static Coord lineFont(const char *p) {   // sets the font for the line at p, returns its height
+  if (*p == 3) {
+    char id[12];
+    Coord pw, ph;
+    FntSetFont(rfFont(false));
+    return picInfo(p, id, sizeof(id), &pw, &ph) ? ph + PICGAP : FntLineHeight();
+  }
   if (p > body && p[-1] == '\n') inHead = false;
   if (*p == 1) inHead = true;
   FntSetFont(rfFont(inHead));
@@ -100,6 +149,7 @@ static Coord lineFont(const char *p) {   // sets the font for the line at p, ret
 }
 static const char *nextLine_(const char *p, UInt16 *len) {   // one wrapped line: its length, returns the next
   const char *s = *p == 1 ? p + 1 : p;
+  if (*p == 3) { while (*s && *s != '\n') s++; *len = 0; return *s ? s + 1 : s; }   // a picture: the whole line
   UInt16 n = FntWordWrap(s, W - 24), k;
   if (!n) n = 1;
   for (k = n; k && (s[k - 1] == '\n' || s[k - 1] == ' '); k--) ;
@@ -262,6 +312,7 @@ static void drawRead(void) {
     FontID f = rfFont(inHead);
     const char *s = *p == 1 ? p + 1 : p;
     UInt16 from, to;
+    if (*p == 3) { drawPicture(p, y); p = nextLine_(p, &len); y += lh; continue; }
     p = nextLine_(p, &len);
     ly = y + (lh - FntLineHeight());
     ksLine(s, len, 12, ly, f);

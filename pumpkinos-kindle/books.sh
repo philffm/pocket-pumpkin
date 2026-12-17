@@ -5,7 +5,8 @@
 #   PALM/Reader/books     key|percent|title|author|read      read ones first, newest first
 #   PALM/Reader/book      "key<TAB>title<TAB>start", then books.lua split's lines
 #   PALM/Reader/marks     what KOReader has highlighted in the open book, one a line
-#   PALM/Reader/cache/    c1.txt ..: the open book
+#   PALM/Reader/cache/    c1.txt ..: the open book; i<id>: its pictures, made small by bin/imgdither
+#   PALM/Reader/pictures  1 (default): pictures dithered to black and white, 4: 16 grays, 0: no pictures (written by the app)
 #   PALM/Reader/pos/<key> "offset length", written by the app; where you are
 #   PALM/Reader/status    "ok list", "ok open", "busy ...", "error: ...", written last
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
@@ -101,7 +102,7 @@ epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2:
   sed -n 's/^s\t//p' "$T/opf" | while IFS= read -r h; do
     path=$dir$h
     while :; do case $path in */../*|*/..) path=$(printf %s "$path" | sed 's#[^/]*/\.\./##') ;; *) break ;; esac; done
-    unz "$1" "$path" | lu html; printf '\f'
+    unz "$1" "$path" | lu html "$1" "$path"; printf '\f'
     total=$((total + 1)); [ $((total % 10)) = 0 ] && status "busy converting, part $total"
   done
   return 0
@@ -113,7 +114,10 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   [ -f "$f" ] || { status "error: the book is gone"; return; }
   status "busy opening"
   k=$(key "$f"); mkdir -p "$T/meta" "$D/pos" "$D/cache"
-  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }')"
+  bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
+  [ -x ./bin/imgdither ] || bits=0
+  export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits"
   if [ "$(cat "$D/cache/stamp" 2>/dev/null)" != "$stamp" ]; then
     rm -f "$D/cache/"*
     rm -f "$T/title"
