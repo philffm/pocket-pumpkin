@@ -32,21 +32,22 @@ vault_rundir() {
 }
 
 # The unlocked copy lives in a RAM disk of its own (tmpfs at $RAM): /tmp on the Kindle is small and fixed in size.
-# Its limit is half of the memory available now; it only uses what it holds. need: KB of data.
+# Since KPV2 vault seal and open work in 1 MiB chunks, so the data has to fit once (not two or three times). The RAM disk may take
+# what is available now, minus a reserve of 40 MB for Palm OS and the Kindle. It only uses what it holds. need: KB of data.
 vault_room() {
   need=$1
   avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
   [ -n "$avail" ] || avail=$(awk '/^(MemFree|Cached):/ {s += $2} END {print s + 0}' /proc/meminfo)
-  cap=$((avail / 2))
-  ROOM_MSG="The data needs $(( (need * 2) / 1024 + 1 )) MB in memory, $((avail / 1024)) MB are free."
-  vlog "room: need ${need} KB x2, available ${avail} KB, RAM disk limit ${cap} KB"
-  [ "$cap" -gt $((need * 2 + 8192)) ] || return 1
+  cap=$((avail - 40960))
+  ROOM_MSG="The data needs $((need / 1024 + 1)) MB in memory and 40 MB must stay free for the system. $((avail / 1024)) MB are free."
+  vlog "room: need ${need} KB, available ${avail} KB, RAM disk limit ${cap} KB"
+  [ "$cap" -gt $((need + 8192)) ] || return 1
   mkdir -p "$RAM"
   if ! grep -q " $RAM tmpfs " /proc/mounts; then
     mount -t tmpfs -o "size=${cap}k,mode=0700" tmpfs "$RAM" 2>>"$P/vault.log" || {
       # no RAM disk of its own: fall back to /tmp if it is big enough
       free=$(df -k /tmp | awk 'NR==2 {print $4}')
-      [ -n "$free" ] && [ "$free" -gt $((need * 2 + 4096)) ] || return 1
+      [ -n "$free" ] && [ "$free" -gt $((need + 4096)) ] || return 1
     }
   fi
   return 0

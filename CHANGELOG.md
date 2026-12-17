@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.88.1: Encryption works in chunks, so big data fits (patch, encryption stays off until you turn it on; vault tested on the device with test data only)
+
+- **Chunked vault (KPV2).** `vault seal` and `vault open` work in 1 MiB pieces with a tag each, and every tag is checked before the first byte is output. Memory use stays at a few MB whatever the size (it was two to three times the data). Reordered, cut-off or changed data is refused. Vaults of the old format still open; the next save writes the new one.
+- **Room check.** The unlocked RAM disk needs the data once plus 40 MB for the system (it was twice the data); the message says how much is needed and free.
+- **Built static,** so it runs on the Kindle's old glibc. libkindle's source in the repository now matches the shipped settling code.
+
 ## 0.88: Icon styles, Sync, covers, books stay converted, the keyboard stays open (not yet fully tried on a device)
 
 - **Icon styles.** System > Settings > Display > Icon style: Classic (the apps' own icons), Line, Tile or Two-tone. 43 icons on one grid, drawn from the design page; apps without one (and Kindle programs) keep their own. Home reads the choice when it comes back to the front.

@@ -17,7 +17,7 @@ With encryption on, the same menu offers **Change passphrase** and **Turn off**.
 
 ## How it works
 
-- **`pumpkin/vault.enc`** holds `vfs/app_storage`, `vfs/app_card` and the account file (`sync.conf`; inside the archive it keeps the name `nextcloud.conf`, so older versions can open it) as one tar archive, encrypted with **ChaCha20-Poly1305** (RFC 8439). The key comes from the passphrase with **PBKDF2-HMAC-SHA256** (120,000 rounds, random salt).
+- **`pumpkin/vault.enc`** holds `vfs/app_storage`, `vfs/app_card` and the account file (`sync.conf`; inside the archive it keeps the name `nextcloud.conf`, so older versions can open it) as one tar archive, encrypted with **ChaCha20-Poly1305** (RFC 8439), in chunks of 1 MiB (format KPV2): each chunk has its own tag, and the position and the end are part of what is signed, so chunks cannot be reordered or cut off. All tags are checked before the first byte is output. Vaults of the first format (KPV1) can still be opened; the next save writes KPV2. The key comes from the passphrase with **PBKDF2-HMAC-SHA256** (120,000 rounds, random salt).
   - A wrong passphrase and a damaged file are both detected. Nothing is ever half-decrypted.
   - The vault is written to `vault.enc.tmp` first and then renamed, so a crash never leaves a broken vault.
 - **At start**, `run.sh` runs `vaultui`. It draws the passphrase screen with FBInk and reads the touchscreen.
@@ -33,7 +33,7 @@ With encryption on, the same menu offers **Change passphrase** and **Turn off**.
 
 ## Limits
 
-- **Memory:** The unlocked data lives in a RAM disk of its own (`/tmp/palmvault`, tmpfs), limited to half of the memory available when Palm OS starts; `/tmp` itself is too small on the Kindle. The data has to fit twice (the copy and the vault while saving). If it doesn't, the screen says how much is needed and how much is free, and nothing changes. Restarting the Kindle frees memory. `pumpkin/vault.log` has the numbers.
+- **Memory:** The unlocked data lives in a RAM disk of its own (`/tmp/palmvault`, tmpfs), limited to the memory available when Palm OS starts minus 40 MB; `/tmp` itself is too small on the Kindle. The data has to fit once, plus a reserve of 40 MB for the system; encrypting and opening work in 1 MiB pieces and need only a few MB themselves. If it doesn't fit, the screen says how much is needed and how much is free, and nothing changes. Restarting the Kindle frees memory. `pumpkin/vault.log` has the numbers.
 - **Overwriting deleted files:** Turning encryption on overwrites the old files before deleting them. Flash memory can still keep old blocks, so for data that was on the Kindle before, that's best effort.
 - **The PIN isn't the key:** The PIN only guards the screen while Palm OS runs. Security rests on the passphrase.
 - **While Palm OS runs**, anyone with root on the Kindle (SSH) can read the RAM copy. Close Palm OS to lock everything.

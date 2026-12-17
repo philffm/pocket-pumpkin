@@ -6,7 +6,14 @@
 //   vault seal KEYFILE VAULT    data on stdin: encrypt with a fresh nonce into VAULT.tmp, then rename to VAULT
 //   vault test                  self-test against RFC 8439 and RFC 6070-style vectors
 //
-// VAULT = "KPV1" | salt[16] | rounds (u32 LE) | nonce[12] | ciphertext | tag[16]; the first 36 bytes are the
+// VAULT (KPV2, what seal writes) = "KPV2" | salt[16] | rounds (u32 LE) | nonce[12] | chunk | chunk ...
+// A chunk is up to 1 MiB of ciphertext and its tag[16]. The last chunk is the first one shorter than 1 MiB + 16 bytes
+// (empty, just a tag, when the data is a whole number of MiB). Chunk i has the nonce of the header with i xored into its
+// last four bytes; its associated data is the 36 header bytes and one byte, 1 for the last chunk. So chunks cannot be
+// reordered, dropped or cut off without a tag failing. Nothing but one chunk is ever in memory: sealing and opening take
+// the same few MB however big the data is. open checks every tag before it writes the first byte.
+// KPV1 (the first format: one ciphertext and one tag over everything) is still read by open, but needs the whole file in memory.
+// VAULT (KPV1) = "KPV1" | salt[16] | rounds (u32 LE) | nonce[12] | ciphertext | tag[16]; the first 36 bytes are the
 // associated data. Key = PBKDF2-HMAC-SHA256(passphrase, salt, rounds, 32). Cipher = ChaCha20-Poly1305 (RFC 8439).
 // KEYFILE = salt[16] | rounds (u32 LE) | key[32], kept in RAM (/tmp) while Palm OS runs, so saving needs no
 // passphrase. The passphrase is read from stdin and never written anywhere.
@@ -239,15 +246,73 @@ static int cmd_new(const char *keyfile) {
   return n ? 1 : 0;
 }
 
+#define CHUNK (1 << 20)
+static void chunk_nonce(const uint8_t base[12], uint32_t idx, uint8_t out[12]) {
+  memcpy(out, base, 12);
+  out[8] ^= (uint8_t)idx; out[9] ^= (uint8_t)(idx >> 8); out[10] ^= (uint8_t)(idx >> 16); out[11] ^= (uint8_t)(idx >> 24);
+}
+// the chunks of f (after the 36 header bytes): check each tag; with out, write what it decrypts to.
+// 0 ok, 2 the first tag fails (wrong passphrase, or not this vault), 3 a later one fails or the file is cut off
+static int walk_chunks(FILE *f, const uint8_t key[32], const uint8_t hdr[36], FILE *out, uint8_t *buf) {
+  uint8_t nonce[12], aad[37], tag[16];
+  uint32_t idx = 0;
+  size_t r, n;
+  int diff, i, last;
+  if (fseek(f, 36, SEEK_SET)) return 3;
+  memcpy(aad, hdr, 36);
+  for (;;) {
+    r = fread(buf, 1, CHUNK + 16, f);
+    if (r < 16) return idx ? 3 : 2;   // no chunk where there must be one: cut off
+    n = r - 16;
+    last = r < CHUNK + 16;
+    aad[36] = (uint8_t)last;
+    chunk_nonce(hdr + 24, idx, nonce);
+    aead_tag(key, nonce, aad, 37, buf, n, tag);
+    for (diff = 0, i = 0; i < 16; i++) diff |= tag[i] ^ buf[n + i];
+    if (diff) return idx ? 3 : 2;
+    if (out) {
+      chacha_xor(key, 1, nonce, buf, n);
+      if (n && fwrite(buf, 1, n, out) != n) return 4;
+    }
+    idx++;
+    if (last) return 0;
+  }
+}
+static int open_v2(FILE *f, const uint8_t hdr[36], const char *keyfile) {
+  char pw[512];
+  uint8_t key[32], kf[52], *buf;
+  uint32_t rounds = le32(hdr + 20);
+  int pn, r, i;
+  if (rounds < 1000 || rounds > 10000000) { fprintf(stderr, "vault: bad header\n"); return 1; }
+  if ((pn = readpass(pw, sizeof(pw))) < 1) { fprintf(stderr, "vault: no passphrase\n"); return 1; }
+  pbkdf2((uint8_t *)pw, pn, hdr + 4, 16, rounds, key, 32);
+  wipe(pw, sizeof(pw));
+  if (!(buf = malloc(CHUNK + 16))) { fprintf(stderr, "vault: out of memory\n"); return 1; }
+  r = walk_chunks(f, key, hdr, NULL, buf);   // first all the tags, then the data
+  if (r == 0) r = walk_chunks(f, key, hdr, stdout, buf);
+  if (r == 0 && fflush(stdout)) r = 4;
+  free(buf);
+  if (r == 2) { wipe(key, 32); fprintf(stderr, "vault: wrong passphrase or damaged vault\n"); return 2; }
+  if (r == 3) { wipe(key, 32); fprintf(stderr, "vault: damaged or cut-off vault\n"); return 3; }
+  if (r) { wipe(key, 32); fprintf(stderr, "vault: write failed\n"); return 1; }
+  memcpy(kf, hdr + 4, 16); put32(kf + 16, rounds); memcpy(kf + 20, key, 32);
+  wipe(key, 32);
+  i = writefile(keyfile, kf, 52, NULL, 0, NULL, 0, 0600);
+  wipe(kf, sizeof(kf));
+  return i ? 1 : 0;
+}
+
 static int cmd_open(const char *vault, const char *keyfile) {
   char pw[512];
-  uint8_t key[32], tag[16], kf[52], *v;
+  uint8_t key[32], tag[16], kf[52], *v, hd[36];
   size_t n, clen;
   uint32_t rounds;
   FILE *f = fopen(vault, "rb");
   int pn, diff = 0, i;
   if (!f) { fprintf(stderr, "vault: cannot read %s\n", vault); return 1; }
-  v = slurp(f, &n);
+  if (fread(hd, 1, 36, f) == 36 && !memcmp(hd, "KPV2", 4)) { i = open_v2(f, hd, keyfile); fclose(f); return i; }
+  rewind(f);
+  v = slurp(f, &n);   // KPV1: all of it in memory
   fclose(f);
   if (!v || n < 52 || memcmp(v, "KPV1", 4)) { fprintf(stderr, "vault: not a vault\n"); return 1; }
   rounds = le32(v + 20);
@@ -270,22 +335,40 @@ static int cmd_open(const char *vault, const char *keyfile) {
 }
 
 static int cmd_seal(const char *keyfile, const char *vault) {
-  uint8_t kf[52], hdr[36], tag[16], *d;
+  uint8_t kf[52], hdr[36], nonce[12], aad[37], *buf;
+  char tmp[1024];
+  uint32_t idx = 0;
   size_t n;
-  FILE *f = fopen(keyfile, "rb");
-  int r;
+  FILE *f = fopen(keyfile, "rb"), *o;
+  int fd, last, bad = 0;
   if (!f || fread(kf, 1, 52, f) != 52) { fprintf(stderr, "vault: no key\n"); if (f) fclose(f); return 1; }
   fclose(f);
-  if (!(d = slurp(stdin, &n))) { fprintf(stderr, "vault: out of memory\n"); return 1; }
-  memcpy(hdr, "KPV1", 4); memcpy(hdr + 4, kf, 16); memcpy(hdr + 20, kf + 16, 4);
-  if (randbytes(hdr + 24, 12)) { fprintf(stderr, "vault: no random numbers\n"); return 1; }
-  chacha_xor(kf + 20, 1, hdr + 24, d, n);
-  aead_tag(kf + 20, hdr + 24, hdr, 36, d, n, tag);
-  wipe(kf, sizeof(kf));
-  r = writefile(vault, hdr, 36, d, n, tag, 16, 0600);
-  free(d);
-  if (r) fprintf(stderr, "vault: could not write %s\n", vault);
-  return r ? 1 : 0;
+  memcpy(hdr, "KPV2", 4); memcpy(hdr + 4, kf, 16); memcpy(hdr + 20, kf + 16, 4);
+  if (randbytes(hdr + 24, 12)) { fprintf(stderr, "vault: no random numbers\n"); wipe(kf, sizeof(kf)); return 1; }
+  if (!(buf = malloc(CHUNK + 16))) { fprintf(stderr, "vault: out of memory\n"); wipe(kf, sizeof(kf)); return 1; }
+  snprintf(tmp, sizeof(tmp), "%s.tmp", vault);
+  if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600)) < 0 || (o = fdopen(fd, "wb")) == NULL) {
+    fprintf(stderr, "vault: could not write %s\n", tmp); wipe(kf, sizeof(kf)); free(buf); return 1;
+  }
+  bad = fwrite(hdr, 1, 36, o) != 36;
+  memcpy(aad, hdr, 36);
+  while (!bad) {   // chunk by chunk, so the memory stays the same whatever the size
+    n = fread(buf, 1, CHUNK, stdin);
+    if (ferror(stdin)) { bad = 1; break; }
+    last = n < CHUNK;
+    aad[36] = (uint8_t)last;
+    chunk_nonce(hdr + 24, idx, nonce);
+    chacha_xor(kf + 20, 1, nonce, buf, n);
+    aead_tag(kf + 20, nonce, aad, 37, buf, n, buf + n);
+    if (fwrite(buf, 1, n + 16, o) != n + 16) bad = 1;
+    idx++;
+    if (last) break;
+  }
+  wipe(kf, sizeof(kf)); wipe(buf, CHUNK + 16); free(buf);
+  if (!bad) { fflush(o); bad = fsync(fileno(o)) != 0; }
+  if (fclose(o)) bad = 1;
+  if (bad || rename(tmp, vault)) { unlink(tmp); fprintf(stderr, "vault: could not write %s\n", vault); return 1; }
+  return 0;
 }
 
 // ------------------------------------------------------------------ self-test

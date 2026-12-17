@@ -31,6 +31,8 @@ typedef struct {
   int xmin, xmax, ymin, ymax;
   int x, y, down, pending_down, moved, touch_changed;
   int dirty, dx0, dy0, dx1, dy1, nrefresh, first;
+  int64_t strip_at;                // the last time the keyboard / dock strip was drawn (ms)
+  int64_t dirty_at, dirty_since;   // the last draw and the first draw of the pending change (ms): a big change settles before it is sent
   int barh, bar_y, ppx, ppy, press_px, press_in_bar, pend_key, pressed_btn;
   int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up, 'P' power key
   int kfd;              // input device with the power key
@@ -275,8 +277,11 @@ static inline uint8_t gray565(uint16_t p) {
   return (uint8_t)((r * 8 * 77 + g * 4 * 150 + b * 8 * 29) >> 8);
 }
 
+static int64_t now_ms(void);
 static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
+  f->dirty_at = now_ms();
   if (!f->dirty) {
+    f->dirty_since = f->dirty_at;
     f->dx0 = x0; f->dy0 = y0; f->dx1 = x1; f->dy1 = y1; f->dirty = 1;
   } else {
     if (x0 < f->dx0) f->dx0 = x0;
@@ -285,6 +290,16 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
     if (y1 > f->dy1) f->dy1 = y1;
   }
 }
+
+#ifndef SETTLE_PERCENT
+#define SETTLE_PERCENT 20   // a change of more than this part of the panel (in percent of its area) settles first
+#endif
+#ifndef SETTLE_MS
+#define SETTLE_MS 220       // ... until nothing was drawn for this long
+#endif
+#ifndef SETTLE_MAX_MS
+#define SETTLE_MAX_MS 700   // ... but is sent after this long at the latest
+#endif
 
 // One refresh on top of another that is still running (e-ink takes about half a second) can leave both
 // pictures on the panel, the old one ghosting through the new. A refresh that overlaps one sent less than
@@ -339,6 +354,14 @@ static void flush(kfb_t *f) {
   int n = 1, i;
   long area = 0, screen = (long)f->sw * f->sh;
   if (!f->dirty) return;
+  // Folding the keyboard in or out redraws a large part of the screen several times in a row (the strip changes height, the app
+  // lays itself out again, the bar and dock are drawn): a big change with the strip drawn in it (not a page turn) waits until nothing was drawn for SETTLE_MS (at most
+  // SETTLE_MAX_MS), so it goes to the panel once. Small changes (typing, a key, the pen) are sent at once.
+  {
+    long dr = (long)(f->dx1 - f->dx0) * (f->dy1 - f->dy0);
+    if (!f->first && !f->fast && !f->down && dr > screen * SETTLE_PERCENT / 100 &&
+        now_ms() - f->strip_at < SETTLE_MAX_MS && now_ms() - f->dirty_at < SETTLE_MS && now_ms() - f->dirty_since < SETTLE_MAX_MS) return;
+  }
   if (f->bpp == 8 && !f->shadow) {   // the first time: from now on only real changes go to the panel
     f->shadow = xcalloc(1, (size_t)f->sw * f->sh);
     if (f->shadow) { int y; for (y = 0; y < f->sh; y++) xmemcpy(f->shadow + (size_t)y * f->sw, f->fbp + (size_t)y * f->stride, f->sw); }
@@ -472,6 +495,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   if (t->invert) { int top = f->oy + ((y - ty) * S) / 1024; if (top > 0) f->diatop = top; }   // where the DIA starts
   // The dock (or, with the keyboard open, the slim bar) once stayed black on a Kindle while the strip itself was right, so
   // something else wrote those rows. Here: remember where they are, and log any draw of another texture that reaches them.
+  if (t->invert) f->strip_at = now_ms();
   if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_KBD ? KBD_BAR_H : DOCK_H)) * S) / 1024;
   else if (dock_band_top > 0 && py1 > dock_band_top) {
     snprintf(dock_last, sizeof(dock_last), "t=%p %dx%d tx %d ty %d w %d h %d at %d,%d rows %d..%d dark %d", (void *)t, t->width, t->height, tx, ty, w, h, x, y, py0, py1, f->dark);

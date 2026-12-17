@@ -1,10 +1,7 @@
-version 0.88
+version 0.88.1
 file pumpkin-kindle-armhf.tar.gz
-size 3273810
-sha256 78917d490a1d34a31fae4bacf1dd4ea6903bcadc540045fc7aab53497368f99f
-- Icon styles
-- Sync
-- Mail has its icon
-- Nextcloud check later
-- Calmer fold in and out
-- The keyboard stays open
+size 3521562
+sha256 a0a8286d6321f3936d8613059c1348243a3473486adfddfa3d128b54a83cd6c7
+- Chunked vault (KPV2)
+- Room check
+- Built static, so it runs on the Kindle's old glibc
