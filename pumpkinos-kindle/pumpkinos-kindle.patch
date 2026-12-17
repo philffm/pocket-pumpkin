@@ -8203,3 +8203,22 @@ index acf9464c..c9094b1b 100644
  //EvtPrintEvent("EventLoop", &event);
  		
  		PreprocessEvent (&event);
+diff --git a/src/DateBook/DateDay.c b/src/DateBook/DateDay.c
+--- a/src/DateBook/DateDay.c
++++ b/src/DateBook/DateDay.c
+@@ -7712,7 +7712,15 @@
+ 	DayViewLoadTable ();
+ 	
+ 	// Draw the new day's events.
++	// kindle-palmos: whenever the day is changed by hand the whole table is cleared and drawn again (only the rows
++	// marked changed were redrawn before), so no text of the last day can stay on the e-ink screen.
+ 	table = GetObjectPtr (DayTable);
++	{
++		RectangleType tableR;
++		TblGetBounds (table, &tableR);
++		WinEraseRectangle (&tableR, 0);
++	}
++	TblMarkTableInvalid (table);
+ 	TblRedrawTable (table);
+ 	DayViewDrawTimeBars ();
+ }

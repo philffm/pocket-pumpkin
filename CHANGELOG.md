@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83.2: Date Book redraws the whole day when you switch by hand; the News helper knows podcast episodes (patch, not yet tried on a device)
+
+- Date Book, day view: when you change the day (the arrows, a weekday letter, a date picked), the table of events is now cleared and drawn again as a whole, so nothing of the last day's items can stay on the screen. Before, only the rows marked as changed were redrawn. The midnight change of 0.83.1 loads the whole view again anyway. Checked in the simulator (switching days works; the simulator has no events to show, so the redraw of items itself is not seen there)
+- News helper (`rss.sh`): for plain feeds it now recognizes episodes with an audio file (`has_audio`), and a request `audio <id>` downloads one into `Music/Podcasts/<feed>/` on the Kindle, where the Music app finds it. The News app has no button for it yet, so nothing changes on the screen. Tested with a local test feed
+
 ## 0.83.1: Date Book shows the new day after midnight (patch, not yet tried on a device)
 
 - Date Book kept showing yesterday when the Kindle stayed on past midnight, in the day view and in the agenda. It now wakes once a minute and, when the day has changed, loads the open view again for the new day (day, week, month and agenda). If you were looking at today, the date moves on with it; another day you had opened stays. A dialog on top is left alone until it is closed

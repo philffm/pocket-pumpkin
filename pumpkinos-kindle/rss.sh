@@ -118,7 +118,15 @@ parse_feed() {
       h = unxml(h)
       d = tag(it, "pubDate"); if (d == "") d = tag(it, "updated"); if (d == "") d = tag(it, "published"); if (d == "") d = tag(it, "dc:date")
       gsub(/[\t\n\r]+/, " ", ti); gsub(/[\t\n\r]+/, " ", h)
-      if (li != "" || ti != "") { print hash(li ti) "\t" when(d) "\t" ti "\t" h; n++ }
+      en = ""   # a podcast episode: the audio file the item carries (an enclosure, or an Atom link rel="enclosure")
+      if (index(it, "<enclosure") || index(it, "rel=\"enclosure\"")) {
+        en = attr(it, "enclosure", "url"); if (en == "") en = attr(it, "link", "href")
+        ty = attr(it, "enclosure", "type")
+        if (en !~ /^https?:/ || (ty != "" && ty !~ /^audio/ && en !~ /\.(mp3|m4a|aac|ogg|opus)(\?|$)/)) en = ""
+        gsub(/&amp;/, "\\&", en)
+      }
+      if (en == "") en = "-"
+      if (li != "" || ti != "") { print hash(li ti) "\t" when(d) "\t" ti "\t" en "\t" h; n++ }
     }
     print "#title\t" ft
   }'
@@ -132,7 +140,7 @@ refresh_manual() {
   [ -s "$D/feeds.txt" ] || echo "$DEFAULT_FEEDS" > "$D/feeds.txt"
   sed -i 's#philwornath.com/api/rss/de.xml#philwornath.com/api/rss/en.rss#' "$D/feeds.txt" 2>/dev/null   # 0.25 started with the German one
   touch "$D/read.txt" "$D/saved.txt"
-  : > "$D/all.tsv"; fj='{"api_version":3,"auth":1,"feeds":['; fid=0; sep=''; fails=0
+  : > "$D/all.tsv"; : > "$D/fnames.tsv"; fj='{"api_version":3,"auth":1,"feeds":['; fid=0; sep=''; fails=0
   while read -r url; do
     case $url in http*) ;; *) continue;; esac
     fid=$((fid + 1))
@@ -144,16 +152,19 @@ refresh_manual() {
     else
       fails=$((fails + 1)); name=$(echo "$url" | sed 's#https*://##; s#/.*##'); log "feed failed: $url"
     fi
+    printf '%s\t%s\n' "$fid" "$name" >> "$D/fnames.tsv"
     fj="$fj$sep{\"id\":$fid,\"title\":\"$(printf '%s' "$name" | json_str)\",\"url\":\"$(printf '%s' "$url" | json_str)\"}"; sep=','
   done < "$D/feeds.txt"
   echo "$fj]}" > "$D/feeds.json"
   # newest first, at most 60; unread.json holds them all with their read and saved marks
   sort -t "$(printf '\t')" -k3,3nr "$D/all.tsv" | head -60 > "$D/top.tsv"
   { printf '{"api_version":3,"auth":1,"items":['; sep=''
-    while IFS="$(printf '\t')" read -r feed id t title html; do
+    : > "$D/audio.tsv"
+    while IFS="$(printf '\t')" read -r feed id t title enc html; do
       r=0; grep -qx "$id" "$D/read.txt" && r=1; sv=0; grep -qx "$id" "$D/saved.txt" && sv=1
-      printf '%s{"id":%s,"feed_id":%s,"title":"%s","html":"%s","created_on_time":%s,"is_read":%s,"is_saved":%s}' \
-        "$sep" "$id" "$feed" "$(printf '%s' "$title" | json_str)" "$(printf '%s' "$html" | json_str)" "${t:-0}" "$r" "$sv"
+      au=0; [ "$enc" != "-" ] && [ -n "$enc" ] && { au=1; printf '%s\t%s\t%s\t%s\n' "$id" "$enc" "$feed" "$title" >> "$D/audio.tsv"; }
+      printf '%s{"id":%s,"feed_id":%s,"title":"%s","html":"%s","created_on_time":%s,"is_read":%s,"is_saved":%s,"has_audio":%s}' \
+        "$sep" "$id" "$feed" "$(printf '%s' "$title" | json_str)" "$(printf '%s' "$html" | json_str)" "${t:-0}" "$r" "$sv" "$au"
       sep=','
     done < "$D/top.tsv"
     printf ']}'; } > "$D/unread.json"
@@ -164,6 +175,24 @@ refresh_manual() {
   else echo "ok $(date +%H:%M)" > "$D/status"; fi
 }
 
+# audio <id>: the episode of a podcast item, saved where the Music app finds it: Music > local > Podcasts > <feed>.
+# It runs in the background (an episode can be 50 MB); audio.status says "<id> loading", "<id> saved" or "<id> error".
+MUSIC=${AUDIO_MUSIC:-/mnt/us/palm/Music}
+safe() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9 ._-' '_' | sed 's/^[ .]*//; s/[ .]*$//' | cut -c1-70; }
+fetch_audio() {
+  id=$1
+  line=$(awk -F'\t' -v i="$id" '$1 == i { print; exit }' "$D/audio.tsv" 2>/dev/null)
+  [ -n "$line" ] || { echo "$id error" > "$D/audio.status"; return; }
+  url=$(printf '%s' "$line" | cut -f2); fid=$(printf '%s' "$line" | cut -f3); title=$(printf '%s' "$line" | cut -f4)
+  fname=$(awk -F'\t' -v f="$fid" '$1 == f { print $2; exit }' "$D/fnames.tsv" 2>/dev/null)
+  dir="$MUSIC/Podcasts/$(safe "${fname:-Podcast}")"; [ -n "$(safe "${fname:-Podcast}")" ] || dir="$MUSIC/Podcasts/Podcast"
+  ext=$(printf '%s' "$url" | sed 's/[?#].*//; s/.*\.//'); case $ext in mp3|m4a|aac|ogg|opus) ;; *) ext=mp3;; esac
+  out="$dir/$(safe "$title").$ext"; [ -n "$(safe "$title")" ] || out="$dir/episode-$id.$ext"
+  [ -s "$out" ] && { echo "$id saved" > "$D/audio.status"; return; }
+  mkdir -p "$dir"; echo "$id loading" > "$D/audio.status"
+  if curl -fsSL -m 3600 -C - -A "$UA" -o "$out.part" "$url" 2>>./rss.log && [ -s "$out.part" ]; then mv "$out.part" "$out"; echo "$id saved" > "$D/audio.status"
+  else rm -f "$out.part"; echo "$id error" > "$D/audio.status"; log "audio failed: $url"; fi
+}
 mark_manual() {  # read|unread|saved|unsaved <id>
   case $1 in
     read) grep -qx "$2" "$D/read.txt" 2>/dev/null || echo "$2" >> "$D/read.txt";;
@@ -193,6 +222,7 @@ while :; do
         case $verb in
           refresh) refresh_manual;;
           read|unread|saved|unsaved) case $id in *[!0-9]*|'') continue;; esac; mark_manual "$verb" "$id";;
+          audio) case $id in *[!0-9]*|'') continue;; esac; [ -e "$D/audio.lock" ] || { touch "$D/audio.lock"; ( fetch_audio "$id"; rm -f "$D/audio.lock" ) & };;
         esac
       done < "$D/request.run"
     fi

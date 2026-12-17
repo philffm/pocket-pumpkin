@@ -1,6 +1,6 @@
-version 0.83.1
+version 0.83.2
 file pumpkin-kindle-armhf.tar.gz
-size 3128379
-sha256 01ab6b547269fb5ecffd7b2ae3494d25c22f3c1e6870650d7d31682b3f6a695c
-- Date Book kept showing yesterday when the Kindle stayed on past midnight, in the day view and in the agenda
-- Checked in the simulator with the start day set to the day before: the day view changed from 15 to 16 Dec after about a minute
+size 3129419
+sha256 4355520042e0d510d81661f0ed97faa79086838fe1fe49bb58b8745dd3965ca9
+- Date Book, day view: when you change the day (the arrows, a weekday letter, a date picked), the table of events is now cleared and drawn again as a whole, so nothing of the last day's items can stay on the screen
+- News helper (rss.sh): for plain feeds it now recognizes episodes with an audio file (has_audio), and a request audio <id> downloads one into Music/Podcasts/<feed>/ on the Kindle, where the Music app finds it
