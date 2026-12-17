@@ -71,3 +71,5 @@ accounts|0.83|New: add several accounts and choose what each is used for
 mail|0.88|The envelope icon is in the app now (the one of 0.82 was never built in)
 nextcloud|0.88|Called Sync in the launcher and in the app
 reader|0.88|The last two books stay converted and open at once; the wait says part N of M; EPUB covers are made for the lock screen
+unicode|0.89|Chinese, Japanese and Korean characters (GNU Unifont, 16 pixels) and 181 one-colour emoji pictures
+music|0.89|Tap a folder to open it, the Back button goes up one level, the triangle plays a whole folder

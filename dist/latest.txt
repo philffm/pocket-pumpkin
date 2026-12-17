@@ -1,7 +1,7 @@
-version 0.88.1
+version 0.89
 file pumpkin-kindle-armhf.tar.gz
-size 3521562
-sha256 a0a8286d6321f3936d8613059c1348243a3473486adfddfa3d128b54a83cd6c7
-- Chunked vault (KPV2)
-- Room check
-- Built static, so it runs on the Kindle's old glibc
+size 3523260
+sha256 a6e18e7a759db7aa0ea35d8cc3e62b32086852bb25479ec55e33b60db26fe878
+- Unicode plug-in with Chinese, Japanese and Korean
+- Emoji as small pictures
+- Music: folders

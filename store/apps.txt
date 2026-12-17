@@ -37,4 +37,4 @@ reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML and EPUB books on your Ki
 monitor|Monitor|Tools|Monitor.prc|Kbtm|How busy your Kindle is: CPU, memory and battery over time, the processes, and the sensors it reports (needs 0.50); Sensors has a Signal page for Wi-Fi levels in your places (needs 0.53)
 graffiti|Graffiti|Tools|Graffiti.prc|Kgrf|Learn the Graffiti strokes, one letter or number at a time (opens the pad with 0.51)
 mail|Mail|Cloud|Mail.prc|Kmal|Mail over IMAP and SMTP with any provider: Inbox, People and Triage views, read, reply, write, recipients from Address Book, invitations into Date Book, Later as a flag, archive (needs 0.81.2)
-unicode|Unicode|Tools|Unicode.prc|lang|Language plug-in: apps that ask for it show UTF-8 text with Cyrillic and Greek, and small emoji pictures; Mail uses it (needs 0.81.3)
+unicode|Unicode|Tools|Unicode.prc|lang|Language plug-in: apps that ask for it show UTF-8 text with Chinese, Japanese, Korean, Cyrillic, Greek and about 180 small emoji pictures (1.5 MB); Mail uses it (needs 0.81.3)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.89: Asian scripts and 181 one-colour emoji (needs the new Unicode plug-in from the store; not yet tried on a device), Music folders
+
+- **Unicode plug-in with Chinese, Japanese and Korean.** Han, kana and Hangul come from GNU Unifont (16 pixel glyphs, 33000 characters); the plug-in grows to 1.5 MB. Update it in Shelf. Mail shows the characters at once; Reader, Wiki and News follow.
+- **Emoji as small pictures.** 181 one-colour emoji from Noto Emoji replace the 13 hand-drawn ones; the rest still turns into a word. `emoji.lua` reads the list from the new `emoji_pic.lua`. Install the plug-in update together with this release: the old plug-in has other pictures on those places. Flags still show as letters.
+- **Music: folders.** Tap a folder to open it, Back goes up one level, the triangle at a folder plays all of it (`playdir` in `audio.sh`).
+
 ## 0.88.1: Encryption works in chunks, so big data fits (patch, encryption stays off until you turn it on; vault tested on the device with test data only)
 
 - **Chunked vault (KPV2).** `vault seal` and `vault open` work in 1 MiB pieces with a tag each, and every tag is checked before the first byte is output. Memory use stays at a few MB whatever the size (it was two to three times the data). Reordered, cut-off or changed data is refused. Vaults of the old format still open; the next save writes the new one.
