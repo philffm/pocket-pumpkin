@@ -41,11 +41,6 @@ typedef struct {
   int64_t dark_check;   // next time to look for that file (ms)
   int diatop;                  // first panel row of the Graffiti area / keyboard (0: not drawn yet)
   int du, ux0, uy0, ux1, uy1;   // area drawn in DU since the pen went down: redrawn in full quality after
-  int tdu, tx0, ty0, tx1, ty1;  // text above the keyboard drawn in DU while typing: redrawn in GL16 once typing pauses
-  int64_t tclean_at;            // when that clean pass is due (ms)
-  int64_t dia_at;               // the last time a key or ink was drawn with the pen down (ms)
-  int typeslow;                 // vfs/app_card/PALM/typeslow exists: typing is drawn the old way (GL16, waits for the last refresh)
-  int64_t type_check;           // next time to look for that file (ms)
   int fast;             // vfs/app_card/PALM/fast exists (Intro playing): A2 waveform, no periodic flash
   int nframes;          // refreshes since fps_t, written to PALM/fps_now each second in fast mode
   int64_t fps_t;
@@ -234,7 +229,8 @@ static int window_render(window_t *window) {
 }
 
 #define DOCK_TEX_H 206   // the DIA texture is 320 x (Graffiti 130 + dock 76): it is drawn inverted
-#define DOCK_TEX_H_KBD 284   // with the keyboard open: alpha 208 (dia.c KBD_ALPHA_HEIGHT 104) + dock 76
+#define KBD_BAR_H 34   // with the keyboard open the dock is not under it: a slim bar of this height (dia.c)
+#define DOCK_TEX_H_KBD 242   // with the keyboard open: alpha 208 (dia.c KBD_ALPHA_HEIGHT 104) + the slim bar 34
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
@@ -289,45 +285,9 @@ static void mark_dirty(kfb_t *f, int x0, int y0, int x1, int y1) {
   }
 }
 
-// ---- When and how the panel is refreshed: the numbers that decide. Change them here (or with -D at build time); what each
-// does is written up in docs/DESIGN.md, "Refresh thresholds".
-#ifndef REFRESH_OVERLAP_MS
-#define REFRESH_OVERLAP_MS 600   // a refresh over one sent less ago than this waits for it to finish (no ghost of the old picture)
-#endif
-#ifndef BAND_GAP_ROWS
-#define BAND_GAP_ROWS 24         // unchanged rows that start a new band: typing is a line at the top and a key at the bottom, not one box
-#endif
-#ifndef MAX_BANDS
-#define MAX_BANDS 6              // most bands in one refresh; the last grows when there are more
-#endif
-#ifndef BIG_CHANGE_PERCENT
-#define BIG_CHANGE_PERCENT 40    // so much of the panel changed (pen up): a new screen, drawn with a flash like a page turn
-#endif
-#ifndef DU_MAX_DIVISOR
-#define DU_MAX_DIVISOR 12        // fast black and white (DU) only below 1/12 of the panel, with the pen down in the keyboard area
-#endif
-#ifndef GL16_MAX_DIVISOR
-#define GL16_MAX_DIVISOR 8       // below 1/8 of the panel text-quality gray (GL16); above, GC16 (any gray to any gray)
-#endif
-#ifndef FLASH_AFTER_SCREENS
-#define FLASH_AFTER_SCREENS 5    // a flash cleans up after this many screens' worth of small refreshes (light mode)
-#endif
-#ifndef FLASH_AFTER_SCREENS_DARK
-#define FLASH_AFTER_SCREENS_DARK 2   // the same in dark mode, which ghosts more
-#endif
-#ifndef FLASH_QUIET_MS
-#define FLASH_QUIET_MS 600       // a flash after a dark-mode switch or a wake-up waits until nothing was drawn for this long
-#endif
-#ifndef TYPE_WINDOW_MS
-#define TYPE_WINDOW_MS 1500      // text that changes within this time of a key counts as typing
-#endif
-#ifndef TYPE_CLEAN_MS
-#define TYPE_CLEAN_MS 700        // typing paused this long: the text, drawn fast while typing, is drawn once more in GL16
-#endif
-
 // One refresh on top of another that is still running (e-ink takes about half a second) can leave both
 // pictures on the panel, the old one ghosting through the new. A refresh that overlaps one sent less than
-// REFRESH_OVERLAP_MS ago waits for that one to finish first. Except a DU on top of a DU while the pen is down (Graffiti ink,
+// 600 ms ago waits for that one to finish first. Except a DU on top of a DU while the pen is down (Graffiti ink,
 // a key lighting up or going out): black and white only, and waiting there made the line trail the finger.
 static int lastX0, lastY0, lastX1, lastY1;
 static int64_t lastAt;
@@ -335,18 +295,20 @@ static int lastDu;
 static int64_t now_ms(void);
 static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
   int full = w == 0 && h == 0, x1 = full ? f->sw : x + w, y1 = full ? f->sh : y + h, x0 = full ? 0 : x, y0 = full ? 0 : y;
-  int ink = (f->down || f->tdu) && cfg->wfm_mode == WFM_DU && !cfg->is_flashing;
-  if (!(ink && lastDu) && lastAt && now_ms() - lastAt < REFRESH_OVERLAP_MS && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
+  int ink = f->down && cfg->wfm_mode == WFM_DU && !cfg->is_flashing;
+  if (!(ink && lastDu) && lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
     fbink_wait_for_complete(f->fbfd, LAST_MARKER);
   fbink_refresh(f->fbfd, y, x, w, h, cfg);
   lastX0 = x0; lastY0 = y0; lastX1 = x1; lastY1 = y1; lastAt = now_ms(); lastDu = ink;
 }
 
+#define MAXBANDS 6
 typedef struct { int x0, y0, x1, y1; } band_t;
 
-// What changed since the last refresh, as horizontal bands of changed rows (a gap of BAND_GAP_ROWS unchanged rows
+// What changed since the last refresh, as horizontal bands of changed rows (a gap of BANDGAP unchanged rows
 // starts a new band). Typing changes a key at the bottom and a line at the top: two small bands, not one box over
 // the whole screen. Copies the changed pixels into the shadow. Returns the number of bands (0: nothing changed).
+#define BANDGAP 24
 static int changed_bands(kfb_t *f, band_t *b) {
   int y, n = 0, gap = 0, x0 = f->dx0, x1 = f->dx1;
   if (x0 < 0) x0 = 0;
@@ -358,8 +320,8 @@ static int changed_bands(kfb_t *f, band_t *b) {
     if (a == z) { gap++; continue; }
     while (z > a && r[z - 1] == s[z - 1]) z--;
     xmemcpy(s + a, r + a, z - a);
-    if (n == 0 || gap >= BAND_GAP_ROWS) {
-      if (n == MAX_BANDS) n--;   // too many: the last one grows
+    if (n == 0 || gap >= BANDGAP) {
+      if (n == MAXBANDS) n--;   // too many: the last one grows
       else { b[n].x0 = a; b[n].x1 = z; b[n].y0 = y; }
       n++;
     }
@@ -372,7 +334,7 @@ static int changed_bands(kfb_t *f, band_t *b) {
 }
 
 static void flush(kfb_t *f) {
-  band_t b[MAX_BANDS];
+  band_t b[MAXBANDS];
   int n = 1, i;
   long area = 0, screen = (long)f->sw * f->sh;
   if (!f->dirty) return;
@@ -401,19 +363,19 @@ static void flush(kfb_t *f) {
   // A periodic flash comes after about five screens' worth of small changes (two in dark mode), so typing a
   // sentence or a sync counting up doesn't flash the panel.
   {
-    int big = !f->fast && !f->down && area > screen * BIG_CHANGE_PERCENT / 100;
+    int big = !f->fast && !f->down && area > screen * 4 / 10;
     // a small change with the pen up (a status line counting, a clock, a sync message) in GL16, made for text
     // on white: no flashing of the line each time; the periodic flash cleans up what it leaves
     // DU only inside the keyboard / Graffiti area (a pressed key, ink): the letter that appears in a field while a
     // key is down, and the moving cursor, go in GL16, which leaves no bars behind
     int inDia = f->diatop > 0 && f->dy0 >= f->diatop;
-    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && inDia && area < screen / DU_MAX_DIVISOR) ? WFM_DU : area < screen / GL16_MAX_DIVISOR ? WFM_GL16 : WFM_GC16;
+    f->cfg.wfm_mode = f->fast ? WFM_A2 : (f->down && inDia && area < screen / 12) ? WFM_DU : area < screen / 8 ? WFM_GL16 : WFM_GC16;
     if (f->cfg.wfm_mode == WFM_DU) {
       if (!f->du) { f->ux0 = f->dx0; f->uy0 = f->dy0; f->ux1 = f->dx1; f->uy1 = f->dy1; f->du = 1; }
       else { if (f->dx0 < f->ux0) f->ux0 = f->dx0; if (f->dy0 < f->uy0) f->uy0 = f->dy0; if (f->dx1 > f->ux1) f->ux1 = f->dx1; if (f->dy1 > f->uy1) f->uy1 = f->dy1; }
     }
     if (!f->fast && f->cfg.wfm_mode != WFM_DU) f->acc += area;
-    f->cfg.is_flashing = !f->fast && (f->first || big || f->acc > screen * (f->dark ? FLASH_AFTER_SCREENS_DARK : FLASH_AFTER_SCREENS));
+    f->cfg.is_flashing = !f->fast && (f->first || big || f->acc > screen * (f->dark ? 2 : 5));
     if (f->cfg.is_flashing) f->acc = 0;
     if (f->fast) f->nframes++;
     if (f->first) {
@@ -422,22 +384,7 @@ static void flush(kfb_t *f) {
     } else if (f->cfg.is_flashing) {   // one flash over everything that changed
       refresh(f, f->dy0, f->dx0, f->dx1 - f->dx0, f->dy1 - f->dy0, &f->cfg);
     } else {
-      for (i = 0; i < n; i++) {
-        FBInkConfig bc = f->cfg;
-        long ba = (long)(b[i].x1 - b[i].x0) * (b[i].y1 - b[i].y0);
-        int bdia = f->diatop > 0 && b[i].y0 >= f->diatop;
-        if (bdia && f->down) f->dia_at = now_ms();
-        // Typing: the letter that appears in the field is drawn in DU at once (no wait for the refresh before it, which is what made
-        // fast typing lag); once typing pauses it is drawn again in GL16 (the main loop). The text looks a little grayer meanwhile.
-        if (!f->typeslow && !f->fast && f->diatop > 0 && !bdia && b[i].y1 <= f->diatop && ba < screen / DU_MAX_DIVISOR &&
-            (f->down || (f->dia_at && now_ms() - f->dia_at < TYPE_WINDOW_MS))) {
-          bc.wfm_mode = WFM_DU;
-          if (!f->tdu) { f->tx0 = b[i].x0; f->ty0 = b[i].y0; f->tx1 = b[i].x1; f->ty1 = b[i].y1; f->tdu = 1; }
-          else { if (b[i].x0 < f->tx0) f->tx0 = b[i].x0; if (b[i].y0 < f->ty0) f->ty0 = b[i].y0; if (b[i].x1 > f->tx1) f->tx1 = b[i].x1; if (b[i].y1 > f->ty1) f->ty1 = b[i].y1; }
-          f->tclean_at = now_ms() + TYPE_CLEAN_MS;
-        }
-        refresh(f, b[i].y0, b[i].x0, b[i].x1 - b[i].x0, b[i].y1 - b[i].y0, &bc);
-      }
+      for (i = 0; i < n; i++) refresh(f, b[i].y0, b[i].x0, b[i].x1 - b[i].x0, b[i].y1 - b[i].y0, &f->cfg);
     }
   }
   // a pressed key drawn in DU and now redrawn in full quality needs no second pass: it would only make the panel
@@ -473,44 +420,26 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
       break;
     }
   }
-  // shown and hidden differ only in the chevron, where their grays can coincide: one pixel there says which it is
-  static int chev[2] = { -1, -1 };
-  const unsigned char *sh = full ? dock_shown : dock_shown_c, *hd = full ? dock_hidden : dock_hidden_c;
+  // shown and hidden differ only in the chevron, where their grays can coincide: one pixel there says which it is;
+  // the same for the last cell's input symbol (keys or pad)
+  static int chev[2] = { -1, -1 }, sym[2] = { -1, -1 };
+  const unsigned char *sh = dock_tab[full ? 0 : 1][0][0][0], *hd = dock_tab[full ? 0 : 1][1][0][0];
+  const unsigned char *hdp = dock_tab[full ? 0 : 1][1][0][1];
   if (chev[full] < 0) {
     int k, best = -1;
     for (k = 0; k < DOCK_W * DOCK_ROW; k++) if (abs(nib(sh, k) - nib(hd, k)) > best) { best = abs(nib(sh, k) - nib(hd, k)); chev[full] = k; }
+    best = -1; sym[full] = 0;
+    for (k = 0; k < DOCK_W * DOCK_ROW; k++) if (abs(nib(hd, k) - nib(hdp, k)) > best) { best = abs(nib(hd, k) - nib(hdp, k)); sym[full] = k; }
   }
   int hidden = gray565(strip[chev[full]]) == dockRef(nib(hd, chev[full]));
-  const unsigned char *lo = hidden ? (full ? (on ? dock_on_hidden : dock_hidden) : (on ? dock_on_hidden_c : dock_hidden_c))
-                                   : (full ? (on ? dock_on_shown : dock_shown) : (on ? dock_on_shown_c : dock_shown_c));
-  const unsigned char *hi = hidden ? (full ? (on ? dock_hi_on_hidden : dock_hi_hidden) : (on ? dock_hi_on_hidden_c : dock_hi_hidden_c))
-                                   : (full ? (on ? dock_hi_on_shown : dock_hi_shown) : (on ? dock_hi_on_shown_c : dock_hi_shown_c));
-  // The keyboard is open: its cell holds the touchpad (art from gen.py, only that cell). A probe pixel where the keyboard's
-  // and the touchpad's pictures differ most says which of the two the strip holds.
-  if (!hidden && tc >= DOCK_PAD_X && tc < DOCK_PAD_X + DOCK_PAD_W && dockRow >= DOCK_PAD_Y && dockRow < DOCK_PAD_Y + DOCK_PAD_H) {
-    const unsigned char *plo = full ? (on ? dock_on_pad : dock_pad) : (on ? dock_on_pad_c : dock_pad_c);
-    const unsigned char *phi = full ? (on ? dock_hi_on_pad : dock_hi_pad) : (on ? dock_hi_on_pad_c : dock_hi_pad_c);
-    static int probe[2][2] = { { -1, -1 }, { -1, -1 } };
-    int *pr = &probe[full ? 1 : 0][on ? 1 : 0];
-    if (*pr < 0) {
-      int k, best = -1;
-      for (k = 0; k < DOCK_PAD_W * DOCK_PAD_H; k++) {
-        int kx = DOCK_PAD_X + k % DOCK_PAD_W, ky = DOCK_PAD_Y + k / DOCK_PAD_W, d = abs(nib(lo, ky * DOCK_W + kx) - nib(plo, k));
-        if (d > best) { best = d; *pr = k; }
-      }
-    }
-    int pk = *pr;
-    if (gray565(strip[(DOCK_PAD_Y + pk / DOCK_PAD_W) * DOCK_W + DOCK_PAD_X + pk % DOCK_PAD_W]) == dockRef(nib(plo, pk))) {
-      int hw = full ? DOCK_HI_W : DOCK_HI_CW, hx = hi_i % hw, hy = hi_i / hw;
-      int bx = full ? DOCK_HI_PAD_X : DOCK_HI_PAD_c_X, by = full ? DOCK_HI_PAD_Y : DOCK_HI_PAD_c_Y;
-      int bw = full ? DOCK_HI_PAD_W : DOCK_HI_PAD_c_W, bh = full ? DOCK_HI_PAD_H : DOCK_HI_PAD_c_H;
-      if (hx >= bx && hx < bx + bw && hy >= by && hy < by + bh)
-        return g == dockRef(nib(plo, (dockRow - DOCK_PAD_Y) * DOCK_PAD_W + (tc - DOCK_PAD_X))) ? nib(phi, (hy - by) * bw + (hx - bx)) : -1;
-      return -1;
-    }
-  }
+  int pad = gray565(strip[sym[full]]) == dockRef(nib(hdp, sym[full])) && gray565(strip[sym[full]]) != dockRef(nib(hd, sym[full]));
+  const unsigned char *lo = dock_tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
+  const unsigned char *hi = dock_hi_tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
   return g == dockRef(nib(lo, i)) ? nib(hi, hi_i) : -1;
 }
+
+static int dock_band_top = -1;   // first panel row of the dock or bar, from the last strip draw
+static char dock_last[160];
 
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
@@ -540,6 +469,13 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   }
 
   if (t->invert) { int top = f->oy + ((y - ty) * S) / 1024; if (top > 0) f->diatop = top; }   // where the DIA starts
+  // The dock (or, with the keyboard open, the slim bar) once stayed black on a Kindle while the strip itself was right, so
+  // something else wrote those rows. Here: remember where they are, and log any draw of another texture that reaches them.
+  if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_KBD ? KBD_BAR_H : DOCK_H)) * S) / 1024;
+  else if (dock_band_top > 0 && py1 > dock_band_top) {
+    snprintf(dock_last, sizeof(dock_last), "t=%p %dx%d tx %d ty %d w %d h %d at %d,%d rows %d..%d dark %d", (void *)t, t->width, t->height, tx, ty, w, h, x, y, py0, py1, f->dark);
+    debug(DEBUG_INFO, "KINDLE", "dockband overlapped by %s", dock_last);
+  }
   int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
   int full = 1;
   if (t->invert) { struct stat st; full = stat("vfs/app_card/PALM/dockfull", &st) == 0; }
@@ -553,12 +489,12 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     // unchanged, the sharp pixels of dock_hi.h take its place (drawn for a 1072 px panel).
     // (compact dock, the default: only the keyboard and panel are stretched, the dock keeps its own width)
     if (t->invert && t->width == DOCK_W && f->bpp == 8 && t->height >= DOCK_H &&
-        ((full && ty + ly - y >= t->height - DOCK_H) || (t->height == DOCK_TEX_H_KBD && ty + ly - y < t->height - DOCK_H))) {
+        ((full && t->height != DOCK_TEX_H_KBD && ty + ly - y >= t->height - DOCK_H) || t->height == DOCK_TEX_H_KBD)) {
       int tr = ty + ly - y, top = t->height - DOCK_H, dockRow = -1, hy = -1;
       uint16_t *trow = &t->b16[tr * t->width];
       int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
       if (c1 > f->sw) c1 = f->sw;
-      if (tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
+      if (t->height != DOCK_TEX_H_KBD && tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
         dockRow = tr - top;
         hy = py - f->oy - (((y - ty) + top) * S) / 1024;
         if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
@@ -580,7 +516,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     }
     int dockRow = -1, hy = -1;
     // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
-    if (!full && t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
+    if (!full && t->invert && t->height != DOCK_TEX_H_KBD && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
       int tr = ty + ly - y, top = t->height - DOCK_H;
       if (tr >= top) {
         dockRow = tr - top;
@@ -713,6 +649,12 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     int dark = stat("vfs/app_card/PALM/dark", &st) == 0;
     int fast = stat("vfs/app_card/PALM/fast", &st) == 0;
     f->dark_check = now_ms() + (fast ? 100 : 300);
+    if (dock_band_top > 0 && dock_band_top + 10 < f->sh && f->bpp == 8 && f->fbp && !f->dark && !f->locked) {   // watchdog for the black dock band
+      static int black;
+      int v = f->fbp[(size_t)(dock_band_top + 10) * f->stride + 5];
+      if (v < 64 && !black) { black = 1; debug(DEBUG_ERROR, "KINDLE", "dock band dark (%d) at row %d; last overlapping draw: %s", v, dock_band_top + 10, dock_last[0] ? dock_last : "none"); }
+      else if (v >= 64) black = 0;
+    }
     {
       FILE *af = fopen("vfs/app_card/PALM/autolock", "r");
       int m = 0;
@@ -794,11 +736,11 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
         if (f->shadow) xmemcpy(f->shadow + (size_t)y * f->sw, row, f->sw);   // the flash below sends it all
       }
       f->dark = dark;
-      f->flash_at = now_ms() + FLASH_QUIET_MS;
+      f->flash_at = now_ms() + 600;
       debug(DEBUG_INFO, "KINDLE", "dark mode %s", dark ? "on" : "off");
     }
   }
-  if (f->flash_at && f->dirty) f->flash_at = now_ms() + FLASH_QUIET_MS;   // still drawing: flash once it has been quiet
+  if (f->flash_at && f->dirty) f->flash_at = now_ms() + 600;   // still drawing: flash once it has been quiet
   flush(f);
 
   if (f->du && !f->down && !f->dirty) {   // pen up: the DU area once more in full quality, against ghosting
@@ -807,18 +749,6 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     cfg.is_flashing = false;
     refresh(f, f->uy0, f->ux0, f->ux1 - f->ux0, f->uy1 - f->uy0, &cfg);
     f->du = 0;
-  }
-  if (f->tdu && !f->down && !f->dirty && now_ms() >= f->tclean_at) {   // typing paused: the text once more, in text quality
-    FBInkConfig cfg = f->cfg;
-    cfg.wfm_mode = WFM_GL16;
-    cfg.is_flashing = false;
-    refresh(f, f->ty0, f->tx0, f->tx1 - f->tx0, f->ty1 - f->ty0, &cfg);
-    f->tdu = 0;
-  }
-  if (now_ms() >= f->type_check) {   // the switch back to the old way of drawing typed text
-    struct stat st;
-    f->type_check = now_ms() + 1000;
-    f->typeslow = stat("vfs/app_card/PALM/typeslow", &st) == 0;
   }
   if (f->flash_at && now_ms() >= f->flash_at) {
     // the lock screen (or the app after waking) is drawn: one full flash, so e-ink shows it without ghosting

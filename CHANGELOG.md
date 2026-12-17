@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.87: One bar under keys and pad, one input key in the dock; libpumpkin and libkindle back on the 0.83.2 base (stable base, not yet fully tried on a device)
+
+- **Stable base.** The black dock band that showed up with 0.84 (dock rows turning black under the open keyboard, only Home's full redraw cleared it) could not be found in the newer dock code, and tests on the Kindle showed 0.83.2's libpumpkin and libkindle never had it. So libpumpkin.so and libkindle.so are built from the 0.83.2 sources again (pumpkinos-kindle.patch is the 0.83.2 patch plus what follows). The apps stay as they were in 0.86.2: the two libraries export the same functions. Left out with that: the faster dock drawing and the keyboard cell of 0.84, the full height for apps when the dock starts closed (0.84.2), the typing text drawn in a fast waveform and the refresh tunables (0.84 to 0.86), and the usage log. They can come back one at a time on this base.
+- **One bar under the keys and under the pad.** With the keyboard or the pad open, the dock is replaced by a slim bar built from the dock's own pictures (dockgen/bargen.py): Home, Keys, Pad and a chevron to fold the input away; what is open is a black cell with a white picture. Keys and Pad have the same height, so nothing jumps when you switch; the pad's frame is drawn over the whole height, and the app gets the rows the dock used.
+- **One input key in the dock.** The keyboard cell and the chevron cell are one key at the far right: the input used last (keys or pad) next to the chevron. It opens that input and folds it away. What was used last is kept in PALM/lastinput; an app that opens the input area by itself gets it too. The dock has five cells now (dockgen/gen.py).
+- **Power modes kept.** Dimming the front light after a pause (Settings > Power, 0.85) is carried into the libkindle of this base; it was not tried here.
+
 ## 0.86.2: the dock check of 0.86.1 is taken out again (patch, not yet tried on a device)
 
 - 0.86.1 looked for a dock that was white where it should have ink; the real fault (the dock rows under an open keyboard come out as the exact inverse in other apps, seen in the framebuffer) is a different one, so the check never did anything. libkindle is back to the 0.86 code. The black bar under an open keyboard is not fixed yet.
