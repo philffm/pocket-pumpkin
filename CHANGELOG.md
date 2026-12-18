@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.101: Created apps remember, and draw their own icon (not yet tried on a device)
+- Create: an app keeps what you put into it, for example a counter, after you leave it; deleting the app deletes that too
+- Create: the AI draws a small icon with each app, shown in Home. Apps made before this keep the old behaviour until you change them
+
 ## 0.100.2: Bigger book cover on the lock screen (not yet tried on a device)
 - While a book is open the lock screen shows date and time on one line and lower buttons, so the cover is about a quarter taller. Each book is converted once more when you next open it, to make the bigger cover
 

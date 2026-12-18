@@ -10,4 +10,7 @@ Describe an app, an AI writes it, it runs sandboxed and looks like Palm OS. Not 
 - System side, in `pumpkinos-kindle.patch`: every Lua state is capped at 32 MB; a Lua app runs on a normal launch only.
 
 Only the bridge route checks a new app and has the model fix it; with an AI account a broken app says so when opened, and Change repairs it.
-Open: saving an app's data, the web demo, a device test (also repaint flashing). A pathological `string.find` pattern runs in C and is not stopped.
+- The state is saved after every tap in `PALM/Create/data-Zxxx` (kit.lua; 16 KB at most) and deleted with the app.
+- The icon is 22 lines `--|` of `#` and `.` in the app; `create.c` and `mkprc.py` turn them into the same 22 x 22 bitmap.
+
+Open: the web demo, a device test (also repaint flashing). A pathological `string.find` pattern runs in C and is not stopped.

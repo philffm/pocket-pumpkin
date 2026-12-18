@@ -104,6 +104,30 @@ static void titleOf(const char *code, char *out, UInt16 max) {
 }
 
 // "local SOURCE = [==[\n<app>]==]\n<kit>": as many "=" as it takes for the app not to end the string early
+// The icon the app draws in its "--|" lines ('#' black): a 22 x 22, 1-bit Palm bitmap (version 1), centred. The same
+// layout as mkprc.py. False: fewer than 8 rows or nothing black, and the app gets Create's icon.
+static Boolean drawnIcon(const char *app, UInt8 *out) {   // out: 16 + 88 bytes
+  const char *line, *rows[22];
+  UInt16 len[22], n = 0, wide = 0, x, y, left, top;
+  Boolean any = false;
+  for (line = app; line && *line && n < 22; line = StrChr(line, '\n'), line = line ? line + 1 : NULL) {
+    UInt16 l = 0;
+    if (StrNCompare(line, "--|", 3)) continue;
+    while (line[3 + l] && line[3 + l] != '\n' && line[3 + l] != '\r' && l < 22) l++;
+    while (l && line[3 + l - 1] == ' ') l--;
+    rows[n] = line + 3; len[n] = l; n++;
+    if (l > wide) wide = l;
+  }
+  if (n < 8) return false;
+  MemSet(out, 16 + 88, 0);
+  out[1] = 22; out[3] = 22; out[5] = 4; out[8] = 1; out[9] = 1;   // width, height, rowBytes, bits, version
+  left = (22 - wide) / 2; top = (22 - n) / 2;
+  for (y = 0; y < n; y++)
+    for (x = 0; x < len[y]; x++)
+      if (rows[y][x] == '#') { out[16 + (top + y) * 4 + (left + x) / 8] |= 0x80 >> ((left + x) & 7); any = true; }
+  return any;
+}
+
 static Boolean install(UInt32 creator, const char *app) {
   MemHandle kit, icon;
   char eq[12], end[16], name[32], title[32], *code;
@@ -122,11 +146,12 @@ static Boolean install(UInt32 creator, const char *app) {
   }
   if ((kit = DmGet1Resource('KitL', 1)) == NULL) return false;
   klen = MemHandleSize(kit);
-  if ((code = MemPtrNew(alen + klen + 80)) != NULL) {
+  if ((code = MemPtrNew(alen + klen + 112)) != NULL) {
     StrPrintF(code, "local SOURCE = [%s[\n", eq);
     n = StrLen(code);
     MemMove(code + n, app, alen); n += alen;
-    StrPrintF(code + n, "]%s]\n", eq); n += StrLen(code + n);
+    StrPrintF(code + n, "]%s]\nlocal ID = \"%c%c%c%c\"\n", eq, (char)(creator >> 24), (char)(creator >> 16), (char)(creator >> 8), (char)creator);
+    n += StrLen(code + n);
     MemMove(code + n, MemHandleLock(kit), klen); n += klen;
     MemHandleUnlock(kit);
   }
@@ -140,7 +165,11 @@ static Boolean install(UInt32 creator, const char *app) {
   if (DmCreateDatabase(0, name, creator, sysFileTApplication, true) == errNone && (id = DmFindDatabase(0, name)) != 0
       && (db = DmOpenDatabase(0, id, dmModeReadWrite)) != NULL) {
     ok = addRes(db, 'LuaS', 1, code, n) && addRes(db, 'tAIN', 1000, title, StrLen(title) + 1);
-    if (ok && icon) { addRes(db, 'tAIB', 1000, MemHandleLock(icon), MemHandleSize(icon)); MemHandleUnlock(icon); }
+    if (ok) {
+      UInt8 own[16 + 88];
+      if (drawnIcon(app, own)) addRes(db, 'tAIB', 1000, own, sizeof(own));
+      else if (icon) { addRes(db, 'tAIB', 1000, MemHandleLock(icon), MemHandleSize(icon)); MemHandleUnlock(icon); }
+    }
     DmCloseDatabase(db);
     if (!ok) DmDeleteDatabase(0, id);
   }
@@ -265,6 +294,12 @@ static void ask(const char *what, UInt32 creator) {
 }
 static void done(void) { VFSFileDelete(vol, BASE "/pending"); VFSFileDelete(vol, BASE "/status"); pending = 0; }
 
+static void forget(UInt32 creator) {   // what a made app saved (kit.lua writes it)
+  char path[48];
+  StrPrintF(path, BASE "/data-%c%c%c%c", (char)(creator >> 24), (char)(creator >> 16), (char)(creator >> 8), (char)creator);
+  VFSFileDelete(vol, path);
+}
+
 static void show(UInt32 creator) {   // the screen of this app, or the list when it isn't there
   UInt16 i;
   scan();
@@ -283,7 +318,9 @@ static void poll(void) {
   if (!StrNCompare(st, "ok", 2)) {
     char *code = readAll(BASE "/made.lua", CODE_MAX, NULL);
     UInt32 creator = pending;
-    Boolean ok = code && install(creator, code);
+    Boolean ok;
+    if (!findApp(creator)) forget(creator);   // a new app never starts with what an earlier one left
+    ok = code && install(creator, code);
     if (code) MemPtrFree(code);
     done(); show(creator);
     StrCopy(msg, ok ? "Ready. It is in Home too." : "The app could not be installed.");
@@ -318,6 +355,7 @@ static void tap(Coord x, Coord y) {
   }
   if (b->id == 5) {
     if (!confirmDel) { confirmDel = true; draw(); return; }
+    forget(made[current].creator);
     DmDeleteDatabase(0, made[current].id);
     confirmDel = false; msg[0] = 0; scan(); scr = S_LIST; draw(); return;
   }

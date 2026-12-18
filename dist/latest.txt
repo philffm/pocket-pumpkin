@@ -1,5 +1,6 @@
-version 0.100.2
+version 0.101
 file pumpkin-kindle-armhf.tar.gz
-size 3551185
-sha256 afd62b252af264a6b919c0bb52622f1fce68e6608f1214aac8ca63d5a759284a
-- While a book is open the lock screen shows date and time on one line and lower buttons, so the cover is about a quarter taller. Each book is converted once more when you next open it, to make the bigger cover
+size 3551431
+sha256 867d6b1c7ae453abf5cbcb10864d90c20e059b8768d895528eb5c59791a2ad5e
+- Create: an app keeps what you put into it, for example a counter, after you leave it; deleting the app deletes that too
+- Create: the AI draws a small icon with each app, shown in Home. Apps made before this keep the old behaviour until you change them

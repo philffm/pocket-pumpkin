@@ -43,4 +43,4 @@ search|Search|Tools|Search.prc|Ksrc|Find apps, settings, memos, contacts, appoin
 sudoku|Sudoku|Games|Sudoku.prc|Ksdk|A big grid and a number pad, one tap per number; every puzzle has exactly one solution (easy, medium, hard)
 crates|Crates|Games|Crates.prc|Kcrt|Push every crate onto a mark: endless levels that can all be solved, the same number is always the same level
 # community apps: written by community/build.py, do not edit below
-coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count today's cups, with the last ones listed. By pocket-pumpkin (needs 0.100)
+coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count your cups of coffee, with the last ones listed. By pocket-pumpkin (needs 0.100)

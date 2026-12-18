@@ -20,3 +20,7 @@ Sending an app in means you wrote it or may share it, and you license it under G
 Read the whole file. Say no to names or art of other companies and copies of existing games, to text that asks people to type personal things, and to anything that pretends to do what it cannot (save, send, measure). Take only `.lua` files here, never a `.prc`; the `scope` check fails a PR that changes anything besides `community/<id>.lua`; do not merge one, since it can change the check itself. Merging publishes: a bot packs the app, commits to `main`, and every Shelf offers it (so `git pull` before your next release).
 
 `python3 community/build.py --check` runs the same check on your computer.
+
+## Icon and saving
+
+An app draws its icon in lines starting `--|` above `app{`: up to 22 lines of up to 22 characters, `#` black and `.` white (see `coffee-tally.lua`). Without them it gets Create's icon. What the app keeps in its state is saved after every tap; there is no clock, so it cannot know what "today" is.

@@ -5,6 +5,12 @@ local LIMIT, MEM_KB = 200000, 4096       -- instructions/10 and memory per call 
 local ui, screen, draw, event = ui, screen, screen, event
 local load, pcall, sethook, gc = load, pcall, debug.sethook, collectgarbage
 
+-- What the app keeps in its state is saved after every tap, in one file per app. ID is put in front of this file by
+-- whoever packs the app, never by the app itself; the app cannot reach io or os.
+local FILE = ID and ("vfs/app_card/PALM/Create/data-" .. ID)
+local io, os, fmt, next = io, os, string.format, next
+local SAVE_MAX, saved = 16384, nil
+
 local rep = string.rep
 string.rep = function(s, n, sep)         -- also reached as ("x"):rep(n)
   if (#s + #(sep or "")) * (tonumber(n) or 0) > 8192 then error("string too long") end
@@ -131,14 +137,71 @@ local function render()
   titlebar(title)
 end
 
-local ok, err = guarded(function()
-  local chunk, e = load(SOURCE, "=app", "t", env)
-  if not chunk then error(e, 0) end
-  chunk()
-  if type(spec) ~= "table" or type(spec.view) ~= "function" then error("no app{ view = ... }", 0) end
-  spec.state = spec.state or {}
-end)
-if not ok then failed = tostring(err) end
+-- strings, numbers, booleans and tables of those; anything else in the state is left out
+local function dump(v, depth, out)
+  local t = type(v)
+  local function put(s)
+    out.size = out.size + #s
+    if out.size > SAVE_MAX then error("too much to save", 0) end
+    out[#out + 1] = s
+  end
+  if t == "number" and (v ~= v or v == math.huge or v == -math.huge) then   -- %q writes these unreadably
+    put(v ~= v and "(0/0)" or v > 0 and "1e9999" or "-1e9999")
+  elseif t == "string" or t == "number" then put(fmt("%q", v))
+  elseif t == "boolean" then put(tostring(v))
+  elseif t == "table" and depth < 6 then
+    put("{")
+    for k, x in next, v do
+      local kind, what = type(k), type(x)
+      if (kind == "string" or kind == "number") and (what == "string" or what == "number" or what == "boolean" or what == "table") then
+        put("["); dump(k, depth + 1, out); put("]="); dump(x, depth + 1, out); put(",")
+      end
+    end
+    put("}")
+  else put("nil") end
+end
+
+local function save()
+  if not (FILE and io) or failed or type(spec) ~= "table" or type(spec.state) ~= "table" then return end
+  local ok, s = guarded(function() local out = { size = 0 }; dump(spec.state, 1, out); return table.concat(out) end)
+  if not ok or s == saved then return end          -- too big or odd: what was saved before stays
+  local f = io.open(FILE .. ".new", "wb")
+  if not f then return end
+  local good = f:write(s)
+  if f:close() and good and os.rename(FILE .. ".new", FILE) then saved = s end
+end
+
+local function start()
+  spec = nil
+  return guarded(function()
+    local chunk, e = load(SOURCE, "=app", "t", env)
+    if not chunk then error(e, 0) end
+    chunk()
+    if type(spec) ~= "table" or type(spec.view) ~= "function" then error("no app{ view = ... }", 0) end
+    spec.state = spec.state or {}
+  end)
+end
+
+-- lay what was saved over the app's own starting state; if the app can't show it (a changed app), start fresh
+local function restore()
+  local f = FILE and io and io.open(FILE, "rb")
+  if not f then return end
+  local s = f:read(SAVE_MAX + 1)
+  f:close()
+  if not s or #s > SAVE_MAX then return end
+  local good = guarded(function()
+    local data = load("return " .. s, "=saved", "t", {})()
+    for k, v in next, data do
+      local d = spec.state[k]
+      if d == nil or type(d) == type(v) then spec.state[k] = v end
+    end
+    if type(spec.view(spec.state)) ~= "table" then error("no view", 0) end
+  end)
+  if not good then start() end
+end
+
+local ok, err = start()
+if ok then restore() else failed = tostring(err) end
 
 render()
 while true do
@@ -155,6 +218,7 @@ while true do
           local good, e = guarded(h.tap, spec.state, h.arg)
           if not good then failed = tostring(e) end
           render()
+          save()
           break
         end
       end

@@ -92,3 +92,4 @@ sudoku|0.95|New: Sudoku with a big number pad
 crates|0.95|New: Crates, a push puzzle with endless levels
 mastodon|0.99|Sign in by scanning the QR code and tapping Authorize; no code to type
 search|0.99|Opens from the magnifier in the dock; Done no longer opens an app underneath
+create|0.101|Made apps remember what you put in and get their own icon.
