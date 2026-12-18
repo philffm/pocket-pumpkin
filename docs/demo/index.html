@@ -52,7 +52,7 @@
   </div>
 
   <div class="foot">
-    Everything runs in this page; nothing is sent anywhere. <button onclick="location.reload()">Restart</button>
+    Everything runs in this page; nothing is sent anywhere. Apps you add in Shelf are remembered by this browser. <button onclick="location.reload()">Restart</button>
     &nbsp;&middot;&nbsp; <a href="https://github.com/philffm/pocket-pumpkin">Source and the real thing, on a Kindle</a>
     <br>The case is a product too: <a href="https://byphil.eu/case">byphil.eu/case</a>.<br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
   </div>
@@ -186,8 +186,55 @@
   ["mousedown", "mouseup", "mousemove", "click"].forEach(function (n) { hit.addEventListener(n, function (e) { e.stopPropagation(); }); });
 
   // ---- the loader
+  // ---- Shelf: on the device shelf.sh downloads the apps; here they come with the page, and the page answers in its
+  // place. Which apps are installed is remembered in this browser (nothing else is).
+  var SHELF = "/vfs/app_card/PALM/Shelf", KEPT = "pocket-pumpkin.apps";
+  function has(p) { return FS.analyzePath(p).exists; }
+  function text(p) { return FS.readFile(p, { encoding: "utf8" }); }
+  function shelfList() {   // id -> [files, sha]
+    var list = {};
+    text(SHELF + "/index.txt").split("\n").forEach(function (l) { var f = l.split("|"); if (f.length > 7) list[f[0]] = [f[4].split(","), f[5]]; });
+    return list;
+  }
+  function installedIds() { return text(SHELF + "/installed").split("\n").map(function (l) { return l.split(" ")[0]; }).filter(Boolean); }
+  function shelfStart() {   // before Palm OS boots: put back what was installed, take out what was removed
+    var list = shelfList(), mine = [], kept = null;
+    Object.keys(list).forEach(function (id) { if (has("/vfs/app_install/" + list[id][0][0])) mine.push(id); });
+    try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch (e) {}
+    if (Array.isArray(kept)) {
+      Object.keys(list).forEach(function (id) {
+        var want = kept.indexOf(id) >= 0;
+        list[id][0].forEach(function (name) {
+          var to = "/vfs/app_install/" + name;
+          if (want && !has(to)) FS.writeFile(to, FS.readFile(SHELF + "/store/" + name));
+          if (!want && has(to)) FS.unlink(to);
+        });
+      });
+      mine = kept.filter(function (id) { return list[id]; });
+    }
+    if (!has(SHELF + "/dl")) FS.mkdir(SHELF + "/dl");
+    FS.writeFile(SHELF + "/installed", mine.map(function (id) { return id + " " + list[id][1] + "\n"; }).join(""));
+    var last = null;
+    setInterval(function () {
+      try {
+        if (has(SHELF + "/request")) {
+          var ask = text(SHELF + "/request").trim().split(/\s+/), answer = "ok";
+          FS.unlink(SHELF + "/request");
+          if (ask[0] === "get" && list[ask[1]]) list[ask[1]][0].forEach(function (name) {
+            FS.writeFile(SHELF + "/dl/" + name, FS.readFile(SHELF + "/store/" + name)); });
+          else if (ask[0] !== "index") answer = "error: not in the browser";
+          FS.writeFile(SHELF + "/status", answer + "\n");
+          FS.writeFile(SHELF + "/done", "1");
+        }
+        var now = JSON.stringify(installedIds());
+        if (now !== last) { if (last !== null) localStorage.setItem(KEPT, now); last = now; }
+      } catch (e) {}
+    }, 400);
+  }
+
   var Module = {
-    locateFile: function (f) { return f + "?v=0.99c"; },   // script, program and data must be of one build: change with each
+    onRuntimeInitialized: function () { try { shelfStart(); } catch (e) {} },
+    locateFile: function (f) { return f + "?v=0.99d"; },   // script, program and data must be of one build: change with each
     canvas: document.getElementById("canvas"),
     print: function (t) {
       if (t.indexOf("starting \"Home\"") >= 0 || t.indexOf("starting \"Launcher\"") >= 0) { started = true; setTimeout(finishBoot, 2200); }
@@ -202,6 +249,6 @@
   setTimeout(function () { if (!bootDone) finishBoot(); }, 40000);
   </script>
   <script src="coi-serviceworker.js"></script>
-  <script src="pumpkin.js?v=0.99c"></script>
+  <script src="pumpkin.js?v=0.99d"></script>
 </body>
 </html>
