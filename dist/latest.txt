@@ -1,6 +1,5 @@
-version 0.100.1
+version 0.100.2
 file pumpkin-kindle-armhf.tar.gz
-size 3550894
-sha256 5033bd38017b74d155ab5b5c978bba802efb7f232f6510e01fcd8b2d760bac4b
-- Quick settings: tap a step of the light or volume bar to set it at once; - and + still work
-- Shelf has a Community tab: small apps that people sent in as pull requests, read by a maintainer before they appear. They run sandboxed like your own Create apps
+size 3551185
+sha256 afd62b252af264a6b919c0bb52622f1fce68e6608f1214aac8ca63d5a759284a
+- While a book is open the lock screen shows date and time on one line and lower buttons, so the cover is about a quarter taller. Each book is converted once more when you next open it, to make the bigger cover

@@ -319,22 +319,24 @@ static UInt16 nightTap(Coord px, Coord py, Coord w, Coord h) {
   return 0;
 }
 
+static Boolean slimFoot;   // under a book cover: lower buttons, so the cover gets the room
 static void lockFooter(Coord w, Coord h) {   // the bottom of the lock screen: the hint, or the Unlock button, SOS and Turn
   if (powerSave) {
     center("Locked. Press the power button.", stdFont, w, h - FntLineHeight() - 8);
   } else if (awake || touchWake) {   // a big button at the bottom (a swipe up from there works too)
     RectangleType b;
-    { Coord uw = emHas ? 170 : 260; RctSetRectangle(&b, (w - uw) / 2, h - 78, uw, 56); }
+    Coord bh = slimFoot ? 44 : 56, by = h - bh - (slimFoot ? 10 : 22), sh = slimFoot ? 40 : 48, sy = by + (bh - sh) / 2;
+    { Coord uw = emHas ? 170 : 260; RctSetRectangle(&b, (w - uw) / 2, by, uw, bh); }
     WinDrawRectangleFrame(roundFrame, &b);
     RctInsetRectangle(&b, -1);
     WinDrawRectangleFrame(roundFrame, &b);
     FntSetFont(largeBoldFont);
-    WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, h - 78 + (56 - FntCharHeight()) / 2);
-    if (emHas) emButton("SOS", 8, h - 74, 72, 48);
+    WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, by + (bh - FntCharHeight()) / 2);
+    if (emHas) emButton("SOS", 8, sy, 72, sh);
     FntSetFont(boldFont);   // Turn: lay it on its side
-    RctSetRectangle(&b, w - 62, h - 74, 56, 48);
+    RctSetRectangle(&b, w - 62, sy, 56, sh);
     WinDrawRectangleFrame(roundFrame, &b);
-    WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, h - 50 - FntCharHeight() / 2);
+    WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, sy + sh / 2 - FntCharHeight() / 2);
   } else {
     center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
   }
@@ -354,7 +356,7 @@ static UInt16 readArt(void) {
   return 0;
 }
 // While Reader has a book open (PALM/Reader/reading) and books.sh made its cover (PALM/Reader/cache/cover, a KIM1 picture of
-// at most 380 x 330, 16 grays), the lock screen shows the cover instead of the pattern.
+// at most 390 x 412, 16 grays; shrunk if the room is less), the lock screen shows the cover instead of the pattern.
 #define ART_COVER 200
 static Boolean readCover(void) { return fileExists("/PALM/Reader/reading") && fileExists("/PALM/Reader/cache/cover"); }
 static void drawCover(Coord w, Coord top) {   // the cover centred above the strip that starts at top
@@ -371,18 +373,29 @@ static void drawCover(Coord w, Coord top) {   // the cover centred above the str
   VFSFileClose(f);
   pw = (UInt16)(d[4] << 8 | d[5]); ph = (UInt16)(d[6] << 8 | d[7]);
   rowb = ((pw + 3) / 4) * 2;
-  if (got == size && d[0] == 'K' && d[8] == 4 && pw >= 24 && pw <= w && ph >= 24 && ph < top && size >= (UInt32)10 + (UInt32)rowb * ph &&
-      (bmp = BmpCreate3(pw, ph, 0, kDensityDouble, 4, false, 0, NULL, &err)) != NULL) {
-    bits = (UInt8 *)BmpGetBits(bmp);
-    if (bits) {
-      Coord x = (w - pw) / 2, y = (top - ph) / 2;
-      BmpGetDimensions(bmp, NULL, NULL, &rb2);
-      for (r = 0; r < ph; r++) MemMove(bits + (UInt32)r * rb2, d + 10 + (UInt32)r * rowb, rowb);
-      WinDrawBitmap(bmp, x, y);
-      RctSetRectangle(&fr, x - 2, y - 2, pw + 4, ph + 4);
-      WinDrawRectangleFrame(simpleFrame, &fr);
+  if (got == size && d[0] == 'K' && d[8] == 4 && pw >= 24 && pw <= w && ph >= 24 && ph <= 600 && size >= (UInt32)10 + (UInt32)rowb * ph) {
+    Coord room = top - 16, nh = ph > room ? room : ph, nw = (Coord)((Int32)pw * nh / ph);
+    if (nh >= 24 && (bmp = BmpCreate3(nw, nh, 0, kDensityDouble, 4, false, 0, NULL, &err)) != NULL) {
+      bits = (UInt8 *)BmpGetBits(bmp);
+      if (bits) {
+        Coord x = (w - nw) / 2, y = (top - nh) / 2, c;
+        BmpGetDimensions(bmp, NULL, NULL, &rb2);
+        for (r = 0; r < (UInt16)nh; r++) {
+          const UInt8 *from = d + 10 + (UInt32)rowb * (UInt32)((Int32)r * ph / nh);
+          UInt8 *to = bits + (UInt32)r * rb2;
+          if (nh == ph) { MemMove(to, from, rowb); continue; }
+          for (c = 0; c < nw; c++) {   // two pixels a byte, the left one in the high half
+            Coord sc = (Coord)((Int32)c * pw / nw);
+            UInt8 v = (sc & 1) ? from[sc / 2] & 0x0f : from[sc / 2] >> 4;
+            if (c & 1) to[c / 2] |= v; else to[c / 2] = v << 4;
+          }
+        }
+        WinDrawBitmap(bmp, x, y);
+        RctSetRectangle(&fr, x - 2, y - 2, nw + 4, nh + 4);
+        WinDrawRectangleFrame(simpleFrame, &fr);
+      }
+      BmpDelete(bmp);
     }
-    BmpDelete(bmp);
   }
   MemPtrFree(d);
 }
@@ -392,7 +405,14 @@ static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and 
   char s[96], on[4], who[100], when[timeStringLength + 4];
   UInt16 fmt = PrefGetPreference(prefTimeFormat);
   Boolean em = emGet(emText, 'O', 0, on, sizeof(on)) && emGet(emText, 'P', 0, who, sizeof(who));   // Emergency > On the picture
-  Coord lh = FntLineHeight(), top = h - 175 - (em ? 40 : 0);
+  Coord lh = FntLineHeight(), top = h - 175 - (em ? 40 : 0), emY;
+  slimFoot = art == ART_COVER;
+  if (slimFoot) {   // one line with date and time, then the footer
+    FontID old = FntSetFont(largeBoldFont);
+    Coord big = FntCharHeight();
+    FntSetFont(old);
+    top = h - (big + 20) - (!powerSave && (awake || touchWake) ? 60 : lh + 12) - (em ? 2 * lh + 14 : 0);
+  }
   WinScreenLock(winLockCopy);   // many strokes: show the picture once, finished
   if (art == ART_COVER) drawCover(w, top); else artDraw(art, w, h);
   RctSetRectangle(&r, 0, top, w, h - top);
@@ -401,19 +421,30 @@ static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and 
   WinDrawRectangle(&r, 0);
   TimSecondsToDateTime(TimGetSeconds(), &now);
   StrPrintF(s, "%s, %u %s", dayName[DayOfWeek(now.month, now.day, now.year)], now.day, monthName[now.month]);
-  center(s, largeBoldFont, w, top + 14);
-  if (powerSave) { TimSecondsToDateTime(lockedAt, &now); TimeToAscii(now.hour, now.minute, fmt, when); StrPrintF(s, "Locked at %s", when); }
-  else TimeToAscii(now.hour, now.minute, fmt, s);
-  center(s, largeBoldFont, w, top + 14 + lh + 10);
+  if (!slimFoot) center(s, largeBoldFont, w, top + 14);
+  { char at[timeStringLength + 16];
+    if (powerSave) { TimSecondsToDateTime(lockedAt, &now); TimeToAscii(now.hour, now.minute, fmt, when); StrPrintF(at, "Locked at %s", when); }
+    else TimeToAscii(now.hour, now.minute, fmt, at);
+    if (!slimFoot) { center(at, largeBoldFont, w, top + 14 + lh + 10); emY = top + 14 + 2 * (lh + 10) + 8; }
+    else {
+      FontID f = largeBoldFont, old;
+      StrCat(s, " \xB7 "); StrCat(s, at);
+      old = FntSetFont(f);
+      if (FntCharsWidth(s, StrLen(s)) > w - 8) { f = boldFont; FntSetFont(f); }
+      emY = top + 10 + FntCharHeight() + 8;
+      FntSetFont(old);
+      center(s, f, w, top + 10);
+    } }
   if (em) {
     char line[130], *tab = StrChr(who, '\t');
     if (tab) *tab = ' ';
     StrPrintF(line, "In an emergency call %s", who);
-    emBox(14, top + 14 + 2 * (lh + 10) + 8, w - 28, 2 * lh + 8, false);
-    emWrap(line, 22, top + 14 + 2 * (lh + 10) + 12, w - 44, boldFont, 2, false);
+    emBox(14, emY, w - 28, 2 * lh + 8, false);
+    emWrap(line, 22, emY + 4, w - 44, boldFont, 2, false);
   }
   WinScreenUnlock();
   lockFooter(w, h);
+  slimFoot = false;
 }
 
 static void draw(void) {   // with power saving the picture is made once and stays while the Kindle sleeps

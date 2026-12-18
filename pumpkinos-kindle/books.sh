@@ -103,12 +103,12 @@ epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2:
   unz "$1" "$opf" | lu opf > "$T/opf" || return 1
   dir=${opf%/*}; [ "$dir" = "$opf" ] && dir= || dir=$dir/
   printf '%s\t%s\n' "$(sed -n 's/^t\t//p' "$T/opf" | head -n 1)" "$(sed -n 's/^a\t//p' "$T/opf" | head -n 1)" > "$T/title"
-  # the cover, for the lock screen while this book is open (Lock draws PALM/Reader/cache/cover): 380 x 330, 16 grays
+  # the cover, for the lock screen while this book is open (Lock draws PALM/Reader/cache/cover): 390 x 412, 16 grays
   ch=$(sed -n 's/^c\t//p' "$T/opf" | head -n 1)
   if [ -n "$ch" ] && [ -x ./bin/imgdither ]; then
     path=$dir$ch
     while :; do case $path in */../*|*/..) path=$(printf %s "$path" | sed 's#[^/]*/\.\./##') ;; *) break ;; esac; done
-    unz "$1" "$path" > "$T/cover.in" 2>/dev/null && ./bin/imgdither "$T/cover.in" "$D/cache/cover" 380 330 4 >/dev/null 2>&1
+    unz "$1" "$path" > "$T/cover.in" 2>/dev/null && ./bin/imgdither "$T/cover.in" "$D/cache/cover" 390 412 4 >/dev/null 2>&1
     rm -f "$T/cover.in"
   fi
   nsp=$(grep -c '^s'"$TAB" "$T/opf")
@@ -131,7 +131,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
   [ -x ./bin/imgdither ] || bits=0
   export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
-  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c1 u$BOOKS_UTF8"
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c2 u$BOOKS_UTF8"
   # The converted book stays: the open book is put away as cache.<key> (the two last books are kept, about 4 MB each) and
   # one that was put away comes back at once; only a book not seen lately is converted.
   cur=$(cat "$D/cache/stamp" 2>/dev/null)

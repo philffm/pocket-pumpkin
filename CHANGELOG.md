@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.100.2: Bigger book cover on the lock screen (not yet tried on a device)
+- While a book is open the lock screen shows date and time on one line and lower buttons, so the cover is about a quarter taller. Each book is converted once more when you next open it, to make the bigger cover
+
 ## 0.100.1: Community apps in Shelf, tappable bars in Quick settings (not yet tried on a device)
 - Quick settings: tap a step of the light or volume bar to set it at once; - and + still work
 - Shelf has a Community tab: small apps that people sent in as pull requests, read by a maintainer before they appear. They run sandboxed like your own Create apps. The first one is Coffee Tally
