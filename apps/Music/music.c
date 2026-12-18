@@ -271,7 +271,7 @@ static void drawPopup(void) {   // the source popup under the title
   Coord tall = S_N * h + h + 3;
   kFill(x - 2, y - 2, w + 4, tall + 4, true);
   kFill(x, y, w, tall, false);
-  kFill(x, y + S_N * h, w, 3, true);   // volume and output are behind the sun in the dock
+  kFill(x, y + S_N * h, w, 3, true);   // volume and output are behind the adjust icon in the dock
   kText(kEqName[eqNow()], x + 14, y + S_N * h + 13, boldFont, false);
   for (i = 0; i < S_N; i++) {
     KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);

@@ -848,7 +848,7 @@ static void drawSounds(void) {
   UInt16 i;
   kTitle("System", "Sounds");
   y = KTITLE + 8;
-  kText("Volume and output: tap the sun in the dock.", 14, y + 8, stdFont, false);
+  kText("Volume and output: tap the adjust icon in the dock.", 14, y + 8, stdFont, false);
   y += 40; kFill(0, y - 4, W, 2, true);
   head("PLAY A SOUND FOR");
   for (i = 0; i < 5; i++) {
