@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.93: System and Settings in one screen, a quick center, lists that follow the design (not yet tried on a device)
+
+- **One screen.** System opens on Settings; the System/Settings switch at the top right is gone. An Update card sits on top only when there is an update (Details opens What's new, Restart when it is ready). What the System page showed (OS version, update, storage, battery, set up) is now **About this device**, the last group.
+- **Quick settings.** A page of its own (button "Quick" in the bar of Settings): Light and Volume as rows with minus, a bar of 12 steps and plus, and six switches: Wi-Fi, Bluetooth, Dark mode, Bold text, Power saving, Quiet hour. It is not yet opened by the sun icon in the dock; that needs the dock itself to change.
+- **Lists.** An open list (Lock picture, Keyboard, ...) is as wide as the page inside the margins, rows 48 units high with the text at the left, the chosen one filled. Beyond seven entries it shows six at a time with < n / m > under them.
+- **Names.** "About this device" instead of "About this Kindle"; "OS" instead of "Palm OS for Kindle" in the lines.
+
 ## 0.92: Settings in six groups (not yet tried on a device)
 
 - **Settings, grouped.** The top page has six rows 48 units high, each with a line of what is set: Look, Battery and sleep, Privacy, Connections, Sound and typing, About this Kindle. A group opens its own short page; Wi-Fi, Bluetooth and Sounds go back to the group they were opened from.

@@ -1,8 +1,8 @@
-version 0.92
+version 0.93
 file pumpkin-kindle-armhf.tar.gz
-size 3538434
-sha256 e7c16d55df159f38f931b65b8dac2564bbb168e103da2759274066563522cabd
-- Settings, grouped. The top page has six rows 48 units high, each with a line of what is set: Look, Battery and sleep, Privacy, Connections, Sound and typing, About this Kindle
-- Rows 48 units high with the whole row as the touch target, a drawn chevron instead of a typed ">", dotted rule in 2 x 2 dots every 6 units. Done and Exit to Kindle sit in a bar at the bottom, so Exit no longer lies over the last row
-- Moved. Dock buttons, Weather and Lock picture are under Look; Night stand under Battery and sleep; Keyboard and Key highlight under Sound and typing; Sounds there too
-- Not done yet: the search field and the "last used" list
+size 3540336
+sha256 a5efefe0ca2d092d9848fab5e3812f5721fb1bb63f2ff393082bc353eab9f844
+- One screen. System opens on Settings; the System/Settings switch at the top right is gone
+- Quick settings. A page of its own (button "Quick" in the bar of Settings): Light and Volume as rows with minus, a bar of 12 steps and plus, and six switches: Wi-Fi, Bluetooth, Dark mode, Bold text, Power saving, Quiet hour
+- Lists. An open list (Lock picture, Keyboard, ...) is as wide as the page inside the margins, rows 48 units high with the text at the left, the chosen one filled
+- Names. "About this device" instead of "About this Kindle"; "OS" instead of "Palm OS for Kindle" in the lines
