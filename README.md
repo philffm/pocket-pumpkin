@@ -368,7 +368,8 @@ stateDiagram-v2
 - [docs/NEXTCLOUD.md](docs/NEXTCLOUD.md): how the sync works, what maps to what, limits.
 - [docs/BUILDING.md](docs/BUILDING.md): toolchain, cross-build, simulator, packaging.
 - [docs/PORTING.md](docs/PORTING.md): other Kindle models and other e-readers (untested).
-- [docs/DESIGN.md](docs/DESIGN.md): the design system: principles, tokens, layout.
+- [docs/DESIGN.md](docs/DESIGN.md): the design system: background. The versioned source is [design/](design/README.md) (language, tokens, which app complies, a check script).
+- [docs/NEW-APP.md](docs/NEW-APP.md): a new app, step by step.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
 - [docs/HOMEASSISTANT.md](docs/HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](docs/NEWS.md): News, FreshRSS and Miniflux on the Kindle.
@@ -383,6 +384,12 @@ stateDiagram-v2
 - [docs/BODY.md](docs/BODY.md): Body; where its facts come from.
 - [docs/DEPARTURES.md](docs/DEPARTURES.md): Departures, trains and buses; data sources.
 - [docs/UPDATES.md](docs/UPDATES.md): software updates from the Kindle (System app).
+- [docs/ACCOUNTS.md](docs/ACCOUNTS.md): the Accounts app, every service the Kindle signs in to.
+- [docs/POWER.md](docs/POWER.md): power modes, what the Kindle does when you stop touching it.
+- [docs/USAGE.md](docs/USAGE.md): usage log (screen time and reading) for a Wrapped page.
+- [docs/SHELF-SOURCES.md](docs/SHELF-SOURCES.md): Shelf sources, Palm apps from more than one place.
+- [docs/SCRIPTS.md](docs/SCRIPTS.md): other scripts (Cyrillic, Greek, Chinese, Japanese, Korean), first building blocks.
+- Plans, nothing built yet: [docs/REAL-PALM.md](docs/REAL-PALM.md) (our apps on real Palm devices), [docs/KAIVO-PLAN.md](docs/KAIVO-PLAN.md) (a reading library with an encrypted sync place).
 - [docs/APPS.md](docs/APPS.md): installing your own Palm apps (.prc) over USB.
 - [docs/INTERNALS.md](docs/INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
 - [CHANGELOG.md](CHANGELOG.md)
