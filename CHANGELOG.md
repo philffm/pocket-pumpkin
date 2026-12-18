@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.96: Shelf with search, tabs and groups (not yet tried on a device)
+
+- **Search and tabs.** Shelf has a search box on top (type a word, the list shows what matches in names and descriptions) and five tabs in a row, each one touch: All, Games, Tools, Cloud, Installed. The menu under the title is gone.
+- **Groups.** What you have comes first under "Installed", the rest under "More to get". Each group has a head with its count; the Installed tab is one list.
+- **One bar for updates.** A single bar "3 updates" with the app names and Update all; a touch on it opens the page with every update. It shows on All and Installed, not while you search.
+
 ## 0.95: Two new puzzles, Sudoku and Crates (not yet tried on a device)
 
 - **Sudoku (new, in Shelf under Games).** A grid of nine squares across and a number pad with big buttons: tap a square, then a number, Erase clears it. A number that already stands in its row, column or 3x3 block turns black. Easy, medium and hard from the menu; every puzzle is made on the Kindle and has exactly one solution. The state stays when you leave.

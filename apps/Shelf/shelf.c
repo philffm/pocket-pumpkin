@@ -19,7 +19,13 @@
 
 typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[100], changed[12], needs[10], news[260], source[20]; } App;
 static App apps[MAXAPPS];
-static UInt16 napps, shown[MAXAPPS], nshown, page;
+static UInt16 napps, page;
+// the list on screen: heads (Installed, More to get) and apps, paged by height
+typedef struct { UInt16 app; UInt8 head; UInt16 n; } Item;   // head 0: an app, 1: Installed, 2: More to get, 3: Matches
+static Item items[MAXAPPS + 3];
+static UInt16 nitems, pageFirst[MAXAPPS + 4], npages;
+static char query[34];
+#define HEADH 30
 static char status[64];
 static struct { UInt16 cat; char checked[8]; } prefs;
 #define cat prefs.cat
@@ -27,13 +33,11 @@ static struct { UInt16 cat; char checked[8]; } prefs;
 static UInt16 vol = 0xffff;
 static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Installed" };
 static Coord listTop, rowH = 64;
-static Boolean popup;                   // the list of categories is open under the title
 static UInt16 upd[MAXAPPS], nupd;      // the apps with an update
 static char sysVersion[12];            // from PALM/System/info (shelf.sh writes it)
 static App *detail;                    // the app whose page is open
 static Boolean allUpd;                 // the page with every update
-static Coord boxY, boxH;               // the box of updates on the list, boxH 0: none
-static UInt16 boxRows;
+static Coord boxY, boxH;               // the bar of updates on the list, boxH 0: none
 enum { B_UPDALL = 204, B_MORE, B_BACK, B_REMOVE, B_MAIN, B_SYSTEM = 300 };
 
 // ------------------------------------------------------------------ files
@@ -438,7 +442,16 @@ static Boolean inCat(const App *a) {
   return !StrCaselessCompare(a->category, cats[cat]);
 }
 
-static Coord perPage(void) { Coord n = (H - listTop - 70) / rowH; return n < 0 ? 0 : n; }
+static Boolean matches(const App *a) {
+  UInt16 i, n = StrLen(query), m;
+  if (!n) return true;
+  for (m = 0; m < 2; m++) {
+    const char *t = m ? a->desc : a->name;
+    for (i = 0; t[i]; i++) if (!StrNCaselessCompare(t + i, query, n)) return true;
+  }
+  return false;
+}
+static Coord itemH(UInt16 i) { return items[i].head ? HEADH : rowH; }
 static void dotted(Coord y) { Coord x; for (x = 12; x < W - 12; x += 6) WinDrawPixel(x, y); }
 // the newest "what is new" entry, else the description
 static const char *headline(const App *a, char *out, UInt16 max) {
@@ -466,33 +479,20 @@ static void actionButton(UInt16 i, Coord x, Coord y) {
   kDrawButton(b, boldFont);
 }
 
-// the updates, above the list: up to two with their own buttons, the rest behind "+N more"
+// the updates, above the list: one bar. "Update all" is in it; the rest of it opens the page with every update
 static void drawBox(void) {
-  UInt16 i, n;
-  Coord y = boxY, more;
-  char t[64], sub[200];
+  UInt16 i;
+  char t[64], names[100];
   KButton *b;
-  n = nupd < boxRows ? nupd : boxRows;
-  more = nupd - n;
   kFrame(6, boxY, W - 12, boxH, 3);
   StrPrintF(t, nupd == 1 ? "%u update" : "%u updates", nupd);
-  kText(t, 16, y + 10, largeBoldFont, false);
-  if (nupd > 1) { b = kAdd(B_UPDALL, "Update all", W - 146, y + 6, 130, 32); kDrawButton(b, boldFont); }
-  y += 44;
-  for (i = 0; i < n; i++, y += 50) {
-    App *a = &apps[upd[i]];
-    dotted(y);
-    kText(a->name, 16, y + 4, boldFont, false);
-    if (needsSystem(a)) { StrPrintF(sub, "Needs the system update %s", a->needs); textFit(sub, 16, y + 28, W - 130); }
-    else textFit(headline(a, sub, sizeof(sub)), 16, y + 28, W - 130);
-    actionButton(upd[i], W - 108, y + 8);
-  }
-  if (more > 0) {
-    dotted(y);
-    StrPrintF(t, more == 1 ? "+%d more app with an update \x9B" : "+%d more apps with updates \x9B", more);
-    kTextC(t, W / 2, y + 8, boldFont);
-    kAdd(B_MORE, "", 8, y + 2, W - 16, 30);      // the whole line is the button: found by kHit, not drawn
-  }
+  kText(t, 16, boxY + 6, boldFont, false);
+  names[0] = 0;
+  for (i = 0; i < nupd && StrLen(names) < 60; i++) { if (i) StrCat(names, ", "); StrCat(names, apps[upd[i]].name); }
+  textFit(names, 16, boxY + 28, W - 160);
+  kAdd(B_MORE, "", 8, boxY + 2, W - 16, boxH - 4);   // the whole bar opens the page: found by kHit, not drawn
+  if (nupd > 1) { b = kAdd(B_UPDALL, "Update all", W - 142, boxY + 8, 128, 40); kDrawButton(b, boldFont); }
+  else actionButton(upd[0], W - 112, boxY + 8);
 }
 
 static void drawPager(UInt16 pages) {
@@ -583,29 +583,54 @@ static void drawDetail(void) {
   if (status[0]) textFit(status, 12, H - 62, W - 24);
 }
 
-// the category at the top right, as Palm apps pick one: a trigger with an arrow, the list under it
-#define POPW 170
-#define POPH 40
-static void drawTrigger(void) {
-  Coord tw = kTextW(cats[cat], boldFont) + 34, x = W - tw - 6;
-  kFill(x, 3, tw, 26, true); kFill(x + 2, 5, tw - 4, 22, false);
-  kFill(x + 8, 12, 11, 2, true); kFill(x + 10, 14, 7, 2, true); kFill(x + 12, 16, 3, 2, true);
-  kText(cats[cat], x + 24, 7, boldFont, false);
-  kAdd(100, "", x - 20, 0, tw + 26, KTITLE);
-}
-static void drawPopup(void) {
-  Coord x = W - POPW - 6, y = KTITLE;
+// the search box and the five tabs, one touch each
+#define SEARCHY (KTITLE + 8)
+#define TABY (SEARCHY + 52)
+static void drawHeader(void) {
   UInt16 i;
-  kFill(x - 2, y - 2, POPW + 4, NCAT * POPH + 4, true);
-  kFill(x, y, POPW, NCAT * POPH, false);
+  Coord w = (W - 24 - 4 * 4) / 5;
+  KButton *b = kAdd(120, query[0] ? query : "Search apps", 12, SEARCHY, W - 24, 44);
+  kDrawButton(b, query[0] ? boldFont : stdFont);
   for (i = 0; i < NCAT; i++) {
-    if (i == cat) kFill(x + 2, y + i * POPH + 2, POPW - 4, POPH - 4, true);
-    kText(cats[i], x + 14, y + i * POPH + 10, boldFont, i == cat);
+    b = kAdd(110 + i, cats[i], 12 + i * (w + 4), TABY, w, 48);
+    b->on = i == cat;
+    kDrawButton(b, stdFont);
   }
 }
 
+static Boolean askText(const char *label, const char *start, char *out, UInt16 room) {
+  FormType *frm, *old = FrmGetActiveForm();
+  FieldType *fld;
+  MemHandle h;
+  Boolean ok;
+  UInt16 button, prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  frm = FrmInitForm(TextForm);
+  FrmSetActiveForm(frm);
+  FrmCopyLabel(frm, TextLabel, label);
+  fld = (FieldType *)FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  h = MemHandleNew(room);
+  { char *p = (char *)MemHandleLock(h);
+    StrNCopy(p, start, room - 1); p[room - 1] = 0;
+    MemHandleUnlock(h); }
+  FldSetTextHandle(fld, h);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  button = FrmDoDialog(frm);
+  ok = button == TextOK;
+  if (ok) {
+    const char *t = FldGetTextPtr(fld);
+    UInt16 n = 0;
+    for (; t && *t && n < room - 1; t++) out[n++] = (*t == '\n') ? ' ' : *t;
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+  }
+  FrmDeleteForm(frm);
+  FrmSetActiveForm(old);
+  WinSetCoordinateSystem(prev);
+  return ok;
+}
+
 static void draw(void) {
-  UInt16 i, j, pages, per;
+  UInt16 i, j, pages;
   Coord x, y;
   char top[48];
   kScreen();
@@ -617,41 +642,69 @@ static void draw(void) {
   kClear();
   if (detail) { drawDetail(); return; }
   if (allUpd) { drawAllUpdates(); return; }
-  drawTrigger();
-  listTop = KTITLE + 8;
+  drawHeader();
+  listTop = TABY + 48 + 8;
   // the updates, on All and Installed: their apps are not repeated in the list
   boxH = 0;
-  if (nupd && (cat == 0 || cat == 4)) {
+  if (nupd && (cat == 0 || cat == 4) && !query[0]) {
     boxY = listTop;
-    boxRows = H < 420 ? 1 : 2;
-    boxH = 44 + 50 * (nupd < boxRows ? nupd : boxRows) + (nupd > boxRows ? 34 : 6);
+    boxH = 54;
     listTop = boxY + boxH + 6;
   }
-  nshown = 0;
-  for (i = 0; i < napps; i++) {
-    if (!inCat(&apps[i])) continue;
-    for (j = 0; boxH && j < nupd && upd[j] != i; j++) ;
-    if (boxH && j < nupd) continue;
-    shown[nshown++] = i;
+  // the items: what you have first, then what you can get (the Installed tab is one list)
+  nitems = 0;
+  for (j = 0; j < 2; j++) {
+    UInt16 head = nitems, count = 0;
+    if (cat != 4) items[nitems].head = j ? 2 : 1, items[nitems].n = 0, items[nitems++].app = 0;
+    for (i = 0; i < napps; i++) {
+      UInt16 u;
+      if (!inCat(&apps[i]) || !matches(&apps[i])) continue;
+      if (cat != 4 && (installedAny(&apps[i]) != 0) == (j == 1)) continue;
+      for (u = 0; boxH && u < nupd && upd[u] != i; u++) ;
+      if (boxH && u < nupd) continue;
+      items[nitems].head = 0; items[nitems].n = 0; items[nitems++].app = i; count++;
+    }
+    if (cat == 4) break;
+    if (!count) nitems = head;   // an empty group has no head
+    else { items[head].n = count; if (j && head == 0) items[head].head = query[0] ? 3 : 2; }
   }
-  per = perPage();
-  pages = nshown && per ? (nshown + per - 1) / per : 1;
+  // page breaks by height
+  {
+    Coord room = H - listTop - 52, used = 0;
+    npages = 1; pageFirst[0] = 0;
+    for (i = 0; i < nitems; i++) {
+      if (used + itemH(i) > room && used > 0) { pageFirst[npages++] = i; used = 0; }
+      used += itemH(i);
+    }
+    pageFirst[npages] = nitems;
+  }
+  pages = npages;
   if (page >= pages) page = pages - 1;
   y = listTop;
   if (napps == 0) {
     kText("Nothing on the shelf yet.", 12, y + 10, boldFont, false);
     kText("Tap Check to look at the repository", 12, y + 40, stdFont, false);
     kText("(needs Wi-Fi).", 12, y + 62, stdFont, false);
-  } else if (nshown == 0 && !boxH) kText(cat == 4 ? "Nothing installed from here yet." : "No apps in this category.", 12, y + 10, stdFont, false);
-  for (i = page * per; i < nshown && i < (page + 1) * per; i++) {
-    App *a = &apps[shown[i]];
-    char sub[130];
-    StrPrintF(sub, "%s \xB7 %s KB", a->desc, a->kb);
-    kText(a->name, 12, y + 6, boldFont, false);
-    textFit(sub, 12, y + 32, W - 130);
-    actionButton(shown[i], W - 104, y + 14);
-    for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + rowH - 2);
-    y += rowH;
+  } else if (nitems == 0 && !boxH) kText(query[0] ? "Nothing matches." : cat == 4 ? "Nothing installed from here yet." : "No apps in this category.", 12, y + 10, stdFont, false);
+  for (i = pageFirst[page]; i < pageFirst[page + 1]; i++) {
+    Item *it = &items[i];
+    if (it->head) {
+      char hn[8];
+      kText(it->head == 1 ? "Installed" : it->head == 3 ? "Matches" : "More to get", 12, y + 4, boldFont, false);
+      StrPrintF(hn, "%u", it->n);
+      kText(hn, W - 12 - kTextW(hn, stdFont), y + 6, stdFont, false);
+      for (x = 12; x < W - 12; x += 6) WinDrawPixel(x, y + HEADH - 2);
+      y += HEADH;
+    } else {
+      App *a = &apps[it->app];
+      char sub[130];
+      StrPrintF(sub, "%s \xB7 %s KB", a->desc, a->kb);
+      kText(a->name, 12, y + 6, boldFont, false);
+      textFit(sub, 12, y + 32, W - 130);
+      actionButton(it->app, W - 104, y + 14);
+      for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + rowH - 2);
+      y += rowH;
+    }
   }
   if (boxH) drawBox();
   // footer: status, Check, pages
@@ -659,7 +712,6 @@ static void draw(void) {
   { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
   drawPager(pages);
   textFit(status[0] ? status : top, 12, H - 62, W - 24);   // what happened, else when the list was fetched
-  if (popup) drawPopup();
 }
 
 // every update that can be installed, one after the other; stops at the first that fails
@@ -689,16 +741,15 @@ static void openApp(App *a) { LocalID id = installedApp(a); if (id) SysUIAppSwit
 
 static void pen(Coord x, Coord y) {
   KButton *b = kHit(x, y);
-  if (popup) {   // the list lies over everything: it takes the tap, wherever it is
-    popup = false;
-    if (x >= W - POPW - 6 && x < W - 6 && y >= KTITLE && y < KTITLE + NCAT * POPH) { cat = (y - KTITLE) / POPH; page = 0; status[0] = 0; }
-    draw();
-    return;
-  }
   if (b) {
     UInt16 id = b->id;
     if (id >= B_SYSTEM) { openSystem(); return; }
-    if (id == 100) { popup = true; draw(); return; }
+    if (id >= 110 && id < 110 + NCAT) { cat = id - 110; page = 0; status[0] = 0; draw(); return; }
+    if (id == 120) {
+      char q[sizeof(query)];
+      if (askText("Search apps", query, q, sizeof(q))) { StrCopy(query, q); page = 0; }
+      draw(); return;
+    }
     switch (id) {
       case 200: checkNow(); draw(); return;
       case 203: installUsb(); draw(); return;
@@ -727,12 +778,14 @@ static void pen(Coord x, Coord y) {
     Coord top = KTITLE + 40;
     UInt16 i = page * updRows() + (y - top) / rowH;
     if (y >= top && i < nupd && i < (page + 1) * updRows()) { detail = &apps[upd[i]]; status[0] = 0; draw(); }
-  } else if (boxH && y >= boxY + 44 && y < boxY + boxH) {
-    UInt16 i = (y - boxY - 44) / 50;
-    if (i < boxRows && i < nupd) { detail = &apps[upd[i]]; status[0] = 0; draw(); }
-  } else if (y >= listTop && y < listTop + perPage() * rowH) {
-    UInt16 i = page * perPage() + (y - listTop) / rowH;
-    if (i < nshown) { detail = &apps[shown[i]]; status[0] = 0; draw(); }
+  } else if (y >= listTop && y < H - 52) {
+    Coord top = listTop;
+    UInt16 i;
+    for (i = pageFirst[page]; i < pageFirst[page + 1]; top += itemH(i), i++)
+      if (y < top + itemH(i)) {
+        if (!items[i].head) { detail = &apps[items[i].app]; status[0] = 0; draw(); }
+        return;
+      }
   }
 }
 
@@ -744,7 +797,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs) || cat >= NCAT) MemSet(&prefs, sizeof(prefs), 0);
   loadIndex();
   loadSystem();
-  detail = NULL; allUpd = false; popup = false; boxH = 0;
+  detail = NULL; allUpd = false; boxH = 0; query[0] = 0;
   StrCopy(status, napps ? "" : "Tap Check to see what's there.");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

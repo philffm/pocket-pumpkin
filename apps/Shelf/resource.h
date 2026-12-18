@@ -5,3 +5,8 @@
 #define aboutCmd   1
 #define checkCmd   2
 #define UsbAlert   1004
+#define TextForm    1100
+#define TextLabel   1101
+#define TextField   1102
+#define TextOK      1103
+#define TextCancel  1104
