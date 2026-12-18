@@ -1,0 +1,588 @@
+--- a/src/libos/libos.c	2026-12-13 00:37:18.172671487 +0100
++++ b/src/libos/libos.c	2026-12-18 06:21:17.501123605 +0100
+@@ -161,6 +161,15 @@
+ #endif
+ }
+ 
++#if defined(EMSCRIPTEN)
++static void web_idle(void *data) {
++  // everything happens in the launcher thread (like on a device); this only keeps the page alive
++}
++static void EventLoopWeb(libos_t *data) {
++  set_main_loop(web_idle, data);
++}
++#endif
++
+ static void choose_launcher(libos_t *data) {
+   char name[dmDBNameLength];
+   DmSearchStateType stateInfo;
+@@ -195,6 +204,17 @@
+   }
+ }
+ 
++#if defined(EMSCRIPTEN)
++// browser: the main thread must stay free for the page, so the Kindle-style launcher runs in its own thread
++typedef struct { char name[dmDBNameLength]; int width, height; } web_launcher_t;
++static int web_launcher_action(void *arg) {
++  web_launcher_t *l = (web_launcher_t *)arg;
++  pumpkin_launcher(l->name, l->width, l->height);
++  sys_free(l);
++  return 0;
++}
++#endif
++
+ static int libos_action(void *arg) {
+   libos_t *data;
+   int encoding, height = 0;
+@@ -245,7 +265,18 @@
+ 
+   if (data->mode == 1) {
+     debug(DEBUG_INFO, PUMPKINOS, "starting \"%s\"", data->launcher);
++#if defined(EMSCRIPTEN)
++    {
++      web_launcher_t *l = sys_calloc(1, sizeof(web_launcher_t));
++      sys_strncpy(l->name, data->launcher, dmDBNameLength-1);
++      l->width = data->width;
++      l->height = height;
++      thread_begin("APP", web_launcher_action, l);
++      EventLoopWeb(data);
++    }
++#else
+     pumpkin_launcher(data->launcher, data->width, height);
++#endif
+   } else {
+     debug(DEBUG_INFO, PUMPKINOS, "event loop begin");
+     EventLoop(data);
+--- a/src/libpumpkin/pumpkin.c	2026-12-13 00:37:18.172671487 +0100
++++ b/src/libpumpkin/pumpkin.c	2026-12-18 06:18:10.574224120 +0100
+@@ -2019,6 +2019,19 @@
+   if (request) {
+     pilot_main = request->pilot_main;
+     lib = NULL;
++#ifdef EMSCRIPTEN
++    // browser build: the apps are linked into the page (webapps.c); the PRC only brings the resources
++    if (!pilot_main) {
++      extern void *web_builtin_find(UInt32 creator);
++      LocalID wdb = DmFindDatabase(0, request->name);
++      UInt32 wcr = 0;
++      if (wdb) {
++        DmDatabaseInfo(0, wdb, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &wcr);
++        pilot_main = (uint32_t (*)(uint16_t, void *, uint16_t))web_builtin_find(wcr);
++        if (pilot_main) { dbID = wdb; debug(DEBUG_INFO, PUMPKINOS, "builtin PilotMain for \"%s\"", request->name); }
++      }
++    }
++#endif
+ 
+     if (pilot_main) {
+       debug(DEBUG_INFO, PUMPKINOS, "using provided PilotMain");
+--- a/src/liblsdl2/liblsdl2.c	2026-12-13 00:37:17.670682516 +0100
++++ b/src/liblsdl2/liblsdl2.c	2026-12-18 06:25:36.647607024 +0100
+@@ -975,6 +975,9 @@
+   window = (libsdl_window_t *)_window;
+ 
+   if (window) {
++#ifdef EMSCRIPTEN
++    SDL_SetRenderDrawColor(window->renderer, 240, 240, 240, 255);   // beside the dock: light, like the Kindle panel
++#endif
+     SDL_RenderClear(window->renderer);
+ 
+     if (window->background) {
+@@ -1071,6 +1074,13 @@
+     spitch = texture->width * window->spixel;
+     for (i = 0; i < rect.h; i++) {
+       sys_memcpy(dst, src, len);
++#ifdef EMSCRIPTEN
++      // kindle-palmos: the Palm DIA (320 wide, Graffiti + dock) is drawn inverted, as the Kindle provider shows it inverted
++      if (texture->width == 320 && (texture->height == 206 || texture->height == 284)) {
++        int j;
++        for (j = 0; j < len; j++) dst[j] = ~dst[j];
++      }
++#endif
+       src += spitch;
+       dst += pitch;
+     }
+@@ -1111,6 +1121,17 @@
+     dst.h = h * window->yfactor;
+ 
+     //r = SDL_RenderCopyEx(window->renderer, texture->t, &src, &dst, 0, NULL, SDL_FLIP_NONE);
++#ifdef EMSCRIPTEN
++    if (texture->width == 320 && (texture->height == 206 || texture->height == 284)) {
++      // kindle-palmos: the DIA is narrower than the screen; the Kindle panel is light beside it
++      SDL_Rect side;
++      int ow, oh;
++      SDL_GetRendererOutputSize(window->renderer, &ow, &oh);
++      side.x = 0; side.y = dst.y; side.w = ow; side.h = dst.h;
++      SDL_SetRenderDrawColor(window->renderer, 240, 240, 240, 255);
++      SDL_RenderFillRect(window->renderer, &side);
++    }
++#endif
+     r = SDL_RenderCopy(window->renderer, texture->t, &src, &dst);
+ 
+     if (r != 0)  {
+--- a/src/emscripten/Makefile	2026-12-13 00:37:17.516770051 +0100
++++ b/src/emscripten/Makefile	2026-12-18 06:27:24.646687976 +0100
+@@ -1,18 +1,20 @@
+ OSNAME=Emscripten
+ 
+ include ../common.mak
++include ../commonp.mak
+ 
+ PROGRAM=pumpkin
+ 
+-SOURCE=main.c
+-OBJS=$(SOURCE:%.c=%.wasm)
++SOURCE=main.c webapps.c
++include webapps.mk
++OBJS=$(SOURCE:%.c=%.wasm) $(WEBOBJS)
+ MODULES=libpit.a libpumpkin.a libscriptlua.a liblsdl2.a libos.a
+ 
+ $(PROGRAM).zip: $(PROGRAM).html coi-serviceworker.js
+ 	zip $(PROGRAM).zip $(PROGRAM).wasm $(PROGRAM).data $(PROGRAM).html $(PROGRAM).js coi-serviceworker.js
+ 
+ $(PROGRAM).html: $(OBJS) $(MODULES) template.html vfs/pumpkin.lua
+-	$(EM_CC) -o $(PROGRAM).js -s ALLOW_MEMORY_GROWTH=1 -s USE_SDL=2 -s ENVIRONMENT=web,worker -s PTHREAD_POOL_SIZE=4 -s EXPORTED_FUNCTIONS=_main,_cmain,_cexit,_pumpkin_send_deploy -s EXPORTED_RUNTIME_METHODS=ccall -s EXIT_RUNTIME -pthread -lidbfs.js --preload-file vfs $(OBJS) $(MODULES)
++	$(EM_CC) -O2 -s ASSERTIONS=0 -s STACK_OVERFLOW_CHECK=0 -Wl,--allow-multiple-definition -o $(PROGRAM).js -s ALLOW_MEMORY_GROWTH=1 -s STACK_SIZE=2097152 -s DEFAULT_PTHREAD_STACK_SIZE=2097152 -s USE_SDL=2 -s ENVIRONMENT=web,worker -s PTHREAD_POOL_SIZE=8 -s EXPORTED_FUNCTIONS=_main,_cmain,_cexit,_pumpkin_send_deploy -s EXPORTED_RUNTIME_METHODS=ccall -s EXIT_RUNTIME -pthread -lidbfs.js --preload-file vfs $(OBJS) $(MODULES)
+ 	cp template.html $(PROGRAM).html
+ 
+ clean:
+--- a/src/emscripten/main.c	2026-12-13 00:37:17.516770051 +0100
++++ b/src/emscripten/main.c	2026-12-18 06:23:39.647875462 +0100
+@@ -21,21 +21,10 @@
+ }
+ 
+ int main(int argc, char *argv[]) {
++  // the demo keeps nothing between visits: plain memory file system, no IndexedDB
+   EM_ASM(
+-    FS.mkdir('/vfs/app_storage');
+-    FS.mkdir('/vfs/app_card');
+-    FS.mount(IDBFS, {}, '/vfs/app_storage');
+-    FS.mount(IDBFS, {}, '/vfs/app_card');
+-    console.log('load IndexedDB');
+-    FS.syncfs(true, function (err) {
+-      console.log('call main');
+-      ccall('cmain', 'v');
+-    });
++    setTimeout(function () { ccall("cmain", "v"); }, 0);
+   );
+-
+-  // main will exit here, but cmain will be called asynchronously
+-  // after IndexedDB is loaded, so leave the runtime running.
+   emscripten_exit_with_live_runtime();
+-
+   return 0;
+ }
+--- a/src/emscripten/template.html	2026-12-13 00:37:17.516770051 +0100
++++ b/src/emscripten/template.html	2026-12-18 06:29:40.717576059 +0100
+@@ -1,36 +1,129 @@
+ <!DOCTYPE html>
+-<html>
++<html lang="en">
+ <head>
+-  <meta charset="utf-8">
+-  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>Palm OS, redirected: live demo</title>
++<meta name="description" content="A Palm OS reimplementation running on an e-reader, here in your browser. Made-up demo data, nothing leaves the page.">
++<style>
++  :root { --bg: #e9e6df; --ink: #1c1b19; --body: #232323; --body2: #151515; }
++  * { box-sizing: border-box; }
++  html, body { margin: 0; min-height: 100%; }
++  body { background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
++         display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px 16px 48px; min-height: 100vh; }
++  h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: .01em; }
++  p.sub { margin: 2px 0 0; color: #5d5a53; font-size: 13.5px; max-width: 46ch; text-align: center; }
++  .head { text-align: center; }
++  /* the device: 6 inch panel, 1072 x 1448 (aspect 0.7403), body a little wider all around */
++  .device { --h: min(78vh, 1010px); height: var(--h); aspect-ratio: 0.7403 / 1; position: relative; flex: none;
++            padding: calc(var(--h) * .035) calc(var(--h) * .042) calc(var(--h) * .085);
++            background: linear-gradient(160deg, var(--body), var(--body2)); border-radius: calc(var(--h) * .035);
++            box-shadow: 0 1px 0 #3a3a3a inset, 0 30px 60px -20px rgba(0,0,0,.45), 0 8px 18px rgba(0,0,0,.25); }
++  .device .band { position: absolute; left: 0; top: -1.2%; bottom: -1.2%; width: calc(var(--h) * .042); border-radius: calc(var(--h) * .012);
++                  background: linear-gradient(90deg, #1f8e9c, #34b3c2 45%, #1f8e9c); box-shadow: 0 0 0 1px rgba(0,0,0,.25), 2px 0 6px rgba(0,0,0,.3); pointer-events: none; }
++  .device::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--h) * .03); width: calc(var(--h) * .012); height: calc(var(--h) * .012);
++                   border-radius: 50%; background: #2c2c2c; transform: translateX(-50%); }
++  .screen { position: relative; width: 100%; height: 100%; background: #f0f0f0; overflow: hidden; border-radius: 2px;
++            box-shadow: 0 0 0 1px #000 inset, 0 0 0 calc(var(--h) * .003) #0a0a0a; }
++  .screen canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; outline: none; background: #f0f0f0; }
++  #boot { position: absolute; inset: 0; background: #fff; transition: opacity .35s ease; }
++  #boot.gone { opacity: 0; pointer-events: none; }
++  #boot canvas { width: 100%; height: 100%; }
++  .foot { color: #5d5a53; font-size: 12.5px; text-align: center; max-width: 60ch; }
++  .foot a { color: inherit; }
++  button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid #b9b5ab; background: #f6f4ee; border-radius: 6px; cursor: pointer; color: var(--ink); }
++  noscript { color: #a00; }
++  .case { margin-top: 36px; text-align: center; max-width: 560px; }
++  .case h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; }
++  .case p { margin: 0 0 10px; color: #5d5a53; font-size: 13.5px; }
++  .case img { width: min(100%, 460px); height: auto; display: block; margin: 0 auto; filter: drop-shadow(0 18px 24px rgba(0,0,0,.25)); }
++  @media (max-height: 640px) { .head p.sub, .foot { display: none; } }
++</style>
+ </head>
+-
+ <body>
++  <div class="head">
++    <h1>Palm OS, redirected</h1>
++    <p class="sub">A Palm OS reimplementation on an e-reader, running here in your browser. Click and type as you would tap and write. The data is made up.</p>
++  </div>
++
++  <div class="device">
++    <div class="band"></div>
++    <div class="screen">
++      <canvas id="canvas" width="402" height="544" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
++      <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
++    </div>
++  </div>
++
++  <div class="foot">
++    Everything runs in this page; nothing is sent anywhere. <button onclick="location.reload()">Restart</button>
++    &nbsp;&middot;&nbsp; <a href="https://github.com/philffm/kindle-palmos">Source and the real thing, on a Kindle</a>
++    <br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
++  </div>
++  <div class="case">
++    <h2>The case it lives in</h2>
++    <p>The original: a black case with a rubber band. Read on the front, write on the back, and the pen has its own grip.</p>
++    <img src="case.webp" alt="The e-reader in its black case with a teal rubber band" loading="lazy">
++  </div>
++  <noscript>This demo needs JavaScript and WebAssembly.</noscript>
++
+   <script>
+-    function dragoverHandler(ev) {
+-      ev.preventDefault();
+-    }
+-    function dropHandler(ev) {
+-      ev.preventDefault();
+-      [...ev.dataTransfer.files].forEach((file, i) => {
+-        reader = new FileReader();
+-        reader.onload = function (ev) {
+-          view = new Uint8Array(ev.target.result);
+-          console.log('received ' + file.name);
+-          FS.writeFile('/vfs/app_install/' + file.name, view);
+-          Module.ccall('pumpkin_send_deploy', null, null, null);
+-        }
+-        reader.readAsArrayBuffer(file);
+-      });
++  // ---- the start screen: the same power-on self test the device shows, in the same pixel font (GNU Unifont, 8x16)
++  var FONT = [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,12,12,12,12,12,12,12,0,12,12,0,0],[0,0,51,51,51,51,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,27,27,27,127,54,54,127,108,108,108,0,0],[0,0,0,0,12,63,109,108,60,15,13,109,63,12,0,0],[0,0,0,0,57,111,111,62,12,12,31,61,61,103,0,0],[0,0,0,0,30,51,51,30,28,61,103,99,103,61,0,0],[0,0,12,12,12,12,0,0,0,0,0,0,0,0,0,0],[0,0,0,6,12,12,24,24,24,24,24,24,12,12,6,0],[0,0,0,48,24,24,12,12,12,12,12,12,24,24,48,0],[0,0,0,0,0,0,12,109,63,30,63,109,12,0,0,0],[0,0,0,0,0,0,12,12,12,127,12,12,12,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,28,12,12,24],[0,0,0,0,0,0,0,0,0,62,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,28,28,0,0],[0,0,0,0,3,3,6,12,12,24,24,48,96,96,0,0],[0,0,0,0,28,54,99,103,111,123,115,99,54,28,0,0],[0,0,0,0,12,28,60,12,12,12,12,12,12,63,0,0],[0,0,0,0,62,99,99,3,14,24,48,96,96,127,0,0],[0,0,0,0,62,99,99,3,30,3,3,99,99,62,0,0],[0,0,0,0,6,14,30,54,102,102,127,6,6,6,0,0],[0,0,0,0,127,96,96,96,126,3,3,3,99,62,0,0],[0,0,0,0,30,48,96,96,126,99,99,99,99,62,0,0],[0,0,0,0,127,3,3,6,6,6,12,12,12,12,0,0],[0,0,0,0,62,99,99,99,62,99,99,99,99,62,0,0],[0,0,0,0,62,99,99,99,63,3,3,3,6,60,0,0],[0,0,0,0,0,0,28,28,0,0,0,28,28,0,0,0],[0,0,0,0,0,0,28,28,0,0,0,28,12,12,24,0],[0,0,0,0,0,3,6,12,24,48,24,12,6,3,0,0],[0,0,0,0,0,0,0,127,0,0,0,127,0,0,0,0],[0,0,0,0,0,96,48,24,12,6,12,24,48,96,0,0],[0,0,0,0,62,99,99,3,6,12,12,0,12,12,0,0],[0,0,0,0,30,51,111,127,123,123,123,111,48,31,0,0],[0,0,0,0,28,54,54,99,99,127,99,99,99,99,0,0],[0,0,0,0,126,99,99,99,126,99,99,99,99,126,0,0],[0,0,0,0,62,99,99,96,96,96,96,99,99,62,0,0],[0,0,0,0,124,102,99,99,99,99,99,99,102,124,0,0],[0,0,0,0,127,96,96,96,126,96,96,96,96,127,0,0],[0,0,0,0,127,96,96,96,126,96,96,96,96,96,0,0],[0,0,0,0,62,99,99,96,96,111,99,99,103,63,0,0],[0,0,0,0,99,99,99,99,127,99,99,99,99,99,0,0],[0,0,0,0,63,12,12,12,12,12,12,12,12,63,0,0],[0,0,0,0,31,6,6,6,6,6,6,102,102,60,0,0],[0,0,0,0,99,102,108,120,112,112,120,108,102,99,0,0],[0,0,0,0,96,96,96,96,96,96,96,96,96,127,0,0],[0,0,0,0,99,99,119,119,127,127,99,99,99,99,0,0],[0,0,0,0,99,115,115,123,123,111,111,103,103,99,0,0],[0,0,0,0,62,99,99,99,99,99,99,99,99,62,0,0],[0,0,0,0,126,99,99,99,126,96,96,96,96,96,0,0],[0,0,0,0,62,99,99,99,99,99,99,127,119,62,3,0],[0,0,0,0,126,99,99,99,126,108,102,102,99,99,0,0],[0,0,0,0,62,99,99,96,56,14,3,99,99,62,0,0],[0,0,0,0,127,12,12,12,12,12,12,12,12,12,0,0],[0,0,0,0,99,99,99,99,99,99,99,99,99,62,0,0],[0,0,0,0,97,97,97,51,51,51,30,30,12,12,0,0],[0,0,0,0,99,99,99,99,127,127,119,119,99,99,0,0],[0,0,0,0,99,99,54,54,28,28,54,54,99,99,0,0],[0,0,0,0,97,97,51,51,30,12,12,12,12,12,0,0],[0,0,0,0,127,3,3,6,12,24,48,96,96,127,0,0],[0,0,0,15,12,12,12,12,12,12,12,12,12,12,15,0],[0,0,0,0,96,96,48,24,24,12,12,6,3,3,0,0],[0,0,0,120,24,24,24,24,24,24,24,24,24,24,120,0],[0,0,28,54,99,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,127,0],[0,48,24,12,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,62,99,3,63,99,99,103,63,0,0],[0,0,0,96,96,96,126,115,99,99,99,99,115,126,0,0],[0,0,0,0,0,0,62,99,96,96,96,96,99,62,0,0],[0,0,0,3,3,3,63,103,99,99,99,99,103,63,0,0],[0,0,0,0,0,0,62,99,99,127,96,96,99,62,0,0],[0,0,0,14,24,24,24,126,24,24,24,24,24,24,0,0],[0,0,0,0,0,3,63,102,102,102,60,48,62,99,99,62],[0,0,0,96,96,96,126,115,99,99,99,99,99,99,0,0],[0,0,0,12,12,0,28,12,12,12,12,12,12,63,0,0],[0,0,0,6,6,0,14,6,6,6,6,6,6,6,108,56],[0,0,0,96,96,96,102,108,120,112,120,108,102,99,0,0],[0,0,0,28,12,12,12,12,12,12,12,12,12,63,0,0],[0,0,0,0,0,0,127,109,109,109,109,109,109,109,0,0],[0,0,0,0,0,0,126,115,99,99,99,99,99,99,0,0],[0,0,0,0,0,0,62,99,99,99,99,99,99,62,0,0],[0,0,0,0,0,0,126,115,99,99,99,99,115,126,96,96],[0,0,0,0,0,0,63,103,99,99,99,99,103,63,3,3],[0,0,0,0,0,0,126,115,99,96,96,96,96,96,0,0],[0,0,0,0,0,0,62,99,96,56,14,3,99,62,0,0],[0,0,0,0,24,24,24,126,24,24,24,24,24,14,0,0],[0,0,0,0,0,0,99,99,99,99,99,99,103,63,0,0],[0,0,0,0,0,0,99,99,99,54,54,54,28,28,0,0],[0,0,0,0,0,0,97,109,109,109,109,109,109,63,0,0],[0,0,0,0,0,0,99,99,54,28,28,54,99,99,0,0],[0,0,0,0,0,0,99,99,99,99,99,55,31,3,3,62],[0,0,0,0,0,0,127,3,6,12,24,48,96,127,0,0],[0,0,0,14,24,24,12,12,24,48,24,12,12,24,24,14],[0,0,12,12,12,12,12,12,12,12,12,12,12,12,12,12],[0,0,0,56,12,12,24,24,12,6,12,24,24,12,12,56],[0,0,0,57,109,103,0,0,0,0,0,0,0,0,0,0]];
++  var bc = document.getElementById("bootc"), bx = bc.getContext("2d");
++  var MX = 30, TOP = 34, LH = 22;
++  var bootLines = [], barN = 0, bootDone = false;
++  function glyph(c, x, y) {
++    var g = FONT[c - 32]; if (!g) return;
++    for (var r = 0; r < 16; r++) for (var b = 0; b < 8; b++) if (g[r] & (0x80 >> b)) bx.fillRect(x + b, y + r, 1, 1);
++  }
++  function drawBoot() {
++    bx.fillStyle = "#fff"; bx.fillRect(0, 0, 402, 544); bx.fillStyle = "#000";
++    for (var i = 0; i < bootLines.length; i++) { var s = bootLines[i]; for (var k = 0; k < s.length; k++) glyph(s.charCodeAt(k), MX + k * 8, TOP + i * LH); }
++    if (bootLines.length && !bootDone && (Date.now() >> 8) % 2) bx.fillRect(MX, TOP + bootLines.length * LH + 4, 7, 11);
++  }
++  function barText() { var s = "["; for (var i = 0; i < 16; i++) s += i < barN ? "#" : "."; return s + "]"; }
++  var script = ["POCKET ORGANIZER BIOS 1", "(C) 1996-2026 NOBODY IN PARTICULAR", "", "CPU ........ ARM OK", "MEMORY ..... OK",
++                "SCREEN ..... 1072X1448 PAPER", "STYLUS ..... READY", "", "LOADING APPLICATIONS"];
++  var barIndex = script.length;
++  (function type(i) {
++    if (i < script.length) { bootLines.push(script[i]); drawBoot(); setTimeout(function () { type(i + 1); }, i < 2 ? 140 : 200); }
++    else { bootLines.push(barText()); }
++  })(0);
++  setInterval(function () { if (bootLines.length > barIndex) bootLines[barIndex] = barText(); drawBoot(); }, 120);
++
++  var downloaded = 0;     // 0..1 from the loader
++  var started = false;    // the launcher thread says Home is starting
++  var shown = 0;
++  setInterval(function () {      // the bar follows the download, then creeps until Home is up
++    var target = started ? 16 : Math.min(13, Math.floor(downloaded * 13));
++    if (shown < target) shown++;
++    else if (!started && shown < 14 && downloaded >= 1 && Math.random() < .2) shown++;
++    barN = shown;
++  }, 140);
++  function hello() {
++    var h = new Date().getHours();
++    return h < 5 ? "HELLO, NIGHT OWL." : h < 11 ? "GOOD MORNING." : h < 18 ? "GOOD AFTERNOON." : "GOOD EVENING.";
++  }
++  function finishBoot() {
++    if (bootDone) return; bootDone = true; barN = 16;
++    bootLines.push(""); bootLines.push(hello()); drawBoot();
++    setTimeout(function () { document.getElementById("boot").className = "gone"; }, 900);
++  }
++
++  // ---- the loader
++  var Module = {
++    canvas: document.getElementById("canvas"),
++    print: function (t) {
++      if (t.indexOf("starting \"Home\"") >= 0 || t.indexOf("starting \"Launcher\"") >= 0) { started = true; setTimeout(finishBoot, 2200); }
++    },
++    printErr: function () {},
++    setStatus: function (s) {
++      var m = /\((\d+)\/(\d+)\)/.exec(s || "");
++      if (m) downloaded = Math.max(downloaded, +m[1] / +m[2]);
++      if (!s) downloaded = 1;
+     }
+-  </script>
+-  <div style="text-align:center;" ondrop="dropHandler(event)" ondragover="dragoverHandler(event)">
+-    <canvas id="canvas" width="800" height="600" style="box-shadow: 0px 0px 5px 5px rgb(80,128,176);" oncontextmenu="event.preventDefault()"></canvas>
+-  </div>
+-  <script type='text/javascript'>
+-    var Module = {
+-      canvas: (function() { return document.getElementById('canvas'); })()
+-    };
++  };
++  setTimeout(function () { if (!bootDone) finishBoot(); }, 40000);
+   </script>
+   <script src="coi-serviceworker.js"></script>
+   <script src="pumpkin.js"></script>
+--- a/src/emscripten/vfs/pumpkin.lua	2026-12-13 00:37:17.520820379 +0100
++++ b/src/emscripten/vfs/pumpkin.lua	2026-12-18 06:23:29.638806990 +0100
+@@ -14,10 +14,8 @@
+ pumpkin.init()
+ 
+ pumpkin.start {
+-  fullrefresh = true,
+-  density     = 144,
+-  width       = 800,
+-  height      = 600,
+-  hdepth      = 16,
+-  depth       = 16
++  density = 144, depth = 16, mode = 1, dia = true, hdepth = 16,
++  width = 402, height = 480,
++  launcher = "Home",
++  software = true,
+ }
+--- /dev/null	2026-12-12 22:35:06.288000001 +0100
++++ b/src/emscripten/webapps.c	2026-12-18 06:28:43.341580577 +0100
+@@ -0,0 +1,40 @@
++#include <PalmOS.h>
++typedef UInt32 (*PM)(UInt16, MemPtr, UInt16);
++extern UInt32 Home_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Search_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Sudoku_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Crates_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Clock_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Calc_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Monitor_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 System_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Mail_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 Shelf_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 DateBook_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 AddressBook_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 ToDoList_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 MemoPad_PilotMain(UInt16, MemPtr, UInt16);
++extern UInt32 LauncherPilotMain(UInt16, MemPtr, UInt16);
++static struct { UInt32 creator; PM main; } table[] = {
++  { 0x4b686f6d, Home_PilotMain }, /* Khom */
++  { 0x4b737263, Search_PilotMain }, /* Ksrc */
++  { 0x4b73646b, Sudoku_PilotMain }, /* Ksdk */
++  { 0x4b637274, Crates_PilotMain }, /* Kcrt */
++  { 0x4b636c6b, Clock_PilotMain }, /* Kclk */
++  { 0x4b636c63, Calc_PilotMain }, /* Kclc */
++  { 0x4b62746d, Monitor_PilotMain }, /* Kbtm */
++  { 0x4b737973, System_PilotMain }, /* Ksys */
++  { 0x4b6d616c, Mail_PilotMain }, /* Kmal */
++  { 0x4b736866, Shelf_PilotMain }, /* Kshf */
++  { 0x64617465, DateBook_PilotMain }, /* date */
++  { 0x61646472, AddressBook_PilotMain }, /* addr */
++  { 0x746f646f, ToDoList_PilotMain }, /* todo */
++  { 0x6d656d6f, MemoPad_PilotMain }, /* memo */
++  { 0x6c6e6368, LauncherPilotMain }, /* lnch */
++  { 0, 0 }
++};
++void *web_builtin_find(UInt32 creator) {
++  int i;
++  for (i = 0; table[i].creator; i++) if (table[i].creator == creator) return (void *)table[i].main;
++  return 0;
++}
+--- /dev/null	2026-12-12 22:35:06.288000001 +0100
++++ b/src/emscripten/webapps.mk	2026-12-18 06:28:43.425733025 +0100
+@@ -0,0 +1,193 @@
++WEBOBJS=web_Home_game.wasm web_Home_DateDB.wasm web_Search_search.wasm web_Sudoku_sudoku.wasm web_Crates_crates.wasm web_Clock_clock.wasm web_Calc_calc.wasm web_Monitor_monitor.wasm web_System_system.wasm web_System_qrcodegen.wasm web_Mail_mail.wasm web_Mail_AddressDB.wasm web_Mail_DateDB.wasm web_Shelf_shelf.wasm web_DateBook_DateAgenda.wasm web_DateBook_DateAlarm.wasm web_DateBook_Datebook.wasm web_DateBook_DateDay.wasm web_DateBook_DateDB.wasm web_DateBook_DateDisplay.wasm web_DateBook_DateGlobals.wasm web_DateBook_DateMonth.wasm web_DateBook_DatePref.wasm web_DateBook_DateTransfer.wasm web_DateBook_DateWeek.wasm web_DateBook_ToDoDB.wasm web_AddressBook_AddrCustom.wasm web_AddressBook_AddrDetails.wasm web_AddressBook_AddrDialList.wasm web_AddressBook_AddrEdit.wasm web_AddressBook_AddressAutoFill.wasm web_AddressBook_Address.wasm web_AddressBook_AddressDB.wasm web_AddressBook_AddressLookup.wasm web_AddressBook_AddressTransfer.wasm web_AddressBook_AddrList.wasm web_AddressBook_AddrNote.wasm web_AddressBook_AddrPrefs.wasm web_AddressBook_AddrTools.wasm web_AddressBook_AddrView.wasm web_ToDoList_ToDo.wasm web_ToDoList_ToDoDB.wasm web_ToDoList_ToDoRsc.wasm web_ToDoList_ToDoTransfer.wasm web_MemoPad_MemoDB.wasm web_MemoPad_MemoMain.wasm web_MemoPad_MemoRsc.wasm web_MemoPad_MemoTransfer.wasm
++
++web_Home_game.wasm: ../Home/game.c
++	@echo Compiling Home/game.c
++	@cd ../Home && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Home_PilotMain -c game.c -o ../emscripten/web_Home_game.wasm
++
++web_Home_DateDB.wasm: ../Home/DateDB.c
++	@echo Compiling Home/DateDB.c
++	@cd ../Home && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Home_PilotMain -c DateDB.c -o ../emscripten/web_Home_DateDB.wasm
++
++web_Search_search.wasm: ../Search/search.c
++	@echo Compiling Search/search.c
++	@cd ../Search && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Search_PilotMain -c search.c -o ../emscripten/web_Search_search.wasm
++
++web_Sudoku_sudoku.wasm: ../Sudoku/sudoku.c
++	@echo Compiling Sudoku/sudoku.c
++	@cd ../Sudoku && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Sudoku_PilotMain -c sudoku.c -o ../emscripten/web_Sudoku_sudoku.wasm
++
++web_Crates_crates.wasm: ../Crates/crates.c
++	@echo Compiling Crates/crates.c
++	@cd ../Crates && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Crates_PilotMain -c crates.c -o ../emscripten/web_Crates_crates.wasm
++
++web_Clock_clock.wasm: ../Clock/clock.c
++	@echo Compiling Clock/clock.c
++	@cd ../Clock && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Clock_PilotMain -c clock.c -o ../emscripten/web_Clock_clock.wasm
++
++web_Calc_calc.wasm: ../Calc/calc.c
++	@echo Compiling Calc/calc.c
++	@cd ../Calc && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Calc_PilotMain -c calc.c -o ../emscripten/web_Calc_calc.wasm
++
++web_Monitor_monitor.wasm: ../Monitor/monitor.c
++	@echo Compiling Monitor/monitor.c
++	@cd ../Monitor && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Monitor_PilotMain -c monitor.c -o ../emscripten/web_Monitor_monitor.wasm
++
++web_System_system.wasm: ../System/system.c
++	@echo Compiling System/system.c
++	@cd ../System && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=System_PilotMain -c system.c -o ../emscripten/web_System_system.wasm
++
++web_System_qrcodegen.wasm: ../System/qrcodegen.c
++	@echo Compiling System/qrcodegen.c
++	@cd ../System && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=System_PilotMain -c qrcodegen.c -o ../emscripten/web_System_qrcodegen.wasm
++
++web_Mail_mail.wasm: ../Mail/mail.c
++	@echo Compiling Mail/mail.c
++	@cd ../Mail && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Mail_PilotMain -c mail.c -o ../emscripten/web_Mail_mail.wasm
++
++web_Mail_AddressDB.wasm: ../Mail/AddressDB.c
++	@echo Compiling Mail/AddressDB.c
++	@cd ../Mail && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Mail_PilotMain -c AddressDB.c -o ../emscripten/web_Mail_AddressDB.wasm
++
++web_Mail_DateDB.wasm: ../Mail/DateDB.c
++	@echo Compiling Mail/DateDB.c
++	@cd ../Mail && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Mail_PilotMain -c DateDB.c -o ../emscripten/web_Mail_DateDB.wasm
++
++web_Shelf_shelf.wasm: ../Shelf/shelf.c
++	@echo Compiling Shelf/shelf.c
++	@cd ../Shelf && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=Shelf_PilotMain -c shelf.c -o ../emscripten/web_Shelf_shelf.wasm
++
++web_DateBook_DateAgenda.wasm: ../DateBook/DateAgenda.c
++	@echo Compiling DateBook/DateAgenda.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateAgenda.c -o ../emscripten/web_DateBook_DateAgenda.wasm
++
++web_DateBook_DateAlarm.wasm: ../DateBook/DateAlarm.c
++	@echo Compiling DateBook/DateAlarm.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateAlarm.c -o ../emscripten/web_DateBook_DateAlarm.wasm
++
++web_DateBook_Datebook.wasm: ../DateBook/Datebook.c
++	@echo Compiling DateBook/Datebook.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c Datebook.c -o ../emscripten/web_DateBook_Datebook.wasm
++
++web_DateBook_DateDay.wasm: ../DateBook/DateDay.c
++	@echo Compiling DateBook/DateDay.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateDay.c -o ../emscripten/web_DateBook_DateDay.wasm
++
++web_DateBook_DateDB.wasm: ../DateBook/DateDB.c
++	@echo Compiling DateBook/DateDB.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateDB.c -o ../emscripten/web_DateBook_DateDB.wasm
++
++web_DateBook_DateDisplay.wasm: ../DateBook/DateDisplay.c
++	@echo Compiling DateBook/DateDisplay.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateDisplay.c -o ../emscripten/web_DateBook_DateDisplay.wasm
++
++web_DateBook_DateGlobals.wasm: ../DateBook/DateGlobals.c
++	@echo Compiling DateBook/DateGlobals.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateGlobals.c -o ../emscripten/web_DateBook_DateGlobals.wasm
++
++web_DateBook_DateMonth.wasm: ../DateBook/DateMonth.c
++	@echo Compiling DateBook/DateMonth.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateMonth.c -o ../emscripten/web_DateBook_DateMonth.wasm
++
++web_DateBook_DatePref.wasm: ../DateBook/DatePref.c
++	@echo Compiling DateBook/DatePref.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DatePref.c -o ../emscripten/web_DateBook_DatePref.wasm
++
++web_DateBook_DateTransfer.wasm: ../DateBook/DateTransfer.c
++	@echo Compiling DateBook/DateTransfer.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateTransfer.c -o ../emscripten/web_DateBook_DateTransfer.wasm
++
++web_DateBook_DateWeek.wasm: ../DateBook/DateWeek.c
++	@echo Compiling DateBook/DateWeek.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c DateWeek.c -o ../emscripten/web_DateBook_DateWeek.wasm
++
++web_DateBook_ToDoDB.wasm: ../DateBook/ToDoDB.c
++	@echo Compiling DateBook/ToDoDB.c
++	@cd ../DateBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=DateBook_PilotMain -c ToDoDB.c -o ../emscripten/web_DateBook_ToDoDB.wasm
++
++web_AddressBook_AddrCustom.wasm: ../AddressBook/AddrCustom.c
++	@echo Compiling AddressBook/AddrCustom.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrCustom.c -o ../emscripten/web_AddressBook_AddrCustom.wasm
++
++web_AddressBook_AddrDetails.wasm: ../AddressBook/AddrDetails.c
++	@echo Compiling AddressBook/AddrDetails.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrDetails.c -o ../emscripten/web_AddressBook_AddrDetails.wasm
++
++web_AddressBook_AddrDialList.wasm: ../AddressBook/AddrDialList.c
++	@echo Compiling AddressBook/AddrDialList.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrDialList.c -o ../emscripten/web_AddressBook_AddrDialList.wasm
++
++web_AddressBook_AddrEdit.wasm: ../AddressBook/AddrEdit.c
++	@echo Compiling AddressBook/AddrEdit.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrEdit.c -o ../emscripten/web_AddressBook_AddrEdit.wasm
++
++web_AddressBook_AddressAutoFill.wasm: ../AddressBook/AddressAutoFill.c
++	@echo Compiling AddressBook/AddressAutoFill.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddressAutoFill.c -o ../emscripten/web_AddressBook_AddressAutoFill.wasm
++
++web_AddressBook_Address.wasm: ../AddressBook/Address.c
++	@echo Compiling AddressBook/Address.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c Address.c -o ../emscripten/web_AddressBook_Address.wasm
++
++web_AddressBook_AddressDB.wasm: ../AddressBook/AddressDB.c
++	@echo Compiling AddressBook/AddressDB.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddressDB.c -o ../emscripten/web_AddressBook_AddressDB.wasm
++
++web_AddressBook_AddressLookup.wasm: ../AddressBook/AddressLookup.c
++	@echo Compiling AddressBook/AddressLookup.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddressLookup.c -o ../emscripten/web_AddressBook_AddressLookup.wasm
++
++web_AddressBook_AddressTransfer.wasm: ../AddressBook/AddressTransfer.c
++	@echo Compiling AddressBook/AddressTransfer.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddressTransfer.c -o ../emscripten/web_AddressBook_AddressTransfer.wasm
++
++web_AddressBook_AddrList.wasm: ../AddressBook/AddrList.c
++	@echo Compiling AddressBook/AddrList.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrList.c -o ../emscripten/web_AddressBook_AddrList.wasm
++
++web_AddressBook_AddrNote.wasm: ../AddressBook/AddrNote.c
++	@echo Compiling AddressBook/AddrNote.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrNote.c -o ../emscripten/web_AddressBook_AddrNote.wasm
++
++web_AddressBook_AddrPrefs.wasm: ../AddressBook/AddrPrefs.c
++	@echo Compiling AddressBook/AddrPrefs.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrPrefs.c -o ../emscripten/web_AddressBook_AddrPrefs.wasm
++
++web_AddressBook_AddrTools.wasm: ../AddressBook/AddrTools.c
++	@echo Compiling AddressBook/AddrTools.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrTools.c -o ../emscripten/web_AddressBook_AddrTools.wasm
++
++web_AddressBook_AddrView.wasm: ../AddressBook/AddrView.c
++	@echo Compiling AddressBook/AddrView.c
++	@cd ../AddressBook && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=AddressBook_PilotMain -c AddrView.c -o ../emscripten/web_AddressBook_AddrView.wasm
++
++web_ToDoList_ToDo.wasm: ../ToDoList/ToDo.c
++	@echo Compiling ToDoList/ToDo.c
++	@cd ../ToDoList && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=ToDoList_PilotMain -c ToDo.c -o ../emscripten/web_ToDoList_ToDo.wasm
++
++web_ToDoList_ToDoDB.wasm: ../ToDoList/ToDoDB.c
++	@echo Compiling ToDoList/ToDoDB.c
++	@cd ../ToDoList && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=ToDoList_PilotMain -c ToDoDB.c -o ../emscripten/web_ToDoList_ToDoDB.wasm
++
++web_ToDoList_ToDoRsc.wasm: ../ToDoList/ToDoRsc.c
++	@echo Compiling ToDoList/ToDoRsc.c
++	@cd ../ToDoList && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=ToDoList_PilotMain -c ToDoRsc.c -o ../emscripten/web_ToDoList_ToDoRsc.wasm
++
++web_ToDoList_ToDoTransfer.wasm: ../ToDoList/ToDoTransfer.c
++	@echo Compiling ToDoList/ToDoTransfer.c
++	@cd ../ToDoList && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=ToDoList_PilotMain -c ToDoTransfer.c -o ../emscripten/web_ToDoList_ToDoTransfer.wasm
++
++web_MemoPad_MemoDB.wasm: ../MemoPad/MemoDB.c
++	@echo Compiling MemoPad/MemoDB.c
++	@cd ../MemoPad && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=MemoPad_PilotMain -c MemoDB.c -o ../emscripten/web_MemoPad_MemoDB.wasm
++
++web_MemoPad_MemoMain.wasm: ../MemoPad/MemoMain.c
++	@echo Compiling MemoPad/MemoMain.c
++	@cd ../MemoPad && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=MemoPad_PilotMain -c MemoMain.c -o ../emscripten/web_MemoPad_MemoMain.wasm
++
++web_MemoPad_MemoRsc.wasm: ../MemoPad/MemoRsc.c
++	@echo Compiling MemoPad/MemoRsc.c
++	@cd ../MemoPad && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=MemoPad_PilotMain -c MemoRsc.c -o ../emscripten/web_MemoPad_MemoRsc.wasm
++
++web_MemoPad_MemoTransfer.wasm: ../MemoPad/MemoTransfer.c
++	@echo Compiling MemoPad/MemoTransfer.c
++	@cd ../MemoPad && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=MemoPad_PilotMain -c MemoTransfer.c -o ../emscripten/web_MemoPad_MemoTransfer.wasm

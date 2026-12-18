@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palm OS, redirected: live demo</title>
+<meta name="description" content="A Palm OS reimplementation running on an e-reader, here in your browser. Made-up demo data, nothing leaves the page.">
+<style>
+  :root { --bg: #e9e6df; --ink: #1c1b19; --body: #232323; --body2: #151515; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+         display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px 16px 48px; min-height: 100vh; }
+  h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: .01em; }
+  p.sub { margin: 2px 0 0; color: #5d5a53; font-size: 13.5px; max-width: 46ch; text-align: center; }
+  .head { text-align: center; }
+  /* the device: 6 inch panel, 1072 x 1448 (aspect 0.7403), body a little wider all around */
+  .device { --h: min(78vh, 1010px); height: var(--h); aspect-ratio: 0.7403 / 1; position: relative; flex: none;
+            padding: calc(var(--h) * .035) calc(var(--h) * .042) calc(var(--h) * .085);
+            background: linear-gradient(160deg, var(--body), var(--body2)); border-radius: calc(var(--h) * .035);
+            box-shadow: 0 1px 0 #3a3a3a inset, 0 30px 60px -20px rgba(0,0,0,.45), 0 8px 18px rgba(0,0,0,.25); }
+  .device .band { position: absolute; left: 0; top: -1.2%; bottom: -1.2%; width: calc(var(--h) * .042); border-radius: calc(var(--h) * .012);
+                  background: linear-gradient(90deg, #1f8e9c, #34b3c2 45%, #1f8e9c); box-shadow: 0 0 0 1px rgba(0,0,0,.25), 2px 0 6px rgba(0,0,0,.3); pointer-events: none; }
+  .device::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--h) * .03); width: calc(var(--h) * .012); height: calc(var(--h) * .012);
+                   border-radius: 50%; background: #2c2c2c; transform: translateX(-50%); }
+  .screen { position: relative; width: 100%; height: 100%; background: #f0f0f0; overflow: hidden; border-radius: 2px;
+            box-shadow: 0 0 0 1px #000 inset, 0 0 0 calc(var(--h) * .003) #0a0a0a; }
+  .screen canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; outline: none; background: #f0f0f0; }
+  #boot { position: absolute; inset: 0; background: #fff; transition: opacity .35s ease; }
+  #boot.gone { opacity: 0; pointer-events: none; }
+  #boot canvas { width: 100%; height: 100%; }
+  .foot { color: #5d5a53; font-size: 12.5px; text-align: center; max-width: 60ch; }
+  .foot a { color: inherit; }
+  button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid #b9b5ab; background: #f6f4ee; border-radius: 6px; cursor: pointer; color: var(--ink); }
+  noscript { color: #a00; }
+  .case { margin-top: 36px; text-align: center; max-width: 560px; }
+  .case h2 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.01em; }
+  .case h2.g { margin-top: 28px; }
+  .case .more a { color: inherit; }
+  .case p { margin: 0 0 10px; color: #5d5a53; font-size: 13.5px; }
+  .case img { width: min(100%, 460px); height: auto; display: block; margin: 0 auto; filter: drop-shadow(0 18px 24px rgba(0,0,0,.25)); }
+  @media (max-height: 640px) { .head p.sub, .foot { display: none; } }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>Palm OS, redirected</h1>
+    <p class="sub">A Palm OS reimplementation on an e-reader, running here in your browser. Click and type as you would tap and write. The data is made up.</p>
+  </div>
+
+  <div class="device">
+    <div class="band"></div>
+    <div class="screen">
+      <canvas id="canvas" width="402" height="544" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+      <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    Everything runs in this page; nothing is sent anywhere. <button onclick="location.reload()">Restart</button>
+    &nbsp;&middot;&nbsp; <a href="https://github.com/philffm/kindle-palmos">Source and the real thing, on a Kindle</a>
+    <br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
+  </div>
+  <div class="case">
+    <h2>It's a smart case?</h2>
+    <p>Smart as in: no electronics. Yea.</p>
+    <h2 class="g">Your e-reader gets paper.</h2>
+    <p>Click. It's in. Read on the front. Turn it over and write on the back. Your pen drops in from the top, your band keeps it shut.</p>
+    <img src="case-yellow.webp" alt="The case in yellow, grip on the left" loading="lazy">
+    <img src="case.webp" alt="The black case with the teal rubber band" loading="lazy">
+    <p class="more"><a href="https://byphil.eu/case">The case, in full: byphil.eu/case</a></p>
+  </div>
+  <noscript>This demo needs JavaScript and WebAssembly.</noscript>
+
+  <script>
+  // ---- the start screen: the same power-on self test the device shows, in the same pixel font (GNU Unifont, 8x16)
+  var FONT = [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,12,12,12,12,12,12,12,0,12,12,0,0],[0,0,51,51,51,51,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,27,27,27,127,54,54,127,108,108,108,0,0],[0,0,0,0,12,63,109,108,60,15,13,109,63,12,0,0],[0,0,0,0,57,111,111,62,12,12,31,61,61,103,0,0],[0,0,0,0,30,51,51,30,28,61,103,99,103,61,0,0],[0,0,12,12,12,12,0,0,0,0,0,0,0,0,0,0],[0,0,0,6,12,12,24,24,24,24,24,24,12,12,6,0],[0,0,0,48,24,24,12,12,12,12,12,12,24,24,48,0],[0,0,0,0,0,0,12,109,63,30,63,109,12,0,0,0],[0,0,0,0,0,0,12,12,12,127,12,12,12,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,28,12,12,24],[0,0,0,0,0,0,0,0,0,62,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,28,28,0,0],[0,0,0,0,3,3,6,12,12,24,24,48,96,96,0,0],[0,0,0,0,28,54,99,103,111,123,115,99,54,28,0,0],[0,0,0,0,12,28,60,12,12,12,12,12,12,63,0,0],[0,0,0,0,62,99,99,3,14,24,48,96,96,127,0,0],[0,0,0,0,62,99,99,3,30,3,3,99,99,62,0,0],[0,0,0,0,6,14,30,54,102,102,127,6,6,6,0,0],[0,0,0,0,127,96,96,96,126,3,3,3,99,62,0,0],[0,0,0,0,30,48,96,96,126,99,99,99,99,62,0,0],[0,0,0,0,127,3,3,6,6,6,12,12,12,12,0,0],[0,0,0,0,62,99,99,99,62,99,99,99,99,62,0,0],[0,0,0,0,62,99,99,99,63,3,3,3,6,60,0,0],[0,0,0,0,0,0,28,28,0,0,0,28,28,0,0,0],[0,0,0,0,0,0,28,28,0,0,0,28,12,12,24,0],[0,0,0,0,0,3,6,12,24,48,24,12,6,3,0,0],[0,0,0,0,0,0,0,127,0,0,0,127,0,0,0,0],[0,0,0,0,0,96,48,24,12,6,12,24,48,96,0,0],[0,0,0,0,62,99,99,3,6,12,12,0,12,12,0,0],[0,0,0,0,30,51,111,127,123,123,123,111,48,31,0,0],[0,0,0,0,28,54,54,99,99,127,99,99,99,99,0,0],[0,0,0,0,126,99,99,99,126,99,99,99,99,126,0,0],[0,0,0,0,62,99,99,96,96,96,96,99,99,62,0,0],[0,0,0,0,124,102,99,99,99,99,99,99,102,124,0,0],[0,0,0,0,127,96,96,96,126,96,96,96,96,127,0,0],[0,0,0,0,127,96,96,96,126,96,96,96,96,96,0,0],[0,0,0,0,62,99,99,96,96,111,99,99,103,63,0,0],[0,0,0,0,99,99,99,99,127,99,99,99,99,99,0,0],[0,0,0,0,63,12,12,12,12,12,12,12,12,63,0,0],[0,0,0,0,31,6,6,6,6,6,6,102,102,60,0,0],[0,0,0,0,99,102,108,120,112,112,120,108,102,99,0,0],[0,0,0,0,96,96,96,96,96,96,96,96,96,127,0,0],[0,0,0,0,99,99,119,119,127,127,99,99,99,99,0,0],[0,0,0,0,99,115,115,123,123,111,111,103,103,99,0,0],[0,0,0,0,62,99,99,99,99,99,99,99,99,62,0,0],[0,0,0,0,126,99,99,99,126,96,96,96,96,96,0,0],[0,0,0,0,62,99,99,99,99,99,99,127,119,62,3,0],[0,0,0,0,126,99,99,99,126,108,102,102,99,99,0,0],[0,0,0,0,62,99,99,96,56,14,3,99,99,62,0,0],[0,0,0,0,127,12,12,12,12,12,12,12,12,12,0,0],[0,0,0,0,99,99,99,99,99,99,99,99,99,62,0,0],[0,0,0,0,97,97,97,51,51,51,30,30,12,12,0,0],[0,0,0,0,99,99,99,99,127,127,119,119,99,99,0,0],[0,0,0,0,99,99,54,54,28,28,54,54,99,99,0,0],[0,0,0,0,97,97,51,51,30,12,12,12,12,12,0,0],[0,0,0,0,127,3,3,6,12,24,48,96,96,127,0,0],[0,0,0,15,12,12,12,12,12,12,12,12,12,12,15,0],[0,0,0,0,96,96,48,24,24,12,12,6,3,3,0,0],[0,0,0,120,24,24,24,24,24,24,24,24,24,24,120,0],[0,0,28,54,99,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,127,0],[0,48,24,12,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,62,99,3,63,99,99,103,63,0,0],[0,0,0,96,96,96,126,115,99,99,99,99,115,126,0,0],[0,0,0,0,0,0,62,99,96,96,96,96,99,62,0,0],[0,0,0,3,3,3,63,103,99,99,99,99,103,63,0,0],[0,0,0,0,0,0,62,99,99,127,96,96,99,62,0,0],[0,0,0,14,24,24,24,126,24,24,24,24,24,24,0,0],[0,0,0,0,0,3,63,102,102,102,60,48,62,99,99,62],[0,0,0,96,96,96,126,115,99,99,99,99,99,99,0,0],[0,0,0,12,12,0,28,12,12,12,12,12,12,63,0,0],[0,0,0,6,6,0,14,6,6,6,6,6,6,6,108,56],[0,0,0,96,96,96,102,108,120,112,120,108,102,99,0,0],[0,0,0,28,12,12,12,12,12,12,12,12,12,63,0,0],[0,0,0,0,0,0,127,109,109,109,109,109,109,109,0,0],[0,0,0,0,0,0,126,115,99,99,99,99,99,99,0,0],[0,0,0,0,0,0,62,99,99,99,99,99,99,62,0,0],[0,0,0,0,0,0,126,115,99,99,99,99,115,126,96,96],[0,0,0,0,0,0,63,103,99,99,99,99,103,63,3,3],[0,0,0,0,0,0,126,115,99,96,96,96,96,96,0,0],[0,0,0,0,0,0,62,99,96,56,14,3,99,62,0,0],[0,0,0,0,24,24,24,126,24,24,24,24,24,14,0,0],[0,0,0,0,0,0,99,99,99,99,99,99,103,63,0,0],[0,0,0,0,0,0,99,99,99,54,54,54,28,28,0,0],[0,0,0,0,0,0,97,109,109,109,109,109,109,63,0,0],[0,0,0,0,0,0,99,99,54,28,28,54,99,99,0,0],[0,0,0,0,0,0,99,99,99,99,99,55,31,3,3,62],[0,0,0,0,0,0,127,3,6,12,24,48,96,127,0,0],[0,0,0,14,24,24,12,12,24,48,24,12,12,24,24,14],[0,0,12,12,12,12,12,12,12,12,12,12,12,12,12,12],[0,0,0,56,12,12,24,24,12,6,12,24,24,12,12,56],[0,0,0,57,109,103,0,0,0,0,0,0,0,0,0,0]];
+  var bc = document.getElementById("bootc"), bx = bc.getContext("2d");
+  var MX = 30, TOP = 34, LH = 22;
+  var bootLines = [], barN = 0, bootDone = false;
+  function glyph(c, x, y) {
+    var g = FONT[c - 32]; if (!g) return;
+    for (var r = 0; r < 16; r++) for (var b = 0; b < 8; b++) if (g[r] & (0x80 >> b)) bx.fillRect(x + b, y + r, 1, 1);
+  }
+  function drawBoot() {
+    bx.fillStyle = "#fff"; bx.fillRect(0, 0, 402, 544); bx.fillStyle = "#000";
+    for (var i = 0; i < bootLines.length; i++) { var s = bootLines[i]; for (var k = 0; k < s.length; k++) glyph(s.charCodeAt(k), MX + k * 8, TOP + i * LH); }
+    if (bootLines.length && !bootDone && (Date.now() >> 8) % 2) bx.fillRect(MX, TOP + bootLines.length * LH + 4, 7, 11);
+  }
+  function barText() { var s = "["; for (var i = 0; i < 16; i++) s += i < barN ? "#" : "."; return s + "]"; }
+  var script = ["POCKET ORGANIZER BIOS 1", "(C) 1996-2026 NOBODY IN PARTICULAR", "", "CPU ........ ARM OK", "MEMORY ..... OK",
+                "SCREEN ..... 1072X1448 PAPER", "STYLUS ..... READY", "", "LOADING APPLICATIONS"];
+  var barIndex = script.length;
+  (function type(i) {
+    if (i < script.length) { bootLines.push(script[i]); drawBoot(); setTimeout(function () { type(i + 1); }, i < 2 ? 140 : 200); }
+    else { bootLines.push(barText()); }
+  })(0);
+  setInterval(function () { if (bootLines.length > barIndex) bootLines[barIndex] = barText(); drawBoot(); }, 120);
+
+  var downloaded = 0;     // 0..1 from the loader
+  var started = false;    // the launcher thread says Home is starting
+  var shown = 0;
+  setInterval(function () {      // the bar follows the download, then creeps until Home is up
+    var target = started ? 16 : Math.min(13, Math.floor(downloaded * 13));
+    if (shown < target) shown++;
+    else if (!started && shown < 14 && downloaded >= 1 && Math.random() < .2) shown++;
+    barN = shown;
+  }, 140);
+  function hello() {
+    var h = new Date().getHours();
+    return h < 5 ? "HELLO, NIGHT OWL." : h < 11 ? "GOOD MORNING." : h < 18 ? "GOOD AFTERNOON." : "GOOD EVENING.";
+  }
+  function finishBoot() {
+    if (bootDone) return; bootDone = true; barN = 16;
+    bootLines.push(""); bootLines.push(hello()); drawBoot();
+    setTimeout(function () { document.getElementById("boot").className = "gone"; }, 900);
+  }
+
+  // ---- the loader
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    print: function (t) {
+      if (t.indexOf("starting \"Home\"") >= 0 || t.indexOf("starting \"Launcher\"") >= 0) { started = true; setTimeout(finishBoot, 2200); }
+    },
+    printErr: function () {},
+    setStatus: function (s) {
+      var m = /\((\d+)\/(\d+)\)/.exec(s || "");
+      if (m) downloaded = Math.max(downloaded, +m[1] / +m[2]);
+      if (!s) downloaded = 1;
+    }
+  };
+  setTimeout(function () { if (!bootDone) finishBoot(); }, 40000);
+  </script>
+  <script src="coi-serviceworker.js"></script>
+  <script src="pumpkin.js"></script>
+</body>
+</html>
