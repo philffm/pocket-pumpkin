@@ -253,16 +253,20 @@ static void footer(void) {
   }
 }
 
+static Boolean byHand;   // the sign-in page that shows a code, for a phone that is not on this Wi-Fi
 static void drawSetup(void) {
   Coord y = KTITLE + 20;
   KButton *b;
   if (!StrCompare(status, "auth")) {   // the sign-in page as a QR code, then the code
-    char *url = readAll(BASE "/auth_url"), *nl;
+    char *other = readAll(BASE "/auth_url_code"), *url, *nl;   // there: the phone can bring the code back by itself
+    Boolean self = other != NULL && !byHand;
+    url = readAll(other && byHand ? BASE "/auth_url_code" : BASE "/auth_url");
+    if (other) MemPtrFree(other);
     static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(12)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(12)];
     if (url && (nl = StrChr(url, '\n')) != NULL) *nl = 0;
     kText("1. Scan this with your phone.", 14, y, boldFont, false); y += 26;
     kText("2. Sign in and tap Authorize.", 14, y, boldFont, false); y += 26;
-    kText("3. Type the code it shows here.", 14, y, boldFont, false); y += 26;
+    kText(self ? "That's all. Phone on the same Wi-Fi." : "3. Type the code it shows here.", 14, y, boldFont, false); y += 26;
     if (url && qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_LOW, 1, 12, qrcodegen_Mask_AUTO, true)) {
       Int16 n = qrcodegen_getSize(qr), px = (W - 40) / (n + 8), i, j, x0;
       if (px > (H - 52 - y) / (n + 8)) px = (H - 52 - y) / (n + 8);
@@ -279,13 +283,14 @@ static void drawSetup(void) {
       y += n * px + 16;
     }
     if (url) MemPtrFree(url);
-    b = kAdd(20, "Type the code", 14, H - 40, 170, 34); b->inv = true; kDrawButton(b, boldFont);
+    if (self) { b = kAdd(23, "Type a code instead", 12, H - 40, 214, 34); kDrawButton(b, boldFont); }
+    else { b = kAdd(20, "Type the code", 14, H - 40, 170, 34); b->inv = true; kDrawButton(b, boldFont); }
     b = kAdd(21, "Start again", W - 150, H - 40, 140, 34); kDrawButton(b, boldFont);
     return;
   }
-  kText("Mastodon on the Kindle", 14, y, boldFont, false); y += 34;
+  kText("Mastodon", 14, y, boldFont, false); y += 34;
   y += wrapText("Read your home timeline and mentions, favourite, boost and write short posts. Any server with the Mastodon API works.", 14, y, W - 28, 0, true) * 22 + 12;
-  y += wrapText("You sign in on your phone: type your server here, then scan the QR code. The Kindle keeps only a token, in mastodon.conf, never your password.", 14, y, W - 28, 0, true) * 22 + 12;
+  y += wrapText("You sign in on your phone: type your server here, then scan the QR code. Only a token is kept here, never your password.", 14, y, W - 28, 0, true) * 22 + 12;
   if (!StrNCompare(status, "error", 5)) { y += wrapText(status, 14, y, W - 28, 0, true) * 22 + 8; }
   if (!StrNCompare(status, "busy", 4)) { kText("Talking to the server\x85", 14, y, boldFont, false); }
   b = kAdd(22, "Sign in\x85", 14, H - 40, 140, 34); b->inv = true; kDrawButton(b, boldFont);
@@ -357,7 +362,8 @@ static void tap(Coord x, Coord y) {
       case 12: { Post *p = &posts[open]; act(p->boosted ? "unboost" : "boost", p); p->boosted = !p->boosted; p->boosts += p->boosted ? 1 : -1; break; }
       case 13: { Post *p = &posts[open]; act(p->fav ? "unfav" : "fav", p); p->fav = !p->fav; p->favs += p->fav ? 1 : -1; break; }
       case 20: if (askText("The code from the server:", "", t, 100)) { StrPrintF(sig, "-"); StrCopy(status, "busy"); { char c[120]; StrPrintF(c, "code %s", t); request(c); } } break;
-      case 21: request("signout"); break;
+      case 21: byHand = false; request("signout"); break;
+      case 23: byHand = true; break;
       case 22: if (askText("Your server, e.g. mastodon.social:", "", t, 100)) { char c[120]; StrPrintF(c, "setup %s", t); request(c); StrCopy(status, "busy"); } break;
     }
     draw();

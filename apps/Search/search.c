@@ -376,6 +376,7 @@ static void openApp(UInt32 creator) {
     SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
 
+static Boolean armed;   // a pen down of our own (not one left over from a dialog)
 static Boolean tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   if (!b) return false;
@@ -415,7 +416,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       continue;
     }
-    if (e.eType == penDownEvent) {
+    // act when the pen lifts: acting on pen down leaves the pen up to whatever comes next (Done opened an app on Home)
+    if (e.eType == penDownEvent) { armed = true; continue; }
+    if (e.eType == penUpEvent && armed) {
+      armed = false;
       if (tap(e.screenX, e.screenY)) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
       continue;
     }

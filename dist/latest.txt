@@ -1,6 +1,8 @@
-version 0.98
+version 0.99
 file pumpkin-kindle-armhf.tar.gz
-size 3541292
-sha256 ebb358fa4ba6921d946c0c39027589689dae180fa882d900d32d2a9c2e4262b6
-- A full control panel. The adjust icon in the dock opens Quick settings over the app you are in: front light, volume, Wi-Fi, Bluetooth, dark mode, bold text, power saving and quiet hour
-- Sound output moved there. Where Bluetooth sound goes (Kindle or our own) is a line on the same page; the small strip in the keyboard's place is gone
+size 3550550
+sha256 0c26222a35a09b85fbdd02d4ff312a9268cd9af4d244ae3b98b51fa28f97e0de
+- The magnifier in the dock opens Search, from any app but the lock screen. It did nothing before
+- Mastodon: scan the QR code, sign in on your phone, tap Authorize, done. The phone sends the sign-in back to the Kindle over your Wi-Fi; no long code to type
+- Mastodon has no password sign-in: the server software removed it in version 4.4, so your password is only ever typed on your phone
+- The app's heading is just "Mastodon"

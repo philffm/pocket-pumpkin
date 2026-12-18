@@ -88,3 +88,5 @@ knowledge|0.90|Kept articles that are the same thing in two languages or sources
 search|0.94|New: one search over apps, settings, Memo Pad, Address Book, Date Book and Knowledge notes
 sudoku|0.95|New: Sudoku with a big number pad
 crates|0.95|New: Crates, a push puzzle with endless levels
+mastodon|0.99|Sign in by scanning the QR code and tapping Authorize; no code to type
+search|0.99|Opens from the magnifier in the dock; Done no longer opens an app underneath

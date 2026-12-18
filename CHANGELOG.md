@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99: The magnifier opens Search, Mastodon signs in without typing a code (not yet tried on a device)
+- The magnifier in the dock opens Search, from any app but the lock screen. It did nothing before. Search now comes with the package (removable, like the other bundled apps)
+- Mastodon: scan the QR code, sign in on your phone, tap Authorize, done. The phone sends the sign-in back to the Kindle over your Wi-Fi; no long code to type. The Kindle listens for this one answer for up to 10 minutes. "Type a code instead" keeps the old way, for a phone on another network
+- Mastodon has no password sign-in: the server software removed it in version 4.4, so your password is only ever typed on your phone
+- The app's heading is just "Mastodon"
+
 ## 0.98: Quick settings behind the adjust icon (not yet tried on a device)
 
 - **A full control panel.** The adjust icon in the dock opens Quick settings over the app you are in: front light, volume, Wi-Fi, Bluetooth, dark mode, bold text, power saving and quiet hour. Done or the icon again takes you back to the app.
