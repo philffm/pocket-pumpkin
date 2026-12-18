@@ -11,7 +11,7 @@
 #define BASE "/PALM/Accounts"
 #define MAXA 6   // what fits on one screen
 #define MAXU 8
-#define NKIND 6
+#define NKIND 7
 
 typedef struct { char id[32], name[32], kind[12], uses[80]; } Acct;
 typedef struct { char use[12], label[40]; Boolean on; } Use;
@@ -24,7 +24,8 @@ static const char *kinds[NKIND][3] = {
   { "webdav", "WebDAV", "Any folder on a server" },
   { "s3", "S3 storage", "Amazon, Cloudflare R2, Backblaze, MinIO" },
   { "wallabag", "Wallabag", "Read it later" },
-  { "kaivou", "Kaivou library", "Your saved articles" } };
+  { "kaivou", "Kaivou library", "Your saved articles" },
+  { "ai", "AI server", "OpenRouter or compatible, for Create" } };
 
 static Acct acc[MAXA];
 static Use use[MAXU];
@@ -36,9 +37,9 @@ static UInt32 waitSince;
 
 static const char *useLabel(const char *w) {
   static const char *t[][2] = { { "calendar", "Calendar" }, { "contacts", "Contacts" }, { "notes", "Notes" }, { "deck", "Deck" },
-                                { "files", "Files" }, { "readlater", "Read later" } };
+                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" } };
   UInt16 i;
-  for (i = 0; i < 6; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
+  for (i = 0; i < 7; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
   return w;
 }
 
@@ -128,11 +129,13 @@ static Boolean askText(const char *label, char *out, UInt16 max, const char *was
 
 // ------------------------------------------------------------------ the fields of the sign-in screen
 static Boolean isS3(void) { return !StrCompare(kinds[kindIx][0], "s3"); }
+static Boolean isAI(void) { return !StrCompare(kinds[kindIx][0], "ai"); }   // USER is the model, PASS the key
 static UInt16 nfields(void) { return isS3() ? 6 : 4; }
 static const char *fieldLabel(UInt16 i) {
   static const char *std[4] = { "Name", "Server", "User", "Password" };
   static const char *s3[6] = { "Name", "Endpoint", "Access key", "Secret", "Bucket", "Region" };
-  return isS3() ? s3[i] : std[i];
+  static const char *ai[4] = { "Name", "Server", "Model", "API key" };
+  return isS3() ? s3[i] : isAI() ? ai[i] : std[i];
 }
 static void resetFields(void) {
   UInt16 i;
@@ -140,6 +143,7 @@ static void resetFields(void) {
   StrCopy(fld[0], kinds[kindIx][1]);
   if (!StrCompare(kinds[kindIx][0], "nextcloud")) StrCopy(fld[1], "https://");
   if (isS3()) StrCopy(fld[5], "auto");
+  if (isAI()) StrCopy(fld[1], "https://openrouter.ai/api/v1");
 }
 static void sendNew(void) {   // the "new" file, then the check
   char buf[520];
@@ -184,7 +188,7 @@ static void draw(void) {
     kTitle("Add account", "");
     kText("Which service?", 12, y, boldFont, false);
     y += 26;
-    for (i = 0; i < NKIND; i++, y += 48) {
+    for (i = 0; i < NKIND; i++, y += 46) {
       b = kAdd(200 + i, "", 0, y - 2, W, 46);
       kText(kinds[i][1], 12, y, boldFont, false);
       kText(kinds[i][2], 12, y + 20, stdFont, false);

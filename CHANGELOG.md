@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.100: Create, apps you describe and an AI writes (not yet tried on a device)
+- Create (in Shelf): say what an app should do and it lands in Home. Open it, change it by saying what should be different, or delete it
+- Made apps run sandboxed: no files, no network, a limit on time and memory. They look like Palm OS and forget their data when you leave them
+- The AI is your Claude bridge (restart it once after updating the repository), or an account of the new kind "AI server" in Accounts: OpenRouter or any OpenAI-compatible server. Only your description, and the app you change, are sent there
+- Scripts are limited to 32 MB of memory and only run when you open them
+
 ## 0.99: The magnifier opens Search, Mastodon signs in without typing a code (not yet tried on a device)
 - The magnifier in the dock opens Search, from any app but the lock screen. It did nothing before. Search now comes with the package (removable, like the other bundled apps)
 - Mastodon: scan the QR code, sign in on your phone, tap Authorize, done. The phone sends the sign-in back to the Kindle over your Wi-Fi; no long code to type. The Kindle listens for this one answer for up to 10 minutes. "Type a code instead" keeps the old way, for a phone on another network

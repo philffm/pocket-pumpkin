@@ -32,6 +32,7 @@ SYNC_USES='calendar'  ACC_CAL_URL='...' (found by the check)  ACC_OFFERS='calend
 | WebDAV | PROPFIND on the address | files |
 | S3 | signed list request (`curl --aws-sigv4`) | files |
 | Wallabag, Kaivou | not checked yet | readlater (not used yet) |
+| AI server (OpenRouter or OpenAI-compatible) | `/key` on OpenRouter, else `/models` | ai (the Create app). User field: model name, password: API key |
 
 ## Tests
 

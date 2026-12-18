@@ -1,0 +1,43 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Create"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID SayForm AT (2 30 156 100)
+MODAL
+USABLE
+BEGIN
+  TITLE "Describe it"
+  LABEL "                                        " ID SayLabel AT (4 15) FONT 0
+  FIELD ID SayField AT (4 29 148 52) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 500 FONT 0
+  BUTTON "Make" ID SayOK AT (4 85 40 12)
+  BUTTON "Cancel" ID SayCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About"
+  MESSAGE "Describe an app and an AI writes it: through the Claude bridge on your computer, or an AI server from Accounts. Your description is sent there.\n\nMade apps run sandboxed. They forget their data when you leave them."
+  BUTTONS "OK"
+END
+
+DATA "KitL" ID 1 "kit.lua"
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

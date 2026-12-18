@@ -11781,3 +11781,60 @@ index bbbd548..628abbe 100644
              err = errNone;
            } else {
              debug(DEBUG_ERROR, "STOR", "DmDetachRecord %p %u attempt to dettach locked handle", dbP, index);
+diff --git a/src/libpumpkin/script.c b/src/libpumpkin/script.c
+index 516a3f1..6c4717c 100644
+--- a/src/libpumpkin/script.c
++++ b/src/libpumpkin/script.c
+@@ -1355,6 +1355,8 @@ uint32_t pumpkin_script_main(uint16_t code, void *param, uint16_t flags) {
+   char msg[256];
+   int pe;
+ 
++  if (code != sysAppLaunchCmdNormalLaunch) return 0;   // Lua apps only run when opened
++
+   if ((pe = pumpkin_script_create()) > 0) {
+     pumpkin_script_init_env(pe);
+ 
+diff --git a/src/lua/script_lua.c b/src/lua/script_lua.c
+index fbd5834..04ea4e3 100644
+--- a/src/lua/script_lua.c
++++ b/src/lua/script_lua.c
+@@ -1,3 +1,4 @@
++#include <stdlib.h>
+ #include "sys.h"
+ #include "script.h"
+ #include "debug.h"
+@@ -11,6 +12,7 @@
+ 
+ struct script_priv_t {
+   lua_State *L;
++  size_t used;
+ };
+ 
+ int ext_script_init(void) {
+@@ -62,6 +64,17 @@ static void script_hook(lua_State *L, lua_Debug *ar) {
+   }
+ }
+ 
++// Every Lua state gets at most this much: a script cannot take the whole system down with one big call.
++#define SCRIPT_MEM_MAX (32 * 1024 * 1024)
++static void *script_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
++  size_t *used = (size_t *)ud, old = ptr ? osize : 0;
++  void *p;
++  if (nsize == 0) { *used -= old; free(ptr); return NULL; }
++  if (nsize > old && *used + (nsize - old) > SCRIPT_MEM_MAX) return NULL;
++  if ((p = realloc(ptr, nsize)) != NULL) *used = *used - old + nsize;
++  return p;
++}
++
+ script_priv_t *ext_script_create(void) {
+   script_priv_t *priv;
+ 
+@@ -69,7 +82,7 @@ script_priv_t *ext_script_create(void) {
+     return NULL;
+   }
+ 
+-  if ((priv->L = luaL_newstate()) == NULL) {
++  if ((priv->L = lua_newstate(script_alloc, &priv->used)) == NULL) {
+     debug(DEBUG_ERROR, "LUA", "luaL_newstate failed");
+     xfree(priv);
+     return NULL;

@@ -46,7 +46,7 @@ probe() {
   KIND=$(nv KIND); URL=$(nv URL); URL=${URL%/}; USER=$(nv USER); PASS=$(nv PASS)
   : > "$D/found"; OFFERS=""; EXTRA=""
   case $URL in http://*|https://*) ;; "") MSG="the server address is missing"; return 1;; *) URL="https://$URL";; esac
-  [ -n "$USER" ] || [ "$KIND" = webdav ] || { MSG="the user name is missing"; return 1; }
+  [ -n "$USER" ] || [ "$KIND" = webdav ] || { MSG="the user name is missing"; [ "$KIND" = ai ] && MSG="the model name is missing"; return 1; }
   authfile "$USER" "$PASS"
   case $KIND in
     nextcloud)
@@ -95,6 +95,11 @@ ACC_CARD_URL=$(acc_q "$full")"; fi
       EXTRA="
 ACC_BUCKET=$(acc_q "$BUCKET")
 ACC_REGION=$(acc_q "$REGION")";;
+    ai)   # OpenRouter or another OpenAI-compatible server: USER is the model, PASS the key (empty for a server without one)
+      ( umask 077; : > "$CC"; [ -z "$PASS" ] || printf 'header = "Authorization: Bearer %s"\n' "$(printf %s "$PASS" | tr -d '"\\\r\n')" > "$CC" )
+      case $URL in *openrouter.ai/*) p=key;; *) p=models;; esac   # OpenRouter lists its models to anyone
+      c=$(code GET "$URL/$p"); check_code "$c" || { case $c in 401|403) MSG="the server did not accept the key";; esac; return 1; }
+      add ai "Create apps";;
     wallabag|kaivou)
       add readlater "Read later"; NOTE="not checked yet: this service is saved, and used when its part is ready";;
     *) MSG="unknown service"; return 1;;
@@ -110,7 +115,7 @@ save_new() {   # save <id>: "new" + "uses"
   uses=$(tr '\n' ' ' < "$D/uses" 2>/dev/null | sed 's/  */ /g; s/^ //; s/ $//')
   # the extra lines of a probe (ACC_*) are kept in "extra"
   set -- ; while IFS= read -r l; do [ -n "$l" ] && set -- "$@" "$l"; done < "$D/extra" 2>/dev/null
-  KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou) ;; *) MSG="unknown service"; return 1;; esac
+  KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai) ;; *) MSG="unknown service"; return 1;; esac
   acc_save "$id" "$(nv NAME)" "$KIND" "$(nv URL)" "$(nv USER)" "$(nv PASS)" "$uses" "$@" || { MSG="could not write the account"; return 1; }
   # what this account offers is kept, for the detail screen
   printf 'ACC_OFFERS=%s\n' "$(acc_q "$(cat "$D/offers" 2>/dev/null)")" >> "$ACC_DIR/$id.conf"

@@ -29,6 +29,10 @@ The chat (typed, Mic and Call) may also **read**: your Nextcloud's Deck, calenda
 
 Note that anyone who has the token can ask these things too, from anywhere if Funnel is on.
 
+## Making apps
+
+The **Create** app on the Kindle sends a description here (`POST /create`), Claude Code writes the app with no tools, it is checked (with `lua` on this computer, if installed) and sent back. Only in your own network, one at a time; `"create_model"` picks the model (default `sonnet`). See [apps/Create](../apps/Create/README.md).
+
 ## The network
 
 The Kindle needs to reach the computer. At home, the computer's address on the Wi-Fi works. From anywhere: **Tailscale** on both (`install.py` shows the Tailscale address when Tailscale runs). The bridge listens on all addresses by default; to listen only on Tailscale, set `"listen"` in `~/.palm-claude/config.json` to the Mac's Tailscale address.

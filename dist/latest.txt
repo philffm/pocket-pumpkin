@@ -1,8 +1,8 @@
-version 0.99
+version 0.100
 file pumpkin-kindle-armhf.tar.gz
-size 3550550
-sha256 0c26222a35a09b85fbdd02d4ff312a9268cd9af4d244ae3b98b51fa28f97e0de
-- The magnifier in the dock opens Search, from any app but the lock screen. It did nothing before
-- Mastodon: scan the QR code, sign in on your phone, tap Authorize, done. The phone sends the sign-in back to the Kindle over your Wi-Fi; no long code to type
-- Mastodon has no password sign-in: the server software removed it in version 4.4, so your password is only ever typed on your phone
-- The app's heading is just "Mastodon"
+size 3550687
+sha256 b2a61b5fd2a0dd8de6ccda7c7ee18188fc0652a41db1370b00ff1ce9be0f0e1f
+- Create (in Shelf): say what an app should do and it lands in Home. Open it, change it by saying what should be different, or delete it
+- Made apps run sandboxed: no files, no network, a limit on time and memory. They look like Palm OS and forget their data when you leave them
+- The AI is your Claude bridge (restart it once after updating the repository), or an account of the new kind "AI server" in Accounts: OpenRouter or any OpenAI-compatible server. Only your description, and the app you change, are sent there
+- Scripts are limited to 32 MB of memory and only run when you open them

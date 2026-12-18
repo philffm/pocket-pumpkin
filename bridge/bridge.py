@@ -15,6 +15,8 @@ Nothing leaves your network but what Claude Code itself sends. Listen on your Ta
 for the home network); the token (in ~/.palm-claude/config.json) guards every request.
 """
 import array, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, uuid
+
+import create
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -488,6 +490,26 @@ class Handler(BaseHTTPRequestHandler):
             print("talk: %s" % e, flush=True)
             return self.reply(500, "no speech on this computer\n")
 
+    def create(self):
+        """the Create app: a description (and the app to change) -> a new app's Lua (see create.py)"""
+        if not CREATING.acquire(blocking=False):
+            return self.reply(409, "busy\n")
+        try:
+            d = json.loads(self.body())
+            ask = lambda system, prompt: create.ask_claude(system, prompt, CFG.get("create_model", "sonnet"), CFG["claude"])
+            with tempfile.TemporaryDirectory() as out:
+                create.create(str(d["description"])[:2000], out, ask, str(d["previous"])[:20000] if d.get("previous") else None)
+                with open(os.path.join(out, "app.lua"), encoding="utf-8") as f:
+                    return self.reply(200, f.read())
+        except (ValueError, KeyError, TypeError) as e:
+            print("create: bad request: %r" % e, flush=True)
+            return self.reply(400, "bad request\n")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            print("create: %s" % e, flush=True)
+            return self.reply(422, str(e).splitlines()[0][:90] + "\n")
+        finally:
+            CREATING.release()
+
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(min(n, 200000)).decode("utf-8", "replace") if n else ""
@@ -512,6 +534,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.voice()
         if u.path == "/talk":
             return self.talk()
+        if u.path == "/create":   # spends Claude usage and puts code on the device: not from outside
+            return self.reply(409, "only in your own network\n") if self.proxied() else self.create()
         data = self.body()
         if self.proxied() and (u.path == "/hook" or (u.path == "/away" and data.strip() == "1")
                                or (u.path == "/answer" and data.split()[1:] != ["deny"])):
@@ -535,6 +559,9 @@ class Handler(BaseHTTPRequestHandler):
             ST.set_away(data.strip() == "1")
             return self.reply(200, "ok\n")
         self.reply(404, "?\n")
+
+
+CREATING = threading.Lock()
 
 
 def main():

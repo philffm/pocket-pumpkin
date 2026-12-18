@@ -1,21 +1,13 @@
-# Create (experiment, not released)
+# Create
 
-Describe an app, a model writes it, it runs sandboxed and looks like Palm OS.
+Describe an app, an AI writes it, it runs sandboxed and looks like Palm OS. Not yet tried on a device.
 
-- `kit.lua`: the sandbox and the widgets (the app's whole vocabulary).
-- `mkprc.py Name Crtr app.lua out.prc`: packs kit and app into a database with one `LuaS` resource.
-- `check.lua out.prc`: opens it with stand-in drawing and taps around (needs `lua`).
-- `../../bridge/create.py "what you want" -o dir`: generates with Claude Code, or `--provider openai --base-url ... --model ...` with the key in `$CREATE_API_KEY`.
-- `examples/`: `tally.lua`, and `hostile.lua` which has to stay harmless.
+- On the Kindle: the Create app (`create.c`) installs what comes back; `pumpkinos-kindle/create.sh` and `create.lua` ask an AI:
+  an account with the use `ai` (Accounts > AI server: server, model, key), else the Claude bridge (`POST /create`, own network only).
+- A made app is a database `Create Zxxx` with one `LuaS` resource (the description plus `kit.lua`) and its title in `tAIN`.
+- `kit.lua`: the sandbox and the widgets, the app's whole vocabulary. `guide.txt`: what the model is told (in the package as `lib/create_guide.txt`).
+- On a computer: `bridge/create.py "what you want" -o dir` (or `--provider openai`), `mkprc.py`, `check.lua`. `examples/hostile.lua` has to stay harmless.
+- System side, in `pumpkinos-kindle.patch`: every Lua state is capped at 32 MB; a Lua app runs on a normal launch only.
 
-Needs two C changes, so far only in the simulator tree and not yet in `pumpkinos-kindle.patch`:
-
-- `pumpkinos-create.patch`: every Lua state is capped at 32 MB (one big `table.concat` gets past the kit's own check).
-- libpumpkin `script.c`, `pumpkin_script_main`, before `pumpkin_script_create`:
-
-      if (code != sysAppLaunchCmdNormalLaunch) return 0;   // Lua apps only run when opened
-
-The database is named `Create <creator>` (installing replaces by name, so a title must never be the name); Home shows the `tAIN` title.
-`check.lua` runs on the computer's Lua (5.5 here) without the 32 MB cap; the device has Lua 5.3 with 32-bit integers.
-
-Open: the Create app on the device (text input, install, change, delete), the bridge endpoint (to be refused over Funnel, like Allow), repaint flashing on e-ink, saving an app's data, an app icon, the changes above in the patch and an ARM build, the web demo, a device test. Limits of the sandbox: instructions and memory are bounded per call, but a pathological `string.find` pattern runs in C and is not.
+Only the bridge route checks a new app and has the model fix it; with an AI account a broken app says so when opened, and Change repairs it.
+Open: saving an app's data, the web demo, a device test (also repaint flashing). A pathological `string.find` pattern runs in C and is not stopped.

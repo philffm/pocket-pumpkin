@@ -11,27 +11,7 @@ import argparse, json, os, random, re, shutil, string, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.join(HERE, "..", "apps", "Create")
 
-GUIDE = """You write one small app for a Palm-style e-ink device. Answer with ONE Lua code block and nothing else.
-
-The app is a single call. It runs in a sandbox: only the names listed here exist.
-
-app{
-  title = "Short name",            -- at most 12 characters
-  state = { ... },                 -- the app's data
-  view = function(s) return { ...widgets... } end,   -- called again after every tap
-}
-
-Widgets: text(string)  big(value)  line()  button(label, function(s) ... end)
-         row(button, button, ...)                    -- at most 4, short labels
-         list(array_of_strings, function(s, index) ... end)   -- the function is optional
-The device runs Lua 5.3 and its integers are 32 bit (up to 2147483647).
-Also: math, string, table (insert remove concat sort unpack), pairs, ipairs, tostring, tonumber, type, select.
-Nothing else: no files, network, clock, timers, text input, images, colours or own drawing.
-
-Design: black on white, calm, one screen. About 26 characters per line and 8 lines or rows of buttons fit; nothing
-scrolls, so page long content with buttons. Big buttons with plain words. No emoji, only Latin-1 characters.
-If the description needs something that does not exist here, build the closest honest version and say what is
-missing in a text() line. Data is forgotten when the app is left; do not claim it is saved."""
+GUIDE = open(os.path.join(KIT, "guide.txt"), encoding="utf-8").read()   # the Kindle's helper sends the same
 
 
 def ask_claude(system, prompt, model, claude=None):
@@ -41,7 +21,7 @@ def ask_claude(system, prompt, model, claude=None):
     if model:
         cmd += ["--model", model]
     with tempfile.TemporaryDirectory() as empty:
-        r = subprocess.run(cmd, cwd=empty, capture_output=True, text=True, timeout=300)
+        r = subprocess.run(cmd, cwd=empty, capture_output=True, text=True, timeout=170)   # two tries fit in the Kindle's 390 s
     if r.returncode:
         raise RuntimeError("claude: " + (r.stderr or r.stdout).strip()[:200])
     return r.stdout
@@ -81,7 +61,7 @@ def check(prc):
     if not lua:
         return None
     try:
-        r = subprocess.run([lua, os.path.join(KIT, "check.lua"), prc], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([lua, os.path.join(KIT, "check.lua"), prc], capture_output=True, encoding="latin-1", timeout=30)   # the app speaks the Palm's bytes
     except subprocess.TimeoutExpired:
         return "it did not finish"
     return None if r.returncode == 0 else (r.stdout + r.stderr).strip()[-400:]

@@ -279,7 +279,7 @@ while :; do
   # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
   # them again at every start (apps already installed stay; Shelf can remove them)
   for f in T2048.prc FourRow.prc LightsOut.prc MineHunt.prc puzzles.prc vexed-hires.prc Mainhattan.prc Synergy.prc \
-           Expense.prc Deck.prc Claude.prc Departures.prc Phone.prc Music.prc Nextcloud.prc Highlights.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
+           Expense.prc Deck.prc Claude.prc Create.prc Departures.prc Phone.prc Music.prc Nextcloud.prc Highlights.prc "Classic Levels.pdb" "Classic II Levels.pdb" \
            "Childrens Pack.pdb" "Variety Pack.pdb"; do rm -f "vfs/app_install/$f"; done
   # Apps that come with the package but can be removed (Calc, Clock, Note Pad, Emergency, Graffiti, Reader):
   # bundled/ holds them; each is put in app_install once, and its name goes in bundled.done. What you remove
@@ -331,6 +331,9 @@ while :; do
   # Accounts: checks and stores the accounts (/mnt/us/accounts); waits for the app's requests
   ./accounts.sh &
   ACCPID=$!
+  # Create: asks an AI (an account with the use "ai", or the Claude bridge) for an app (PALM/Create)
+  ./create.sh &
+  CRPID=$!
   # News (FreshRSS / Miniflux): waits for the app's requests
   ./rss.sh &
   RSPID=$!
@@ -399,7 +402,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   run_pumpkin "$P/pumpkin.log" -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $CRPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -410,6 +413,7 @@ while :; do
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
   pkill -f accounts.sh 2>/dev/null
+  pkill -f create.sh 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null

@@ -1,0 +1,9 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define AboutAlert   1000
+#define SayForm      1200
+#define SayLabel     1201
+#define SayField     1202
+#define SayOK        1203
+#define SayCancel    1204
+#define aboutCmd     1
