@@ -1,12 +1,12 @@
 # Browser demo (WebAssembly)
 
 The real PumpkinOS with this project's changes and apps, built for the browser with Emscripten. A static
-page: copy `site/` to any web server (no server code, no database). It runs in a Kindle-shaped frame with the
+page: copy `docs/demo/` to any web server (no server code, no database). It runs in a Kindle-shaped frame with the
 same start screen as the device, the dock, and the apps Home, Date Book, Address Book, To Do, Memo Pad, Mail,
 Clock, Calculator, Monitor, Search, Shelf, Sudoku, Crates, System and Preferences, with made-up data.
 Nothing is stored: every visit starts the same.
 
-- `site/` the finished page (about 5.6 MB). `index.html` registers `coi-serviceworker.js`, which gives the page the
+- `docs/demo/` the finished page (about 5.6 MB, served by GitHub Pages from `docs/`). `index.html` registers `coi-serviceworker.js`, which gives the page the
   isolation WebAssembly threads need, so plain static hosting works (https or localhost).
 - `pumpkinos-web.patch` the changes to the PumpkinOS source tree (apply to the tree that already has
   `pumpkinos-kindle/pumpkinos-kindle.patch`): the Kindle-style launcher runs in its own thread in the browser
