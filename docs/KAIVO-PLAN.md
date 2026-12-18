@@ -1,6 +1,6 @@
 # Kaivou on Palm OS: a plan (nothing built yet)
 
-Kaivou (formerly AI Summary Helper, repo `~/dev/kaivo`) keeps a reading library: AI summaries, saved articles, highlights and notes, in an **encrypted sync place** on the user's Nextcloud/WebDAV or on byPhil Cloud. The KOReader plugin `aish.koplugin` already puts that library on a Kindle as one EPUB per article. This page is how the same library could reach Palm OS **without** what makes the KOReader plugin heavy. It is also the answer to "S3, read-later" in the MoSCoW list. Read from the Kaivou sources on 2026-12-16; the Kindle side was looked at (OpenSSL 1.0.2q, Lua 5.1, curl, gzip) but nothing has been run.
+Kaivou (formerly AI Summary Helper, repo `~/dev/kaivo`) keeps a reading library: AI summaries, saved articles, highlights and notes, in an **encrypted sync place** on byPhil Cloud, on the user's Nextcloud/WebDAV, or in an S3-compatible bucket. The KOReader plugin `aish.koplugin` already puts that library on a Kindle as one EPUB per article. This page is how the same library could reach Palm OS **without** what makes the KOReader plugin heavy. It is also the answer to "S3, read-later" in the MoSCoW list. Read from the Kaivou sources on 2026-12-16; the Kindle side was looked at (OpenSSL 1.0.2q, Lua 5.1, curl, gzip) but nothing has been run.
 
 ## What the place looks like (from `koreader/aish.koplugin/aishlib/crypto.lua` and `library.lua`)
 
@@ -13,12 +13,22 @@ Kaivou (formerly AI Summary Helper, repo `~/dev/kaivo`) keeps a reading library:
 
 It builds an EPUB for every article (zip, table of contents, a made cover, up to 12 MB of images each), keeps 138 KB of Lua in memory, derives keys with 600,000 rounds, and merges both ways. Most of that is not needed to *read*.
 
+## How you connect (decided December 2026)
+
+The Kindle must not ask for a server address in the normal case. Two steps, the same ones the KOReader plugin (`cloud.lua`) and the apps use:
+
+1. **byPhil Cloud, the default.** Sign in with the account: the address gets a one-time code (OTP: request-otp, then verify-otp), the Kindle keeps the token. This is the Accounts app (a kind "byPhil Cloud"), so signing in happens there once and Kaivou only uses it. No server, no folder, no password typed on e-ink.
+2. **Passphrase for the sync.** The library is encrypted; the six words (or the passphrase) open it. Asked once, kept as a derived key only if the user agrees (see the open question below).
+3. **The alternatives, behind "Use my own storage":** an **S3-compatible bucket** (AWS, Cloudflare R2, Backblaze B2, MinIO: endpoint, bucket, region, key; signing SigV4) or **Nextcloud/WebDAV** (address, user, app password). A code made by the browser ("Show code for the phone", already read by `code.lua`) fills in either one in one go, so the Kindle shows a QR code scan instead of a form.
+
+The KOReader plugin does not do S3 yet either (it says so in `main.lua`), so S3 is a gap on both sides: the helper gets the same `store` interface (list, get, conditional put) with three back ends, cloud first.
+
 ## The light version for Palm OS
 
 Read first, write later. Three parts:
 
 1. **`kaivo-dec`, a small C program** (about 15 KB, like `vault`): `kaivo-dec key <salt> <iterations>` derives the master key once; `kaivo-dec open <file>` decrypts one record to stdout. The Kindle's own `openssl` command cannot do AES-GCM (1.0.2), so the program calls the system `libcrypto.so.1.0.0` (it has `EVP_aes_256_gcm`, `PKCS5_PBKDF2_HMAC`) the way the KOReader plugin does through FFI; `gzip -dc` handles the rest. 600,000 rounds take a few seconds once; the **derived key**, not the passphrase, is kept in `/mnt/us/kaivo.conf` (mode 600, outside the `pumpkin` folder), like the other tokens.
-2. **Helper `kaivo.sh` plus `kaivo.lua`** (about 6 KB, with `lib/json.lua` that is already in 0.82.2): lists the place (WebDAV PROPFIND, ETags, only changed files), downloads only the **newest N** records (default 30), decrypts, and writes for each article one plain text file in `/mnt/us/documents/Kaivo/`: title, source and date, the **summary**, the **key points**, then the article, and the highlights and notes at the end. No images, no covers, no EPUB.
+2. **Helper `kaivo.sh` plus `kaivo.lua`** (about 6 KB, with `lib/json.lua` that is already in 0.82.2): lists the place (through the chosen store: byPhil Cloud batch requests, S3 ListObjectsV2 or WebDAV PROPFIND; ETags, only changed files), downloads only the **newest N** records (default 30), decrypts, and writes for each article one plain text file in `/mnt/us/documents/Kaivo/`: title, source and date, the **summary**, the **key points**, then the article, and the highlights and notes at the end. No images, no covers, no EPUB.
 3. **Reading with what exists**: the Reader app already scans `/mnt/us/documents` and shows the highlights KOReader has for a book, so **no new app is needed for phase 1** (0 KB on the Palm side). A small own app (about 25 KB, a list like Mail's with Inbox / Read / Favourites and a detail page) is phase 2, once the files prove right.
 
 Cost on the Kindle: a sync is a few small requests and N small decrypts; nothing stays in memory between syncs; the helper sleeps unless the app (or the Reader's list) is open, like the others.
@@ -28,9 +38,10 @@ Cost on the Kindle: a sync is a few small requests and N small decrypts; nothing
 | Phase | What | Palm app | Helper | Effort |
 |---|---|---|---|---|
 | 1 | Read-only: summaries and articles as text files in the Reader | 0 KB | about 6 KB + 15 KB `kaivo-dec` | M (3 to 4 days) |
+| 1a | **byPhil Cloud as the first store** (sign-in with OTP through Accounts, batch requests, `koreader/aish.koplugin/aishlib/cloud.lua`) | 0 | +4 KB | S to M |
+| 1b | **S3** as the alternative (SigV4, path style, `HEAD` before conditional writes; port of `plugin/src/modules/syncS3.js`), WebDAV after it | 0 | +3 KB | S to M |
 | 2 | Own list app: Inbox, Read, Favourites, sync button, status | about 25 KB | +2 KB | M |
 | 3 | Back to Kaivou: read state first, then highlights and notes (needs the per-field stamps, `If-Match`, tests against the extension's test vector in `koreader/tests`) | +3 KB | +8 KB | L; the risky part, since a wrong write could damage the library |
-| 4 | byPhil Cloud as the store (batch requests, `koreader/aish.koplugin/aishlib/cloud.lua`) | 0 | +4 KB | S to M |
 
 The same text-file trick would also serve **Wallabag** and **Readwise Reader** (S3 in the MoSCoW list): a helper turns saved articles into text files in the same folder, with no app change. Kaivou covers it better because summaries come with it, so it goes first.
 
