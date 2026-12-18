@@ -1,7 +1,5 @@
-version 0.96
+version 0.97
 file pumpkin-kindle-armhf.tar.gz
-size 3539131
-sha256 9693b616516985de95a212e67cd1efb784361527cc3a56e7242d87e2179f7cc7
-- Search and tabs. Shelf has a search box on top (type a word, the list shows what matches in names and descriptions) and five tabs in a row, each one touch: All, Games, Tools, Cloud, Installed
-- Groups. What you have comes first under "Installed", the rest under "More to get"
-- One bar for updates. A single bar "3 updates" with the app names and Update all; a touch on it opens the page with every update
+size 3540410
+sha256 927a5ac90fd8c52884ddf1bfb5d7029372e5a5bbcba520a7f117b8c7b0c51413
+- Adjust icon. The sun in the dock is now three small sliders: it opens the same panel for front light, volume and sound output, and the name fits what is in it

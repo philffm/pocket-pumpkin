@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.97: The sun in the dock is an adjust icon (not yet tried on a device)
+
+- **Adjust icon.** The sun in the dock is now three small sliders: it opens the same panel for front light, volume and sound output, and the name fits what is in it. Nothing else changed; this release is the new dock picture in the system.
+
 ## 0.96: Shelf with search, tabs and groups (not yet tried on a device)
 
 - **Search and tabs.** Shelf has a search box on top (type a word, the list shows what matches in names and descriptions) and five tabs in a row, each one touch: All, Games, Tools, Cloud, Installed. The menu under the title is gone.
