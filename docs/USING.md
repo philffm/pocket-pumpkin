@@ -1,0 +1,54 @@
+# Using it
+
+- **Write**: use Graffiti strokes in the box (letters on the left, numbers on the right). Your stroke shows in black ink as you write. You can also tap the keyboard icon in the dock for an on-screen keyboard: a number row on top, hold a letter for its variants (u: ü ù ú û), hold space to choose one of five layouts.
+- **Settings**: **System ▸ Settings** (also Home menu ▸ **Settings...**) has what follows.
+- **Graffiti**: the writing box stays closed and opens by itself when a text field takes the focus (a memo, an event, a contact), then closes again. Apps use the whole height meanwhile. Open or close it any time with the chevron at the right of the dock; if you close it while typing, it stays closed for that field.
+- **Encryption** (experimental: back up first, a forgotten passphrase cannot be reset): **Settings ▸ Encryption** encrypts all Palm data on the Kindle. You type a passphrase when Palm OS starts; waking up only needs the PIN. See [docs/ENCRYPTION.md](ENCRYPTION.md).
+- **PIN lock**: **Settings ▸ PIN lock** sets a PIN of 4 to 8 digits. Palm OS then asks for it when it starts and every time the Kindle wakes up; after 5 wrong tries it waits 30 seconds. The same place changes or turns off the PIN. Only a salted hash is stored (`PALM/Security/pin`). The PIN keeps someone holding the Kindle out of Palm OS; it doesn't encrypt your data, which is still readable over USB.
+- **Lock**: press the power button. Press it again to wake, then tap **Unlock** (or swipe up from the bottom); with a PIN set, the keypad comes next. You're back in the app you were using.
+- **Today**: the weather for three days, the quote of the day, your next events and open To Dos on one page.
+- **Set up**: the first start plays the intro and then shows a checklist (name, weather, PIN, encryption, Nextcloud, intro). **Settings ▸ Set up, step by step** brings it back.
+- **Weather**: **Settings ▸ Weather**, type your town. The lock screen then shows today's weather from [Open-Meteo](https://open-meteo.com) (free, no account), fetched every 30 minutes over Wi-Fi. **Off** removes it.
+- **Quote of the day**: from a built-in list, or your own: put `pumpkin/vfs/app_card/PALM/quotes.txt` on the Kindle with one `text|author` a line (Windows-1252).
+- **Kindle programs**: Home's **Kindle** category (also under All) shows KOReader and KUAL when they're installed, and the Kindle's own home screen. Tapping one closes Palm OS and opens it; come back with KUAL ▸ Palm OS ▸ Start Palm OS.
+- **Beam as a QR code**: the Beam items in Address, Date Book, To Do and Memo Pad (Record menu) show a QR code instead of using infrared. Your phone's camera reads it: a contact as a vCard, an event as a calendar entry, a to do or memo as text. Long memos are cut at about 2,900 characters.
+- **Night stand**: the lock screen sideways, for a Kindle lying next to the bed: **Settings ▸ Night stand, lying** (turned left or right), or the **Turn** button next to Unlock. New, and not yet tried over a night.
+- **Power saving**: **Settings ▸ Power saving**. The Kindle then really sleeps while locked. The lock screen keeps date, weather and next events (days by name, so they stay right), says when it was locked and has no clock and no Unlock button: the power button unlocks. Waking takes a few seconds. Turns wake by swipe off. New, and not yet well tried.
+
+  ![lock screen with power saving](lock-powersave.png)
+- **Wake by swipe**: **Settings ▸ Wake by swipe**. The touchscreen then stays on while locked, so a swipe wakes the Kindle without the power button. It uses a little more battery, and doesn't work with `pumpkin/deepsleep` (a sleeping Kindle can't feel touch). The front light goes off while locked and comes back at its level. While locked, the clock still updates every minute. The Kindle stays awake so it answers at once; to let it sleep instead (better battery, a few seconds to wake), create an empty file `pumpkin/deepsleep`.
+- **Quiet hour**: **Settings ▸ Quiet hour, Wi-Fi off** switches Wi-Fi off for 30, 60 or 120 minutes (tap again to change, then Off) and back on at the end, when you set it Off, or when Palm OS ends. While it is off, SSH and everything that needs the network (sync, weather, departures, Wiki) waits. `quiet.sh` does it with `lipc-set-prop com.lab126.cmd wirelessEnable`; not yet tried on a device.
+- **Lock picture**: **Settings ▸ Lock picture** shows one of twelve patterns that the Kindle draws itself (Waves, Rings, Equalizer, Dots, Spiral, Ridges, Rays, Grid, and four from the office: Cascade, Sticky notes, Spreadsheet, Helper), or a different one each day. Off keeps the usual lock screen with weather and events.
+- **Connections**: the icon left of the battery shows Bluetooth (with two dots when something is connected) and the Wi-Fi signal (`!` no internet, `x` Wi-Fi off). Tap it for the panel: a small modem with lights for Wi-Fi, internet and sound, then the network, the headphones, traffic and address in plain words, and a button for Bluetooth. With headphones on it plays a dial-up handshake (made here from sine waves and noise). Tap elsewhere to close it.
+- **Quick settings**: tap the adjust icon (three sliders) in the dock. A full page opens over the app you are in: front light, volume, tiles for Wi-Fi, Bluetooth, dark mode, bold text, power saving and quiet hour, and where Bluetooth sound goes (our own stack or the Kindle's). **Done** or the icon again takes you back. Home also has the light: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
+
+  ![Quick settings behind the adjust icon](quick-settings.png)
+- **Dark mode**: **Settings ▸ Dark mode**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
+
+  ![dark mode](dark-mode.png)
+- **Intro**: the pictures move on by themselves. Tap the right side for the next one, the left side to go back; at the end, tap to start again.
+- **Clock and time zone**: they follow the Kindle. Palm's time zone and country (Preferences ▸ Date & Time, Formats) are taken from the Kindle's zone at every start; when the country changes, its date and time formats come with it. If something is off, put a zone name such as `Europe/Madrid` in `/mnt/us/pumpkin/tz`; `pumpkin/tz.log` shows what was detected.
+
+### Nextcloud
+
+1. With Wi-Fi on, open **Shelf** and get **Nextcloud** (and **Deck** for boards), under Cloud. Then open Nextcloud and tap **Set up**.
+2. Enter your server address, for example `cloud.example.com`, and tap **Connect**.
+3. Scan the QR code with your phone, sign in, and tap **Grant access**.
+4. Back on the Kindle, tap **Back** and then the two arrows. The Deck app's menu also has **Sync with Nextcloud**.
+
+The Kindle receives an app password of its own, stored only on the Kindle in `/mnt/us/sync.conf` (an older `nextcloud.conf` is taken over by itself and left in place). To revoke it, go to Nextcloud ▸ Settings ▸ Security. The first sync of a large address book takes a while, and the screen shows each step. More details, including limits, are in [docs/NEXTCLOUD.md](NEXTCLOUD.md).
+
+## Start, stop and what pauses
+
+- **Start**: open KUAL and choose **PumpkinOS ▸ Start PumpkinOS**. Over SSH, run `/mnt/us/pumpkin/run.sh` instead.
+- **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PalmOS.sh` and `PalmOS-Stop.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. They show up in the library like books; open `PalmOS` to start Palm OS and `PalmOS-Stop` to stop it (`PalmOS-Free` also stops the Kindle UI, like the KUAL entry of the same name). If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/pocket-pumpkin/issues) helps a lot.
+- **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop PumpkinOS**.
+
+While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds the touchscreen for itself) and started again when you exit Palm OS; its SSH server keeps running.
+
+## Troubleshooting
+
+- **Screen stuck after a crash**: hold the power button until the Kindle restarts; Palm OS does not start by itself. Or, over SSH, run `killall pumpkin; killall -CONT cvm awesome volumd; lipc-set-prop com.lab126.powerd preventScreenSaver 0`.
+- **Logs**: `pumpkin/pumpkin.log` (Palm OS), `pumpkin/ncsync.log` (Nextcloud), `pumpkin/power.log` (sleep and wake, for the lock screen), `pumpkin/weather.log` (weather) and `pumpkin/kual.log` (started from KUAL).
+- **Emoji**: Palm fonts have no emoji, so they're left out on the Kindle. Contacts and events that contain emoji are read-only there, so Nextcloud keeps them.
+- **Sync shows "error"**: see `ncsync.log`. "refused the user or app password" means the app password was revoked; run Set up again.

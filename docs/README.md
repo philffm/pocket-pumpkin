@@ -1,0 +1,34 @@
+# Documentation
+
+- [USING.md](USING.md): how to use it, start and stop, troubleshooting.
+- [FEATURES.md](FEATURES.md): everything in it, with screenshots.
+- [docs/STORY.md](STORY.md): how this came about, from a Palm Tungsten E2 with a dead battery to the iterations of one long day.
+- [docs/ENCRYPTION.md](ENCRYPTION.md): the optional data encryption.
+- [docs/NEXTCLOUD.md](NEXTCLOUD.md): how the sync works, what maps to what, limits.
+- [docs/BUILDING.md](BUILDING.md): toolchain, cross-build, simulator, packaging.
+- [docs/PORTING.md](PORTING.md): other Kindle models and other e-readers (untested).
+- [docs/DESIGN.md](DESIGN.md): the design system: background. The versioned source is [design/](../design/README.md) (language, tokens, which app complies, a check script).
+- [docs/NEW-APP.md](NEW-APP.md): a new app, step by step.
+- [docs/ARCHITECTURE.md](ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
+- [docs/HOMEASSISTANT.md](HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
+- [docs/NEWS.md](NEWS.md): News, FreshRSS and Miniflux on the Kindle.
+- [docs/MASTODON.md](MASTODON.md): Mastodon, signing in with a QR code.
+- [docs/PHONE.md](PHONE.md): Phone (experimental), SIP calls over Bluetooth.
+- [docs/MAHJONG.md](MAHJONG.md): Mahjong, Hong Kong rules, the coach.
+- [docs/AUDIO.md](AUDIO.md): sound over Bluetooth: radio, Nextcloud music offline, system sounds, pairing.
+- [docs/BLUETOOTH.md](BLUETOOTH.md): the Bluetooth headset microphone (experimental), how it works, which Kindles.
+- [docs/MUSIC.md](MUSIC.md): Music, a remote for MPD.
+- [docs/EMERGENCY.md](EMERGENCY.md): the emergency pass. [docs/TRAVEL.md](TRAVEL.md): Travel.
+- [docs/WIKI.md](WIKI.md): Wiki; text licence.
+- [docs/BODY.md](BODY.md): Body; where its facts come from.
+- [docs/DEPARTURES.md](DEPARTURES.md): Departures, trains and buses; data sources.
+- [docs/UPDATES.md](UPDATES.md): software updates from the Kindle (System app).
+- [docs/ACCOUNTS.md](ACCOUNTS.md): the Accounts app, every service the Kindle signs in to.
+- [docs/POWER.md](POWER.md): power modes, what the Kindle does when you stop touching it.
+- [docs/USAGE.md](USAGE.md): usage log (screen time and reading) for a Wrapped page.
+- [docs/SHELF-SOURCES.md](SHELF-SOURCES.md): Shelf sources, Palm apps from more than one place.
+- [docs/SCRIPTS.md](SCRIPTS.md): other scripts (Cyrillic, Greek, Chinese, Japanese, Korean), first building blocks.
+- Plans, nothing built yet: [docs/REAL-PALM.md](REAL-PALM.md) (our apps on real Palm devices), [docs/KAIVO-PLAN.md](KAIVO-PLAN.md) (a reading library with an encrypted sync place).
+- [docs/APPS.md](APPS.md): installing your own Palm apps (.prc) over USB.
+- [docs/INTERNALS.md](INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
+- [CHANGELOG.md](../CHANGELOG.md)

@@ -83,3 +83,130 @@ Everything must keep working without Nextcloud and without encryption.
 - Forms are stretched in height, not in width: Palm forms keep their 160-px design width.
 - Keyboard glyphs are blended per pixel at start. Fine once; don't reuse that loop for anything drawn often.
 - `KINDLE_LAYOUT=bar` is unmaintained.
+
+## Diagrams
+
+Four layers talk through one narrow channel each: the Palm apps and the shell scripts only exchange small files under `PALM/`, so no app ever holds a password or opens a network connection. The diagrams are UML in Mermaid (GitHub draws them).
+
+**Components**
+
+```mermaid
+flowchart TB
+  subgraph Kindle["Kindle (not ours)"]
+    FB[FBInk / e-ink panel]
+    EV[evdev touch and keys]
+    LIPC[lipc, powerd, KOReader, KUAL]
+  end
+  subgraph Shell["Shell layer (pumpkin/*.sh)"]
+    RUN[run.sh: start, stop, update, hand-off]
+    BOOT[bootui: boot and update screens]
+    VAULT[vault: optional encryption]
+    D["daemons: ncsync, weather, shelf,<br/>ha, rss, mpd, mastodon"]
+  end
+  subgraph Native["Native layer (C)"]
+    LK[libkindle: scaling, waveforms,<br/>dark mode, dock, touch, power]
+    PO[PumpkinOS + patch:<br/>Palm OS API, Graffiti, keyboard]
+  end
+  subgraph Apps["Palm apps (PRC)"]
+    CORE[Home, Lock, System, PIM apps]
+    STORE[Shelf apps: games, Deck,<br/>News, Mastodon, Mahjong ...]
+  end
+  CONF[("/mnt/us/*.conf<br/>tokens, mode 600")]
+  NET(("Nextcloud, GitHub store,<br/>Mastodon, Home Assistant,<br/>Open-Meteo, RSS, MPD"))
+  PALM[("vfs/app_card/PALM/<br/>request and status files")]
+
+  RUN --> BOOT & VAULT & D & PO
+  PO --> LK --> FB
+  EV --> LK
+  RUN --> LIPC
+  CORE & STORE -->|Palm OS API| PO
+  CORE & STORE <-->|write request, read status| PALM
+  D <-->|poll| PALM
+  D --> CONF
+  D <-->|HTTPS| NET
+```
+
+**An app asks for something from the network** (Mastodon here; News, Home Control, Shelf and the Nextcloud sync work the same way)
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant App as Mastodon app (Palm OS)
+  participant Files as PALM/Mastodon/
+  participant Daemon as mastodon.sh
+  participant Conf as /mnt/us/mastodon.conf
+  participant Server as Mastodon server
+  You->>App: tap Refresh
+  App->>Files: append "home" to request
+  App->>Files: read status (busy)
+  loop every 2 s
+    Daemon->>Files: request there?
+  end
+  Daemon->>Conf: read token
+  Daemon->>Server: GET /api/v1/timelines/home
+  Server-->>Daemon: JSON
+  Daemon->>Files: write home (one line per post), status "ok"
+  App->>Files: status changed: read home
+  App-->>You: draw the timeline
+```
+
+**A software update** (System app)
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant Sys as System app
+  participant Shelf as shelf.sh
+  participant GH as GitHub (dist/)
+  participant Run as run.sh
+  participant Boot as bootui
+  You->>Sys: Install 0.32
+  Sys->>Shelf: PALM/Update/request "install"
+  Shelf->>GH: download package, check SHA-256
+  Shelf-->>Sys: state "ready"
+  Sys->>Run: PALM/Kindle/launch = update, close Palm OS
+  Run->>Boot: bootui -u 0.32 (floppy, progress bar)
+  Run->>Run: unpack over pumpkin/, data stays
+  Run->>Run: exec the new run.sh
+  Run-->>You: Palm OS starts again, new version
+```
+
+**What runs on the Kindle**
+
+```mermaid
+stateDiagram-v2
+  [*] --> KindleUI
+  KindleUI --> PalmOS: KUAL or SSH starts run.sh
+  KOReader --> PalmOS: KUAL (KOReader is closed, remembered)
+  PalmOS --> PalmOS: lock screen while the Kindle sleeps
+  PalmOS --> Updating: System > Install
+  Updating --> PalmOS: new run.sh
+  PalmOS --> KOReader: Home > Kindle > KOReader, or back where you came from
+  PalmOS --> KindleUI: Exit to Kindle
+  PalmOS --> KUAL: Home > Kindle > KUAL
+```
+
+**A turn in Mahjong** (the engine runs the computer players until you are needed)
+
+```mermaid
+stateDiagram-v2
+  [*] --> Draw
+  Draw --> YourTurn: you drew
+  Draw --> AITurn: a computer player drew
+  Draw --> HandOver: the wall is empty
+  AITurn --> HandOver: self-drawn win (3 faan or more)
+  AITurn --> Draw: kong, replacement tile
+  AITurn --> Resolve: discard
+  YourTurn --> Resolve: discard
+  YourTurn --> Draw: kong
+  YourTurn --> HandOver: Mahjong!
+  Resolve --> Claim: you may win, pung, kong or chow
+  Claim --> HandOver: Mahjong!
+  Claim --> YourTurn: pung or chow
+  Claim --> Resolve: Pass
+  Resolve --> HandOver: a computer player wins
+  Resolve --> AITurn: a computer player pungs or chows
+  Resolve --> Draw: nobody claims, next player
+  HandOver --> Draw: Next hand
+  HandOver --> [*]: last round played
+```
