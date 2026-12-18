@@ -117,7 +117,7 @@
 +      split = (th == 264 || th == 284) ? th - 76 : (th == 216 ? th : 0);
 +      side.x = 0; side.y = dst.y; side.w = ow; side.h = dst.h;
 +      SDL_SetRenderDrawColor(window->renderer, 240, 240, 240, 255);
-+      SDL_RenderFillRect(window->renderer, &side);
++      if (tx == 0 && w == texture->width) SDL_RenderFillRect(window->renderer, &side);   // one button redrawn keeps its neighbours
 +      top = split - ty;
 +      if (top > 0) {
 +        if (top > h) top = h;
@@ -614,3 +614,17 @@
 +web_MemoPad_MemoTransfer.wasm: ../MemoPad/MemoTransfer.c
 +	@echo Compiling MemoPad/MemoTransfer.c
 +	@cd ../MemoPad && $(EM_CC) $(CFLAGS) -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -DPilotMain=MemoPad_PilotMain -c MemoTransfer.c -o ../emscripten/web_MemoPad_MemoTransfer.wasm
+--- a/src/AddressBook/Address.c
++++ b/src/AddressBook/Address.c
+@@ -109,7 +109,11 @@
+ FontID						AddrRecordFont = largeBoldFont;
+ FontID						AddrEditFont = largeBoldFont;
+ #endif
++#ifdef EMSCRIPTEN
++UInt32						BusinessCardRecordID = 0xB1000A;   // the demo: Phil Wornath, byphil.eu
++#else
+ UInt32						BusinessCardRecordID = dmUnusedRecordID;
++#endif
+ 
+ // For business card beaming
+ UInt32						TickAppButtonPushed;
