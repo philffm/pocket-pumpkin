@@ -29,6 +29,17 @@
   .foot a { color: inherit; }
   button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid #b9b5ab; background: #f6f4ee; border-radius: 6px; cursor: pointer; color: var(--ink); }
   noscript { color: #a00; }
+/* Palm's own controls: a title tab, a round frame for what you can tap, filled black when it is on */
+.pbtn{display:inline-block;border:2.5px solid #141519;border-radius:12px;padding:12px 22px;font:700 18px Inter,Arial,sans-serif;text-decoration:none;min-height:24px;background:#fff;color:#141519}
+.pbtn.on{background:#141519;color:#fff}
+.pbtn:hover{background:#141519;color:#fff;box-shadow:0 0 0 2.5px #fff}
+.pbtn.on:hover{background:#fff;color:#141519;box-shadow:0 0 0 2.5px #141519}
+.pbox{border:2.5px solid #141519;border-radius:0 12px 12px 12px;background:#fff;color:#141519;text-align:left;max-width:300px}
+.pbox>b{display:table;background:#141519;color:#fff;padding:4px 14px 4px 10px;font:700 14px Inter,Arial,sans-serif;border-radius:0 0 10px 0}
+.pbox p{margin:0;padding:8px 12px 10px;font:500 15px/1.4 Inter,Arial,sans-serif}
+.pbox .pbtn{margin:0 12px 12px;padding:8px 16px;font-size:15px}
+a:focus-visible{outline:3px solid #141519;outline-offset:2px}
+  .foot a:hover { background: #141519; color: #fff; }
   .embed .head, .embed .foot, .embed .promo { display: none !important; }   /* the project page has its own */
   .embed body { padding: 0; gap: 0; min-height: 0; background: transparent; }
   .embed { --bg: transparent; }
@@ -51,7 +62,7 @@
     <div class="hit" id="hit"></div>
   </div>
 
-  <div class="promo" style="display:flex;align-items:flex-start;justify-content:center;gap:10px;text-align:left;margin:-6px 0 0"><svg width="54" height="58" viewBox="0 0 54 58" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M50 50C28 52 12 38 14 6"/><path d="M5 17L14 5l10 10"/></svg><p style="margin:22px 0 0;font-size:16px;line-height:1.4;max-width:360px"><b>Want to support the project?</b><br><a href="https://byphil.eu/case" target="_blank" rel="noopener" style="color:inherit">Buy my Kindle notebook case as a 3D file</a></p></div>
+  <div class="promo" style="display:flex;align-items:flex-start;justify-content:center;gap:10px;margin:-6px 0 0"><svg width="54" height="58" viewBox="0 0 54 58" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M50 50C28 52 12 38 14 6"/><path d="M5 17L14 5l10 10"/></svg><div style="margin-top:14px"><div class="pbox"><b>Support the project</b><p>Buy my Kindle notebook case as a 3D file.</p><a class="pbtn" href="https://byphil.eu/case" target="_blank" rel="noopener">Get the case</a></div></div></div>
 
   <div class="foot">
     Everything runs in this page; nothing is sent anywhere. Apps you add in Shelf are remembered by this browser. <button onclick="location.reload()">Restart</button>
