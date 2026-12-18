@@ -1,4 +1,4 @@
-# kindle-palmos
+# A PalmOS reinterpretation on your E-Reader
 
 Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [PumpkinOS](https://github.com/migueletto/PumpkinOS), an open-source reimplementation of Palm OS, so no Palm ROM is needed. It uses the full panel, takes touch and Graffiti input, and syncs your calendar, contacts, notes and Deck boards with Nextcloud.
 
@@ -35,7 +35,7 @@ Palm OS on a jailbroken Kindle, as a pocket organizer on e-ink. It runs [Pumpkin
 
 ## Watch the video
 
-[![Watch the kindle-palmos video (46 s, with sound)](docs/intro-video.jpg)](docs/kindle-palmos-intro.mp4)
+[![Watch the video (46 s, with sound)](docs/intro-video.jpg)](docs/kindle-palmos-intro.mp4)
 
 ▶ **[Watch it](docs/kindle-palmos-intro.mp4)** (46 s, with sound, 2.4 MB).
 
