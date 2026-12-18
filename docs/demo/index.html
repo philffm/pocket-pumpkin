@@ -29,7 +29,7 @@
   .foot a { color: inherit; }
   button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid #b9b5ab; background: #f6f4ee; border-radius: 6px; cursor: pointer; color: var(--ink); }
   noscript { color: #a00; }
-  .embed .head, .embed .foot { display: none; }
+  .embed .head, .embed .foot, .embed .promo { display: none !important; }   /* the project page has its own */
   .embed body { padding: 0; gap: 0; min-height: 0; background: transparent; }
   .embed { --bg: transparent; }
   @media (max-height: 640px) { .head p.sub, .foot { display: none; } }
@@ -51,10 +51,12 @@
     <div class="hit" id="hit"></div>
   </div>
 
+  <div class="promo" style="display:flex;align-items:flex-start;justify-content:center;gap:10px;text-align:left;margin:-6px 0 0"><svg width="54" height="58" viewBox="0 0 54 58" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M50 50C28 52 12 38 14 6"/><path d="M5 17L14 5l10 10"/></svg><p style="margin:22px 0 0;font-size:16px;line-height:1.4;max-width:360px"><b>Want to support the project?</b><br><a href="https://byphil.eu/case" target="_blank" rel="noopener" style="color:inherit">Buy my Kindle notebook case as a 3D file</a></p></div>
+
   <div class="foot">
     Everything runs in this page; nothing is sent anywhere. Apps you add in Shelf are remembered by this browser. <button onclick="location.reload()">Restart</button>
     &nbsp;&middot;&nbsp; <a href="https://github.com/philffm/pocket-pumpkin">Source and the real thing, on a Kindle</a>
-    <br>The case is a product too: <a href="https://byphil.eu/case">byphil.eu/case</a>.<br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
+    <br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
   </div>
   <noscript>This demo needs JavaScript and WebAssembly.</noscript>
 
