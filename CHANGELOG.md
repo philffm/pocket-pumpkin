@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.95: Two new puzzles, Sudoku and Crates (not yet tried on a device)
+
+- **Sudoku (new, in Shelf under Games).** A grid of nine squares across and a number pad with big buttons: tap a square, then a number, Erase clears it. A number that already stands in its row, column or 3x3 block turns black. Easy, medium and hard from the menu; every puzzle is made on the Kindle and has exactly one solution. The state stays when you leave.
+- **Crates (new, in Shelf under Games).** A push puzzle: move every crate onto a mark, pushing one at a time, never pulling. Tap beside yourself to step, tap farther along a line to walk it; Undo, Restart and Skip below. Levels are made, not stored: each is built by playing a finished board backwards, so it can always be solved, and a level number is always the same board. Level and place are kept.
+
 ## 0.94: Search, and one design language for every app (not yet tried on a device)
 
 - **Search (new, in Shelf under Tools).** One search for apps, settings, Memo Pad, Address Book, Date Book and the notes in Knowledge. It opens with the text box; the results come in groups of up to six with "+N more", 48 units a row, and a page switch at the bottom. A tap on a result opens its app. Private records are left out. Another app can hand it a word: write it to `/PALM/Search/query` and Search takes it, runs it and deletes the file. Not yet in the dock's magnifier, and it opens the app, not the single entry.

@@ -1,7 +1,6 @@
-version 0.94
+version 0.95
 file pumpkin-kindle-armhf.tar.gz
 size 3540336
-sha256 51a639659a89efdecb11f71e9a2bf50723bb4412cde77435472e753fb4ce4643
-- Search (new, in Shelf under Tools). One search for apps, settings, Memo Pad, Address Book, Date Book and the notes in Knowledge
-- The design language lives in the repository
-- Project page and footprint. docs/site is a static project page (an interactive size chart: our apps against the Palm era and today's apps, with sources) and docs/shots holds new screenshots with example data
+sha256 0b907176a21cf19c92ea7aaf5edd467959a9b5b93254c4f580b150356a7b4108
+- Sudoku (new, in Shelf under Games). A grid of nine squares across and a number pad with big buttons: tap a square, then a number, Erase clears it
+- Crates (new, in Shelf under Games). A push puzzle: move every crate onto a mark, pushing one at a time, never pulling

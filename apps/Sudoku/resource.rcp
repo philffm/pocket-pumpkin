@@ -1,0 +1,35 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Sudoku"
+  BEGIN
+    MENUITEM "New, easy" easyCmd "E"
+    MENUITEM "New, medium" mediumCmd "M"
+    MENUITEM "New, hard" hardCmd "H"
+    MENUITEM SEPARATOR
+    MENUITEM "Clear my numbers" clearCmd
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Sudoku"
+  MESSAGE "Fill the grid so that every row, column and 3x3 block holds 1 to 9 once. Tap a square, then a number. A number that already stands in its row, column or block shows black. Every puzzle has one solution."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

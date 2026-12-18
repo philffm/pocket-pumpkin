@@ -114,7 +114,7 @@ Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the p
 
 ### Games and tools (*Shelf*)
 
-- **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
+- **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, Sudoku (big number pad, one solution each), Crates (a push puzzle with endless levels), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
 - **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
 - **Calculator**: big keys and a tape of the last steps above the result. Menu ▸ Copy result puts the number on the clipboard.

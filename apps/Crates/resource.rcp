@@ -1,0 +1,34 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Crates"
+  BEGIN
+    MENUITEM "Restart level" restartCmd "R"
+    MENUITEM "Previous level" prevCmd "P"
+    MENUITEM "Next level" nextCmd "N"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Crates"
+  MESSAGE "Push every crate onto a mark. You can only push, one crate at a time, never pull. Tap next to yourself to step; tap farther along a line to walk it. Every level can be solved; the same number is always the same level."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

@@ -39,3 +39,5 @@ graffiti|Graffiti|Tools|Graffiti.prc|Kgrf|Learn the Graffiti strokes, one letter
 mail|Mail|Cloud|Mail.prc|Kmal|Mail over IMAP and SMTP with any provider: Inbox, People and Triage views, read, reply, write, recipients from Address Book, invitations into Date Book, Later as a flag, archive (needs 0.81.2)
 unicode|Unicode|Tools|Unicode.prc|lang|Language plug-in: apps that ask for it show UTF-8 text with Chinese, Japanese, Korean, Cyrillic, Greek and about 180 small emoji pictures (1.5 MB); Mail uses it (needs 0.81.3)
 search|Search|Tools|Search.prc|Ksrc|Find apps, settings, memos, contacts, appointments and notes in one place; private records are skipped
+sudoku|Sudoku|Games|Sudoku.prc|Ksdk|A big grid and a number pad, one tap per number; every puzzle has exactly one solution (easy, medium, hard)
+crates|Crates|Games|Crates.prc|Kcrt|Push every crate onto a mark: endless levels that can all be solved, the same number is always the same level

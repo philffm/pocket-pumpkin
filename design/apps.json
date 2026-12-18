@@ -2,21 +2,123 @@
   "language": "1.0.0",
   "note": "Where each app stands against the language. size: S small, M medium, L large piece of work to bring it in line. checked: the language version it was last checked against ('' = not yet). Update this file whenever an app is changed to follow the language.",
   "apps": {
-    "System":     { "size": "M", "checked": "1.0.0", "deviates": "page 3 (Sounds) and Wi-Fi/Bluetooth pages still use older rows", "uses": [1, 2, 3, 5, 6, 8] },
-    "Search":     { "size": "S", "checked": "1.0.0", "deviates": "text entry by dialog, not live", "uses": [1, 2, 3, 8, 10, 11, 21, 22] },
-    "Shelf":      { "size": "S", "checked": "", "deviates": "buttons 32 high; pager at W-230; own text fit" },
-    "Mail":       { "size": "S", "checked": "", "deviates": "error line at H-66; view button 26 high; private text dialog" },
-    "Reader":     { "size": "S", "checked": "", "deviates": "'looking...' in the title; raw truncation; centred empty state" },
-    "Wiki":       { "size": "S", "checked": "", "deviates": "30 u saved rows; 'fetching...' in the title; own text dialog" },
-    "News":       { "size": "S", "checked": "", "deviates": "'Server error' without cause; inverted '>'; bar at H-42" },
-    "Music":      { "size": "M", "checked": "", "deviates": "Back and pager at the top; 30 u chevrons; no pre-fill in the text dialog" },
-    "Knowledge":  { "size": "S", "checked": "", "deviates": "^ v pager; 24 u text lines as targets; 4-step dots" },
-    "Mastodon":   { "size": "S", "checked": "", "deviates": "error at H-66 truncated; sign-in row at x 14; own dialog" },
-    "Departures": { "size": "S", "checked": "", "deviates": "lowercase 'asking...'; '..' ellipsis; 32 u map targets" },
-    "Ride":       { "size": "M", "checked": "", "deviates": "22 u playlist rows; own seven-segment digits; six title variants as states" },
-    "Phone":      { "size": "S", "checked": "", "deviates": "status words in the title; bar at H-40 and H-42; raw truncation" },
-    "Home":       { "size": "L", "checked": "", "deviates": "still on the old G_ helpers, not kui.h" },
-    "HomeCtl":    { "size": "S", "checked": "", "deviates": "titled 'Home'; 30 u chevrons" },
-    "Highlights": { "size": "S", "checked": "", "deviates": "'..' ellipsis; 40 x 34 pager" }
+    "System": {
+      "size": "M",
+      "checked": "1.0.0",
+      "deviates": "page 3 (Sounds) and Wi-Fi/Bluetooth pages still use older rows",
+      "uses": [
+        1,
+        2,
+        3,
+        5,
+        6,
+        8
+      ]
+    },
+    "Search": {
+      "size": "S",
+      "checked": "1.0.0",
+      "deviates": "text entry by dialog, not live",
+      "uses": [
+        1,
+        2,
+        3,
+        8,
+        10,
+        11,
+        21,
+        22
+      ]
+    },
+    "Shelf": {
+      "size": "S",
+      "checked": "",
+      "deviates": "buttons 32 high; pager at W-230; own text fit"
+    },
+    "Mail": {
+      "size": "S",
+      "checked": "",
+      "deviates": "error line at H-66; view button 26 high; private text dialog"
+    },
+    "Reader": {
+      "size": "S",
+      "checked": "",
+      "deviates": "'looking...' in the title; raw truncation; centred empty state"
+    },
+    "Wiki": {
+      "size": "S",
+      "checked": "",
+      "deviates": "30 u saved rows; 'fetching...' in the title; own text dialog"
+    },
+    "News": {
+      "size": "S",
+      "checked": "",
+      "deviates": "'Server error' without cause; inverted '>'; bar at H-42"
+    },
+    "Music": {
+      "size": "M",
+      "checked": "",
+      "deviates": "Back and pager at the top; 30 u chevrons; no pre-fill in the text dialog"
+    },
+    "Knowledge": {
+      "size": "S",
+      "checked": "",
+      "deviates": "^ v pager; 24 u text lines as targets; 4-step dots"
+    },
+    "Mastodon": {
+      "size": "S",
+      "checked": "",
+      "deviates": "error at H-66 truncated; sign-in row at x 14; own dialog"
+    },
+    "Departures": {
+      "size": "S",
+      "checked": "",
+      "deviates": "lowercase 'asking...'; '..' ellipsis; 32 u map targets"
+    },
+    "Ride": {
+      "size": "M",
+      "checked": "",
+      "deviates": "22 u playlist rows; own seven-segment digits; six title variants as states"
+    },
+    "Phone": {
+      "size": "S",
+      "checked": "",
+      "deviates": "status words in the title; bar at H-40 and H-42; raw truncation"
+    },
+    "Home": {
+      "size": "L",
+      "checked": "",
+      "deviates": "still on the old G_ helpers, not kui.h"
+    },
+    "HomeCtl": {
+      "size": "S",
+      "checked": "",
+      "deviates": "titled 'Home'; 30 u chevrons"
+    },
+    "Highlights": {
+      "size": "S",
+      "checked": "",
+      "deviates": "'..' ellipsis; 40 x 34 pager"
+    },
+    "Sudoku": {
+      "size": "M",
+      "checked": "1.0.0",
+      "deviates": "grid squares are 32 u (below the 48 u target: nine across needs it); number pad buttons 46 u high",
+      "uses": [
+        1,
+        2,
+        3
+      ]
+    },
+    "Crates": {
+      "size": "M",
+      "checked": "1.0.0",
+      "deviates": "board cells are drawn by hand (walls, crates, player); buttons 48 u",
+      "uses": [
+        1,
+        2,
+        3
+      ]
+    }
   }
 }

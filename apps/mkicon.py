@@ -53,6 +53,16 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
             d.line(L(4, 3 + i * 5.5, 20.5, 3 + i * 5.5), fill=0, width=max(1, w // 2))
         for (cx, cy) in ((0, 0), (1, 0), (1, 1), (2, 1), (0, 2), (2, 2)):
             d.rectangle(L(4 + cx * 5.5, 3 + cy * 5.5, 9.5 + cx * 5.5, 8.5 + cy * 5.5), fill=0)
+    elif kind == 'sudoku':   # a 3x3 block grid with a few digits as dots
+        for i in range(4):
+            d.line(L(4 + i * 5.5, 3, 4 + i * 5.5, 19.5), fill=0, width=w)
+            d.line(L(4, 3 + i * 5.5, 20.5, 3 + i * 5.5), fill=0, width=w)
+        for (cx, cy) in ((0, 0), (2, 1), (1, 2)):
+            d.ellipse(L(5.8 + cx * 5.5, 4.8 + cy * 5.5, 8.2 + cx * 5.5, 7.2 + cy * 5.5), fill=0)
+    elif kind == 'crates':   # a crate with a cross, and the player behind it
+        d.rectangle(L(8, 5, 21, 18), outline=0, width=w)
+        d.line(L(8, 5, 21, 18), fill=0, width=w); d.line(L(21, 5, 8, 18), fill=0, width=w)
+        d.ellipse(L(2, 9, 7, 14), fill=0)
     elif kind == 'body':   # a standing person
         d.ellipse(L(10, 1, 15, 6), outline=0, width=w)
         d.line(L(6, 10, 12.5, 8.5, 19, 10), fill=0, width=w, joint='curve')
