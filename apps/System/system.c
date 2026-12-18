@@ -507,8 +507,9 @@ static Int16 lightNow(void) {
   v = StrAToI(k);
   return v < 0 ? 0 : v > 24 ? 24 : v;
 }
-static void qStep(const char *label, Int16 val, Int16 max, UInt16 idMinus) {   // - and + with a bar of 12 steps between: no dragging on e-ink
-  Coord x, bx = 12 + 44 + 8, bw = W - 2 * (12 + 44 + 8), i;
+#define QBX (12 + 44 + 8)   // the bar between - and +: from here, W - 2 * QBX wide
+static void qStep(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 idMinus, UInt16 idBar) {   // - and +, and a bar whose steps can be tapped
+  Coord x, bw = W - 2 * QBX, i;
   char t[16];
   KButton *b;
   kText(label, 12, y + 2, boldFont, false);
@@ -517,10 +518,11 @@ static void qStep(const char *label, Int16 val, Int16 max, UInt16 idMinus) {   /
   y += 22;
   b = kAdd(idMinus, "-", 12, y, 44, 36); kDrawButton(b, boldFont);
   b = kAdd(idMinus + 1, "+", W - 12 - 44, y, 44, 36); kDrawButton(b, boldFont);
-  for (i = 0; i < 12; i++) {
-    x = bx + (Coord)((Int32)bw * i / 12);
-    kFrame(x, y + 7, (Coord)((Int32)bw * (i + 1) / 12) - (x - bx) - 3, 22, 2);
-    if ((Int32)i * max < (Int32)val * 12) kFill(x + 2, y + 9, (Coord)((Int32)bw * (i + 1) / 12) - (x - bx) - 7, 18, true);
+  kAdd(idBar, "", QBX, y, bw, 36);   // one target for the whole bar: the step is where the pen is
+  for (i = 0; i < steps; i++) {
+    x = QBX + (Coord)((Int32)bw * i / steps);
+    kFrame(x, y + 7, (Coord)((Int32)bw * (i + 1) / steps) - (x - QBX) - 3, 22, 2);
+    if ((Int32)i * max < (Int32)val * steps) kFill(x + 2, y + 9, (Coord)((Int32)bw * (i + 1) / steps) - (x - QBX) - 7, 18, true);
   }
   y += 44;
 }
@@ -540,8 +542,8 @@ static void drawQuick(void) {
   if (qvol < 0) { char k[8]; firstLine("/PALM/Audio/volume", k, sizeof(k)); qvol = k[0] ? StrAToI(k) : 60; if (qvol > 100) qvol = 100; }
   kTitle("Quick settings", NULL);
   y = KTITLE + 6;
-  qStep("Light", lightNow(), 24, 1210);
-  qStep("Volume", qvol, 100, 1212);
+  qStep("Light", lightNow(), 24, 12, 1210, 1214);
+  qStep("Volume", qvol, 100, 10, 1212, 1215);
   y += 4;
   qTile(1200, 12, "Wi-Fi", !StrCompare(wifi, "CONNECTED") ? "Connected" : "Not connected", !StrCompare(wifi, "CONNECTED"));
   qTile(1201, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
@@ -1098,7 +1100,7 @@ static void openPage(UInt8 p) {
   sig[0] = 0;
 }
 
-static void quickTap(UInt16 id) {
+static void quickTap(UInt16 id, Coord x) {
   char t[8];
   Int16 v;
   switch (id) {
@@ -1115,6 +1117,12 @@ static void quickTap(UInt16 id) {
     case 1212: case 1213:
       v = qvol + (id == 1213 ? 10 : -10); v = v < 0 ? 0 : v > 100 ? 100 : v; qvol = v;
       StrPrintF(t, "volume %d", v); audio(t); return;
+    case 1214: case 1215: {   // a step of a bar: 2, 4 ... 24 for the light, 10, 20 ... 100 for the volume
+      Int16 steps = id == 1214 ? 12 : 10, step = (Int16)((Int32)(x - QBX) * steps / (W - 2 * QBX)) + 1;
+      step = step < 1 ? 1 : step > steps ? steps : step;
+      if (id == 1214) { StrPrintF(t, "%d", step * 2); writeText("/PALM", "/PALM/light", t); }
+      else { qvol = step * 10; StrPrintF(t, "volume %d", qvol); audio(t); }
+      return; }
   }
 }
 static void tap(Coord x, Coord yy) {
@@ -1127,7 +1135,7 @@ static void tap(Coord x, Coord yy) {
     else ddFor = 0;
     draw(); return; }
   if (!b) return;
-  if (page == 16 && b->id >= 1200 && b->id < 1220) { quickTap(b->id); draw(); return; }
+  if (page == 16 && b->id >= 1200 && b->id < 1220) { quickTap(b->id, x); draw(); return; }
   if (page == 16 && b->id == B_BACK + 2000) { fromDock = false; openPage(4); draw(); return; }
   if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
   if (b->id >= 300 && b->id < 300 + MAXD) { StrPrintF(line, "bt connect %s", paired[b->id - 300].mac); audio(line); draw(); return; }

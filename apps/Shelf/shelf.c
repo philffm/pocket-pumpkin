@@ -14,8 +14,8 @@
 
 #define CREATOR 'Kshf'
 #define BASE "/PALM/Shelf"
-#define MAXAPPS 64
-#define NCAT 5
+#define MAXAPPS 96
+#define NCAT 6
 
 typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[100], changed[12], needs[10], news[260], source[20]; } App;
 static App apps[MAXAPPS];
@@ -31,7 +31,7 @@ static struct { UInt16 cat; char checked[8]; } prefs;
 #define cat prefs.cat
 #define checked prefs.checked
 static UInt16 vol = 0xffff;
-static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Installed" };
+static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Installed", "Community" };   // "Community": community/ in the repository
 static Coord listTop, rowH = 64;
 static UInt16 upd[MAXAPPS], nupd;      // the apps with an update
 static char sysVersion[12];            // from PALM/System/info (shelf.sh writes it)
@@ -588,13 +588,17 @@ static void drawDetail(void) {
 #define TABY (SEARCHY + 52)
 static void drawHeader(void) {
   UInt16 i;
-  Coord w = (W - 24 - 4 * 4) / 5;
+  Coord text = 0, x = 12, pad;
   KButton *b = kAdd(120, query[0] ? query : "Search apps", 12, SEARCHY, W - 24, 44);
   kDrawButton(b, query[0] ? boldFont : stdFont);
+  for (i = 0; i < NCAT; i++) text += kTextW(cats[i], stdFont);   // tabs as wide as their words need
+  pad = (W - 24 - (NCAT - 1) * 3 - text) / NCAT;
   for (i = 0; i < NCAT; i++) {
-    b = kAdd(110 + i, cats[i], 12 + i * (w + 4), TABY, w, 48);
+    Coord w = kTextW(cats[i], stdFont) + pad;
+    b = kAdd(110 + i, cats[i], x, TABY, w, 48);
     b->on = i == cat;
     kDrawButton(b, stdFont);
+    x += w + 3;
   }
 }
 

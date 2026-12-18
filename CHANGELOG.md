@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.100.1: Community apps in Shelf, tappable bars in Quick settings (not yet tried on a device)
+- Quick settings: tap a step of the light or volume bar to set it at once; - and + still work
+- Shelf has a Community tab: small apps that people sent in as pull requests, read by a maintainer before they appear. They run sandboxed like your own Create apps. The first one is Coffee Tally
+
 ## 0.100: Create, apps you describe and an AI writes (not yet tried on a device)
 - Create (in Shelf): say what an app should do and it lands in Home. Open it, change it by saying what should be different, or delete it
 - Made apps run sandboxed: no files, no network, a limit on time and memory. They look like Palm OS and forget their data when you leave them

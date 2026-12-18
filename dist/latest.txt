@@ -1,8 +1,6 @@
-version 0.100
+version 0.100.1
 file pumpkin-kindle-armhf.tar.gz
-size 3550687
-sha256 b2a61b5fd2a0dd8de6ccda7c7ee18188fc0652a41db1370b00ff1ce9be0f0e1f
-- Create (in Shelf): say what an app should do and it lands in Home. Open it, change it by saying what should be different, or delete it
-- Made apps run sandboxed: no files, no network, a limit on time and memory. They look like Palm OS and forget their data when you leave them
-- The AI is your Claude bridge (restart it once after updating the repository), or an account of the new kind "AI server" in Accounts: OpenRouter or any OpenAI-compatible server. Only your description, and the app you change, are sent there
-- Scripts are limited to 32 MB of memory and only run when you open them
+size 3550894
+sha256 5033bd38017b74d155ab5b5c978bba802efb7f232f6510e01fcd8b2d760bac4b
+- Quick settings: tap a step of the light or volume bar to set it at once; - and + still work
+- Shelf has a Community tab: small apps that people sent in as pull requests, read by a maintainer before they appear. They run sandboxed like your own Create apps

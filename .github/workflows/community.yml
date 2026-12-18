@@ -1,0 +1,60 @@
+name: Community apps
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths: ["community/**", "apps/Create/kit.lua"]
+
+permissions:
+  contents: read
+
+jobs:
+  scope:   # a community app comes alone: nothing else may change in the same pull request
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files=$(git diff --name-only --no-renames "$BASE...HEAD")
+          echo "$files" | grep -q '^community/[^/]*\.lua$' || exit 0
+          other=$(echo "$files" | grep -v '^community/[a-z0-9-]*\.lua$' || true)
+          [ -z "$other" ] && exit 0
+          echo "A community app must come alone. Also changed:"; echo "$other"; exit 1
+
+  check:   # runs the apps: read-only, no secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh community/lua.sh "$RUNNER_TEMP/lua"
+      - run: LUA="$RUNNER_TEMP/lua" python3 community/build.py --check
+
+  publish:   # after a merge: packs (never runs) the apps and commits the store files
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: community-publish
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: python3 community/build.py && python3 store/make_index.py
+      - run: |
+          # only the community's own files may have changed: never another app, whatever the scripts did
+          other=$(git status --porcelain --untracked-files=all | cut -c4- | grep -v -E '^store/(apps\.txt|index\.txt|apps/community-[a-z0-9-]+\.prc)$' || true)
+          if [ -n "$other" ]; then echo "Refusing to publish, unexpected changes:"; echo "$other"; exit 1; fi
+          git add -A store
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Store: community apps"
+          git push

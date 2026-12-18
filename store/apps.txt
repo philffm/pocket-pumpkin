@@ -42,3 +42,5 @@ unicode|Unicode|Tools|Unicode.prc|lang|Language plug-in: apps that ask for it sh
 search|Search|Tools|Search.prc|Ksrc|Find apps, settings, memos, contacts, appointments and notes in one place; private records are skipped
 sudoku|Sudoku|Games|Sudoku.prc|Ksdk|A big grid and a number pad, one tap per number; every puzzle has exactly one solution (easy, medium, hard)
 crates|Crates|Games|Crates.prc|Kcrt|Push every crate onto a mark: endless levels that can all be solved, the same number is always the same level
+# community apps: written by community/build.py, do not edit below
+coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count today's cups, with the last ones listed. By pocket-pumpkin (needs 0.100)
