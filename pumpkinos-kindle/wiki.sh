@@ -17,7 +17,7 @@ status() { echo "$*" > "$D/status"; }
 api() {  # api OUTFILE SITE LANG name=value...
   o=$1; u=https://$3.$2.org/w/api.php; shift 3
   gn=$#; while [ $gn -gt 0 ]; do set -- "$@" --data-urlencode "$1"; shift; gn=$((gn - 1)); done
-  curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1 (+https://github.com/philffm/kindle-palmos)" --data format=json --data action=query "$@" -o "$o" "$u" 2>>./wiki.log
+  curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1 (+https://github.com/philffm/kindle-palmos)" --data format=json --data action=${ACT:-query} "$@" -o "$o" "$u" 2>>./wiki.log
 }
 utf8() { if [ "$WIKI_UTF8" = 1 ]; then printf '%s' "$1"; else printf '%s' "$1" | lua ./wiki.lua utf8; fi; }   # without the Unicode plug-in what Palm types is Windows-1252
 setmode() {  # the app writes PALM/Wiki/utf8 when it shows UTF-8; kept texts follow a change of the mode
@@ -44,9 +44,20 @@ get() {  # get SITE LANG TITLE
   n=$(cat "$D/.n" 2>/dev/null); n=$((${n:-0} + 1)); echo $n > "$D/.n"
   cp $T.txt "$D/art/$n.txt"
   # categories and links, for "related": one more question, and the article is kept without them if it fails
-  if api $T.m.json "$1" "$2" "prop=categories|links" "clshow=!hidden" cllimit=max pllimit=max plnamespace=0 redirects=1 "titles=$3"
-  then lua ./wiki.lua meta "$1 $2" < $T.m.json > "$D/art/$n.meta" 2>>./wiki.log || rm -f "$D/art/$n.meta"; fi
-  rm -f $T.m.json
+  # "q" is the Wikidata item (the same thing in every language); "f" are the facts of the infobox (Type, Place of origin, ...);
+  # both stay at the top of the .meta file, which the Knowledge app reads from its start. The facts are also written at the top of the article.
+  if api $T.m.json "$1" "$2" "prop=categories|links|pageprops" ppprop=wikibase_item "clshow=!hidden" cllimit=max pllimit=max plnamespace=0 redirects=1 "titles=$3"
+  then
+    : > $T.f.txt
+    ACT=parse api $T.f.json "$1" "$2" redirects=1 "page=$3" prop=text section=0 disableeditsection=1 disablelimitreport=1 \
+      && lua ./wiki.lua facts < $T.f.json > $T.f.txt 2>>./wiki.log
+    if lua ./wiki.lua meta "$1 $2" < $T.m.json > $T.meta 2>>./wiki.log
+    then { grep "^q$TAB" $T.meta; cat $T.f.txt; grep -v "^q$TAB" $T.meta; } > "$D/art/$n.meta"; fi
+    if [ -s $T.f.txt ]; then
+      { head -n 2 "$D/art/$n.txt"; printf '\001Facts\n'; awk -F'\t' '{ print $2 ": " $3 }' $T.f.txt; tail -n +3 "$D/art/$n.txt"; } > $T.a && mv $T.a "$D/art/$n.txt"
+    fi
+  fi
+  rm -f $T.m.json $T.f.json $T.f.txt $T.meta $T.a
   { printf '%s\t%s\t%s\t%s\n' "$n" "$1" "$2" "$title"; cat "$D/list" 2>/dev/null; } > "$D/.list"; mv "$D/.list" "$D/list"
   for n2 in $(tail -n +41 "$D/list" | cut -f1); do drop "$n2"; done
   echo $n > "$D/latest"; status "ok"

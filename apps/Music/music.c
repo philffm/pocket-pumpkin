@@ -19,7 +19,7 @@ static Row rows[MAXR];
 static UInt16 nrows, page, pages, perPg;
 static UInt8 source, view;                     // view: 0 the list, 1 the stations found (Radio) / your music folders (Nextcloud), 2 choosing a folder
 static Boolean popup;
-static char path[64], aStatus[64], saving[48], space[24], aSig[200];
+static char path[64], aStatus[64], saving[48], space[24], aSig[320];
 static char nState[8], nTitle[48], nArtist[40];
 static UInt32 nElapsed, nDur;
 static Boolean nFav;          // what plays is a favorite
@@ -121,7 +121,7 @@ static void loadRows(void) {
   MemPtrFree(b);
 }
 static Boolean loadAll(void) {   // true when something on screen changed
-  char *n = readAll(BASE "/now"), s[200], v[16];
+  char *n = readAll(BASE "/now"), s[320], v[16];
   firstLine(BASE "/status", aStatus, sizeof(aStatus));
   firstLine(BASE "/saving", saving, sizeof(saving));
   firstLine(BASE "/space", space, sizeof(space));
@@ -227,7 +227,7 @@ static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   Boolean playing = !StrCompare(nState, "play");
   kFill(0, y, W, 3, true);
   if (!vis && (!nTitle[0] || !StrCompare(nState, "stop"))) {
-    kText(StrNCompare(aStatus, "error", 5) ? "Nothing playing." : aStatus + 7, 10, y + 14, stdFont, false);
+    kText(StrNCompare(aStatus, "error", 5) ? "Nothing playing." : kStatusText(aStatus), 10, y + 14, stdFont, false);
     return;
   }
   { Coord cy = y + 27, dy;   // a record: tap it or the title for the picture, again for the list
@@ -344,8 +344,8 @@ static void draw(void) {
   listTop = y;
   if (!nrows) {
     const char *msg = !StrNCompare(aStatus, "busy", 4) ? "Loading\x85" :
-      !StrNCompare(aStatus, "setup", 5) ? aStatus + 7 :
-      !StrNCompare(aStatus, "error", 5) ? aStatus + 7 :
+      !StrNCompare(aStatus, "setup", 5) ? kStatusText(aStatus) :
+      !StrNCompare(aStatus, "error", 5) ? kStatusText(aStatus) :
       source == S_RADIO ? (view ? "Nothing found." : "No stations yet: Find one.") :
       source == S_QUEUE ? "Nothing queued: play a song, a folder or a station." :
       source == S_FAV ? "No favorites yet: tap the heart while something plays." :
@@ -353,7 +353,7 @@ static void draw(void) {
     Coord yy = y + 10;
     UInt16 len = StrLen(msg);
     FntSetFont(stdFont);
-    while (len) { UInt16 kk = FntWordWrap(msg, W - 28); WinDrawChars(msg, kk, 14, yy); msg += kk; len -= kk; yy += 22; }
+    while (len) { UInt16 kk = FntWordWrap(msg, W - 28); if (!kk || kk > len) kk = len; WinDrawChars(msg, kk, 14, yy); msg += kk; len -= kk; yy += 22; }
   }
   for (i = page * perPg; i < nrows && i < (page + 1) * perPg; i++) {
     Row *r = &rows[i];

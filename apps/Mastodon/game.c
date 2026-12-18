@@ -19,7 +19,7 @@ static UInt16 nposts, first, shown, open = 0xffff;   // open: the post shown in 
 static UInt32 fetchedAt;                                       // "#now" of the list (Unix time)
 static Boolean mentions;
 static UInt16 vol = 0xffff;
-static char status[80], sig[64], me[64];
+static char status[80], sig[96], me[64];
 static char *data;                                             // the list file, posts point into it
 static Coord pageStarts[64];
 static UInt16 npages, pageNo;
@@ -93,7 +93,7 @@ static void loadPosts(void) {
 }
 
 static Boolean loadStatus(void) {   // true when something changed
-  char st[80], s2[64];
+  char st[80], s2[96];
   firstLine(BASE "/status", st, sizeof(st));
   StrPrintF(s2, "%s|%d", st, mentions);
   if (!StrCompare(s2, sig)) return false;

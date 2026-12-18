@@ -76,3 +76,12 @@ music|0.89|Tap a folder to open it, the Back button goes up one level, the trian
 reader|0.89.1|With the Unicode plug-in books show Chinese, Japanese, Korean, Cyrillic and emoji; without it nothing changes
 wiki|0.89.1|With the Unicode plug-in articles show Chinese, Japanese, Korean, Cyrillic and emoji; kept articles are converted
 news|0.89.1|With the Unicode plug-in feeds show Chinese, Japanese, Korean and Cyrillic text
+mail|0.89.2|Fixed a write past the line list for mails over 500 lines
+mastodon|0.89.2|Fixed a buffer that long error lines could overflow
+music|0.89.2|Fixed a buffer overflow in the change check and a hang on a long status line
+homectl|0.89.2|Redraws when a value changes without changing the size; reads a short status safely
+wiki|0.89.2|The open article stays safe when another cannot be read; marking works in the second half of long articles
+reader|0.89.2|Marking works beyond 32 KB of text
+news|0.89.2|Read and star marks are no longer lost when a refresh follows
+wiki|0.90|New articles show the facts of their infobox (Type, Place of origin, Main ingredients) at the top and keep the Wikidata item; load an article again to get them
+knowledge|0.90|Kept articles that are the same thing in two languages or sources are one item; the facts show with it

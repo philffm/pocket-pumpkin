@@ -215,8 +215,16 @@ static void age(UInt32 t, char *out) {   // Fever times are Unix seconds
 }
 
 // ------------------------------------------------------------------ talking to rss.sh
+static void queue(const char *line) {   // one more line for rss.sh, behind the ones it has not taken yet (a refresh must not wipe queued read marks)
+  char *old = readAll(BASE "/request"), *all;
+  if ((all = MemPtrNew((old ? StrLen(old) : 0) + StrLen(line) + 1)) == NULL) { if (old) MemPtrFree(old); return; }
+  StrCopy(all, old ? old : ""); StrCat(all, line);
+  writeText(BASE "/request", all);
+  MemPtrFree(all);
+  if (old) MemPtrFree(old);
+}
 static void request(const char *cmd, Boolean wait) {
-  writeText(BASE "/request", cmd);
+  queue(cmd);
   if (!wait) return;
   { UInt32 t0 = TimGetSeconds();
     VFSFileDelete(vol, BASE "/done");
@@ -228,13 +236,9 @@ static void request(const char *cmd, Boolean wait) {
     VFSFileDelete(vol, BASE "/done"); }
 }
 static void mark(Item *it, const char *as) {   // queued for rss.sh, which handles it when it next looks
-  char cmd[40], *old = readAll(BASE "/request"), *all;
+  char cmd[40];
   StrPrintF(cmd, "%s %lu\n", as, it->id);
-  if ((all = MemPtrNew((old ? StrLen(old) : 0) + StrLen(cmd) + 1)) == NULL) { if (old) MemPtrFree(old); return; }
-  StrCopy(all, old ? old : ""); StrCat(all, cmd);
-  writeText(BASE "/request", all);
-  MemPtrFree(all);
-  if (old) MemPtrFree(old);
+  queue(cmd);
 }
 
 // ------------------------------------------------------------------ list

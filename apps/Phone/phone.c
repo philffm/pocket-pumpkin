@@ -246,7 +246,7 @@ static void drawMain(void) {
   char t[64];
   kTitle("Phone", !StrNCompare(status, "ready", 5) ? "ready" : !StrCompare(status, "registering") ? "connecting\x85" : "offline");
   routeLine(y); y += 26;
-  if (!StrNCompare(status, "error", 5)) { FntSetFont(stdFont); WinDrawTruncChars(status + 7, StrLen(status + 7), 10, y, W - 20); y += 22; }
+  if (!StrNCompare(status, "error", 5)) { FntSetFont(stdFont); WinDrawTruncChars(kStatusText(status), StrLen(kStatusText(status)), 10, y, W - 20); y += 22; }
   if (showRecent) {
     UInt16 i;
     if (!nrec) kText("No calls yet.", 12, y + 10, stdFont, false);

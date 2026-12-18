@@ -2,7 +2,8 @@
 -- usage: lua wiki.lua find|page|meta "site lang"     (or utf8: Windows-1252 text on stdin -> UTF-8)
 --   find: "#site lang", then "title<TAB>snippet" a line
 --   page: the title, "site lang", then the article; a heading is a line starting with byte 1
---   meta: "c<TAB>category" and "l<TAB>linked article" lines
+--   meta: "c<TAB>category" and "l<TAB>linked article" lines, and "q<TAB>Q123" (the Wikidata item: the same thing in every language)
+--   facts (action=parse, section 0): "f<TAB>label<TAB>value" lines from the article's infobox (Type, Place of origin, ...)
 -- Lua 5.1 (the Kindle's). The JSON reader is the one of departures.lua.
 local mode, from = arg[1], arg[2] or ""
 local s = io.read("*a")
@@ -89,6 +90,33 @@ if mode == "utf8" then
   os.exit(0)
 end
 local j = value()
+if mode == "facts" then
+  local h = j.parse and j.parse.text and j.parse.text["*"] or os.exit(1)
+  local ent = { amp = "&", lt = "<", gt = ">", quot = '"', nbsp = " ", apos = "'", ndash = "-", mdash = "-" }
+  local function clean(x)
+    x = x:gsub("<style.-</style>", ""):gsub("<sup.-</sup>", ""):gsub("<br%s*/?>", ", "):gsub("</li>", ", "):gsub("<[^>]*>", "")
+    x = x:gsub("&#(%d+);", function(d) return utf8char(tonumber(d)) end):gsub("&#x(%x+);", function(d) return utf8char(tonumber(d, 16)) end)
+    x = x:gsub("&(%a+);", function(n) return ent[n] end)
+    x = x:gsub("%s+", " "):gsub("^[ ,]+", ""):gsub("[ ,]+$", ""):gsub(" ,", ","):gsub(",,+", ",")
+    return x
+  end
+  local a = h:find('<table class="infobox', 1, true)
+  local z = a and h:find("</table>", a, true)
+  if not a then os.exit(0) end
+  local n = 0
+  for row in h:sub(a, z):gmatch("<tr[^>]*>(.-)</tr>") do
+    local th, td = row:match("<th[^>]*>(.-)</th>"), row:match("<td[^>]*>(.-)</td>")
+    if th and td and n < 8 then
+      local l, v = clean(th), clean(td)
+      if l ~= "" and v ~= "" and #l <= 32 then
+        if #v > 120 then v = v:sub(1, 120):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") .. "..." end
+        n = n + 1
+        io.write("f\t", (palm(l):gsub("[\t\r\n]", " ")), "\t", (palm(v):gsub("[\t\r\n]", " ")), "\n")
+      end
+    end
+  end
+  os.exit(0)
+end
 local q = j.query or os.exit(1)
 if mode == "find" then
   io.write("#", from, "\n")
@@ -102,6 +130,7 @@ elseif mode == "meta" then
   for _, v in pairs(q.pages or {}) do p = v end
   if not p then os.exit(1) end
   local n = 0
+  if p.pageprops and p.pageprops.wikibase_item then io.write("q\t", p.pageprops.wikibase_item, "\n") end
   for _, c in ipairs(p.categories or {}) do
     if n < 40 then n = n + 1; io.write("c\t", (palm((tostring(c.title or ""):gsub("^[^:]*:", ""))):gsub("[\t\r\n]", " ")), "\n") end
   end

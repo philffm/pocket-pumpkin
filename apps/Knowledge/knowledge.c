@@ -138,26 +138,39 @@ static void loadExt(void) {
   nx = 0; xused = 0; xpool[0] = 0;
   // Wiki: "number<TAB>source<TAB>language<TAB>title" a line; art/<n>.meta: "l<TAB>related title" lines
   readFileAt("/PALM/Wiki/list", xbuf, sizeof(xbuf));
-  for (p = xbuf; *p && nx < 14; ) {
-    field(p, '\t', 3, f, sizeof(f));
-    if (f[0]) {
-      char num[8], path[48], lg[8];
-      field(p, '\t', 0, num, sizeof(num)); field(p, '\t', 2, lg, sizeof(lg));
-      x = xAdd("Wiki", f, 'Kwik');
-      if (x != 0xFFFF) {
-        static char meta[900];
+  { char seen[14][14];   // the Wikidata items of the kept articles: the same thing kept twice (two languages, Wikipedia and the city guide) is one item
+    UInt16 ns = 0;
+    for (p = xbuf; *p && nx < 14; ) {
+      field(p, '\t', 3, f, sizeof(f));
+      if (f[0]) {
+        char num[8], path[48], lg[8], qid[14];
+        static char meta[1800];
         const char *q;
+        Boolean dup = false;
+        field(p, '\t', 0, num, sizeof(num)); field(p, '\t', 2, lg, sizeof(lg));
         StrPrintF(path, "/PALM/Wiki/art/%s.meta", num);
         readFileAt(path, meta, sizeof(meta));
-        for (q = meta; *q; ) {
-          if (q[0] == 'l' && q[1] == '\t') { field(q + 2, '\n', 0, f2, sizeof(f2)); xMore(x, f2); xMore(x, "\n"); }
+        qid[0] = 0;
+        for (q = meta; *q; ) {   // "q<TAB>Q123", "f<TAB>label<TAB>value" (infobox facts), "c<TAB>category", "l<TAB>related title"
+          if (q[0] == 'q' && q[1] == '\t') { field(q + 2, '\n', 0, qid, sizeof(qid)); break; }
           while (*q && *q != '\n') q++;
           if (*q) q++;
         }
+        if (qid[0]) { UInt16 k; for (k = 0; k < ns; k++) if (!StrCompare(seen[k], qid)) dup = true; if (!dup && ns < 14) StrCopy(seen[ns++], qid); }
+        x = dup ? 0xFFFF : xAdd("Wiki", f, 'Kwik');
+        if (x != 0xFFFF) {
+          char f3[40];
+          for (q = meta; *q; ) {
+            if (q[0] == 'f' && q[1] == '\t') { field(q + 2, '\t', 0, f2, sizeof(f2)); field(q + 2, '\t', 1, f3, sizeof(f3)); xMore(x, f2); xMore(x, ": "); xMore(x, f3); xMore(x, "\n"); }
+            else if (q[0] == 'l' && q[1] == '\t') { field(q + 2, '\n', 0, f2, sizeof(f2)); xMore(x, f2); xMore(x, "\n"); }
+            while (*q && *q != '\n') q++;
+            if (*q) q++;
+          }
+        }
       }
+      while (*p && *p != '\n') p++;
+      if (*p) p++;
     }
-    while (*p && *p != '\n') p++;
-    if (*p) p++;
   }
   // Highlights: "Kind|Title|text" a line; the lines of one title make one item
   readFileAt("/PALM/Highlights/palm", xbuf, sizeof(xbuf));

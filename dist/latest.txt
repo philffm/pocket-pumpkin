@@ -1,7 +1,7 @@
-version 0.89.1
+version 0.90
 file pumpkin-kindle-armhf.tar.gz
-size 3523988
-sha256 022fa5ab9aeb751b4fef1e30819267fea6e876fa955812a7b6d6e9d8e7a4847d
-- UTF-8 in three more apps
-- Pieces of a book are cut between characters, never inside one
-- Music, Wiki, Reader and News in the store are built smaller (stripped)
+size 3524737
+sha256 e85421ace3fa577a9c7235f950163786e684f8c71171492904ff0c3b2f02984f
+- Facts in Wiki
+- The same thing, once
+- Includes everything of 0.89.2 below

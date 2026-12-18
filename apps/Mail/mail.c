@@ -31,7 +31,7 @@ static UInt8 tab;   // triage: 0 Today, 1 Later, 2 Done
 static UInt16 top, ddOpen;
 static Int16 cur = -1;     // the message shown in full (index in msgs)
 static char *text;         // its text
-static UInt16 lineAt[MAXL], nlines, tpage;
+static UInt16 lineAt[MAXL + 1], nlines, tpage;   // one more: lineAt[n] is the end of the last line
 static UInt8 lineB[MAXL];   // 1 = the paragraph is drawn bold (the helper puts byte 1 in front of headings)
 // an invitation in the message (the helper's first line, \2EVENT|...): shown as a card, added to Date Book on a tap
 typedef struct { Boolean ok, added, allDay; DateTimeType s, e; UInt8 rtype, rfreq, ron; UInt16 rend; char title[60], place[60], org[40], msg[48]; } Ev;
@@ -363,7 +363,7 @@ static void buildList(void) {
 
 // ------------------------------------------------------------------ drawing
 static UInt16 wrapLines(char *t) {   // line starts into lineAt, bold flags into lineB; the text is Windows-1252 with \n, byte 1 starts a bold paragraph
-  UInt16 n = 0, len = StrLen(t), at = 0;
+  UInt16 n = 0, len = StrLen(t) > 64000 ? 64000 : (UInt16)StrLen(t), at = 0;
   Boolean bold = false;
   while (at < len && n < MAXL) {
     UInt16 k;

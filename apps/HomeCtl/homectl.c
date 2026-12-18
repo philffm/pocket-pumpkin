@@ -18,7 +18,7 @@ typedef struct { char area[24], id[48], name[32], state[16], unit[8]; Boolean pe
 static Ent ents[MAXE];
 static UInt16 nents, page, pages;
 static UInt16 vol = 0xffff;
-static char status[64], shownStates[16];
+static char status[64], shownStates[40];
 static Coord rowH = 46;
 
 // ------------------------------------------------------------------ files
@@ -139,7 +139,7 @@ static void draw(void) {
       kText("Menu > Set up... says how.", 16, y + 40, stdFont, false);
     } else if (!StrNCompare(status, "error", 5)) {
       kText("Home Assistant didn't answer.", 16, y + 10, boldFont, false);
-      kText(status + 7, 16, y + 40, stdFont, false);
+      kText(kStatusText(status), 16, y + 40, stdFont, false);
     } else kText("Asking Home Assistant...", 16, y + 10, boldFont, false);
   }
   for (l = page * pp; l < nlines && l < (page + 1) * pp; l++) {
@@ -201,10 +201,13 @@ static void tap(Coord x, Coord y) {
 static Boolean changed(void) {
   FileRef f;
   UInt32 size = 0;
-  char sig[16], *st;
+  char sig[40], *st, *sd;
+  UInt32 h = 0, k;
   if (VFSFileOpen(vol, BASE "/states", vfsModeRead, &f) == errNone) { VFSFileSize(f, &size); VFSFileClose(f); }
+  if ((sd = readAll(BASE "/states")) != NULL) { for (k = 0; sd[k]; k++) h = h * 31 + (UInt8)sd[k]; MemPtrFree(sd); }   // the content, not only the size: a value can change and keep the size
   st = readAll(BASE "/status");
-  StrPrintF(sig, "%lu%c%c%c%c%c", size, st && st[0] ? st[3] : '-', st && st[0] ? st[4] : '-', st && st[0] ? st[6] : '-', st && st[0] ? st[7] : '-', st ? st[0] : '-');
+  if (st) for (k = 0; st[k]; k++) h = h * 31 + (UInt8)st[k];
+  StrPrintF(sig, "%lu|%lu", size, h);
   if (st) MemPtrFree(st);
   if (!StrCompare(sig, shownStates)) return false;
   StrCopy(shownStates, sig);

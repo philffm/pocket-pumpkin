@@ -176,7 +176,7 @@ static void ksBar(void) {
 
 // ------------------------------------------------------------------ the pen
 // the character under the pen; off the text, the nearest line counts
-static Int16 ksAt(Coord x, Coord y) {
+static Int32 ksAt(Coord x, Coord y) {   // the text offset under the pen, or -1 (32 bits: a Wiki article can be 64000 bytes)
   UInt16 i, at, best = 0;
   Int32 d, bd = 0x7fffffff;
   KsLine *l;
@@ -190,7 +190,7 @@ static Int16 ksAt(Coord x, Coord y) {
   old = FntSetFont(l->f);
   for (at = 0; at + 1 < l->len && l->x + FntCharsWidth(l->s, at + 1) < x; at++) ;
   FntSetFont(old);
-  return (Int16)((l->s - ksText) + at);
+  return (Int32)((l->s - ksText) + at);
 }
 // the pen's next move or release, from the event queue (EvtGetPen can keep saying "down" after a release on the
 // Kindle's driver); false when the pen has been lifted. Waits at most ticks.
@@ -213,7 +213,8 @@ static Boolean ksPen(Coord x, Coord y, void (*redraw)(void)) {
   UInt16 i, a, b, wa, wb, anchorA, anchorB;
   Coord px = x, py = y;
   Boolean down = true, onLine = false, dragged = false;
-  Int16 at, k;
+  Int32 at;
+  Int16 k;
   ksSwipe = 0;
   if (!ksn) {   // nothing marked yet: it takes a hold or a drag, so that a stray tap does nothing
     UInt32 t = TimGetTicks();

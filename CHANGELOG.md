@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.90: Wiki facts and one item per thing in Knowledge, plus the seven fixes of 0.89.2 (not yet tried on a device)
+
+- **Facts in Wiki.** A newly loaded article starts with a Facts block from its infobox, as Wikipedia shows it: Type, Place of origin, Main ingredients, and so on (up to 8 lines). Articles kept before need to be loaded again.
+- **The same thing, once.** Wiki keeps the Wikidata item of an article (`q` line in `art/<n>.meta`, which now also holds the facts, at the top). Knowledge draws two kept articles with the same item (two languages, Wikipedia and the city guide) as one square, and the facts count as words of that item.
+- Includes everything of 0.89.2 below.
+
+
+## 0.89.2: Seven bug fixes from a code review (patch; not yet tried on a device)
+
+- **Buffers:** Mastodon's and Music's change signature no longer overflow on long status lines; Mail's line list has room for the last entry and cuts bodies at 64000 bytes; Wiki's note buffer counts the title.
+- **Wiki:** opening an article that cannot be read no longer leaves the open one pointing at freed memory.
+- **Marking text:** `ksAt` works with 32 bits, so the second half of a long Wiki article (beyond 32 KB) can be marked.
+- **Status lines:** one `kStatusText` in `kui.h` skips "error: " safely; used by Music, HomeCtl, Phone, Claude, Accounts and Template. Music no longer hangs on an unbreakable word in a status.
+- **HomeCtl:** a changed value with the same file size is redrawn; a short status is no longer read past its end.
+- **News:** read and star marks queued before a refresh are kept (the request file is appended to, not replaced).
+- The store has new builds of Mail, Mastodon, Music, HomeCtl, Wiki, Reader, News, Phone, Claude and Accounts.
+
 ## 0.89.1: Reader, Wiki and News show Asian scripts, Cyrillic and emoji (patch; needs the Unicode plug-in from the store, not yet tried on a device)
 
 - **UTF-8 in three more apps.** With the Unicode plug-in installed, Reader, Wiki and News keep the text as UTF-8 like Mail does: Chinese, Japanese, Korean, Greek, Cyrillic, and emoji as pictures (News: emoji show as ?). Without the plug-in nothing changes. Reader and Wiki follow the file `PALM/<app>/utf8` that the app writes; when it changes, Wiki converts its kept articles, Reader converts books again when opened.

@@ -133,17 +133,19 @@ static void paginate(void) {
   }
 }
 static Boolean openArticle(UInt16 n) {
-  char path[48], *a, *b;
+  char path[48], *a, *b, *na;
   FileRef f;
   UInt32 size = 0, got = 0;
   StrPrintF(path, BASE "/art/%u.txt", n);
   if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
   VFSFileSize(f, &size);
   if (size > 64000) size = 64000;
-  if (art) MemPtrFree(art);
-  if ((art = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, art, &got); art[got] = 0; }
+  if ((na = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, na, &got); na[got] = 0; }
   VFSFileClose(f);
-  if (!art || !(a = StrChr(art, '\n')) || !(b = StrChr(a + 1, '\n'))) return false;
+  if (!na) return false;
+  if (!(a = StrChr(na, '\n')) || !(b = StrChr(a + 1, '\n'))) { MemPtrFree(na); return false; }   // the open article stays as it is until the new one is good
+  if (art) MemPtrFree(art);
+  art = na;
   *a = *b = 0;
   artTitle = art;
   StrNCopy(artSite, a + 1, sizeof(artSite) - 1); artSite[sizeof(artSite) - 1] = 0;
@@ -367,7 +369,7 @@ static void makeNote(void) {
     p = *e ? e + 1 : e;
   }
   if (*p) { e = StrChr(p, '\n'); len = e ? (UInt16)(e - p) : StrLen(p); if (len > 700) len = 700; }
-  if (!(note = MemPtrNew(len + 160))) return;
+  if (!(note = MemPtrNew(StrLen(artTitle) + len + 160))) return;
   StrPrintF(note, "%s, %s.\n\n", artTitle, StrNCompare(artSite, "wikivoyage", 10) ? "from Wikipedia" : "from the city guide");
   if (len) { UInt16 k = StrLen(note); MemMove(note + k, p, len); note[k + len] = '\n'; note[k + len + 1] = 0; }
   VFSDirCreate(vol, "/PALM");

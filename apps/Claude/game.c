@@ -372,7 +372,7 @@ static void draw(void) {
   StrCopy(right, askId[0] ? "Needs you" : updated);
   kTitle("Claude", connected() ? right : NULL);
   if (!connected()) { drawSetup(y); return; }
-  if (!StrNCompare(status, "error", 5)) { y = wrapText(status + 7, 12, y, W - 24, boldFont, y + 48) + 4; }
+  if (!StrNCompare(status, "error", 5)) { y = wrapText(kStatusText(status), 12, y, W - 24, boldFont, y + 48) + 4; }
   drawTabs();
   if (prefs.tab == 0) drawChat(y); else if (prefs.tab == 1) drawSessions(y); else if (prefs.tab == 2) drawActivity(y); else drawUsage(y);
 }

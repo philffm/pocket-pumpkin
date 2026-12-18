@@ -297,7 +297,7 @@ static void answered(void) {
   }
   if (!StrNCompare(st, "error", 5)) {
     UInt16 w = wait;
-    wait = W_NONE; StrNCopy(msg, st + 7, sizeof(msg) - 1); msg[sizeof(msg) - 1] = 0;
+    wait = W_NONE; StrNCopy(msg, kStatusText(st), sizeof(msg) - 1); msg[sizeof(msg) - 1] = 0;
     if (w == W_SHOW || w == W_LIST) scr = S_LIST;
     draw(); return;
   }

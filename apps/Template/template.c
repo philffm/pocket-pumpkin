@@ -93,7 +93,7 @@ static void draw(void) {
   y = KTITLE + 8;
   if (nrows == 0) {
     if (!StrCompare(status, "setup")) kText("Not set up yet.", 16, y + 10, boldFont, false);
-    else if (!StrNCompare(status, "error", 5)) { kText("The helper reports a problem:", 16, y + 10, boldFont, false); kText(status + 6, 16, y + 40, stdFont, false); }
+    else if (!StrNCompare(status, "error", 5)) { kText("The helper reports a problem:", 16, y + 10, boldFont, false); kText(kStatusText(status), 16, y + 40, stdFont, false); }
     else kText("Waiting for the helper...", 16, y + 10, boldFont, false);
   }
   for (i = page * pp; i < nrows && i < (page + 1) * pp; i++, y += rowH) {

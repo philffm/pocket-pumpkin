@@ -25,6 +25,13 @@ static void kFill(Coord x, Coord y, Coord w, Coord h, Boolean black) {
 static void kFrame(Coord x, Coord y, Coord w, Coord h, Coord t) {   // a box with a border t thick
   kFill(x, y, w, t, true); kFill(x, y + h - t, w, t, true); kFill(x, y, t, h, true); kFill(x + w - t, y, t, h, true);
 }
+// the text of a status line "error: no network": after the first word, the colon and the spaces; never beyond the end
+static const char *kStatusText(const char *st) {
+  while (*st && *st != ' ' && *st != ':') st++;
+  if (*st == ':') st++;
+  while (*st == ' ') st++;
+  return st;
+}
 static void kText(const char *s, Coord x, Coord y, FontID f, Boolean inv) {
   FontID old = FntSetFont(f);
   if (inv) WinDrawInvertedChars(s, StrLen(s), x, y); else WinDrawChars(s, StrLen(s), x, y);
