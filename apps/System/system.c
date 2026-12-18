@@ -22,6 +22,7 @@ static Int16 btOn = -1;
 typedef struct { char mac[18], name[32]; } Dev;
 static Dev paired[MAXD], found[MAXD];
 static UInt16 npaired, nfound;
+static UInt8 ret;             // the page Bluetooth, Sounds and Wi-Fi go back to
 static UInt8 page;            // 0 the main page, 1 Bluetooth, 2 add a device, 3 Sounds
 static Boolean evOn[5] = { true, true, true, false, false }, quiet = true;
 static const char *evKey[5] = { "alarm", "timer", "startup", "tap", "notify" };
@@ -31,7 +32,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -185,7 +186,7 @@ static void drawPage(void) {
   if (page == 2) { drawAdd(); return; }
   if (page == 3) { drawSounds(); return; }
   if (page == 4) { drawSettings(); return; }
-  if (page >= 10 && page <= 12) { drawGroup(); return; }
+  if (page >= 10 && page <= 15) { drawGroup(); return; }
   if (page == 5) { drawDock(); return; }
   if (page == 6) { drawPick(); return; }
   if (page == 7) { drawWifi(); return; }
@@ -332,22 +333,47 @@ static void triangle(Coord x, Coord cy) {   // a small filled one pointing down:
 }
 static const char *kbdName[5] = { "QWERTZ Deutsch", "QWERTY English", "AZERTY Fran\xE7" "ais", "QWERTY Espa\xF1ol", "QWERTY Nordic" };
 static void audio(const char *line);
-static void item(UInt16 id, const char *label, const char *value) {
+static void rule48(Coord ry) {   // the dotted rule of a settings row: 2 x 2 dots, one every 6
   Coord x;
-  kAdd(id, "", 0, y, W, 23);
-  kText(label, 14, y + 2, stdFont, false);
-  kText(value, W - 14 - kTextW(value, boldFont), y + 2, boldFont, false);
-  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 21);
-  y += 23;
+  for (x = 12; x < W - 12; x += 6) kFill(x, ry, 2, 2, true);
+}
+static void chevron(Coord x, Coord cy) {   // drawn, not typed into the label
+  Coord k;
+  for (k = 0; k < 6; k++) { kFill(x + k * 2, cy - 6 + k, 3, 2, true); kFill(x + k * 2, cy + 5 - k, 3, 2, true); }
+}
+// a row 48 units high, the whole of it a button: label left, value right; a value ending in ">" shows a chevron instead
+static void item(UInt16 id, const char *label, const char *value) {
+  char v[48];
+  UInt16 n;
+  Boolean go;
+  StrNCopy(v, value, sizeof(v) - 1); v[sizeof(v) - 1] = 0;
+  n = StrLen(v);
+  while (n && (v[n - 1] == '>' || v[n - 1] == ' ')) n--;
+  go = StrLen(value) && value[StrLen(value) - 1] == '>';
+  v[n] = 0;
+  kAdd(id, "", 0, y, W, 48);
+  kText(label, 12, y + 15, stdFont, false);
+  kText(v, W - (go ? 34 : 12) - kTextW(v, boldFont), y + 15, boldFont, false);
+  if (go) chevron(W - 26, y + 22);
+  rule48(y + 46);
+  y += 48;
 }
 static void itemMenu(UInt16 id, const char *label, const char *value) {   // like item, with the sign of a list
-  Coord x;
-  kAdd(id, "", 0, y, W, 23);
-  kText(label, 14, y + 2, stdFont, false);
-  kText(value, W - 30 - kTextW(value, boldFont), y + 2, boldFont, false);
-  triangle(W - 22, y + 9);
-  for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 21);
-  y += 23;
+  kAdd(id, "", 0, y, W, 48);
+  kText(label, 12, y + 15, stdFont, false);
+  kText(value, W - 34 - kTextW(value, boldFont), y + 15, boldFont, false);
+  triangle(W - 24, y + 22);
+  rule48(y + 46);
+  y += 48;
+}
+// a group of the top page: the name in bold, under it a line of what is set
+static void groupRow(UInt16 id, const char *name, const char *what) {
+  kAdd(id, "", 0, y, W, 48);
+  kText(name, 12, y + 4, boldFont, false);
+  kText(what, 12, y + 24, stdFont, false);
+  chevron(W - 26, y + 22);
+  rule48(y + 46);
+  y += 48;
 }
 // the switch between System and Settings, top right: shows where you are, opens the list of the two
 static void viewButton(const char *now) {
@@ -374,48 +400,57 @@ static UInt16 startScreen(void) {
   for (i = 1; i < 4; i++) if (!StrCompare(w, startWord[i])) return i;
   return 0;
 }
-static void drawSettings(void) {   // the top: groups, each with a line of what is set; a group opens its own short page
-  char v[40], k[8];
-  kTitle("System", NULL);
+static void bar(Boolean exit_, const char *label) {   // the bottom bar: Back or Done at the left, Exit to Kindle when this is the top
+  KButton *b = kAdd(B_BACK, label, 6, H - 42, 80, 34);
+  kDrawButton(b, boldFont);
+  if (exit_) { b = kAdd(B_EXIT, "Exit to Kindle", W - 162, H - 42, 156, 34); kDrawButton(b, boldFont); }
+}
+static void drawSettings(void) {   // the top: six groups, each with a line of what is set; a group opens its own short page
+  char v[60], k[8];
+  kTitle("Settings", NULL);
   viewButton("Settings");
   y = KTITLE + 4;
   StrCopy(v, fileThere("/PALM/dark") ? "Dark" : "Light"); if (fileThere("/PALM/boldtext")) StrCat(v, ", bold");
-  StrCat(v, "  >"); item(B_G1, "Display", v);
-  StrPrintF(v, "%s", startName[startScreen()]);
-  StrCat(v, "  >"); item(B_G2, "Home and dock", v);
+  StrCat(v, " \x95 "); StrCat(v, iconName[iconStyle()]); StrCat(v, " icons");
+  groupRow(B_G1, "Look", v);
   firstLine("/PALM/autolock", k, sizeof(k));
-  if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "never locks");
-  StrCat(v, "  >"); item(B_G3, "Lock and power", v);
-  item(B_SETUP, "Set up, step by step", ">");
-  back();
+  StrCopy(v, pmOpt[pmNow()]);
+  if (k[0]) { StrCat(v, " \x95 locks after "); StrCat(v, k); StrCat(v, " min"); } else StrCat(v, " \x95 never locks");
+  groupRow(B_G2, "Battery and sleep", v);
+  StrCopy(v, fileThere("/PALM/Security/encrypted") ? "Encryption on" : "Encryption off");
+  groupRow(B_G3, "Privacy", v);
+  StrCopy(v, !StrCompare(wifi, "CONNECTED") ? "Wi-Fi connected" : "Wi-Fi not connected");
+  StrCat(v, btOn == 0 ? " \x95 Bluetooth off" : btConn[0] ? " \x95 Bluetooth connected" : " \x95 Bluetooth on");
+  groupRow(B_G4, "Connections", v);
+  firstLine("/PALM/keyboard", k, sizeof(k));
+  StrPrintF(v, "Keyboard: %s", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  groupRow(B_G5, "Sound and typing", v);
+  StrPrintF(v, "Palm OS %s \x95 %s", version[0] ? version : "...", !StrNCompare(state, "available ", 10) ? "update available" : !StrNCompare(state, "ready ", 6) ? "ready to install" : "up to date");
+  groupRow(B_G6, "About this Kindle", v);
+  bar(true, "Done");
 }
 static void drawGroup(void) {
   char v[40], k[8];
-  kTitle(page == 10 ? "Display" : page == 11 ? "Home and dock" : "Lock and power", NULL);
+  static const char *const gname[6] = { "Look", "Battery and sleep", "Privacy", "Connections", "Sound and typing", "About this Kindle" };
+  kTitle(gname[page - 10], NULL);
   viewButton("Settings");
   y = KTITLE + 4;
-  if (page == 10) {
+  if (page == 10) {   // Look
   item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
   item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
   itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]);
-  firstLine("/PALM/nightstand", k, sizeof(k));
-  itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
-  firstLine("/PALM/lockart", k, sizeof(k));
-  itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
-  } else if (page == 11) {
   itemMenu(B_START, "Home screen", startName[startScreen()]);
+  item(B_DOCK, "Dock buttons", ">");
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
-  firstLine("/PALM/keyboard", k, sizeof(k));
-  itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  item(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx") ? "On" : "Off");   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   firstLine("/PALM/Weather/place", v, 20);
   if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
   item(B_WEATHER, "Weather", v);
-  item(B_DOCK, "Dock buttons", ">");
-  } else {
+  firstLine("/PALM/lockart", k, sizeof(k));
+  itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
+  } else if (page == 11) {   // Battery and sleep
   itemMenu(B_PMODE, "Power mode", pmOpt[pmNow()]);
-  item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
   item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
+  item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
   firstLine("/PALM/autolock", k, sizeof(k));
   if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
   itemMenu(B_IDLE, "Lock after", v);
@@ -423,10 +458,33 @@ static void drawGroup(void) {
     if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
     else StrCopy(v, "Off");
     itemMenu(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
+  firstLine("/PALM/nightstand", k, sizeof(k));
+  itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
+  kText("Power mode sets Lock after and Power saving too.", 12, y + 8, stdFont, false);
+  } else if (page == 12) {   // Privacy
   item(B_PIN, "PIN lock", ">");
   item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
+  } else if (page == 13) {   // Connections
+  item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >");
+  item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >");
+  if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
+    StrCopy(v, !StrNCompare(ssh, "on ", 3) ? "On" : ssh[0] ? "Off" : "...");
+    item(B_SSH, "SSH server", v);
   }
-  back();
+  } else if (page == 14) {   // Sound and typing
+  item(B_SOUNDS, "Sounds", ">");
+  firstLine("/PALM/keyboard", k, sizeof(k));
+  itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  item(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx") ? "On" : "Off");   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
+  } else {   // About this Kindle
+  item(B_SYS, "Palm OS for Kindle", version[0] ? version : "...");
+  StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
+  item(B_SYS, "Storage", storage[0] ? v : "...");
+  if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
+  item(B_SYS, "Battery", v);
+  item(B_SETUP, "Set up, step by step", ">");
+  }
+  bar(false, "Back");
 }
 static void toggle(const char *path, const char *not) {   // a flag file; "not": the one it can't go with
   if (fileThere(path)) VFSFileDelete(vol, path);
@@ -964,7 +1022,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
-  if (b->id == B_WIFI) { openPage(7); draw(); return; }
+  if (b->id == B_WIFI) { ret = page >= 10 ? page : 0; openPage(7); draw(); return; }
   if (b->id == B_SHARE) { openPage(8); draw(); return; }
   if (b->id == B_SSTART) {
     char *sp = readAll("/PALM/Share/status"); char st[16];
@@ -983,14 +1041,16 @@ static void tap(Coord x, Coord yy) {
     wtop = b->id == B_NEXT ? wtop + wrows : wtop > wrows ? wtop - wrows : 0; draw(); return; }
   if (b->id >= 900 && b->id < 900 + AROWS) { dockChoose(apps[atop + b->id - 900].creator); openPage(5); draw(); return; }
   switch (b->id) {
-    case B_BT: openPage(1); draw(); break;
-    case B_SOUNDS: openPage(3); draw(); break;
+    case B_BT: ret = page >= 10 ? page : 0; openPage(1); draw(); break;
+    case B_SOUNDS: ret = page >= 10 ? page : 0; openPage(3); draw(); break;
     case B_SET: openPage(4); draw(); break;
     case B_NEWS: openPage(9); draw(); break;
     case B_G1: case B_G2: case B_G3: openPage(10 + b->id - B_G1); draw(); break;
+    case B_G4: case B_G5: case B_G6: openPage(13 + b->id - B_G4); draw(); break;
+    case B_SYS: openPage(0); draw(); break;
     case B_BACK:
       if (page == 2) { audio("bt done"); openPage(1); }
-      else openPage(page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 11 : page >= 10 ? 4 : page == 4 ? 0 : 0);   // the dock pages sit under Settings
+      else openPage(page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
       load(); draw(); break;
     case B_STANDARD: kDockSet(kDockDefault); kDockWrite(vol, kDockDefault); draw(); break;
     case B_PREV: atop = atop > AROWS ? atop - AROWS : 0; draw(); break;

@@ -1,10 +1,8 @@
-version 0.91
+version 0.92
 file pumpkin-kindle-armhf.tar.gz
-size 3537007
-sha256 58a43edb9dc42eb559a189a6474ea4bd266231bae2152f7d27fe064fd9a99348
-- Keyboard without key highlight. The key under the pen is no longer inverted by default: a touch makes one e-ink refresh less, so the letter comes sooner (as in the passphrase screen of the encryption)
-- Shelf. Get or Update on an app opens its page (description, what is new) and loads the app in the background; the button shows how far it is, and turns to Install when everything has arrived and matched its checksum
-- Home. The update card has a Details button: it opens System on the page of what is new, and for an update that is only available the load starts there
-- Room first. Before a download shelf.sh checks the free space: the package needs about four times its size (loading and unpacking), an app twice its size
-- Release tool. release.py refuses a version that is not higher than the one in dist/latest.txt (--force overrides)
-- System. Install on a software update opens the What's new page while the package loads, with a bar; when it is ready the page offers Install, and only that tap restarts Palm OS (the question to restart no longer pops up on this page)
+size 3538434
+sha256 e7c16d55df159f38f931b65b8dac2564bbb168e103da2759274066563522cabd
+- Settings, grouped. The top page has six rows 48 units high, each with a line of what is set: Look, Battery and sleep, Privacy, Connections, Sound and typing, About this Kindle
+- Rows 48 units high with the whole row as the touch target, a drawn chevron instead of a typed ">", dotted rule in 2 x 2 dots every 6 units. Done and Exit to Kindle sit in a bar at the bottom, so Exit no longer lies over the last row
+- Moved. Dock buttons, Weather and Lock picture are under Look; Night stand under Battery and sleep; Keyboard and Key highlight under Sound and typing; Sounds there too
+- Not done yet: the search field and the "last used" list

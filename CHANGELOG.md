@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.92: Settings in six groups (not yet tried on a device)
+
+- **Settings, grouped.** The top page has six rows 48 units high, each with a line of what is set: Look, Battery and sleep, Privacy, Connections, Sound and typing, About this Kindle. A group opens its own short page; Wi-Fi, Bluetooth and Sounds go back to the group they were opened from.
+- **Rows 48 units high** with the whole row as the touch target, a drawn chevron instead of a typed ">", dotted rule in 2 x 2 dots every 6 units. Done and Exit to Kindle sit in a bar at the bottom, so Exit no longer lies over the last row.
+- **Moved.** Dock buttons, Weather and Lock picture are under Look; Night stand under Battery and sleep; Keyboard and Key highlight under Sound and typing; Sounds there too. The System view is as before (software, storage, Wi-Fi, Bluetooth).
+- Not done yet: the search field and the "last used" list.
+
 ## 0.91: Updates open a page of what is new while they load; space check before a download (not yet tried on a device)
 
 - **Keyboard without key highlight.** The key under the pen is no longer inverted by default: a touch makes one e-ink refresh less, so the letter comes sooner (as in the passphrase screen of the encryption). System > Settings > Keyboard > Key highlight turns the old look back on. This is in libpumpkin (`pumpkinos-kindle/keyfx.patch`, on top of the main patch), so it comes with the package.
