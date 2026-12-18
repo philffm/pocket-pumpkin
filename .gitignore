@@ -3,3 +3,5 @@ build/
 _to_delete/
 *.rom
 *.ROM
+.DS_Store
+docs/kindle-palmos-retro-intro.mp4
