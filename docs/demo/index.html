@@ -14,12 +14,13 @@
   h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: .01em; }
   p.sub { margin: 2px 0 0; color: #5d5a53; font-size: 13.5px; max-width: 46ch; text-align: center; }
   .head { text-align: center; }
-  /* the system sits in the case, on the screen of the picture; the canvas is warped onto the screen's four corners */
+  /* the system sits in the case, on the screen of the picture: tilted onto the screen's four corners */
   .stage { position: relative; flex: none; }
   .stage > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
-  .scr { position: absolute; inset: 0; background: #f0f0f0; }
-  .cv { position: absolute; overflow: hidden; background: #f0f0f0; filter: grayscale(1) contrast(1.05); }   /* the panel is black and white */
-  .cv canvas { display: block; image-rendering: pixelated; outline: none; background: #f0f0f0; }
+  .cv { position: absolute; left: 0; top: 0; width: 402px; height: 544px; transform-origin: 0 0; overflow: hidden; background: #f0f0f0;
+        filter: grayscale(1) contrast(1.05); }   /* the panel is black and white */
+  .cv canvas { display: block; width: 402px; height: 544px; outline: none; background: #f0f0f0; }
+  .hit { position: absolute; inset: 0; touch-action: none; }
   #boot { position: absolute; inset: 0; background: #fff; transition: opacity .35s ease; pointer-events: none; }
   #boot.gone { opacity: 0; }
   #boot canvas { width: 100%; height: 100%; }
@@ -42,12 +43,11 @@
 
   <div class="stage" id="stage">
     <img src="case-frame.webp" alt="The e-reader in a yellow case with a teal rubber band">
-    <div class="scr" id="scr">
-      <div class="cv" id="cv">
-        <canvas id="canvas" width="402" height="544" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
-        <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
-      </div>
+    <div class="cv" id="cv">
+      <canvas id="canvas" width="402" height="544" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+      <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
     </div>
+    <div class="hit" id="hit"></div>
   </div>
 
   <div class="foot">
@@ -102,25 +102,85 @@
   }
 
 
-  // ---- place the live screen on the picture's screen. The picture is a perspective render, so the screen is a slightly
-  // skewed quad (corners in the picture's own pixels); the live canvas is a straight rectangle inside it, and the quad
-  // (light gray) shows around it. A straight canvas keeps the mouse and touch exact, which a warped one would not.
+  // ---- place the live screen on the picture's screen. The picture is a perspective render, so the canvas is tilted onto the
+  // screen's four corners (in the picture's own pixels) with a homography; a layer on top takes the pointer and maps it back.
   var IMG_W = 526, IMG_H = 740, EMBED = /[?&]embed/.test(location.search);
   var QUAD = [[57, 113], [402, 86], [405, 605], [54, 619]];   // top left, top right, bottom right, bottom left
-  var CW = 402, CH = 544, stage = document.getElementById("stage"), cv = document.getElementById("cv"), scr = document.getElementById("scr");
+  var CW = 402, CH = 544, stage = document.getElementById("stage"), cv = document.getElementById("cv"), screen3d, back;
+  var canvasEl = document.getElementById("canvas"), hit = document.getElementById("hit");
+  // the system scales the pointer by the canvas's size on the page: tell it the untilted one, or taps land elsewhere
+  canvasEl.getBoundingClientRect = function () { return new DOMRect(0, 0, CW, CH); };
+  function solve(A, b) {
+    var n = b.length, i, j, k, m, t;
+    for (i = 0; i < n; i++) {
+      for (m = i, j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[m][i])) m = j;
+      t = A[i]; A[i] = A[m]; A[m] = t; t = b[i]; b[i] = b[m]; b[m] = t;
+      for (j = i + 1; j < n; j++) { t = A[j][i] / A[i][i]; for (k = i; k < n; k++) A[j][k] -= t * A[i][k]; b[j] -= t * b[i]; }
+    }
+    for (i = n - 1; i >= 0; i--) { for (k = i + 1; k < n; k++) b[i] -= A[i][k] * b[k]; b[i] /= A[i][i]; }
+    return b;
+  }
+  function homography(from, to) {
+    var A = [], b = [];
+    for (var i = 0; i < 4; i++) {
+      var x = from[i][0], y = from[i][1], u = to[i][0], v = to[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    return solve(A, b).concat(1);
+  }
+  function apply(H, x, y) { var w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; }
   function fit() {
     var avail = Math.min(innerHeight - (EMBED ? 4 : 130), 1000), hh = Math.max(300, avail), ww = hh * IMG_W / IMG_H;
     if (ww > innerWidth - (EMBED ? 0 : 16)) { ww = innerWidth - (EMBED ? 0 : 16); hh = ww * IMG_H / IMG_W; }
     stage.style.width = ww + "px"; stage.style.height = hh + "px";
-    var k = ww / IMG_W, xl = 58, xr = 402, w = xr - xl, h = w * CH / CW, mid = 356;   // the widest straight rectangle that fits
-    scr.style.clipPath = "polygon(" + QUAD.map(function (q) { return (q[0] * k) + "px " + (q[1] * k) + "px"; }).join(",") + ")";
-    cv.style.left = (xl * k) + "px"; cv.style.top = ((mid - h / 2) * k) + "px"; cv.style.width = (w * k) + "px"; cv.style.height = (h * k) + "px";
-    var c = document.getElementById("canvas"); c.style.width = cv.style.width; c.style.height = cv.style.height;
+    var k = ww / IMG_W, q = QUAD.map(function (c) { return [c[0] * k, c[1] * k]; }), r = [[0, 0], [CW, 0], [CW, CH], [0, CH]];
+    screen3d = homography(r, q); back = homography(q, r);
+    var H = screen3d;
+    hit.style.clipPath = "polygon(" + q.map(function (c) { return c[0] + "px " + c[1] + "px"; }).join(",") + ")";   // beside it, a swipe scrolls the page
+    cv.style.transform = "matrix3d(" + [H[0], H[3], 0, H[6], H[1], H[4], 0, H[7], 0, 0, 1, 0, H[2], H[5], 0, H[8]].join(",") + ")";
   }
   fit(); addEventListener("resize", fit);
 
+  // ---- the pointer. The system hides it, which puts it in relative mode: it starts at the top left corner and is told how
+  // far to move from where it was.
+  var last = [0, 0], down = false, downAt = 0, primed = false;
+  function send(type, at) {
+    var r = stage.getBoundingClientRect(), p = apply(back, at.clientX - r.left, at.clientY - r.top);
+    var x = Math.round(Math.max(0, Math.min(CW - 1, p[0]))), y = Math.round(Math.max(0, Math.min(CH - 1, p[1])));
+    function fire(t, px, py, mx, my) {
+      canvasEl.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window, clientX: px, clientY: py,
+                                                 movementX: mx, movementY: my, button: 0, buttons: down && t !== "mouseup" ? 1 : 0 }));
+    }
+    if (type !== "mousemove") return fire(type, x, y, 0, 0);
+    if (!primed) { primed = true; fire(type, x + 4, y + 4, x + 4 - last[0], y + 4 - last[1]); last = [x + 4, y + 4]; }   // the first move is lost
+    fire(type, x, y, x - last[0], y - last[1]); last = [x, y];
+  }
+  function inside(e) {
+    var r = stage.getBoundingClientRect(), p = apply(back, e.clientX - r.left, e.clientY - r.top);
+    return p[0] >= 0 && p[0] < CW && p[1] >= 0 && p[1] < CH;
+  }
+  // The system reads the pointer's place when the press arrives, so the move has to be seen first: a moment between them.
+  hit.addEventListener("pointerdown", function (e) {
+    if (!inside(e)) return;
+    down = true; downAt = Date.now(); hit.setPointerCapture(e.pointerId); canvasEl.focus({ preventScroll: true });
+    var t = { clientX: e.clientX, clientY: e.clientY };
+    send("mousemove", t);
+    setTimeout(function () { send("mousedown", t); }, 90);
+    e.preventDefault();
+  });
+  hit.addEventListener("pointermove", function (e) { if (down) send("mousemove", e); });
+  function release(e) {   // a tap this quick is too short for the dock: let the press show for a moment
+    if (!down) return; var t = { clientX: e.clientX, clientY: e.clientY };
+    setTimeout(function () { send("mouseup", t); down = false; }, Math.max(0, 260 - (Date.now() - downAt)));
+  }
+  hit.addEventListener("pointerup", release);
+  hit.addEventListener("pointercancel", release);
+  ["mousedown", "mouseup", "mousemove", "click"].forEach(function (n) { hit.addEventListener(n, function (e) { e.stopPropagation(); }); });
+
   // ---- the loader
   var Module = {
+    locateFile: function (f) { return f + "?v=0.98"; },   // script, program and data must be of one build: change with each
     canvas: document.getElementById("canvas"),
     print: function (t) {
       if (t.indexOf("starting \"Home\"") >= 0 || t.indexOf("starting \"Launcher\"") >= 0) { started = true; setTimeout(finishBoot, 2200); }
@@ -135,6 +195,6 @@
   setTimeout(function () { if (!bootDone) finishBoot(); }, 40000);
   </script>
   <script src="coi-serviceworker.js"></script>
-  <script src="pumpkin.js"></script>
+  <script src="pumpkin.js?v=0.98"></script>
 </body>
 </html>
