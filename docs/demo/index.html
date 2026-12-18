@@ -14,33 +14,25 @@
   h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: .01em; }
   p.sub { margin: 2px 0 0; color: #5d5a53; font-size: 13.5px; max-width: 46ch; text-align: center; }
   .head { text-align: center; }
-  /* the device: 6 inch panel, 1072 x 1448 (aspect 0.7403), body a little wider all around */
-  .device { --h: min(78vh, 1010px); height: var(--h); aspect-ratio: 0.7403 / 1; position: relative; flex: none;
-            padding: calc(var(--h) * .035) calc(var(--h) * .042) calc(var(--h) * .085);
-            background: linear-gradient(160deg, var(--body), var(--body2)); border-radius: calc(var(--h) * .035);
-            box-shadow: 0 1px 0 #3a3a3a inset, 0 30px 60px -20px rgba(0,0,0,.45), 0 8px 18px rgba(0,0,0,.25); }
-  .device .band { position: absolute; left: 0; top: -1.2%; bottom: -1.2%; width: calc(var(--h) * .042); border-radius: calc(var(--h) * .012);
-                  background: linear-gradient(90deg, #1f8e9c, #34b3c2 45%, #1f8e9c); box-shadow: 0 0 0 1px rgba(0,0,0,.25), 2px 0 6px rgba(0,0,0,.3); pointer-events: none; }
-  .device::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--h) * .03); width: calc(var(--h) * .012); height: calc(var(--h) * .012);
-                   border-radius: 50%; background: #2c2c2c; transform: translateX(-50%); }
-  .screen { position: relative; width: 100%; height: 100%; background: #f0f0f0; overflow: hidden; border-radius: 2px;
-            box-shadow: 0 0 0 1px #000 inset, 0 0 0 calc(var(--h) * .003) #0a0a0a; }
-  .screen canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; outline: none; background: #f0f0f0; }
-  #boot { position: absolute; inset: 0; background: #fff; transition: opacity .35s ease; }
-  #boot.gone { opacity: 0; pointer-events: none; }
+  /* the system sits in the case, on the screen of the picture; the canvas is warped onto the screen's four corners */
+  .stage { position: relative; flex: none; }
+  .stage > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
+  .scr { position: absolute; inset: 0; background: #f0f0f0; }
+  .cv { position: absolute; overflow: hidden; background: #f0f0f0; filter: grayscale(1) contrast(1.05); }   /* the panel is black and white */
+  .cv canvas { display: block; image-rendering: pixelated; outline: none; background: #f0f0f0; }
+  #boot { position: absolute; inset: 0; background: #fff; transition: opacity .35s ease; pointer-events: none; }
+  #boot.gone { opacity: 0; }
   #boot canvas { width: 100%; height: 100%; }
   .foot { color: #5d5a53; font-size: 12.5px; text-align: center; max-width: 60ch; }
   .foot a { color: inherit; }
   button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid #b9b5ab; background: #f6f4ee; border-radius: 6px; cursor: pointer; color: var(--ink); }
   noscript { color: #a00; }
-  .case { margin-top: 36px; text-align: center; max-width: 560px; }
-  .case h2 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.01em; }
-  .case h2.g { margin-top: 28px; }
-  .case .more a { color: inherit; }
-  .case p { margin: 0 0 10px; color: #5d5a53; font-size: 13.5px; }
-  .case img { width: min(100%, 460px); height: auto; display: block; margin: 0 auto; filter: drop-shadow(0 18px 24px rgba(0,0,0,.25)); }
+  .embed .head, .embed .foot { display: none; }
+  .embed body { padding: 0; gap: 0; min-height: 0; background: transparent; }
+  .embed { --bg: transparent; }
   @media (max-height: 640px) { .head p.sub, .foot { display: none; } }
 </style>
+<script>if (/[?&]embed/.test(location.search)) document.documentElement.className = "embed";</script>
 </head>
 <body>
   <div class="head">
@@ -48,27 +40,20 @@
     <p class="sub">A Palm OS reimplementation on an e-reader, running here in your browser. Click and type as you would tap and write. The data is made up.</p>
   </div>
 
-  <div class="device">
-    <div class="band"></div>
-    <div class="screen">
-      <canvas id="canvas" width="402" height="544" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-      <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
+  <div class="stage" id="stage">
+    <img src="case-frame.webp" alt="The e-reader in a yellow case with a teal rubber band">
+    <div class="scr" id="scr">
+      <div class="cv" id="cv">
+        <canvas id="canvas" width="402" height="544" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+        <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
+      </div>
     </div>
   </div>
 
   <div class="foot">
     Everything runs in this page; nothing is sent anywhere. <button onclick="location.reload()">Restart</button>
     &nbsp;&middot;&nbsp; <a href="https://github.com/philffm/kindle-palmos">Source and the real thing, on a Kindle</a>
-    <br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
-  </div>
-  <div class="case">
-    <h2>It's a smart case?</h2>
-    <p>Smart as in: no electronics. Yea.</p>
-    <h2 class="g">Your e-reader gets paper.</h2>
-    <p>Click. It's in. Read on the front. Turn it over and write on the back. Your pen drops in from the top, your band keeps it shut.</p>
-    <img src="case-yellow.webp" alt="The case in yellow, grip on the left" loading="lazy">
-    <img src="case.webp" alt="The black case with the teal rubber band" loading="lazy">
-    <p class="more"><a href="https://byphil.eu/case">The case, in full: byphil.eu/case</a></p>
+    <br>The case is a product too: <a href="https://byphil.eu/case">byphil.eu/case</a>.<br>Palm and Palm OS are trademarks of their owners; this project is not affiliated with them.
   </div>
   <noscript>This demo needs JavaScript and WebAssembly.</noscript>
 
@@ -115,6 +100,24 @@
     bootLines.push(""); bootLines.push(hello()); drawBoot();
     setTimeout(function () { document.getElementById("boot").className = "gone"; }, 900);
   }
+
+
+  // ---- place the live screen on the picture's screen. The picture is a perspective render, so the screen is a slightly
+  // skewed quad (corners in the picture's own pixels); the live canvas is a straight rectangle inside it, and the quad
+  // (light gray) shows around it. A straight canvas keeps the mouse and touch exact, which a warped one would not.
+  var IMG_W = 526, IMG_H = 740, EMBED = /[?&]embed/.test(location.search);
+  var QUAD = [[57, 113], [402, 86], [405, 605], [54, 619]];   // top left, top right, bottom right, bottom left
+  var CW = 402, CH = 544, stage = document.getElementById("stage"), cv = document.getElementById("cv"), scr = document.getElementById("scr");
+  function fit() {
+    var avail = Math.min(innerHeight - (EMBED ? 4 : 130), 1000), hh = Math.max(300, avail), ww = hh * IMG_W / IMG_H;
+    if (ww > innerWidth - (EMBED ? 0 : 16)) { ww = innerWidth - (EMBED ? 0 : 16); hh = ww * IMG_H / IMG_W; }
+    stage.style.width = ww + "px"; stage.style.height = hh + "px";
+    var k = ww / IMG_W, xl = 58, xr = 402, w = xr - xl, h = w * CH / CW, mid = 356;   // the widest straight rectangle that fits
+    scr.style.clipPath = "polygon(" + QUAD.map(function (q) { return (q[0] * k) + "px " + (q[1] * k) + "px"; }).join(",") + ")";
+    cv.style.left = (xl * k) + "px"; cv.style.top = ((mid - h / 2) * k) + "px"; cv.style.width = (w * k) + "px"; cv.style.height = (h * k) + "px";
+    var c = document.getElementById("canvas"); c.style.width = cv.style.width; c.style.height = cv.style.height;
+  }
+  fit(); addEventListener("resize", fit);
 
   // ---- the loader
   var Module = {

@@ -75,8 +75,8 @@
  
      if (pilot_main) {
        debug(DEBUG_INFO, PUMPKINOS, "using provided PilotMain");
---- a/src/liblsdl2/liblsdl2.c	2026-12-10 14:01:36.000000000 +0100
-+++ b/src/liblsdl2/liblsdl2.c	2026-12-18 09:49:32.249323651 +0100
+--- a/src/liblsdl2/liblsdl2.c
++++ b/src/liblsdl2/liblsdl2.c
 @@ -975,6 +975,9 @@
    window = (libsdl_window_t *)_window;
  
@@ -93,7 +93,7 @@
        sys_memcpy(dst, src, len);
 +#ifdef EMSCRIPTEN
 +      // kindle-palmos: the Palm DIA (320 wide, Graffiti + dock) is drawn inverted, as the Kindle provider shows it inverted
-+      if (texture->width == 320 && (texture->height == 206 || texture->height == 284)) {
++      if (texture->width == 320 && texture->height >= 130 && texture->height <= 300) {
 +        int j;
 +        for (j = 0; j < len; j++) dst[j] = ~dst[j];
 +      }
@@ -101,24 +101,52 @@
        src += spitch;
        dst += pitch;
      }
-@@ -1111,6 +1121,17 @@
+@@ -1111,6 +1121,34 @@
      dst.h = h * window->yfactor;
  
      //r = SDL_RenderCopyEx(window->renderer, texture->t, &src, &dst, 0, NULL, SDL_FLIP_NONE);
 +#ifdef EMSCRIPTEN
-+    if (texture->width == 320 && (texture->height == 206 || texture->height == 284)) {
-+      // kindle-palmos: the DIA is narrower than the screen; the Kindle panel is light beside it
-+      SDL_Rect side;
-+      int ow, oh;
++    if (texture->width == 320 && texture->height >= 130 && texture->height <= 300) {
++      // kindle-palmos: the DIA is narrower than the screen; the Kindle panel is light beside it, and (as libkindle does)
++      // the keyboard and the panel are stretched to the whole width, the dock under them keeps its own
++      SDL_Rect side, a, b;
++      int ow, oh, th = texture->height, split, top;
++      double sx;
 +      SDL_GetRendererOutputSize(window->renderer, &ow, &oh);
++      sx = (double)ow / (320.0 * window->xfactor);
++      split = (th == 264 || th == 284) ? th - 76 : (th == 216 ? th : 0);
 +      side.x = 0; side.y = dst.y; side.w = ow; side.h = dst.h;
 +      SDL_SetRenderDrawColor(window->renderer, 240, 240, 240, 255);
 +      SDL_RenderFillRect(window->renderer, &side);
++      top = split - ty;
++      if (top > 0) {
++        if (top > h) top = h;
++        a.x = tx; a.y = ty; a.w = w; a.h = top;
++        b.x = (int)(tx * window->xfactor * sx); b.y = dst.y; b.w = (int)(w * window->xfactor * sx); b.h = top * window->yfactor;
++        r = SDL_RenderCopy(window->renderer, texture->t, &a, &b);
++        if (top < h) {
++          a.x = tx; a.y = ty + top; a.w = w; a.h = h - top;
++          b.x = dst.x; b.y = dst.y + top * window->yfactor; b.w = dst.w; b.h = (h - top) * window->yfactor;
++          r = SDL_RenderCopy(window->renderer, texture->t, &a, &b);
++        }
++        return r;
++      }
 +    }
 +#endif
      r = SDL_RenderCopy(window->renderer, texture->t, &src, &dst);
  
      if (r != 0)  {
+@@ -1134,6 +1172,10 @@
+     dst.y = y * window->yfactor;
+     dst.w = texture->width  * window->xfactor;
+     dst.h = texture->height * window->yfactor;
++#ifdef EMSCRIPTEN
++    if (texture->width == 320 && texture->height >= 130 && texture->height <= 300)
++      return libsdl_window_draw_texture_rect(_window, texture, 0, 0, texture->width, texture->height, x, y);
++#endif
+ 
+     //r = SDL_RenderCopyEx(window->renderer, texture->t, NULL, &dst, 90, &center, SDL_FLIP_NONE);
+     r = SDL_RenderCopy(window->renderer, texture->t, NULL, &dst);
 --- a/src/emscripten/Makefile	2026-12-13 00:37:17.516770051 +0100
 +++ b/src/emscripten/Makefile	2026-12-18 06:27:24.646687976 +0100
 @@ -1,18 +1,20 @@
