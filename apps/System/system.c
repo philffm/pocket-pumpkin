@@ -10,7 +10,7 @@
 #include "../dock.h"
 #include "qrcodegen.h"
 
-#define MAXN 6
+#define MAXN 8
 static UInt16 vol = 0xffff;
 static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[MAXN][420], sig[200];
 static UInt16 nnotes;
@@ -31,7 +31,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -232,7 +232,7 @@ static void drawPage(void) {
   StrCopy(v, !StrCompare(autoMode, "weekly") ? "Weekly" : !StrCompare(autoMode, "off") ? "Never" : "Daily");
   kAdd(B_AUTO, "", 0, y, W, 40);   // the whole row cycles the setting
   row("Look for updates", v);
-  if ((avail || ready) && nnotes) {   // the notes have a page of their own: they don't fit between the rows
+  if ((avail || ready || !StrNCompare(state, "downloading ", 12)) && nnotes) {   // the notes have a page of their own: they don't fit between the rows
     kAdd(B_NEWS, "", 0, y, W, 36);
     row("What's new  >", "");
   }
@@ -258,10 +258,21 @@ static void drawPage(void) {
   kDrawButton(b, boldFont);
 }
 
-static void drawNews(void) {   // what's new in the version on offer: every note, word-wrapped
+static void drawNews(void) {   // what's new in the version on offer: every note, word-wrapped; the package loads while it is read
   UInt16 i;
+  char v[40];
+  Boolean down = !StrNCompare(state, "downloading ", 12), ready = !StrNCompare(state, "ready ", 6);
+  KButton *b;
   kTitle("System", "What's new");
   y = KTITLE + 10;
+  if (down) {   // a bar and the percent
+    Coord bw = W - 28;
+    StrPrintF(v, "Loading... %s%%", state + 12);
+    kText(v, 14, y, boldFont, false);
+    kFrame(14, y + 24, bw, 12, 2);
+    kFill(16, y + 26, (Coord)((Int32)(bw - 4) * StrAToI(state + 12) / 100), 8, true);
+    y += 48;
+  } else if (ready) { StrPrintF(v, "%s is loaded. Tap Install when you are done.", state + 6); kText(v, 14, y, boldFont, false); y += 30; }
   for (i = 0; i < nnotes; i++) {
     const char *t = notes[i];
     kText("\x95", 12, y, stdFont, false);
@@ -278,6 +289,7 @@ static void drawNews(void) {   // what's new in the version on offer: every note
     y += 8;
   }
   back();
+  if (ready) { b = kAdd(B_UPDATE, "Install", W - 130, H - 42, 120, 34); b->inv = true; kDrawButton(b, boldFont); }
 }
 static void draw(void) { drawPage(); ddDraw(); }
 static void back(void) { KButton *b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont); }
@@ -395,6 +407,7 @@ static void drawGroup(void) {
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/keyboard", k, sizeof(k));
   itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  item(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx") ? "On" : "Off");   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   firstLine("/PALM/Weather/place", v, 20);
   if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
   item(B_WEATHER, "Weather", v);
@@ -513,6 +526,7 @@ static void setting(UInt16 id) {
   switch (id) {
     case B_DARK: toggle("/PALM/dark", NULL); break;
     case B_BOLD: toggle("/PALM/boldtext", NULL); break;
+    case B_KEYFX: toggle("/PALM/keyfx", NULL); break;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[(iconStyle() + 1) % 4]); break;
@@ -948,7 +962,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { openPage(7); draw(); return; }
   if (b->id == B_SHARE) { openPage(8); draw(); return; }
@@ -993,7 +1007,10 @@ static void tap(Coord x, Coord yy) {
       sig[0] = 0; draw(); break;
     case B_UPDATE:
       if (!StrNCompare(state, "ready ", 6)) { askRestart(); return; }
-      if (!StrNCompare(state, "available ", 10)) { request("install"); StrCopy(state, "downloading 0"); }
+      if (!StrNCompare(state, "available ", 10)) {   // the page of what is new opens and the package loads meanwhile; Install is the second tap
+        request("install"); StrCopy(state, "downloading 0");
+        if (nnotes) { sig[0] = 0; openPage(9); draw(); break; }
+      }
       else { request("check"); StrCopy(state, "checking"); }
       sig[0] = 0;
       draw();
@@ -1009,6 +1026,16 @@ static void tap(Coord x, Coord yy) {
   }
 }
 
+// Home's update card leaves PALM/Update/open: the page of what is new, and for an update that is only available the load starts here
+static void fromHome(void) {
+  char v[8];
+  firstLine("/PALM/Update/open", v, sizeof(v));
+  if (!v[0]) return;
+  VFSFileDelete(vol, "/PALM/Update/open");
+  if (!StrNCompare(state, "available ", 10)) { request("install"); StrCopy(state, "downloading 0"); }
+  if (nnotes && (!StrNCompare(state, "downloading ", 12) || !StrNCompare(state, "ready ", 6))) { sig[0] = 0; openPage(9); }
+}
+
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   UInt16 prev;
@@ -1018,6 +1045,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   request("info");
   load();
   openPage(0);
+  fromHome();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
@@ -1038,7 +1066,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (page != 7 && page != 8 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
-        if (!StrNCompare(state, "ready ", 6) && !askedRestart) askRestart();
+        if (!StrNCompare(state, "ready ", 6) && !askedRestart && page != 9) askRestart();   // on the page of what is new the Install button is there
       }
       continue;
     }

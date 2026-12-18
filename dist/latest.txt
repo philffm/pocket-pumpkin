@@ -1,7 +1,10 @@
-version 0.90
+version 0.91
 file pumpkin-kindle-armhf.tar.gz
-size 3524737
-sha256 e85421ace3fa577a9c7235f950163786e684f8c71171492904ff0c3b2f02984f
-- Facts in Wiki
-- The same thing, once
-- Includes everything of 0.89.2 below
+size 3537007
+sha256 58a43edb9dc42eb559a189a6474ea4bd266231bae2152f7d27fe064fd9a99348
+- Keyboard without key highlight. The key under the pen is no longer inverted by default: a touch makes one e-ink refresh less, so the letter comes sooner (as in the passphrase screen of the encryption)
+- Shelf. Get or Update on an app opens its page (description, what is new) and loads the app in the background; the button shows how far it is, and turns to Install when everything has arrived and matched its checksum
+- Home. The update card has a Details button: it opens System on the page of what is new, and for an update that is only available the load starts there
+- Room first. Before a download shelf.sh checks the free space: the package needs about four times its size (loading and unpacking), an app twice its size
+- Release tool. release.py refuses a version that is not higher than the one in dist/latest.txt (--force overrides)
+- System. Install on a software update opens the What's new page while the package loads, with a bar; when it is ready the page offers Install, and only that tap restarts Palm OS (the question to restart no longer pops up on this page)

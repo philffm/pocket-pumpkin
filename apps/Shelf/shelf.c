@@ -218,6 +218,8 @@ static void findUpdates(void) {
 }
 
 // ------------------------------------------------------------------ progress on the app's own button
+static App *dlApp;              // the app that loads in the background while its page is read (shelf.sh works on it)
+static UInt8 dlPhase;           // 0 nothing, 1 loading, 2 loaded: Install is next
 static App *busyApp;            // the app being fetched: its button shows a filling circle
 static UInt32 fileBytes(const char *file) {   // what has arrived of one file (.part while it loads)
   char path[96];
@@ -302,6 +304,7 @@ static Boolean request(const char *req, const char *what) {
 
 static void checkNow(void) {
   DateTimeType dt;
+  if (dlPhase == 1) { StrCopy(status, "Wait until the app has loaded."); return; }
   if (request("index\n", "checking\x85")) {
     TimSecondsToDateTime(TimGetSeconds(), &dt);
     StrPrintF(checked, "%02u:%02u", dt.hour % 100, dt.minute % 100);
@@ -311,17 +314,10 @@ static void checkNow(void) {
   }
 }
 
-static void getApp(App *a) {
-  char req[40], what[48], file[40], path[80], *p;
+static void installFiles(App *a) {   // the files shelf.sh has loaded into dl/ become the app
+  char file[40], path[80], *p;
   UInt16 i, n = 0, fails = 0, card;
   LocalID db;
-  StrPrintF(req, "get %s\n", a->id);
-  StrPrintF(what, "Getting %s...", a->name);
-  busyApp = a;
-  drawBusyButton(0, false);
-  if (!request(req, what)) { busyApp = NULL; return; }
-  drawBusyButton(100, true);
-  busyApp = NULL;
   for (p = a->files; *p; ) {   // install each file of the app (an app may bring a database of levels)
     for (i = 0; *p && *p != ',' && i < sizeof(file) - 1; ) file[i++] = *p++;
     file[i] = 0;
@@ -338,6 +334,45 @@ static void getApp(App *a) {
     findUpdates();
     if (was && !nupd) StrCopy(status, "All apps are up to date.");
   }
+}
+
+static void getApp(App *a) {   // all in one go (Update all)
+  char req[40], what[48];
+  StrPrintF(req, "get %s\n", a->id);
+  StrPrintF(what, "Getting %s...", a->name);
+  busyApp = a;
+  drawBusyButton(0, false);
+  if (!request(req, what)) { busyApp = NULL; return; }
+  drawBusyButton(100, true);
+  busyApp = NULL;
+  installFiles(a);
+}
+
+// Get / Update on an app opens its page (what is new) and loads it meanwhile; Install is the second tap
+static void startLoad(App *a) {
+  char req[40];
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  VFSFileDelete(vol, BASE "/done");
+  StrPrintF(req, "get %s\n", a->id);
+  writeText(BASE "/request", req);
+  dlApp = a; dlPhase = 1;
+  StrCopy(status, "Loading. Read what is new, then tap Install.");
+}
+static Boolean pollLoad(void) {   // true when it has finished (well or not)
+  char *st;
+  if (dlPhase != 1 || !exists(BASE "/done")) return false;
+  VFSFileDelete(vol, BASE "/done");
+  st = readAll(BASE "/status", NULL);
+  if (st) { Char *nl = StrChr(st, '\n'); if (nl) *nl = 0; }
+  if (st && !StrNCompare(st, "ok", 2)) { dlPhase = 2; StrCopy(status, "Loaded. Tap Install."); }
+  else {
+    StrNCopy(status, st ? st : "error", sizeof(status) - 1); status[sizeof(status) - 1] = 0;
+    if (!StrNCompare(status, "error: ", 7)) MemMove(status, status + 7, StrLen(status + 7) + 1);
+    dlPhase = 0; dlApp = NULL;
+  }
+  if (st) MemPtrFree(st);
+  return true;
 }
 
 // your own Palm files from /mnt/us/palm (shelf.sh copies them to dl/usb and lists them in usb.txt)
@@ -420,8 +455,14 @@ static void actionButton(UInt16 i, Coord x, Coord y) {
   App *a = &apps[i];
   State s = stateOf(a);
   Boolean sys = s != stOpen && needsSystem(a);
-  KButton *b = kAdd(sys ? B_SYSTEM + i : i, sys ? "System" : s == stGet ? "Get" : s == stUpdate ? "Update" : installedApp(a) ? "Open" : "Active", x, y, 92, 34);
-  b->inv = !sys && s != stOpen;
+  char pc[8];
+  Boolean mine = dlApp == a && dlPhase;
+  const char *label = sys ? "System" : s == stGet ? "Get" : s == stUpdate ? "Update" : installedApp(a) ? "Open" : "Active";
+  KButton *b;
+  if (mine && dlPhase == 1) { StrPrintF(pc, "%u%%", progressOf(a)); label = pc; }
+  else if (mine) label = "Install";
+  b = kAdd(sys ? B_SYSTEM + i : i, label, x, y, 92, 34);
+  b->inv = !sys && s != stOpen && !(mine && dlPhase == 1);
   kDrawButton(b, boldFont);
 }
 
@@ -624,6 +665,7 @@ static void draw(void) {
 // every update that can be installed, one after the other; stops at the first that fails
 static void updateAll(void) {
   UInt16 i;
+  if (dlPhase == 1) { StrCopy(status, "Wait until the app has loaded."); return; }
   for (;;) {
     draw();
     for (i = 0; i < nupd && needsSystem(&apps[upd[i]]); i++) ;
@@ -672,8 +714,10 @@ static void pen(Coord x, Coord y) {
     if (id < MAXAPPS) {   // the Get / Open / Update button
       App *a = &apps[id];
       if (stateOf(a) == stOpen) { openApp(a); return; }
-      getApp(a);
-      draw();
+      if (dlPhase == 1) { if (dlApp != a) { StrCopy(status, "Wait: another app is loading."); draw(); } return; }
+      if (dlPhase == 2 && dlApp == a) { dlPhase = 0; dlApp = NULL; installFiles(a); draw(); return; }
+      if (dlPhase == 2) { dlPhase = 0; dlApp = NULL; }   // another app was loaded and not installed: its files stay in dl/, it is loaded again if asked
+      detail = a; startLoad(a); draw();
       return;
     }
   }
@@ -705,7 +749,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, evtWaitForever);
+    kGetEvent(&e, dlPhase == 1 ? SysTicksPerSecond() : evtWaitForever);
+    if (e.eType == nilEvent) {   // while an app loads: its button shows how far, and Install when it is there
+      if (pollLoad()) draw(); else if (dlPhase == 1) { busyApp = dlApp; drawBusyButton(progressOf(dlApp), false); busyApp = NULL; }
+      continue;
+    }
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {

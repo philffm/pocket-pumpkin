@@ -1,0 +1,33 @@
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -1,4 +1,5 @@
+ #include <stdio.h>
++#include <unistd.h>
+ #include <PalmOS.h>
+ 
+ #include "sys.h"
+@@ -504,10 +505,24 @@
+   update_area(dia, &rect, dia->height - dia->graffiti_height);
+ }
+ 
++// kindle-palmos: the key under the pen is shown inverted only when the file PALM/keyfx is there (Settings > Keyboard > Key highlight).
++// Without it a touch makes no extra e-ink refresh, so the letter comes as fast as in the encryption passphrase screen.
++static int key_highlight(void) {
++  static int on = 0;
++  static int64_t next = 0;
++  int64_t now = sys_get_clock();
++  if (now >= next) { on = access("vfs/app_card/PALM/keyfx", 0) == 0; next = now + 3000000; }   // looked at again every 3 seconds
++  return on;
++}
++static int key_skipped = -1;   // the key whose inversion was left out on touch: left out on release too
++
+ static void dia_invert_key(dia_t *dia, int i) {
+   RectangleType rect;
+   UInt16 prev;
+ 
++  if (key_skipped == i) { key_skipped = -1; return; }
++  if (!key_highlight()) { key_skipped = i; return; }
++
+   prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+   MemMove(&rect, &dia->bounds[i], sizeof(RectangleType));

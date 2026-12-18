@@ -11,10 +11,10 @@ Writes pumpkin/VERSION, dist/pumpkin-kindle-armhf.tar.gz and dist/latest.txt:
   sha256 ...
   - What changed, one line each
 """
-import hashlib, os, re, subprocess, sys
+import hashlib, os, re, shutil, subprocess, sys
 
 staging = sys.argv[1]
-repo = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+repo = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith('--') else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 log = open(os.path.join(repo, 'CHANGELOG.md'), encoding='utf-8').read().splitlines()
 heads = [i for i, l in enumerate(log) if l.startswith('## ')]
 version = re.match(r'## ([0-9][0-9.]*)', log[heads[0]]).group(1)
@@ -25,11 +25,18 @@ def plain(t):  # markdown to the Palm screen: no stars, backticks or links; Wind
     t = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', t)
     t = t.replace('**', '').replace('`', '').replace('▸', '>').replace('→', '->').replace('—', '-').replace('–', '-')
     t = t.replace('’', "'").replace('“', '"').replace('”', '"')
-    t = t.split('. ')[0].rstrip('.')   # the first sentence is enough on the Kindle
+    s = t.split('. ')   # the first two sentences (one when they are long): the What's new page of System shows them
+    t = '. '.join(s[:2]) if len('. '.join(s[:2])) <= 330 else s[0]
+    t = t.rstrip('.')
     return t.encode('cp1252', 'replace').decode('cp1252')
 
 
-notes = [plain(l[2:]) for l in section if l.startswith('- ')][:6]
+notes = [plain(l[2:]) for l in section if l.startswith('- ')][:8]
+def vkey(v): return [int(x) for x in v.split('.')]
+try: old = re.search(r'^version (\S+)', open(os.path.join(repo, 'dist', 'latest.txt'), encoding='cp1252').read(), re.M).group(1)
+except Exception: old = '0'
+if vkey(version) <= vkey(old) and '--force' not in sys.argv:   # a Kindle on the old number would never see the same one again
+    sys.exit(f'release.py: {version} is not higher than {old} (dist/latest.txt); raise the version in CHANGELOG.md or use --force')
 open(os.path.join(staging, 'pumpkin', 'VERSION'), 'w').write(version + '\n')
 name = 'pumpkin-kindle-armhf.tar.gz'
 pkg = os.path.join(repo, 'dist', name)

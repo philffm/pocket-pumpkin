@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.91: Updates open a page of what is new while they load; space check before a download (not yet tried on a device)
+
+- **Keyboard without key highlight.** The key under the pen is no longer inverted by default: a touch makes one e-ink refresh less, so the letter comes sooner (as in the passphrase screen of the encryption). System > Settings > Keyboard > Key highlight turns the old look back on. This is in libpumpkin (`pumpkinos-kindle/keyfx.patch`, on top of the main patch), so it comes with the package.
+- **Shelf.** Get or Update on an app opens its page (description, what is new) and loads the app in the background; the button shows how far it is, and turns to Install when everything has arrived and matched its checksum. The list stays usable; Update all still does it in one go.
+- **Home.** The update card has a Details button: it opens System on the page of what is new, and for an update that is only available the load starts there.
+- **Room first.** Before a download shelf.sh checks the free space: the package needs about four times its size (loading and unpacking), an app twice its size. Short of it, the message says how many MB are needed and free.
+- **Release tool.** `release.py` refuses a version that is not higher than the one in `dist/latest.txt` (`--force` overrides).
+- **System.** Install on a software update opens the What's new page while the package loads, with a bar; when it is ready the page offers Install, and only that tap restarts Palm OS (the question to restart no longer pops up on this page). The page shows up to 8 notes, each with up to two sentences.
+
+
 ## 0.90: Wiki facts and one item per thing in Knowledge, plus the seven fixes of 0.89.2 (not yet tried on a device)
 
 - **Facts in Wiki.** A newly loaded article starts with a Facts block from its infobox, as Wikipedia shows it: Type, Place of origin, Main ingredients, and so on (up to 8 lines). Articles kept before need to be loaded again.

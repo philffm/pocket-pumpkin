@@ -272,14 +272,15 @@ static void updTap(void) {
     }
     return;
   }
-  if (!StrNCompare(updState, "available ", 10)) writeLine("/PALM/Update", "/PALM/Update/request", "install");
-  launchCreator('Ksys');   // System shows the download and offers the restart
+  // System opens the page of what is new; for an available update it starts the download there (Install is the second tap)
+  writeLine("/PALM/Update", "/PALM/Update/open", "news");
+  launchCreator('Ksys');
   updGo();
 }
 static void drawUpdCard(Coord y) {   // a rounded box: arrow, text, and a black button on the right
   RectangleType r;
   char t[48];
-  const char *btn = !StrNCompare(updState, "ready ", 6) ? "Restart" : !StrNCompare(updState, "available ", 10) ? "Install" : NULL;
+  const char *btn = !StrNCompare(updState, "ready ", 6) ? "Restart" : !StrNCompare(updState, "available ", 10) ? "Details" : NULL;
   Coord bw = btn ? G_TextW(btn, boldFont) + 12 : 0, x = 6;
   RctSetRectangle(&r, 2, y, gW - 4, 19);
   WinEraseRectangle(&r, 0);

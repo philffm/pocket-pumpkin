@@ -37,6 +37,9 @@ HOME_P=${PUMPKIN_HOME:-$(pwd)}   # pumpkin/ on the drive (Palm OS may run from R
 PKG=$(dirname "$HOME_P")/pumpkin-update.tgz
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 
+# free space in KB on the drive of a folder
+freekb() { df -k "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
 # the sources, first wins: name|url|the ids it may provide (empty: any)
 sources() {
   echo "velin|$VELIN_URL|ride"
@@ -108,6 +111,8 @@ fetch_app() {
   [ -n "$line" ] || { status "error: $1 is not on the shelf"; return; }
   files=$(echo "$line" | cut -d'|' -f5); sums=$(echo "$line" | cut -d'|' -f6)
   mkdir -p "$D/dl"
+  kb=$(echo "$line" | cut -d'|' -f4); need=$(( ${kb:-0} * 2 + 512 )); free=$(freekb "$D")
+  if [ -n "$free" ] && [ "$free" -lt "$need" ]; then status "error: not enough space ($((need / 1024 + 1)) MB needed, $((free / 1024)) MB free)"; return; fi
   i=1
   oldifs=$IFS; IFS=,
   for f in $files; do
@@ -171,6 +176,8 @@ install_update() {
   v=$(sed -n 's/^version //p' "$U/latest"); want=$(sed -n 's/^sha256 //p' "$U/latest"); size=$(sed -n 's/^size //p' "$U/latest")
   file=$(sed -n 's/^file //p' "$U/latest"); file=${file:-pumpkin-kindle-armhf.tar.gz}
   case $file in */*|..*) ustate "error: bad file name"; return;; esac
+  need=$(( ${size:-0} * 4 / 1024 + 1024 )); free=$(freekb "$(dirname "$PKG")")   # the package, and room to unpack it
+  if [ -n "$free" ] && [ "$free" -lt "$need" ]; then ustate "error: not enough space ($((need / 1024 + 1)) MB needed, $((free / 1024)) MB free)"; return; fi
   rm -f "$PKG" "$PKG.ok"
   ustate "downloading 0"
   get "$UPDATE_URL/$file" "$PKG.part" &
