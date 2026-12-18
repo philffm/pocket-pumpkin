@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.98: Quick settings behind the adjust icon (not yet tried on a device)
+
+- **A full control panel.** The adjust icon in the dock opens Quick settings over the app you are in: front light, volume, Wi-Fi, Bluetooth, dark mode, bold text, power saving and quiet hour. Done or the icon again takes you back to the app.
+- **Sound output moved there.** Where Bluetooth sound goes (Kindle or our own) is a line on the same page; the small strip in the keyboard's place is gone.
+
 ## 0.97: The sun in the dock is an adjust icon (not yet tried on a device)
 
 - **Adjust icon.** The sun in the dock is now three small sliders: it opens the same panel for front light, volume and sound output, and the name fits what is in it. Nothing else changed; this release is the new dock picture in the system.

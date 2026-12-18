@@ -26,7 +26,7 @@ MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3
 
 ## System sounds
 
-The panel behind the adjust icon (three sliders) in the dock sets the volume and, under **Bluetooth sound**, chooses what plays: **Our own** (our stack from `tools/btmic`, with the headset's buttons; the Kindle's takes over when the headset does not answer) or **Kindle**.
+The Quick settings page behind the adjust icon (three sliders) in the dock sets the volume and, under **Sound output**, chooses what plays: **Our own** (our stack from `tools/btmic`, with the headset's buttons; the Kindle's takes over when the headset does not answer) or **Kindle**.
 
 **System ▸ Sounds** sets which events play a sound, each with **Play** to hear it:
 

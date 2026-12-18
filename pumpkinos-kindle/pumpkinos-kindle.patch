@@ -1350,10 +1350,18 @@ index 25521e1..c4ebfdd 100644
  
  Char *StrToLower(Char *dst, const Char *src) {
 diff --git a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
-index 7b42c73..0fb9b68 100644
+index 7b42c73..28ba485 100644
 --- a/src/libpumpkin/SystemMgr.c
 +++ b/src/libpumpkin/SystemMgr.c
-@@ -106,6 +106,59 @@ Err SysLaunchConsole(void) {
+@@ -7,6 +7,7 @@
+ #include <INetMgr.h>
+ #include <IrLib.h>
+ #include <BtLib.h>
++#include <stdio.h>	// kindle-palmos: the flag of quickSettings
+ #include <palmOneCameraCommon.h>
+ #include <palmOnePhotoCommon.h>
+ 
+@@ -106,6 +107,103 @@ Err SysLaunchConsole(void) {
    return 0;
  }
  
@@ -1410,10 +1418,54 @@ index 7b42c73..0fb9b68 100644
 +  }
 +}
 +
++// kindle-palmos: the adjust icon of the dock (hard key 6). It runs System nested in the current app, like the lock
++// screen; System finds the flag and shows its Quick settings page, and Done there comes back to the app underneath.
++static void quickSettings(void) {
++  DmSearchStateType state;
++  UInt16 cardNo;
++  LocalID dbID = 0, cur = 0;
++  UInt32 curCreator = 0;
++  EventType ev;
++  FILE *f;
++
++  if (DmGetNextDatabaseByTypeCreator(true, &state, sysFileTApplication, 'Ksys', true, &cardNo, &dbID) != errNone || !dbID) return;
++  SysCurAppDatabase(NULL, &cur);
++  if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
++  if (curCreator == 'Klck' || curCreator == 'Ksys') return;   // never from the lock screen
++  if ((f = fopen("vfs/app_card/PALM/quick", "w")) == NULL) return;
++  fclose(f);
++  { UInt32 result = 0;   // not SysUIAppSwitch: it would start a hard button's app here, on top of the app underneath
++    hardNested++;
++    SysAppLaunch(0, dbID, sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp, sysAppLaunchCmdNormalLaunch, NULL, &result);
++    hardNested--;
++    pumpkin_resync_display();
++  }
++  if (hardPending && hardPending == cur) hardPending = 0;   // the button of the app underneath: just go back to it
++  if (hardPending) {   // a button was pressed on the page: the app underneath ends and the launcher starts that one
++    if (hardNested > 0) {
++      MemSet(&ev, sizeof(EventType), 0);
++      ev.eType = appStopEvent;
++      EvtAddEventToQueue(&ev);
++    } else {
++      LocalID next = hardPending;
++      hardPending = 0;
++      SysUIAppSwitch(0, next, sysAppLaunchCmdNormalLaunch, NULL);
++    }
++    return;
++  }
++  if (FrmGetActiveForm()) {
++    MemSet(&ev, sizeof(EventType), 0);
++    ev.eType = frmUpdateEvent;
++    ev.data.frmUpdate.formID = FrmGetActiveFormID();
++    ev.data.frmUpdate.updateCode = frmRedrawUpdateCode;
++    EvtAddEventToQueue(&ev);
++  }
++}
++
  Boolean SysHandleEvent(EventPtr eventP) {
    EventType appStop;
    Boolean handled = false;
-@@ -114,7 +167,15 @@ Boolean SysHandleEvent(EventPtr eventP) {
+@@ -114,7 +212,18 @@ Boolean SysHandleEvent(EventPtr eventP) {
  
    switch (eventP->eType) {
      case keyDownEvent:
@@ -1423,6 +1475,9 @@ index 7b42c73..0fb9b68 100644
 +        handled = true;
 +      } else if (eventP->data.keyDown.chr == vchrHard8 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
 +        handled = true;   // unlock key outside the lock screen: nothing to do
++      } else if (eventP->data.keyDown.chr == vchrHard6 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        quickSettings();
++        handled = true;
 +      } else if (eventP->data.keyDown.chr >= vchrHard1 && eventP->data.keyDown.chr <= vchrHard4 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
 +        hardButton(eventP->data.keyDown.chr - vchrHard1);
 +        handled = true;
@@ -1430,7 +1485,7 @@ index 7b42c73..0fb9b68 100644
          debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
          MemSet(&appStop, sizeof(EventType), 0);
          appStop.eType = appStopEvent;
-@@ -144,7 +205,17 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
+@@ -144,7 +253,17 @@ Err SysUIAppSwitch(UInt16 cardNo, LocalID dbID, UInt16 cmd, MemPtr cmdPBP) {
      if (pumpkin_get_mode() != 0) {
        debug(DEBUG_INFO, PALMOS_MODULE, "SysUIAppSwitch calling \"%s\" cmd %d", name, cmd);
        flags = sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp;
@@ -1987,7 +2042,7 @@ index 0000000..27f7652
 +238, 238, 238, 238, 238, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 238, 238, 238,
 +};
 diff --git a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
-index aec0fe6..e99ba03 100644
+index aec0fe6..16b10d9 100644
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -1,3 +1,4 @@
@@ -2878,7 +2933,7 @@ index aec0fe6..e99ba03 100644
  
        switch (i) {
          case ICON_HARD1:
-@@ -521,21 +1112,26 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -521,21 +1112,28 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
  
    } else if (y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
      // taskbar area
@@ -2900,14 +2955,16 @@ index aec0fe6..e99ba03 100644
      if (down) {
        switch (i) {
 +        case ICON_SUN:
-+          if (dia->mode == DIA_MODE_PANEL) panel_close(dia); else panel_open(dia);
++          // kindle-palmos: a hard key; SystemMgr opens the Quick settings page over the app in front
++          pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F6, 0, 0);
++          pumpkin_forward_msg(current_task, MSG_KEYUP, WINDOW_KEY_F6, 0, 0);
 +          break;
          case ICON_HOME:
 +          panel_close(dia);
            if (current_task >= 0) {
              pumpkin_forward_msg(current_task, MSG_KEYUP, WINDOW_KEY_HOME, 0, 0);
            }
-@@ -572,20 +1168,29 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -572,20 +1170,29 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
          case ICON_KBD:
            switch (dia->mode) {
              case DIA_MODE_GRAF:
@@ -2939,7 +2996,7 @@ index aec0fe6..e99ba03 100644
            }
            break;
        }
-@@ -594,7 +1199,11 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -594,7 +1201,11 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
  
    } else if (dia->state && y >= (dia->height - dia->graffiti_height) && y < (dia->height - dia->taskbar_height) && x >= 0 && x < dia->width) {
  
@@ -2952,7 +3009,7 @@ index aec0fe6..e99ba03 100644
        // graffiti area
  
        if (down) {
-@@ -643,13 +1252,38 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -643,13 +1254,38 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
            if (dia->bounds[i].extent.x && RctPtInRectangle(x, y, &dia->bounds[i])) {
              dia_invert_key(dia, i);
              dia->sel = i;
@@ -2991,7 +3048,7 @@ index aec0fe6..e99ba03 100644
  
          for (i = 0; i < 256; i++) {
            if (dia->bounds[i].extent.x && RctPtInRectangle(x, y, &dia->bounds[i]) && i == dia->sel) {
-@@ -661,12 +1295,27 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -661,12 +1297,27 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
                  dia_set_mode(dia, dia->graffiti_state == GRAFFITI_CAPS ? DIA_MODE_UPPER : DIA_MODE_LOWER);
                  break;
                case CODE_SHIFT:
@@ -3021,7 +3078,7 @@ index aec0fe6..e99ba03 100644
                  c = i;
                  if (current_task >= 0) {
                    pumpkin_forward_msg(current_task, MSG_KEY, c, 0, 0);
-@@ -674,6 +1323,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
+@@ -674,6 +1325,8 @@ int dia_clicked(dia_t *dia, int current_task, int x, int y, int down) {
                  if (dia->graffiti_state == GRAFFITI_SHIFT) {
                    KbdGrfSetState(0);
                    dia_set_mode(dia, DIA_MODE_LOWER);
@@ -3030,7 +3087,7 @@ index aec0fe6..e99ba03 100644
                  }
                  break;
              }
-@@ -716,14 +1367,28 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -716,14 +1369,28 @@ int dia_set_state(dia_t *dia, int state) {
    int len, r = -1;
  
    if (dia) {
@@ -3060,7 +3117,7 @@ index aec0fe6..e99ba03 100644
        }
        debug(DEBUG_INFO, "DIA", "dia_set_state %d", state);
        dia->first = 1;
-@@ -734,6 +1399,27 @@ int dia_set_state(dia_t *dia, int state) {
+@@ -734,6 +1401,27 @@ int dia_set_state(dia_t *dia, int state) {
    return r;
  }
  
@@ -3088,7 +3145,7 @@ index aec0fe6..e99ba03 100644
  int dia_get_state(dia_t *dia) {
    return dia ? dia->state : -1;
  }
-@@ -742,8 +1428,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
+@@ -742,8 +1430,8 @@ int dia_get_main_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
    if (dia && width && height) {
@@ -3099,7 +3156,7 @@ index aec0fe6..e99ba03 100644
      r = 0;
    }
  
-@@ -762,6 +1448,13 @@ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height) {
+@@ -762,6 +1450,13 @@ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height) {
    return r;
  }
  
@@ -3113,7 +3170,7 @@ index aec0fe6..e99ba03 100644
  int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
    int r = -1;
  
-@@ -777,24 +1470,20 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
+@@ -777,24 +1472,20 @@ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height) {
  int dia_stroke(dia_t *dia, int x, int y) {
    int r = 0;
  
@@ -3151,7 +3208,7 @@ index aec0fe6..e99ba03 100644
      r = 1;
    }
  
-@@ -805,20 +1494,25 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -805,20 +1496,25 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    uint32_t c;
    int dx, rx, ry;
  
@@ -3180,7 +3237,7 @@ index aec0fe6..e99ba03 100644
    }
    if (dx+x1 < dia->xmin) dia->xmin = dx+x1;
    else if (dx+x1 > dia->xmax) dia->xmax = dx+x1;
-@@ -833,3 +1527,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
+@@ -833,3 +1529,10 @@ void dia_draw_stroke(dia_t *dia, int x1, int y1, int x2, int y2, int alpha) {
    dia->graffiti_drawn = 1;
    dia->stroke_dirty = 1;
  }

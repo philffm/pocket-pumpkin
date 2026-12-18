@@ -1,5 +1,6 @@
-version 0.97
+version 0.98
 file pumpkin-kindle-armhf.tar.gz
-size 3540410
-sha256 927a5ac90fd8c52884ddf1bfb5d7029372e5a5bbcba520a7f117b8c7b0c51413
-- Adjust icon. The sun in the dock is now three small sliders: it opens the same panel for front light, volume and sound output, and the name fits what is in it
+size 3541292
+sha256 ebb358fa4ba6921d946c0c39027589689dae180fa882d900d32d2a9c2e4262b6
+- A full control panel. The adjust icon in the dock opens Quick settings over the app you are in: front light, volume, Wi-Fi, Bluetooth, dark mode, bold text, power saving and quiet hour
+- Sound output moved there. Where Bluetooth sound goes (Kindle or our own) is a line on the same page; the small strip in the keyboard's place is gone

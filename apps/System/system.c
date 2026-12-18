@@ -490,6 +490,15 @@ static void drawGroup(void) {
 }
 // the quick center: the things you reach for often, on one screen of their own (light, volume, six switches)
 static Int16 qvol = -1;
+static Boolean fromDock;   // opened by the adjust icon over another app: Done goes back there
+static Boolean closing;    // Done was touched: close when the finger lifts, or the app underneath gets the rest of the tap
+static void quickClose(void) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
+static Boolean outputOwn(void) {   // which Bluetooth stack the sound goes to
+  char v[8];
+  firstLine("/PALM/Audio/stack.want", v, sizeof(v));
+  if (v[0]) return v[0] == 'o';
+  return !fileThere("/PALM/Audio/amazon");
+}
 static Int16 lightNow(void) {
   char k[8];
   Int16 v;
@@ -544,6 +553,14 @@ static void drawQuick(void) {
     StrCopy(v, n ? "On" : "Off");
     qTile(1205, 12 + w + 12, "Quiet hour", v, n); }
   qTile(1204, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
+  y += 66;
+  if (fileThere("/PALM/Audio/ownstack")) {   // only where our own Bluetooth stack is installed
+    Boolean own = outputOwn();
+    kAdd(1206, "", 12, y, W - 24, 34);
+    kFrame(12, y, W - 24, 34, 2);
+    kText("Sound output", 22, y + 9, boldFont, false);
+    kText(own ? "Our own" : "Kindle", W - 22 - kTextW(own ? "Our own" : "Kindle", stdFont), y + 9, stdFont, false);
+  }
   b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont);
   b = kAdd(B_BACK + 2000, "Settings", 96, H - 42, 110, 34); kDrawButton(b, boldFont);
 }
@@ -848,7 +865,7 @@ static void drawSounds(void) {
   UInt16 i;
   kTitle("System", "Sounds");
   y = KTITLE + 8;
-  kText("Volume and output: tap the adjust icon in the dock.", 14, y + 8, stdFont, false);
+  kText("Light and volume: tap the adjust icon in the dock.", 14, y + 8, stdFont, false);
   y += 40; kFill(0, y - 4, W, 2, true);
   head("PLAY A SOUND FOR");
   for (i = 0; i < 5; i++) {
@@ -1091,6 +1108,7 @@ static void quickTap(UInt16 id) {
     case 1203: toggle("/PALM/boldtext", NULL); return;
     case 1204: toggle("/PALM/powersave", "/PALM/touchwake"); return;
     case 1205: setting(B_QHOUR); return;
+    case 1206: writeText("/PALM/Audio", "/PALM/Audio/stack.want", outputOwn() ? "kindle\n" : "own\n"); return;
     case 1210: case 1211:
       v = lightNow() + (id == 1211 ? 2 : -2); v = v < 0 ? 0 : v > 24 ? 24 : v;
       StrPrintF(t, "%d", v); writeText("/PALM", "/PALM/light", t); return;
@@ -1110,7 +1128,7 @@ static void tap(Coord x, Coord yy) {
     draw(); return; }
   if (!b) return;
   if (page == 16 && b->id >= 1200 && b->id < 1220) { quickTap(b->id); draw(); return; }
-  if (page == 16 && b->id == B_BACK + 2000) { openPage(4); draw(); return; }
+  if (page == 16 && b->id == B_BACK + 2000) { fromDock = false; openPage(4); draw(); return; }
   if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
   if (b->id >= 300 && b->id < 300 + MAXD) { StrPrintF(line, "bt connect %s", paired[b->id - 300].mac); audio(line); draw(); return; }
   if (b->id >= 400 && b->id < 400 + MAXD) { StrPrintF(line, "bt disconnect %s", paired[b->id - 400].mac); audio(line); btConn[0] = 0; draw(); return; }
@@ -1151,7 +1169,7 @@ static void tap(Coord x, Coord yy) {
     case B_QUICK: openPage(16); draw(); break;
     case B_SYS: openPage(0); draw(); break;
     case B_BACK:
-      if (page == 16) { openPage(4); draw(); break; }
+      if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } break; }
       if (page == 2) { audio("bt done"); openPage(1); }
       else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
       else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
@@ -1208,8 +1226,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   request("info");
   load();
-  openPage(4);
-  fromHome();
+  qvol = -1;
+  closing = false;
+  fromDock = fileThere("/PALM/quick");
+  if (fromDock) { VFSFileDelete(vol, "/PALM/quick"); openPage(16); }
+  else { openPage(4); fromHome(); }
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
@@ -1235,6 +1256,12 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
+    if (e.eType == penUpEvent && closing) { quickClose(); continue; }
+    if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrHard6 && (e.data.keyDown.modifiers & commandKeyMask)) {
+      if (page == 16 && fromDock) quickClose();   // the adjust icon again closes it
+      else { openPage(page == 16 ? 4 : 16); draw(); }
+      continue;
+    }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;
     if (e.eType == menuEvent) {

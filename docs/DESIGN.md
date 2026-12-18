@@ -130,7 +130,7 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 | Chip / tab | rounded pill, bold, filled black when selected | Shelf categories, News tabs |
 | Dock button | circle Ø 37, outline 1.9, icon 23; pressed: filled circle, white icon | `dockgen/gen.py`, `dia.c` |
 | Dock icon row | 30 high, six equal cells; the dock is 853 of 1072 px wide, centred (PALM/dockfull: the whole screen); what is open is filled black | home, menu, find, keyboard, adjust (three sliders), chevron |
-| Light and sound panel | in the keyboard's place: two 10-step rows with − and +, then Kindle / Our own; closes like a dialog, by a tap above it | behind the adjust icon, `dia.c` |
+| Quick settings | full screen over the app in front: light and volume with − and +, six tiles, sound output; Done or the icon again goes back | behind the adjust icon, `SystemMgr.c` and `apps/System` |
 | Keyboard key | rounded rect (corner 5), 2-point outline, white key on light gray; letters DejaVu Sans Bold 19 anti-aliased | `pumpkin_kbd_draw` |
 | Separator | dotted line, one dot every 6 points | lists, footers |
 | Text | Palm fonts at double density: std for body, bold for labels and values, largeBold for titles, large for reading text | |
