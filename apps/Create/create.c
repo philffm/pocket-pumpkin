@@ -104,28 +104,18 @@ static void titleOf(const char *code, char *out, UInt16 max) {
 }
 
 // "local SOURCE = [==[\n<app>]==]\n<kit>": as many "=" as it takes for the app not to end the string early
-// The icon the app draws in its "--|" lines ('#' black): a 22 x 22, 1-bit Palm bitmap (version 1), centred. The same
-// layout as mkprc.py. False: fewer than 8 rows or nothing black, and the app gets Create's icon.
-static Boolean drawnIcon(const char *app, UInt8 *out) {   // out: 16 + 88 bytes
-  const char *line, *rows[22];
-  UInt16 len[22], n = 0, wide = 0, x, y, left, top;
-  Boolean any = false;
-  for (line = app; line && *line && n < 22; line = StrChr(line, '\n'), line = line ? line + 1 : NULL) {
-    UInt16 l = 0;
+// The app's "--|" lines, without the mark: its icon as shapes (Home renders them, see apps/Home/shapeicon.h).
+static UInt16 iconShapes(const char *app, char *out, UInt16 max) {
+  const char *line;
+  UInt16 n = 0;
+  for (line = app; line && *line; line = StrChr(line, '\n'), line = line ? line + 1 : NULL) {
+    UInt16 l = 3;
     if (StrNCompare(line, "--|", 3)) continue;
-    while (line[3 + l] && line[3 + l] != '\n' && line[3 + l] != '\r' && l < 22) l++;
-    while (l && line[3 + l - 1] == ' ') l--;
-    rows[n] = line + 3; len[n] = l; n++;
-    if (l > wide) wide = l;
+    while (line[l] && line[l] != '\n' && line[l] != '\r' && n + 2 < max) { out[n++] = line[l]; l++; }
+    if (n + 2 < max) out[n++] = '\n';
   }
-  if (n < 8) return false;
-  MemSet(out, 16 + 88, 0);
-  out[1] = 22; out[3] = 22; out[5] = 4; out[8] = 1; out[9] = 1;   // width, height, rowBytes, bits, version
-  left = (22 - wide) / 2; top = (22 - n) / 2;
-  for (y = 0; y < n; y++)
-    for (x = 0; x < len[y]; x++)
-      if (rows[y][x] == '#') { out[16 + (top + y) * 4 + (left + x) / 8] |= 0x80 >> ((left + x) & 7); any = true; }
-  return any;
+  out[n] = 0;
+  return n;
 }
 
 static Boolean install(UInt32 creator, const char *app) {
@@ -166,9 +156,11 @@ static Boolean install(UInt32 creator, const char *app) {
       && (db = DmOpenDatabase(0, id, dmModeReadWrite)) != NULL) {
     ok = addRes(db, 'LuaS', 1, code, n) && addRes(db, 'tAIN', 1000, title, StrLen(title) + 1);
     if (ok) {
-      UInt8 own[16 + 88];
-      if (drawnIcon(app, own)) addRes(db, 'tAIB', 1000, own, sizeof(own));
-      else if (icon) { addRes(db, 'tAIB', 1000, MemHandleLock(icon), MemHandleSize(icon)); MemHandleUnlock(icon); }
+      char *shapes = MemPtrNew(2048);   // the fallback icon is Create's; the drawing, when there is one, wins in Home
+      UInt16 n = shapes ? iconShapes(app, shapes, 2048) : 0;
+      if (n) addRes(db, 'tISH', 1000, shapes, (UInt32)n + 1);
+      if (shapes) MemPtrFree(shapes);
+      if (icon) { addRes(db, 'tAIB', 1000, MemHandleLock(icon), MemHandleSize(icon)); MemHandleUnlock(icon); }
     }
     DmCloseDatabase(db);
     if (!ok) DmDeleteDatabase(0, id);

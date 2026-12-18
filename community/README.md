@@ -23,4 +23,4 @@ Read the whole file. Say no to names or art of other companies and copies of exi
 
 ## Icon and saving
 
-An app draws its icon in lines starting `--|` above `app{`: up to 22 lines of up to 22 characters, `#` black and `.` white (see `coffee-tally.lua`). Without them it gets Create's icon. What the app keeps in its state is saved after every tap; there is no clock, so it cannot know what "today" is.
+An app draws its icon in lines starting `--|` above `app{`: a few shapes on a 48 x 48 canvas, which Home shows in all its icon styles (the commands: `apps/Home/shapeicon.h`; an example: `coffee-tally.lua`). Without them it gets Create's icon. What the app keeps in its state is saved after every tap; there is no clock, so it cannot know what "today" is.

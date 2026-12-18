@@ -9,6 +9,7 @@
 #include "pin.h"
 #include "../ncpush.h"
 #include "iconsets.h"
+#include "shapeicon.h"
 #include "../depline.h"
 #include "../dock.h"
 #include "../nowline.h"
@@ -147,11 +148,13 @@ static void kindleLaunch(UInt16 i) {   // run.sh starts the program once Palm OS
 
 // An icon is read from its application's database once and kept (a copy in memory): opening the database again
 // for every icon, on every draw, was most of what turning a page of icons cost. scanApps forgets them.
+static UInt8 iconSet;   // 0 the apps' own icons, 1 line, 2 tile, 3 two-tone
 static MemPtr iconBmp[MAX_APPS];
 static UInt8 iconTried[MAX_APPS];
+static UInt8 *iconShape[MAX_APPS];   // a drawn icon (tISH) rendered in the current style, 44 x 44, 2 bits
 static void forgetIcons(void) {
   UInt16 k;
-  for (k = 0; k < MAX_APPS; k++) { if (iconBmp[k]) MemPtrFree(iconBmp[k]); iconBmp[k] = NULL; iconTried[k] = 0; }
+  for (k = 0; k < MAX_APPS; k++) { if (iconBmp[k]) MemPtrFree(iconBmp[k]); iconBmp[k] = NULL; if (iconShape[k]) MemPtrFree(iconShape[k]); iconShape[k] = NULL; iconTried[k] = 0; }
 }
 static void loadIcon(UInt16 i) {
   DmOpenRef ref;
@@ -159,7 +162,17 @@ static void loadIcon(UInt16 i) {
   BitmapType *bmp;
   iconTried[i] = 1;
   if ((ref = DmOpenDatabase(0, apps[i].dbID, dmModeReadOnly)) == NULL) return;
-  if ((h = DmGet1Resource(iconType, 1000)) != NULL) {
+  if ((h = DmGet1Resource('tISH', 1000)) != NULL) {   // a drawn icon: in every style, classic shows its line drawing
+    char *text = MemHandleLock(h);
+    UInt8 *hi = MemPtrNew((UInt32)SH_HI * SH_HI);
+    if (text && hi && (iconShape[i] = MemPtrNew(SH_BITS)) != NULL && !shapeIcon(text, MemHandleSize(h), iconSet, hi, iconShape[i])) {
+      MemPtrFree(iconShape[i]); iconShape[i] = NULL;
+    }
+    if (hi) MemPtrFree(hi);
+    if (text) MemHandleUnlock(h);
+    DmReleaseResource(h);
+  }
+  if (!iconShape[i] && (h = DmGet1Resource(iconType, 1000)) != NULL) {
     if ((bmp = MemHandleLock(h)) != NULL) {
       UInt16 n = BmpSize(bmp);
       if (n > 0 && n < 20000 && (iconBmp[i] = MemPtrNew(n)) != NULL) MemMove(iconBmp[i], bmp, n);
@@ -171,7 +184,6 @@ static void loadIcon(UInt16 i) {
 }
 
 // The icon style (System > Settings > Display): PALM/iconset says line, tile or two (anything else: the icons of the apps).
-static UInt8 iconSet;   // 0 the apps' own icons, 1 line, 2 tile, 3 two-tone
 static Boolean readLine(const char *path, char *buf, UInt16 max);
 static void readIconSet(void) {
   char w[12];
@@ -185,9 +197,8 @@ static Int16 glyphOf(UInt32 creator) {
   return -1;
 }
 // 44 x 44 device pixels (the double of the 22 high icons), drawn as runs of one color
-static void drawGlyph(Int16 g, Coord cx, Coord y) {
+static void drawGlyph(const unsigned char *d, Coord cx, Coord y) {
   static const UInt8 gray[4] = { 255, 205, 110, 0 };
-  const unsigned char *d = isetData[iconSet - 1][g];
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
   RGBColorType c, old;
   RectangleType r;
@@ -213,11 +224,12 @@ static void drawAppIcon(UInt16 i, Coord cx, Coord y, Boolean label) {
   char name[32];
   FontID old;
   Int16 g = apps[i].dbID && iconSet ? glyphOf(apps[i].creator) : -1;
-  if (g >= 0) drawGlyph(g, cx, y);
+  if (g < 0 && apps[i].dbID && !iconTried[i]) loadIcon(i);
+  if (g >= 0) drawGlyph(isetData[iconSet - 1][g], cx, y);
   else if (apps[i].dbID == 0) kindleIcon(apps[i].kind, cx, y);
   else {
-    if (!iconTried[i]) loadIcon(i);
-    if (iconBmp[i]) {
+    if (iconShape[i]) drawGlyph(iconShape[i], cx, y);
+    else if (iconBmp[i]) {
       BmpGetDimensions((BitmapType *)iconBmp[i], &bw, &bh, NULL);
       WinDrawBitmap((BitmapType *)iconBmp[i], cx - bw / 2, y + (22 - bh) / 2);
     }

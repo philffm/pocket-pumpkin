@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.101.1: Drawn icons for created apps, in all four styles (not yet tried on a device)
+- Created and community apps now carry their icon as a small line drawing, which Home shows in every icon style (Classic shows the line version). Update Create in Shelf; apps made before get one when you change them
+
 ## 0.101: Created apps remember, and draw their own icon (not yet tried on a device)
 - Create: an app keeps what you put into it, for example a counter, after you leave it; deleting the app deletes that too
 - Create: the AI draws a small icon with each app, shown in Home. Apps made before this keep the old behaviour until you change them

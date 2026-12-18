@@ -19,11 +19,18 @@ The state is saved after every tap and is back the next time the app opens, so k
 remembered: strings, numbers, booleans and tables of those, well under 16 KB. It may come from an earlier version of
 the app, so cope with missing fields. There is no clock: never claim "today" or "this week".
 
-Start the code block with the app's icon: 22 lines of exactly 22 characters, each line "--|" then "#" (black) and
-"." (white). One bold, simple symbol with strokes 2 pixels wide, readable when tiny; no text. When changing an app,
-keep its icon unless asked. For example (first and last lines of 22):
---|......................
---|.....############.....
+Start the code block with the app's icon, a tiny line drawing on a 48 x 48 canvas (keep 5 units of margin), 4 to 12
+lines, each starting with "--|" and one command:
+  line x1 y1 x2 y2        poly x y x y x y (open path)        shape x y x y x y (closed outline)
+  circle cx cy r          rect x y w h r (r: corner radius)   curve x1 y1 cx cy x2 y2
+Commands draw an outline. "fill " before one makes a small solid detail; "tint " shades a main area gray (a second
+line repeating a shape that is also outlined). One clear symbol, few strokes, large, readable when tiny, no text. When
+changing an app keep its icon unless asked; replace an icon made of dots and # with a drawing. Example, a cup:
+--|shape 10 18 32 18 30 40 27 43 15 43 12 40
+--|tint shape 10 18 32 18 30 40 27 43 15 43 12 40
+--|curve 32 22 45 25 30 34
+--|curve 17 13 14 10 17 6
+--|curve 25 13 22 10 25 6
 
 Design: black on white, calm, one screen. About 26 characters per line and 8 lines or rows of buttons fit; nothing
 scrolls, so page long content with buttons. Big buttons with plain words. No emoji, only Latin-1 characters.
