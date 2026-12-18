@@ -1,0 +1,43 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Search"
+  BEGIN
+    MENUITEM "New search" newCmd "N"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Search"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 34 FONT 0
+  BUTTON "Search" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Search"
+  MESSAGE "Search finds apps, settings, memos, contacts, appointments and notes in one place. Tap a result to open its app. Private records are skipped."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

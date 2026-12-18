@@ -1,5 +1,7 @@
 # Design system
 
+> **Single source of truth: [`design/`](../design/README.md).** The current language ("Palm OS, redirected": principles, tokens in code units, 22 patterns, where each app stands) lives there, versioned. This page keeps the background: Palm's own guidelines, light and dark, the token layers. Where the two differ, `design/` wins.
+
 One look for everything drawn on the Kindle: PumpkinOS's own apps, the apps written for this port (`apps/`, with `kui.h`) and the dock. The design canvas (artifact "Kindle Palm OS") holds the variants; this page holds the rules they share. Sizes are in double-density points (the 402-wide logical screen; 1 point ≈ 2.67 panel pixels) unless they say "std" (standard Palm coordinates, half of that).
 
 ## Principles

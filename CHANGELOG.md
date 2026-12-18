@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.94: Search, and one design language for every app (not yet tried on a device)
+
+- **Search (new, in Shelf under Tools).** One search for apps, settings, Memo Pad, Address Book, Date Book and the notes in Knowledge. It opens with the text box; the results come in groups of up to six with "+N more", 48 units a row, and a page switch at the bottom. A tap on a result opens its app. Private records are left out. Another app can hand it a word: write it to `/PALM/Search/query` and Search takes it, runs it and deletes the file. Not yet in the dock's magnifier, and it opens the app, not the single entry.
+- **The design language lives in the repository.** The folder `design/` is the one place for how apps look: `LANGUAGE.md` (seven principles with a test each, tokens in code units, 22 patterns), `tokens.json`, `apps.json` (where each app stands and what still deviates), a changelog for the language, and `check.py`, which fails when `apps/kui.h` and the tokens disagree. `apps/ktokens.h` is generated from the tokens. `docs/DESIGN.md` keeps the background and points there.
+- **Project page and footprint.** `docs/site` is a static project page (an interactive size chart: our apps against the Palm era and today's apps, with sources) and `docs/shots` holds new screenshots with example data.
+
 ## 0.93: System and Settings in one screen, a quick center, lists that follow the design (not yet tried on a device)
 
 - **One screen.** System opens on Settings; the System/Settings switch at the top right is gone. An Update card sits on top only when there is an update (Details opens What's new, Restart when it is ready). What the System page showed (OS version, update, storage, battery, set up) is now **About this device**, the last group.

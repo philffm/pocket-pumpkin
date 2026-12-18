@@ -1,8 +1,7 @@
-version 0.93
+version 0.94
 file pumpkin-kindle-armhf.tar.gz
 size 3540336
-sha256 a5efefe0ca2d092d9848fab5e3812f5721fb1bb63f2ff393082bc353eab9f844
-- One screen. System opens on Settings; the System/Settings switch at the top right is gone
-- Quick settings. A page of its own (button "Quick" in the bar of Settings): Light and Volume as rows with minus, a bar of 12 steps and plus, and six switches: Wi-Fi, Bluetooth, Dark mode, Bold text, Power saving, Quiet hour
-- Lists. An open list (Lock picture, Keyboard, ...) is as wide as the page inside the margins, rows 48 units high with the text at the left, the chosen one filled
-- Names. "About this device" instead of "About this Kindle"; "OS" instead of "Palm OS for Kindle" in the lines
+sha256 51a639659a89efdecb11f71e9a2bf50723bb4412cde77435472e753fb4ce4643
+- Search (new, in Shelf under Tools). One search for apps, settings, Memo Pad, Address Book, Date Book and the notes in Knowledge
+- The design language lives in the repository
+- Project page and footprint. docs/site is a static project page (an interactive size chart: our apps against the Palm era and today's apps, with sources) and docs/shots holds new screenshots with example data

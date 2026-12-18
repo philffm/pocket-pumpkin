@@ -5,7 +5,7 @@ Most apps here are the same shape: a small native Palm app that draws and asks, 
 ## 1. The app
 
 1. Copy `apps/Template` to `apps/<Name>`. Rename `template.c`, then in the `Makefile` set `PROGRAM`, `SOURCE`, `APPNAME` and a new four-letter `APPID` (check `store/apps.txt` so it is not taken).
-2. In the `.c` file change `BASE` (`/PALM/<Name>`), the title and the strings. Draw with the helpers in `apps/kui.h` (`kText`, `kDrawButton`, `kAdd`, `kHit`, `kTitle`; double coordinates, 536 by 724 points).
+2. In the `.c` file change `BASE` (`/PALM/<Name>`), the title and the strings. Follow the design language in `design/LANGUAGE.md` (tokens in `apps/ktokens.h`) and add the app to `design/apps.json`. Draw with the helpers in `apps/kui.h` (`kText`, `kDrawButton`, `kAdd`, `kHit`, `kTitle`; double coordinates, 536 by 724 points).
 3. Draw only when something changed: the screen is e-ink and every redraw is a refresh. Compare a signature of the model file (`changed()` in the template) and for numbers that tick along, round them, as Ride does.
 4. Replace `icon_large.bmp` and `icon_large_x2.bmp` (25 by 22 and 50 by 44 pixels, 2 colours, green 0,255,0 is transparent).
 

@@ -1,0 +1,100 @@
+# Palm OS, redirected: the design language (v1.0.0)
+
+**This folder is the single source of truth** for how every app of this port looks and behaves. `tokens.json` holds the numbers, this file the rules and patterns, `apps.json` where each app stands, `check.py` keeps code and tokens from drifting apart. `docs/DESIGN.md` keeps the background (Palm's own guidelines, light and dark, token layers); where the two differ, this folder wins.
+
+Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, screen 402 × 468 u, with the keyboard open 338 u). 1 u = 4/3 px of the panel. The design canvas shows the same screens in px.
+
+## How to use it
+
+1. Building or changing an app: read the principles and patterns below, use the tokens (`apps/ktokens.h`, generated), follow `docs/NEW-APP.md`.
+2. In the app's entry in `apps.json` record the language version you checked against and what still deviates and why.
+3. Changing the language: edit `tokens.json` or this file, add a line to `CHANGELOG.md`, bump the version, run `python3 design/check.py --write`, and say in the commit which apps need a re-check.
+4. `python3 design/check.py` prints the compliance list and fails if `apps/kui.h` and the tokens disagree.
+
+## Seven principles, each with its test
+
+1. **Palm first, then the panel.** Is there a Palm control or rule for it? Draw it Palm's way. If not, it must be one of the NEW patterns.
+2. **One thumb, one bar.** Can every frequent action be reached in the bottom 56 u without moving the hand?
+3. **A finger, not a stylus.** Is every target at least 48 × 48 u, with 6 u between targets?
+4. **Every tap answers at once.** Within one refresh, does the tapped thing show it heard (filled, a new label, a status)? Network work comes later, behind a status line.
+5. **Change little, flash rarely.** Does it redraw only what changed, with no animation and no key highlight?
+6. **One way, one word.** Same word, same place, same helper in every app: Back, Loading…, the error line, the ellipsis.
+7. **Shape carries the meaning.** Does it read in dark mode? Filled means on or primary, outlined means available, absent means unavailable.
+
+## Tokens (see `tokens.json`)
+
+| Token | Value |
+|---|---|
+| screen | 402 × 468 u (keyboard open 338, no dock 544) |
+| title tab / rule | 34 u / 4 u |
+| margin | 12 u |
+| gap between buttons | 8 u, at least 6 between any targets |
+| target minimum | 48 u |
+| button, visual | 40 u high; the hit area is the bar |
+| row, one or two lines | 48 u |
+| row, rich | 64 u (News, Shelf, mail threads) |
+| section head | 24 u, bold, no hit area |
+| bottom bar | 56 u, 2 u rule on top, buttons at +8 |
+| dotted rule | 2 × 2 dot every 6 u, from 12 to W-12 |
+| strokes | 2 u; title rule 4 u; selected = filled |
+| type | large bold title, bold labels and values, std secondary; std is the smallest |
+| grays | ink, paper, #E6E6E6 surface; #AAAAAA only for dimmed pager arrows; pictures 16 grays |
+| safe area | content from title + 4 to H - 56; the dock is outside H; dialogs inside 12 … W-12 |
+
+## Patterns (KEPT from Palm, ADAPTED, NEW)
+
+1. **Title tab and view name** (adapted). The tab holds the app name; the right slot is the view name, a drop-down when there are several. Never a status or a hint: those go to the status line.
+2. **List row** (adapted). 48 u, one or two lines (bold title, std subtitle); optional value at the right or a trailing action. The whole row is the target.
+3. **Bottom bar** (new). Fixed at 56 u. Back or Done at the left, one filled primary. Lists end above it. Exit to Kindle is a bar button.
+4. **Buttons** (kept). Round frame, one filled primary per screen. Pressed = filled. Busy = the label shows progress. Unavailable = left out.
+5. **Toggle row** (adapted). One tap, one result. A toggle never also opens a page.
+6. **Drop-down** (adapted). Full width inside the margins, 48 u rows, left-aligned text, the chosen row filled, six per page with `‹ n / m ›`.
+7. **Dialog** (kept). Palm's modal with a round frame; buttons inside it with 3 u room.
+8. **Status line** (new). One line above the bar. Fixed words: Loading…, Looking…, Sending…. An error names its cause.
+9. **Empty, loading, error** (new). Same bar, same line in all three states; an empty list says what to do next ("Tap Refresh to fetch the news.").
+10. **Search** (adapted). A field-looking row at the top opens the shared text dialog, pre-filled. Results show under it.
+11. **Paging** (adapted). `‹ 2 / 5 ›` in the bar; a pager arrow with nothing further is dimmed (#AAAAAA) and does nothing.
+12. **Reading view** (adapted). Reading size (Aa), margins 12 u, the bar reduced to Back, Aa and the pager. Marking as in `apps/ksel.h`.
+13. **Detail page before an action** (new). Install, update, delete: first a page that says what happens, then a second tap does it. Progress shows in the bar label.
+14. **Facts block** (new). Section head, then label/value rows of 48 u.
+15. **Pictures** (new). Setting Off, Black and white, 16 gray; centred in the flow, pre-inverted in dark mode.
+16. **Mixed scripts** (new). The Kindle font first, Unifont and Unscii for what it lacks, centred in the 16 px cell; one shared fit with a UTF-8 safe cut.
+17. **Undo instead of a toast** (new). The status line says what happened and the bar's left slot turns into Undo until the next action.
+18. **Handedness mirror** (new, not built). One switch in System: the pager cluster and the primary button swap sides; text, the title tab and the dock never mirror.
+19. **Now playing** (adapted). One 48 u row above the bar on Home and Lock, fitted, Play/Pause at the right; hidden when nothing plays.
+20. **Graph nodes** (new). Octagon = a note, rounded square = another source; typed shapes, never colour.
+21. **Text input** (new). (1) A short field writes at its end, no cursor moves. (2) A long text keeps a still, non-blinking caret. (3) Arrows jump by word. (4) Redraw pauses 300 ms after the last key. (5) One shared dialog, always pre-filled. Setting: Cursor blinks, off by default.
+22. **Global search** (adapted). The magnifier in the dock opens Search: grouped results (Apps, Settings, Memo Pad, Address Book, Date Book, Knowledge), at most six per group with "+N more", a tap opens the app. Inside an app its own results come first with a chip *Everywhere (N)*. Results come from apps that offer themselves as providers (`PALM/Search/request`, `found`).
+
+### Screens built from the patterns
+
+- **Settings** (merged with System): six groups (Look, Battery and sleep, Privacy, Connections, Sound and typing, About this device), 48 u rows, a chevron where a row opens a page, bar *Done · Quick · Exit to Kindle*. An update card sits on top only when there is an update.
+- **Quick settings**: full screen so it refreshes cleanly. Light and Volume as steppers, six tiles (Wi-Fi, Bluetooth, Dark mode, Bold text, Power saving, Quiet hour).
+- **Accessibility and typing** (drawn, not built): text size, bold, touch size 48 or 56, handedness, less flashing, long press, keyboard page.
+
+## Do / do not
+
+| Do | Do not |
+|---|---|
+| 48 u rows, the whole row tappable | status words in the title |
+| one filled button per screen | Back or a pager at the top |
+| status above the bar | a typed ">" for a chevron |
+| one ellipsis character | 1 px dots |
+| the shared fit for every cut | drop-down rows under 48 |
+| Back in the bar | "Server error" without the cause |
+| | toasts or animation, key highlight by default |
+
+## Open decisions (default in brackets)
+
+1. Row height 48 everywhere (yes; dense lists get two-line rows).
+2. Left hand: pager and primary swap sides; does Back mirror too? (Back stays left.)
+3. Dimmed pager arrows stay gray, as the one exception (yes).
+4. The ellipsis is one character (yes).
+
+## Order of work to bring the apps in line
+
+1. Shared parts in `kui.h`: fit, text dialog, rule, bar, status line, 48 target.
+2. Small apps first (size S in `apps.json`): Shelf, Mail, Reader, Wiki, News, Mastodon, Phone, Highlights, HomeCtl, Knowledge, Departures.
+3. Then System (finish), Music and Ride (M).
+4. Home moves from the old helpers to `kui.h` (L).
+5. Handedness, the accessibility group.

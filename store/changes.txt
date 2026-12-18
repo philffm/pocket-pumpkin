@@ -85,3 +85,4 @@ reader|0.89.2|Marking works beyond 32 KB of text
 news|0.89.2|Read and star marks are no longer lost when a refresh follows
 wiki|0.90|New articles show the facts of their infobox (Type, Place of origin, Main ingredients) at the top and keep the Wikidata item; load an article again to get them
 knowledge|0.90|Kept articles that are the same thing in two languages or sources are one item; the facts show with it
+search|0.94|New: one search over apps, settings, Memo Pad, Address Book, Date Book and Knowledge notes
