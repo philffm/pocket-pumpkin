@@ -57,6 +57,7 @@ Every request needs the token. It lives in `~/.palm-claude/config.json` on the c
 | `read_tools` | Deck, calendar, tasks (read) | connector tools the chat may use without asking |
 | `task_model` | `sonnet` | the model for handed-over work |
 | `delegate_from_outside` | `false` | |
+| `create_from_outside` | `false` | let the Kindle's Create app work through Funnel or another proxy. Anyone with the token can then spend your Claude usage from anywhere |
 | `voice` | `Anna` for German text | the macOS voice for spoken answers |
 | `language` | `auto` | the language you speak, e.g. `de` |
 | `whisper_model` | `~/.palm-claude/ggml-small.bin` | |

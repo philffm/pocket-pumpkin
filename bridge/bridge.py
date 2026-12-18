@@ -44,6 +44,7 @@ def load_conf():
         c["token"] = secrets.token_urlsafe(18); changed = True
     c.setdefault("port", 8765); c.setdefault("chat_model", "sonnet"); c.setdefault("call_model", "haiku");
     c.setdefault("task_model", "sonnet"); c.setdefault("projects", {}); c.setdefault("delegate_from_outside", False)
+    c.setdefault("create_from_outside", False)
     c.setdefault("read_tools", ["mcp__claude_ai_NC__" + t for t in (          # Nextcloud: look, never change
         "deck_list_boards", "deck_list_stacks", "deck_list_cards", "deck_read_card", "calendar_list_calendars",
         "calendar_list_events", "tasks_list_calendars", "tasks_list_tasks", "tasks_read_task", "mcp_guide")])
@@ -534,8 +535,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.voice()
         if u.path == "/talk":
             return self.talk()
-        if u.path == "/create":   # spends Claude usage and puts code on the device: not from outside
-            return self.reply(409, "only in your own network\n") if self.proxied() else self.create()
+        if u.path == "/create":   # spends Claude usage and puts code on the device: from outside only if the owner says so
+            if self.proxied() and CFG["create_from_outside"] is not True:
+                return self.reply(409, "only in your own network\n")
+            return self.create()
         data = self.body()
         if self.proxied() and (u.path == "/hook" or (u.path == "/away" and data.strip() == "1")
                                or (u.path == "/answer" and data.split()[1:] != ["deny"])):
