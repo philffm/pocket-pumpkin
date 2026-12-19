@@ -577,7 +577,10 @@ static void map_touch(kfb_t *f, int rx, int ry) {
   f->y = ly;
 }
 
+#include "kbdhid.h"
+
 #ifndef KINDLE_SIM
+
 // returns a window event or 0 after waiting up to 'us' microseconds
 static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   struct input_event ev;
@@ -598,7 +601,8 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
       FD_SET(f->tfd, &fds);
       tv.tv_sec = us / 1000000;
       tv.tv_usec = us % 1000000;
-      if (select(f->tfd + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+      if (select(hid_fdset(&fds, f->tfd) + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+      if (hid_ready(&fds)) return 0;   // a key on a keyboard: window_event2 reads it
       us = 0;
       continue;
     }
@@ -669,7 +673,13 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
     f->down = 0; sim_si = -1; debug(DEBUG_INFO, "SIM", "stroke done"); return WINDOW_BUTTONUP;
   }
   if (sim_phase == 0) {
-    if (!sim_taps || !fgets(line, sizeof(line), sim_taps)) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
+    if (!sim_taps || !fgets(line, sizeof(line), sim_taps)) {
+      fd_set fds;   // as on the Kindle, a key on a keyboard ends the wait
+      FD_ZERO(&fds);
+      tv.tv_sec = us / 1000000; tv.tv_usec = us % 1000000;
+      select(hid_fdset(&fds, -1) + 1, &fds, NULL, NULL, &tv);
+      return 0;
+    }
     { char *p = strstr(line, " S ");
       if (p) {   // a stroke: expand into points about 6 px apart
         int px[16], py[16], np = 0, k, j, n;
@@ -826,6 +836,19 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     *arg2 = 0;
     f->pend_key = 0;
     return WINDOW_KEYUP;
+  }
+
+  // a real keyboard (see libkindle.c)
+  {
+    static int64_t hid_check;
+    int key;
+    if (now_ms() >= hid_check) { hid_check = now_ms() + 2000; hid_scan(); }
+    if ((key = hid_read()) != 0 && !f->locked) {
+      *arg1 = key;
+      *arg2 = 0;
+      f->pend_key = key;
+      return WINDOW_KEYDOWN;
+    }
   }
 
   // PumpkinOS expects a motion to the press position before the button down

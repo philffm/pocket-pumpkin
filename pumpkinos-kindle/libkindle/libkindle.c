@@ -36,6 +36,7 @@ typedef struct {
   int barh, bar_y, ppx, ppy, press_px, press_in_bar, pend_key, pressed_btn;
   int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up, 'P' power key
   int kfd;              // input device with the power key
+  int64_t hid_check;    // the next look for a keyboard (kbdhid.h)
   int locked;           // lock screen shown
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
   int64_t used_at;      // the last touch or power event (monotonic ms)
@@ -606,6 +607,8 @@ static void map_touch(kfb_t *f, int rx, int ry) {
   f->y = ly;
 }
 
+#include "kbdhid.h"
+
 // returns a window event or 0 after waiting up to 'us' microseconds
 static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   struct input_event ev;
@@ -626,7 +629,8 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
       FD_SET(f->tfd, &fds);
       tv.tv_sec = us / 1000000;
       tv.tv_usec = us % 1000000;
-      if (select(f->tfd + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+      if (select(hid_fdset(&fds, f->tfd) + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+      if (hid_ready(&fds)) return 0;   // a key on a keyboard: window_event2 reads it
       us = 0;
       continue;
     }
@@ -834,6 +838,21 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     *arg2 = 0;
     f->pend_key = 0;
     return WINDOW_KEYUP;
+  }
+
+  // a real keyboard: look for one every other second, then pass its keys on; nothing is typed into a locked screen
+  if (now_ms() >= f->hid_check) {
+    f->hid_check = now_ms() + 2000;
+    hid_scan();
+  }
+  if ((i = hid_read()) != 0) {
+    f->used_at = mono_ms();
+    if (!f->locked) {
+      *arg1 = i;
+      *arg2 = 0;
+      f->pend_key = i;
+      return WINDOW_KEYDOWN;
+    }
   }
 
   // PumpkinOS expects a motion to the press position before the button down

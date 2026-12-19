@@ -351,6 +351,9 @@ while :; do
   # Create: asks an AI (an account with the use "ai", or the Claude bridge) for an app (PALM/Create)
   ./create.sh &
   CRPID=$!
+  # System > Bluetooth > Keyboard: pairs a keyboard through kindle-hid-passthrough, if that is installed
+  ./keyboard.sh &
+  KBPID=$!
   # News (FreshRSS / Miniflux): waits for the app's requests
   ./rss.sh &
   RSPID=$!
@@ -420,7 +423,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   run_pumpkin "$P/pumpkin.log" -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $CRPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -432,6 +435,7 @@ while :; do
   pkill -f ha.sh 2>/dev/null
   pkill -f accounts.sh 2>/dev/null
   pkill -f create.sh 2>/dev/null
+  pkill -f keyboard.sh 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null

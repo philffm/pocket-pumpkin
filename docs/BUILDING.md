@@ -130,3 +130,5 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 `Makefile`, `setup.sh` and `pumpkin-soname.patch` come from the first attempt (the Mu emulator built with zig) and aren't used by the current build. `dist/hello_kindle` is a toolchain smoke test.
 
 `pumpkinos-kindle/keyfx.patch` goes on top of the main patch (`patch -p1 < ../../pumpkinos-kindle/keyfx.patch`, from the PumpkinOS folder): the key under the pen is inverted on the keyboard only when `PALM/keyfx` exists (System > Settings > Keyboard > Key highlight). Without it a touch makes no extra e-ink refresh.
+
+`pumpkinos-kindle/kbdhid.patch` goes on top of those two, the same way: it lets the key presses of a real keyboard through and makes the left and right arrows move the cursor in a text field. The keyboard itself is read by libkindle (`libkindle/kbdhid.h`).

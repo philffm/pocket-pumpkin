@@ -32,7 +32,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -173,6 +173,7 @@ static void drawPick(void);
 static void drawShare(void);
 static void drawWifi(void);
 static void drawNews(void);
+static void drawKbd(void);
 static void back(void);
 static void openPage(UInt8 p);
 static void ddDraw(void);
@@ -195,6 +196,7 @@ static void drawPage(void) {
   if (page == 7) { drawWifi(); return; }
   if (page == 8) { drawShare(); return; }
   if (page == 9) { drawNews(); return; }
+  if (page == 17) { drawKbd(); return; }
   kTitle("About this device", NULL);
   y = KTITLE + 4;
   head("SOFTWARE");
@@ -832,6 +834,7 @@ static void drawBT(void) {
     UInt16 len = StrLen(t); FntSetFont(stdFont);
     while (len && y < H - 70) { UInt16 k = FntWordWrap(t, W - 28); WinDrawChars(t, k, 14, y); t += k; len -= k; y += 20; while (len && *t == ' ') { t++; len--; } } }
   back();
+  b = kAdd(B_KBPAGE, "Keyboard", 94, H - 42, 110, 34); kDrawButton(b, boldFont);
   if (btOn != 0) { b = kAdd(B_ADD, "Add device\x85", W - 146, H - 42, 140, 34); b->inv = true; kDrawButton(b, boldFont); }
 }
 static void drawAdd(void) {
@@ -861,6 +864,104 @@ static void drawAdd(void) {
   }
   b = kAdd(B_BACK, "Cancel", 6, H - 42, 90, 34); kDrawButton(b, boldFont);
   b = kAdd(B_SCANAGAIN, "Look again", W - 130, H - 42, 124, 34); kDrawButton(b, boldFont);
+}
+// ------------------------------------------------------------------ Bluetooth keyboard (keyboard.sh does the work)
+#define MAXK 6
+typedef struct { char mac[18], proto[8], name[32]; Boolean on; } Kbd;
+static Kbd kbPaired[MAXK], kbFound[MAXK];
+static UInt16 nkbPaired, nkbFound;
+static Boolean kbTool, kbOn, kbScan, kbPairing;
+static char kbPin[12], kbMsg[48];
+static UInt32 kbSum;
+
+static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
+  char *p = readAll("/PALM/Keyboard/state"), *q, *f[5];
+  UInt32 sum = 0;
+  UInt16 i, k;
+  for (q = p; q && *q; q++) sum = sum * 31 + (UInt8)*q;
+  if (sum == kbSum) { if (p) MemPtrFree(p); return false; }
+  kbSum = sum;
+  nkbPaired = nkbFound = 0; kbPin[0] = kbMsg[0] = 0; kbOn = kbScan = kbPairing = false; kbTool = true;
+  for (q = p; q && *q; ) {
+    char line[96];
+    for (i = 0; *q && *q != '\n'; q++) if (i < sizeof(line) - 1) line[i++] = *q;
+    line[i] = 0;
+    if (*q) q++;
+    for (k = 0, i = 0; k < 5; k++) { f[k] = line + i; while (line[i] && line[i] != '|') i++; if (line[i]) line[i++] = 0; }
+    if (!StrCompare(f[0], "tool")) kbTool = f[1][0] == '1';
+    else if (!StrCompare(f[0], "on")) kbOn = f[1][0] == '1';
+    else if (!StrCompare(f[0], "scan")) kbScan = f[1][0] == '1';
+    else if (!StrCompare(f[0], "pair")) kbPairing = f[1][0] == '1';
+    else if (!StrCompare(f[0], "pin")) StrNCopy(kbPin, f[1], sizeof(kbPin) - 1);
+    else if (!StrCompare(f[0], "msg")) StrNCopy(kbMsg, f[1], sizeof(kbMsg) - 1);
+    else if ((!StrCompare(f[0], "p") && nkbPaired < MAXK) || (!StrCompare(f[0], "f") && nkbFound < MAXK)) {
+      Kbd *d = f[0][0] == 'p' ? &kbPaired[nkbPaired++] : &kbFound[nkbFound++];
+      MemSet(d, sizeof(Kbd), 0);
+      StrNCopy(d->mac, f[1], sizeof(d->mac) - 1); StrNCopy(d->proto, f[2], sizeof(d->proto) - 1);
+      StrNCopy(d->name, f[3], sizeof(d->name) - 1); d->on = f[4][0] == '1';
+    }
+  }
+  if (p) MemPtrFree(p);
+  return true;
+}
+
+static void kbSend(const char *line) { writeText("/PALM/Keyboard", "/PALM/Keyboard/request", line); }
+
+static void kbText(const char *t) {   // a paragraph at y
+  UInt16 len = StrLen(t);
+  FntSetFont(stdFont);
+  while (len && y < H - 60) { UInt16 k = FntWordWrap(t, W - 28); WinDrawChars(t, k, 14, y); t += k; len -= k; y += 20; while (len && *t == ' ') { t++; len--; } }
+}
+
+static void drawKbd(void) {
+  KButton *b;
+  UInt16 i;
+  kTitle("System", "Keyboard");
+  y = KTITLE + 8;
+  if (!kbSum) { kText("Looking\x85", 14, y + 8, stdFont, false); back(); return; }
+  if (!kbTool) {
+    kbText("A real keyboard needs the program kindle-hid-passthrough on the Kindle. It is made by others and is not part of Palm OS: install it from its page on GitHub, then come back here.");
+    back();
+    return;
+  }
+  if (kbPairing) {   // the number to type on the keyboard itself; nothing else to tap meanwhile
+    Coord bx = 14, by = 130, bw = W - 28, bh = 150;
+    kFill(bx - 3, by - 3, bw + 6, bh + 6, true); kFill(bx, by, bw, bh, false); kFrame(bx, by, bw, bh, 2);
+    kText("Pairing\x85", bx + 14, by + 12, largeBoldFont, false);
+    if (kbPin[0]) {
+      kText("Type this on the keyboard,", bx + 14, by + 46, stdFont, false);
+      kText("then press Return:", bx + 14, by + 66, stdFont, false);
+      kText(kbPin, bx + (bw - kTextW(kbPin, largeBoldFont)) / 2, by + 100, largeBoldFont, false);
+    } else kText("This takes a few seconds.", bx + 14, by + 50, stdFont, false);
+    back();
+    return;
+  }
+  kText(kbOn ? "Keyboard Bluetooth: on" : "Keyboard Bluetooth: off", 14, y + 8, boldFont, false);
+  b = kAdd(B_KBPOWER, kbOn ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !kbOn; kDrawButton(b, boldFont);
+  y += 40;
+  kbText("While it is on, expect no sound over Bluetooth, and it uses more battery.");
+  y += 6;
+  if (kbMsg[0]) { kbText(kbMsg); y += 4; }
+  if (nkbPaired) {
+    head("PAIRED");
+    for (i = 0; i < nkbPaired && y + 48 < H - 60; i++) {   // the state under the name: names are long
+      kText(kbPaired[i].name, 14, y + 2, kbPaired[i].on ? boldFont : stdFont, false);
+      kText(kbPaired[i].on ? "connected" : "not connected", 14, y + 24, stdFont, false);
+      b = kAdd((UInt16)(1320 + i), "Forget", W - 90, y + 6, 78, 32); kDrawButton(b, boldFont);
+      y += 48;
+    }
+  }
+  if (kbScan || nkbFound) {
+    head(kbScan ? "LOOKING\x85" : "FOUND");
+    if (kbScan && !nkbFound) { kbText("Put the keyboard into pairing mode now."); }
+    for (i = 0; i < nkbFound && y + 40 < H - 60; i++) {
+      kText(kbFound[i].name, 14, y + 8, stdFont, false);
+      b = kAdd((UInt16)(1300 + i), "Pair", W - 86, y + 2, 74, 32); kDrawButton(b, boldFont);
+      y += 40;
+    }
+  } else if (!nkbPaired) kbText("Put the keyboard into pairing mode, then tap Search.");
+  back();
+  b = kAdd(B_KBSCAN, "Search", W - 130, H - 42, 124, 34); b->inv = !nkbPaired; kDrawButton(b, boldFont);
 }
 static void drawSounds(void) {
   KButton *b;
@@ -1096,6 +1197,8 @@ static void openPage(UInt8 p) {
   else VFSFileDelete(vol, "/PALM/Share/active");
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
+  if (p == 17) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
+  else VFSFileDelete(vol, "/PALM/Keyboard/active");
   if (p == 2) audio("bt scan");
   sig[0] = 0;
 }
@@ -1144,6 +1247,13 @@ static void tap(Coord x, Coord yy) {
     if (kCustomAlert(ForgetAlert, paired[b->id - 500].name, NULL, NULL) == 0) { StrPrintF(line, "bt forget %s", paired[b->id - 500].mac); audio(line); }
     draw(); return; }
   if (b->id >= 600 && b->id < 600 + MAXD) { StrPrintF(line, "bt pair %s", found[b->id - 600].mac); audio(line); draw(); return; }
+  if (b->id >= 1300 && b->id < 1300 + MAXK) {
+    Kbd *d = &kbFound[b->id - 1300];
+    char pl[72];
+    StrPrintF(pl, "pair %s %s %s", d->mac, d->proto, d->name); kbSend(pl); return; }
+  if (b->id >= 1320 && b->id < 1320 + MAXK) {
+    if (kCustomAlert(ForgetAlert, kbPaired[b->id - 1320].name, NULL, NULL) == 0) { StrPrintF(line, "remove %s", kbPaired[b->id - 1320].mac); kbSend(line); }
+    draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
@@ -1179,6 +1289,7 @@ static void tap(Coord x, Coord yy) {
     case B_BACK:
       if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } break; }
       if (page == 2) { audio("bt done"); openPage(1); }
+      else if (page == 17) openPage(1);
       else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
       else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
       load(); draw(); break;
@@ -1186,6 +1297,9 @@ static void tap(Coord x, Coord yy) {
     case B_PREV: atop = atop > AROWS ? atop - AROWS : 0; draw(); break;
     case B_NEXT: atop += AROWS; draw(); break;
     case B_ADD: openPage(2); draw(); break;
+    case B_KBPAGE: openPage(17); draw(); break;
+    case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
+    case B_KBSCAN: kbSend("scan"); break;
     case B_SCANAGAIN: audio("bt scan"); break;
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
     case B_PAIROK: audio("bt confirm"); btPin[0] = 0; openPage(1); draw(); break;
@@ -1256,7 +1370,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) {
       if (page == 7 && wifiChanged()) draw();
       if (page == 8 && shareChanged()) draw();
-      if (page != 7 && page != 8 && load()) {
+      if (page == 17 && kbLoad()) draw();
+      if (page != 7 && page != 8 && page != 17 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart && page != 9) askRestart();   // on the page of what is new the Install button is there
@@ -1281,6 +1396,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   VFSFileDelete(vol, "/PALM/Audio/active");
+  VFSFileDelete(vol, "/PALM/Keyboard/active");
   VFSFileDelete(vol, "/PALM/Share/active");
   VFSFileDelete(vol, "/PALM/Wifi/active");
   FrmCloseAllForms();

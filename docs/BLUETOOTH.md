@@ -79,3 +79,13 @@ Started: `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset
 ## Tools used to find all this
 
 `tools/scoprobe.sh` (where voice would go), `tools/btsnoop.sh` and `tools/btsnoop_read.py` (log Amazon's Bluetooth traffic; the log holds the pairing key, never share it).
+
+## A real keyboard
+
+Palm OS types with a Bluetooth keyboard when [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough) is installed on the Kindle. That program is made by others, is not part of this package, and does the Bluetooth work; read its advice on having a way back in before installing it.
+
+System > Bluetooth > Keyboard turns it on, searches, pairs (with the number to type on the keyboard) and forgets. `keyboard.sh` talks to the program's web interface on the Kindle itself, and libkindle reads the keyboard from `/dev/input`. While it is on, expect no sound over Bluetooth and more battery use. What Palm OS turned on is turned off again when Palm OS ends.
+
+The layout follows the on-screen keyboard's setting: German, or English for every other choice. Ctrl and Cmd shortcuts do nothing yet, and the passphrase at startup still has to be typed on the screen.
+
+Tested only in the simulator, against a stand-in for the program and a virtual keyboard.

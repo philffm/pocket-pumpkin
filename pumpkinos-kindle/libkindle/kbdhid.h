@@ -1,0 +1,193 @@
+// A real keyboard (Bluetooth through kindle-hid-passthrough, or anything else that shows up as /dev/input/eventN).
+// Included by libkindle.c and libkindlesim.c. Characters are Windows-1252, the same codes the on-screen keyboard sends.
+// The layout follows PALM/keyboard (the on-screen keyboard's choice): 0 or no file = German, anything else = US.
+// An Apple keyboard (vendor 05ac) gets the Mac's Option combinations in German, others get AltGr as on a PC.
+#include <errno.h>
+
+#define HID_MAX 4
+#define HID_NODES 24
+
+static int hid_fd[HID_MAX] = { -1, -1, -1, -1 };
+static int hid_node[HID_MAX];
+static int hid_apple[HID_MAX];
+static int hid_shift, hid_alt, hid_ctrl, hid_caps, hid_de = 1;
+
+static int hid_bit(const unsigned long *bits, int n) {
+  return (bits[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1;
+}
+
+// open keyboards that appeared since the last look
+static void hid_scan(void) {
+  unsigned long bits[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))];
+  struct input_id id;
+  char dev[32], name[64];
+  int i, s, fd;
+
+  for (i = 0; i < HID_NODES; i++) {
+    for (s = 0; s < HID_MAX; s++) if (hid_fd[s] >= 0 && hid_node[s] == i) break;
+    if (s < HID_MAX) continue;
+    for (s = 0; s < HID_MAX && hid_fd[s] >= 0; s++);
+    if (s == HID_MAX) return;
+    snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
+    if ((fd = open(dev, O_RDONLY | O_NONBLOCK)) == -1) continue;
+    xmemset(bits, 0, sizeof(bits));
+    // a keyboard has letters, space and Return; the power key and page turners do not
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) < 0 || !hid_bit(bits, KEY_A) || !hid_bit(bits, KEY_Z) ||
+        !hid_bit(bits, KEY_SPACE) || !hid_bit(bits, KEY_ENTER)) {
+      close(fd);
+      continue;
+    }
+    xmemset(&id, 0, sizeof(id));
+    xmemset(name, 0, sizeof(name));
+    if (ioctl(fd, EVIOCGID, &id) < 0) id.vendor = 0;
+    if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) < 0) name[0] = 0;
+    hid_fd[s] = fd;
+    hid_node[s] = i;
+    hid_apple[s] = id.vendor == 0x05ac || id.vendor == 0x004c;   // USB and Bluetooth ids of Apple
+    hid_shift = hid_alt = hid_ctrl = 0;
+    debug(DEBUG_INFO, "KINDLE", "keyboard %s on %s%s", name, dev, hid_apple[s] ? " (Apple)" : "");
+  }
+}
+
+typedef struct { int code; unsigned char n, s; } hid_key_t;   // key, plain, with shift
+
+static const hid_key_t hid_us[] = {
+  {KEY_1,'1','!'}, {KEY_2,'2','@'}, {KEY_3,'3','#'}, {KEY_4,'4','$'}, {KEY_5,'5','%'}, {KEY_6,'6','^'},
+  {KEY_7,'7','&'}, {KEY_8,'8','*'}, {KEY_9,'9','('}, {KEY_0,'0',')'}, {KEY_MINUS,'-','_'}, {KEY_EQUAL,'=','+'},
+  {KEY_Q,'q','Q'}, {KEY_W,'w','W'}, {KEY_E,'e','E'}, {KEY_R,'r','R'}, {KEY_T,'t','T'}, {KEY_Y,'y','Y'},
+  {KEY_U,'u','U'}, {KEY_I,'i','I'}, {KEY_O,'o','O'}, {KEY_P,'p','P'}, {KEY_LEFTBRACE,'[','{'}, {KEY_RIGHTBRACE,']','}'},
+  {KEY_A,'a','A'}, {KEY_S,'s','S'}, {KEY_D,'d','D'}, {KEY_F,'f','F'}, {KEY_G,'g','G'}, {KEY_H,'h','H'},
+  {KEY_J,'j','J'}, {KEY_K,'k','K'}, {KEY_L,'l','L'}, {KEY_SEMICOLON,';',':'}, {KEY_APOSTROPHE,'\'','"'},
+  {KEY_GRAVE,'`','~'}, {KEY_BACKSLASH,'\\','|'}, {KEY_102ND,'\\','|'},
+  {KEY_Z,'z','Z'}, {KEY_X,'x','X'}, {KEY_C,'c','C'}, {KEY_V,'v','V'}, {KEY_B,'b','B'}, {KEY_N,'n','N'},
+  {KEY_M,'m','M'}, {KEY_COMMA,',','<'}, {KEY_DOT,'.','>'}, {KEY_SLASH,'/','?'},
+  {0,0,0}
+};
+
+// German (QWERTZ): what differs from the US table. 0xE4 ä, 0xF6 ö, 0xFC ü, 0xDF ß, 0xA7 §, 0xB0 °, 0xB4 acute
+static const hid_key_t hid_german[] = {
+  {KEY_2,'2','"'}, {KEY_3,'3',0xA7}, {KEY_6,'6','&'}, {KEY_7,'7','/'}, {KEY_8,'8','('}, {KEY_9,'9',')'},
+  {KEY_0,'0','='}, {KEY_MINUS,0xDF,'?'}, {KEY_EQUAL,0xB4,'`'}, {KEY_Y,'z','Z'}, {KEY_Z,'y','Y'},
+  {KEY_LEFTBRACE,0xFC,0xDC}, {KEY_RIGHTBRACE,'+','*'}, {KEY_SEMICOLON,0xF6,0xD6}, {KEY_APOSTROPHE,0xE4,0xC4},
+  {KEY_GRAVE,'^',0xB0}, {KEY_BACKSLASH,'#','\''}, {KEY_102ND,'<','>'}, {KEY_COMMA,',',';'}, {KEY_DOT,'.',':'},
+  {KEY_SLASH,'-','_'},
+  {0,0,0}
+};
+
+// the third level of a German keyboard; 0x80 is the euro sign, 0xB5 µ
+static int hid_third(int code, int apple) {
+  if (apple) {
+    switch (code) {
+      case KEY_L: return '@';
+      case KEY_E: return 0x80;
+      case KEY_5: return '[';
+      case KEY_6: return ']';
+      case KEY_7: return hid_shift ? '\\' : '|';
+      case KEY_8: return '{';
+      case KEY_9: return '}';
+      case KEY_N: return '~';
+    }
+  } else {
+    switch (code) {
+      case KEY_Q: return '@';
+      case KEY_E: return 0x80;
+      case KEY_7: return '{';
+      case KEY_8: return '[';
+      case KEY_9: return ']';
+      case KEY_0: return '}';
+      case KEY_MINUS: return '\\';
+      case KEY_102ND: return '|';
+      case KEY_RIGHTBRACE: return '~';
+      case KEY_M: return 0xB5;
+    }
+  }
+  return 0;
+}
+
+// a key press to the code Palm OS gets, or 0
+static int hid_translate(int code, int apple) {
+  const hid_key_t *k;
+  int c, shift = hid_shift;
+
+  switch (code) {
+    case KEY_ENTER: case KEY_KPENTER: return '\n';
+    case KEY_BACKSPACE: case KEY_DELETE: return 8;
+    case KEY_TAB: return '\t';
+    case KEY_SPACE: return ' ';
+    case KEY_LEFT: return 0x1C;    // chrLeftArrow, chrRightArrow: fields move the cursor
+    case KEY_RIGHT: return 0x1D;
+    case KEY_UP: case KEY_PAGEUP: return WINDOW_KEY_UP;       // the Palm's up and down buttons
+    case KEY_DOWN: case KEY_PAGEDOWN: return WINDOW_KEY_DOWN;
+    case KEY_ESC: case KEY_HOMEPAGE: return WINDOW_KEY_HOME;
+  }
+  if (hid_ctrl) return 0;   // Ctrl and Cmd shortcuts: not done
+  if (hid_alt && hid_de) return hid_third(code, apple);
+  if (hid_alt) return 0;
+  if (hid_caps && ((code >= KEY_Q && code <= KEY_P) || (code >= KEY_A && code <= KEY_L) || (code >= KEY_Z && code <= KEY_M) ||
+                   (hid_de && (code == KEY_LEFTBRACE || code == KEY_SEMICOLON || code == KEY_APOSTROPHE)))) shift = !shift;
+  if (hid_de) {
+    for (k = hid_german; k->code; k++) if (k->code == code) return shift ? k->s : k->n;
+  }
+  for (k = hid_us; k->code; k++) {
+    if (k->code == code) {
+      c = shift ? k->s : k->n;
+      return c;
+    }
+  }
+  return 0;
+}
+
+// the next typed key from any keyboard, or 0; a keyboard that went away is closed
+static int hid_read(void) {
+  struct input_event ie;
+  int s, n, c, down;
+
+  for (s = 0; s < HID_MAX; s++) {
+    if (hid_fd[s] < 0) continue;
+    while ((n = read(hid_fd[s], &ie, sizeof(ie))) == sizeof(ie)) {
+      if (ie.type != EV_KEY) continue;
+      down = ie.value != 0;   // 1 pressed, 2 repeating
+      switch (ie.code) {
+        case KEY_LEFTSHIFT: hid_shift = down ? hid_shift | 1 : hid_shift & ~1; continue;
+        case KEY_RIGHTSHIFT: hid_shift = down ? hid_shift | 2 : hid_shift & ~2; continue;
+        case KEY_LEFTALT: hid_alt = down ? hid_alt | 1 : hid_alt & ~1; continue;
+        case KEY_RIGHTALT: hid_alt = down ? hid_alt | 2 : hid_alt & ~2; continue;
+        case KEY_LEFTCTRL: case KEY_LEFTMETA: hid_ctrl = down ? hid_ctrl | 1 : hid_ctrl & ~1; continue;
+        case KEY_RIGHTCTRL: case KEY_RIGHTMETA: hid_ctrl = down ? hid_ctrl | 2 : hid_ctrl & ~2; continue;
+        case KEY_CAPSLOCK: if (ie.value == 1) hid_caps = !hid_caps; continue;
+      }
+      if (!down) continue;
+      {
+        FILE *lf = fopen("vfs/app_card/PALM/keyboard", "r");
+        int l = lf ? fgetc(lf) : -1;
+        if (lf) fclose(lf);
+        hid_de = l < '1' || l > '9';
+      }
+      if ((c = hid_translate(ie.code, hid_apple[s])) != 0) return c;
+    }
+    if (n < 0 && errno != EAGAIN && errno != EINTR) {
+      debug(DEBUG_INFO, "KINDLE", "keyboard on event%d gone", hid_node[s]);
+      close(hid_fd[s]);
+      hid_fd[s] = -1;
+      hid_shift = hid_alt = hid_ctrl = 0;
+    }
+  }
+  return 0;
+}
+
+// add the keyboards to a select set, so a key press ends the wait; returns the highest descriptor
+static int hid_fdset(fd_set *fds, int max) {
+  int s;
+  for (s = 0; s < HID_MAX; s++) {
+    if (hid_fd[s] < 0) continue;
+    FD_SET(hid_fd[s], fds);
+    if (hid_fd[s] > max) max = hid_fd[s];
+  }
+  return max;
+}
+
+static int hid_ready(const fd_set *fds) {
+  int s;
+  for (s = 0; s < HID_MAX; s++) if (hid_fd[s] >= 0 && FD_ISSET(hid_fd[s], fds)) return 1;
+  return 0;
+}
