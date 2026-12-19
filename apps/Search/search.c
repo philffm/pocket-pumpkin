@@ -1,5 +1,6 @@
 // Search: one place to find apps, settings, memos, contacts, appointments and notes. Tap a result to open its app.
-// No helper script: everything is read in place (the databases with the Dm calls, notes from /PALM/Knowledge).
+// Typed on the screen itself. The results fill in source by source after a short pause, so that a big calendar never
+// looks like a freeze. No helper script: everything is read in place (the databases with the Dm calls, notes from /PALM/Knowledge).
 // Private records are skipped. Settings and apps are listed by name only.
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -25,7 +26,10 @@ static Row rows[MAXR];
 static UInt16 nrows, page, pages, found;
 static char query[QMAX + 1];
 static UInt16 vol = 0xffff;
-static Boolean askNow = true;
+static Boolean first = true;
+static UInt8 step = NGROUP + 1;   // the source searched next; past NGROUP: not searching
+static UInt32 typedAt;            // ticks of the last change still to be searched for (0: none)
+static UInt8 openSoon;            // half seconds in which the keyboard is (re)opened: the system closes it once as an app comes up
 
 // ------------------------------------------------------------------ matching
 static Boolean has(const char *hay, const char *needle) {
@@ -278,53 +282,47 @@ static Boolean takeQuery(void) {
   return true;
 }
 
-static void runSearch(void) {
-  nrows = 0; page = 0; found = 0;
-  if (!query[0]) return;
-  searchApps(); searchSettings(); searchMemo(); searchAddress(); searchDates(); searchNotes();
+// ------------------------------------------------------------------ searching, a source at a time
+static void (*const source[NGROUP])(void) = { searchApps, searchSettings, searchMemo, searchAddress, searchDates, searchNotes };
+static void startSearch(void) {
+  nrows = 0; page = 0; found = 0; typedAt = 0;
+  step = query[0] ? 0 : NGROUP + 1;
 }
+static Boolean searching(void) { return step < NGROUP; }
 
-// ------------------------------------------------------------------ text dialog
-static Boolean askText(const char *label, const char *start, char *out, UInt16 room) {
-  FormType *frm, *old = FrmGetActiveForm();
-  FieldType *fld;
-  MemHandle h;
-  Boolean ok;
-  UInt16 button, prev = WinSetCoordinateSystem(kCoordinatesStandard);
-  frm = FrmInitForm(TextForm);
-  FrmSetActiveForm(frm);
-  FrmCopyLabel(frm, TextLabel, label);
-  fld = (FieldType *)FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
-  h = MemHandleNew(room);
-  { char *p = (char *)MemHandleLock(h);
-    StrNCopy(p, start, room - 1); p[room - 1] = 0;
-    MemHandleUnlock(h); }
-  FldSetTextHandle(fld, h);
-  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
-  button = FrmDoDialog(frm);
-  ok = button == TextOK;
-  if (ok) {
-    const char *s = FldGetTextPtr(fld);
-    UInt16 n = 0;
-    for (; s && *s && n < room - 1; s++) out[n++] = (*s == '\n') ? ' ' : *s;
-    while (n && out[n - 1] == ' ') n--;
-    out[n] = 0;
-  }
-  FrmDeleteForm(frm);
-  FrmSetActiveForm(old);
-  WinSetCoordinateSystem(prev);
-  return ok;
+// ------------------------------------------------------------------ the field
+static FieldType *field(void) {
+  FormType *frm = FrmGetActiveForm();
+  return FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QueryField));
 }
-static void newSearch(void) {
+static void setField(const char *text) {
+  FieldType *f = field();
+  if (FldGetTextLength(f)) FldDelete(f, 0, FldGetTextLength(f));
+  if (text[0]) FldInsert(f, text, StrLen(text));
+}
+static void type(void) {   // the field has the keys and the keyboard is up
+  FormType *frm = FrmGetActiveForm();
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField));
+  kFill(0, KTITLE + 14 + 52, W, H - KTITLE - 14 - 52, false);   // the keyboard is narrower than the screen: leave nothing beside it
+  PINSetInputAreaState(pinInputAreaOpen);
+  openSoon = 4;
+}
+static void closeKeyboard(void) { openSoon = 0; PINSetInputAreaState(pinInputAreaClosed); }
+// the field's text as the query, without the spaces around it; true when it changed
+static Boolean readQuery(void) {
+  const char *t = FldGetTextPtr(field());
   char q[QMAX + 1];
-  if (askText("Find anything", query, q, sizeof(q))) {
-    StrCopy(query, q);
-    runSearch();
-  }
+  UInt16 n;
+  while (t && *t == ' ') t++;
+  StrNCopy(q, t ? t : "", QMAX); q[QMAX] = 0;
+  for (n = StrLen(q); n && q[n - 1] == ' '; n--) q[n - 1] = 0;
+  if (!StrCompare(q, query)) return false;
+  StrCopy(query, q);
+  return true;
 }
 
 // ------------------------------------------------------------------ screen
-static UInt16 perPage(void) { return (UInt16)((H - KTITLE - 14 - 52 - 12 - 56) / ROWH); }
+static UInt16 perPage(void) { Int16 n = (H - KTITLE - 14 - 52 - 12 - 56) / ROWH; return n > 1 ? (UInt16)n : 1; }
 static void dotted(Coord y) { Coord x; for (x = 12; x < W - 12; x += 6) kFill(x, y, 2, 2, true); }
 
 static void draw(void) {
@@ -338,13 +336,17 @@ static void draw(void) {
   pp = perPage();
   pages = nrows ? (nrows + pp - 1) / pp : 1;
   if (page >= pages) page = pages - 1;
-  // the query box: a round frame; tap it to type
-  { KButton *b = kAdd(2000, query[0] ? query : "Tap to search", 12, KTITLE + 14, W - 24, 44);
-    kDrawButton(b, query[0] ? boldFont : stdFont); }
+  // the query box: a round frame around the field
+  { KButton *b = kAdd(2000, "", 12, KTITLE + 14, W - 24, 44); kDrawButton(b, stdFont); }
+  { FormType *frm = FrmGetActiveForm();
+    RectangleType r;
+    RctSetRectangle(&r, 24, KTITLE + 23, W - 48, 28);
+    FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+    FldDrawField(field()); }
   y = KTITLE + 14 + 52 + 12;
   if (!query[0]) kText("Apps, settings, memos, contacts,", 16, y + 6, stdFont, false);
   if (!query[0]) kText("dates and notes in one place.", 16, y + 30, stdFont, false);
-  else if (nrows == 0) kText("Nothing found.", 16, y + 10, boldFont, false);
+  else if (nrows == 0) kText(searching() || typedAt ? "Searching..." : "Nothing found.", 16, y + 10, boldFont, false);
   for (i = page * pp; i < nrows && i < (page + 1) * pp; i++, y += ROWH) {
     Row *r = &rows[i];
     if (r->head) {
@@ -358,6 +360,7 @@ static void draw(void) {
       if (r->sub[0]) kText(r->sub, 20, y + 26, stdFont, false);
     }
   }
+  if (nrows && searching()) kText("Searching...", 118, H - 42, stdFont, false);
   // bottom bar: Done, and the pager when there is more than a page
   { KButton *b = kAdd(2003, "Done", 12, H - 50, 90, 40); kDrawButton(b, boldFont);
     if (pages > 1) {
@@ -376,15 +379,15 @@ static void openApp(UInt32 creator) {
     SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
 
-static Boolean armed;   // a pen down of our own (not one left over from a dialog)
+static Boolean armed;   // a pen down of our own (not one left over from another app)
 static Boolean tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   if (!b) return false;
-  if (b->id == 2000) { newSearch(); draw(); return false; }
+  if (b->id == 2000) { type(); return false; }
   if (b->id == 2001) { if (page) page--; draw(); return false; }
   if (b->id == 2002) { if (page + 1 < pages) page++; draw(); return false; }
   if (b->id == 2003) return true;
-  if (b->id < nrows && !rows[b->id].head && rows[b->id].creator) { openApp(rows[b->id].creator); }
+  if (b->id < nrows && !rows[b->id].head && rows[b->id].creator) { closeKeyboard(); openApp(rows[b->id].creator); draw(); }
   return false;
 }
 
@@ -397,7 +400,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, 3 * SysTicksPerSecond());
+    kGetEvent(&e, searching() ? 2 :   // not 0: PumpkinOS would neither show the screen nor read input
+               typedAt || openSoon ? SysTicksPerSecond() / 4 : 3 * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -408,11 +412,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) {
-      draw();
-      if (askNow && e.eType == frmOpenEvent) {
-        askNow = false;
-        if (takeQuery()) runSearch(); else newSearch();
-        draw();
+      if (e.eType == frmOpenEvent) FrmDrawForm(FrmGetActiveForm());
+      draw();   // on the first open with the whole screen, so that nothing of the app before stays beside the keyboard
+      if (first && e.eType == frmOpenEvent) {
+        first = false;
+        if (takeQuery()) { setField(query); startSearch(); draw(); } else type();
       }
       continue;
     }
@@ -423,16 +427,30 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (tap(e.screenX, e.screenY)) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
       continue;
     }
+    // Return: search now. The keyboard stays: it types on pen down, and closing it before the pen lifts crashes PumpkinOS
+    if (e.eType == keyDownEvent && (e.data.keyDown.chr == '\n' || e.data.keyDown.chr == '\r')) { readQuery(); startSearch(); draw(); continue; }
+    if (e.eType == nilEvent) {
+      if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
+      if (typedAt && TimGetTicks() - typedAt >= SysTicksPerSecond() * 3 / 5) { startSearch(); if (!query[0]) draw(); }
+      else if (searching()) {   // one source; the screen is redrawn only when it brought something, and at the end
+        UInt16 before = nrows;
+        source[step++]();
+        if (nrows != before || !searching()) draw();
+      }
+      continue;
+    }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;
     if (e.eType == menuEvent) {
       if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
-      if (e.data.menu.itemID == newCmd) newSearch();
+      if (e.data.menu.itemID == newCmd) { setField(""); query[0] = 0; startSearch(); type(); }
       draw();
       continue;
     }
     FrmDispatchEvent(&e);
+    if (readQuery()) { typedAt = TimGetTicks(); if (!typedAt) typedAt = 1; step = NGROUP + 1; }   // typing stops a search under way
   }
+  closeKeyboard();
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

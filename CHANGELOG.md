@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.102.3: Search: type on the screen itself, results fill in as they are found (not yet tried on a device)
+- No more dialog: the box on the screen takes the text, and searching starts when you pause. Apps and settings show first, memos, contacts, calendar and notes follow, with "Searching..." until done, so a big calendar no longer looks like a freeze. Update Search in Shelf
+
 ## 0.102.2: Ride with the street map off unless you choose it (not yet tried on a device)
 - Velin Ride 0.2.2: Ride no longer asks the phone for streets until you tap the map. Update Ride in Shelf, and on the phone uninstall the old app before installing velin-0.2.2.apk
 

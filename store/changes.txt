@@ -95,3 +95,4 @@ search|0.99|Opens from the magnifier in the dock; Done no longer opens an app un
 create|0.101.1|Made apps remember what you put in, and draw an icon in your icon style.
 create|0.102|New: Speak the description with a headset (Claude bridge).
 ride|0.102.2|Street map off unless you tap the map to choose it (Velin Ride 0.2.2 on the phone)
+search|0.102.3|Type right on the screen; results fill in as they are found
