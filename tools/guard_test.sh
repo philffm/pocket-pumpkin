@@ -33,6 +33,12 @@ ok "a run that replaces itself starts" 'grep -q started four.log'
 echo 1 > "$RUNPID"; kill $four $(cat "$JOBS") 2>/dev/null; pkill -f '\./wifi\.sh'; sleep 1
 ./run.sh > five.log 2>&1 & five=$!; sleep 2
 ok "a number now used by another program is ignored" 'grep -q started five.log'
-kill $five $(cat "$JOBS") 2>/dev/null; pkill -f '\./wifi\.sh'
+kill $five $(cat "$JOBS") 2>/dev/null; pkill -f '\./wifi\.sh'; sleep 1
+# Palm OS itself still running, its run.sh gone
+cp "$(command -v sleep)" pumpkin; rm -f "$RUNPID"
+./pumpkin 30 & palm=$!; sleep 1
+./run.sh > six.log 2>&1; six=$?
+ok "refused while Palm OS still runs" '[ $six = 1 ] && grep -q "already running" six.log'
+kill $palm
 cd /; rm -rf "$T"
 exit $fail

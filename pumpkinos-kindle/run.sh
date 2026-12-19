@@ -15,7 +15,7 @@ fi
 # is kept in a file (its own background loops also show up as "run.sh"; a software update keeps the number).
 RUNPID=${RUNPID:-/tmp/pumpkin-run.pid} JOBS=${JOBS:-/tmp/pumpkin-run.jobs}
 old=$(cat "$RUNPID" 2>/dev/null)
-if [ -n "$old" ] && [ "$old" != $$ ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' || pgrep -x pumpkin >/dev/null 2>&1; then
+if [ -n "$old" ] && [ "$old" != $$ ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' || pgrep -f '^\./pumpkin ' >/dev/null 2>&1; then
   echo "Palm OS is already running: not started again (to stop it: killall pumpkin)" >&2
   exit 1
 fi

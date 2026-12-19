@@ -460,6 +460,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def transcribe_only(self):
+        """the Create app's Speak button: sound in, words out. Nothing goes to the chat."""
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 2_000_000:
+            return self.reply(413, "too long\n")
+        try:
+            text = transcribe(self.rfile.read(n))
+        except (OSError, subprocess.SubprocessError) as e:
+            print("transcribe: %s" % e, flush=True)
+            return self.reply(500, "no speech recognition\n")
+        return self.reply(200, text + "\n") if text else self.reply(422, "no words\n")
+
     def voice(self):
         """8 kHz 16-bit mono from the Kindle's headset -> text (whisper.cpp on this computer) -> the chat"""
         n = int(self.headers.get("Content-Length") or 0)
@@ -531,6 +543,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path); q = parse_qs(u.query)
         if not self.authed(q):
             return self.reply(403, "token\n")
+        if u.path == "/transcribe":
+            return self.transcribe_only()
         if u.path == "/voice":
             return self.voice()
         if u.path == "/talk":

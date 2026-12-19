@@ -3,6 +3,7 @@
 --   create.lua bridge SAY [OLD]            the request for the Claude bridge
 --   create.lua openai < answer.json        the app's Lua out of the server's answer, for the Palm (Windows-1252)
 --   create.lua code < app.lua              the bridge's answer, for the Palm
+--   create.lua heard < words.txt           what the bridge heard, for the Palm
 -- SAY and OLD are as the app wrote them (Windows-1252).
 local CP = { 8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143, 144, 8216, 8217, 8220,
              8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376 }
@@ -77,4 +78,6 @@ elseif mode == "openai" then
   io.write(app(c))
 elseif mode == "code" then
   io.write(app(io.read("*a")))
+elseif mode == "heard" then
+  io.write((latin((io.read("*a"):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")))))
 end

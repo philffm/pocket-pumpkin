@@ -22,6 +22,9 @@ static UInt16 vol = 0xffff;
 static char msg[120], say[510];
 static Boolean confirmDel;
 static UInt32 pending, waitSince;   // pending: the creator of the app being made or changed
+static UInt32 hearApp;               // while the headset is being listened to: the app the words are for
+static UInt8 hearing;                // 0 no, 1 for a new app, 2 for a change
+static char heard[48];               // what the helper is doing, for the screen
 
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path, UInt32 max, UInt32 *len) {
@@ -204,22 +207,29 @@ static UInt32 newCreator(void) {
 }
 
 // ------------------------------------------------------------------ text input (standard coordinates)
-static Boolean describe(const char *label) {
+// The description dialog, starting from what is in "say". 0 cancelled, 1 Make, 2 Speak (say keeps the text so far).
+static UInt8 describe(const char *label) {
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
   FormType *frm = FrmInitForm(SayForm);
   FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, SayField));
   MemHandle h = MemHandleNew(sizeof(say));
-  { char *p = MemHandleLock(h); p[0] = 0; MemHandleUnlock(h); }
+  UInt8 how;
+  FileRef f;
+  { char *p = MemHandleLock(h); StrCopy(p, say); MemHandleUnlock(h); }
   FldSetTextHandle(fld, h);
+  FldSetInsPtPosition(fld, StrLen(say));
   FrmCopyLabel(frm, SayLabel, label);
   FrmSetFocus(frm, FrmGetObjectIndex(frm, SayField));
+  if (VFSFileOpen(vol, BASE "/mic", vfsModeRead, &f) == errNone) VFSFileClose(f);   // Speak only where there is a microphone
+  else FrmHideObject(frm, FrmGetObjectIndex(frm, SaySpeak));
   r = FrmDoDialog(frm);
+  how = r == SayOK ? 1 : r == SaySpeak ? 2 : 0;
   say[0] = 0;
-  if (r == SayOK) { const char *s = FldGetTextPtr(fld); if (s) { StrNCopy(say, s, sizeof(say) - 1); say[sizeof(say) - 1] = 0; } }
+  if (how) { const char *s = FldGetTextPtr(fld); if (s) { StrNCopy(say, s, sizeof(say) - 1); say[sizeof(say) - 1] = 0; } }
   FrmDeleteForm(frm);
   WinSetCoordinateSystem(prev);
   PINSetInputAreaState(area);
-  return say[0] != 0;
+  return how == 1 && !say[0] ? 0 : how;
 }
 
 // ------------------------------------------------------------------ screens
@@ -265,8 +275,14 @@ static void draw(void) {
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
   } else {
     kTitle("Create", "");
-    kText("Writing your app...", 12, y + 20, largeBoldFont, false);
-    wrapped("This takes a little while. You can leave and come back.", 12, y + 56, W - 24, 3);
+    if (hearing) {
+      kText("Listening...", 12, y + 20, largeBoldFont, false);
+      wrapped(heard, 12, y + 56, W - 24, 3);
+      wrapped("Say what the app should do. It records for 9 seconds.", 12, y + 140, W - 24, 3);
+    } else {
+      kText("Writing your app...", 12, y + 20, largeBoldFont, false);
+      wrapped("This takes a little while. You can leave and come back.", 12, y + 56, W - 24, 3);
+    }
     b = kAdd(6, "Cancel", 12, H - 50, 120, 38); kDrawButton(b, boldFont);
   }
 }
@@ -297,6 +313,56 @@ static void show(UInt32 creator) {   // the screen of this app, or the list when
   scan();
   scr = S_LIST; confirmDel = false;
   for (i = 0; i < nmade; i++) if (made[i].creator == creator) { current = i; scr = S_APP; }
+}
+
+static void listen(UInt8 kind, UInt32 creator) {
+  VFSFileDelete(vol, BASE "/status");
+  VFSFileDelete(vol, BASE "/heard.txt");
+  writeAll(BASE "/request", "hear\n", 5);
+  hearing = kind; hearApp = creator; heard[0] = 0; msg[0] = 0; waitSince = TimGetSeconds(); scr = S_WAIT;
+}
+
+// ask for the description of a new app (1) or a change (2), and act on the button
+static void prompt(UInt8 kind, UInt32 creator) {
+  UInt8 how = describe(kind == 1 ? "What should the app do?" : "What should change?");
+  if (how == 2) listen(kind, creator);
+  else if (how == 1 && kind == 1) ask("make\n", creator);
+  else if (how == 1) {
+    show(creator);
+    if (scr == S_APP && saveSource(made[current].id)) ask("change\n", creator);
+    else StrCopy(msg, "This app can't be read.");
+  }
+}
+
+static void pollHeard(void) {
+  char *st = readAll(BASE "/status", 200, NULL), *nl;
+  if (!st || !StrNCompare(st, "busy", 4)) {
+    if (st && StrLen(st) > 5) {
+      if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
+      if (StrNCompare(heard, st + 5, sizeof(heard) - 1)) { StrNCopy(heard, st + 5, sizeof(heard) - 1); heard[sizeof(heard) - 1] = 0; draw(); }
+    }
+    if (st) MemPtrFree(st);
+    if (TimGetSeconds() - waitSince > 180) { hearing = 0; show(hearApp); StrCopy(msg, "No answer. Is the helper running?"); draw(); }
+    return;
+  }
+  if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
+  { UInt8 kind = hearing;
+    hearing = 0;
+    show(hearApp);
+    if (!StrNCompare(st, "ok", 2)) {
+      char *words = readAll(BASE "/heard.txt", sizeof(say) - 1, NULL);
+      if (words) {
+        UInt16 n = StrLen(say);
+        if (n && n + 2 < sizeof(say)) { say[n++] = ' '; say[n] = 0; }
+        StrNCopy(say + n, words, sizeof(say) - 1 - n); say[sizeof(say) - 1] = 0;
+        MemPtrFree(words);
+      }
+    } else { StrNCopy(msg, kStatusText(st), sizeof(msg) - 1); msg[sizeof(msg) - 1] = 0; }
+    VFSFileDelete(vol, BASE "/status");
+    draw();
+    prompt(kind, hearApp);   // back to the text, with what was said added (or as it was, to try again or type)
+    draw(); }
+  MemPtrFree(st);
 }
 
 static void poll(void) {
@@ -331,18 +397,12 @@ static void tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   if (!b) return;
   if (b->id >= 100 && b->id < 100 + MAXA) { current = b->id - 100; scr = S_APP; msg[0] = 0; confirmDel = false; draw(); return; }
-  if (b->id == 1) {
-    if (describe("What should the app do?")) ask("make\n", newCreator());
-    draw(); return;
-  }
+  if (b->id == 1) { say[0] = 0; prompt(1, newCreator()); draw(); return; }
   if (b->id == 2) { scr = S_LIST; msg[0] = 0; confirmDel = false; draw(); return; }
   if (b->id == 3) { SysUIAppSwitch(0, made[current].id, sysAppLaunchCmdNormalLaunch, NULL); return; }
   if (b->id == 4) {
     confirmDel = false;
-    if (describe("What should change?")) {
-      if (saveSource(made[current].id)) ask("change\n", made[current].creator);
-      else StrCopy(msg, "This app can't be read.");
-    }
+    say[0] = 0; prompt(2, made[current].creator);
     draw(); return;
   }
   if (b->id == 5) {
@@ -351,7 +411,7 @@ static void tap(Coord x, Coord y) {
     DmDeleteDatabase(0, made[current].id);
     confirmDel = false; msg[0] = 0; scan(); scr = S_LIST; draw(); return;
   }
-  if (b->id == 6) { VFSFileDelete(vol, BASE "/request"); done(); show(0); msg[0] = 0; draw(); return; }
+  if (b->id == 6) { VFSFileDelete(vol, BASE "/request"); hearing = 0; done(); show(0); msg[0] = 0; draw(); return; }
 }
 
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
@@ -382,7 +442,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
-    if (e.eType == nilEvent) { if (scr == S_WAIT) poll(); continue; }
+    if (e.eType == nilEvent) { if (scr == S_WAIT) { if (hearing) pollHeard(); else poll(); } continue; }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;

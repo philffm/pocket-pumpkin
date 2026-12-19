@@ -98,7 +98,7 @@ Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the p
 
 ## Create and Community apps
 
-- **Create** (*Shelf*): describe an app and an AI writes it, with its icon; it runs sandboxed and keeps what you put into it. It asks your AI account (**Accounts > AI server**: OpenRouter or any OpenAI-compatible server) or else the Claude bridge on your computer ([apps/Create](../apps/Create/README.md)).
+- **Create** (*Shelf*): describe an app and an AI writes it, with its icon; it runs sandboxed and keeps what you put into it. You can type the description or, with a headset microphone and the Claude bridge, speak it. It asks your AI account (**Accounts > AI server**: OpenRouter or any OpenAI-compatible server) or else the Claude bridge on your computer ([apps/Create](../apps/Create/README.md)).
 - **Community** (tab in Shelf): apps people sent in as pull requests, read by a maintainer before they appear ([community/](../community/README.md)).
 
 ## Screenshots

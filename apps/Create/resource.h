@@ -6,4 +6,5 @@
 #define SayField     1202
 #define SayOK        1203
 #define SayCancel    1204
+#define SaySpeak     1205
 #define aboutCmd     1

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.102: Speak your app idea; a crash leaves its log (not yet tried on a device)
+- Create has a **Speak** button where a Bluetooth headset microphone works: 9 seconds, turned into text by your Claude bridge, to check before you tap Make. Update Create in Shelf and restart the bridge on your computer
+- When Palm OS dies, its log is kept as `pumpkin/died-pumpkin.log` with a line in `died.log`; the run before is always in `previous-pumpkin.log`
+- The check against starting Palm OS twice now also works on the Kindle when only Palm OS itself is still running
+
 ## 0.101.2: Palm OS starts only once (not yet tried on a device)
 - A second start while Palm OS is running does nothing, and a start after a crash first stops the helpers left behind. Two copies side by side made things behave oddly
 

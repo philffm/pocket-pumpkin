@@ -1,5 +1,7 @@
-version 0.101.2
+version 0.102
 file pumpkin-kindle-armhf.tar.gz
-size 3554882
-sha256 675ec40080c68c998e0079f9e1d874736d00b08587c31f5d8341adedea4f962d
-- A second start while Palm OS is running does nothing, and a start after a crash first stops the helpers left behind. Two copies side by side made things behave oddly
+size 3555022
+sha256 c600e2b26b5b0713d715520b52d84873b5b1f4d34184368774ca85d823dc9ae2
+- Create has a Speak button where a Bluetooth headset microphone works: 9 seconds, turned into text by your Claude bridge, to check before you tap Make. Update Create in Shelf and restart the bridge on your computer
+- When Palm OS dies, its log is kept as pumpkin/died-pumpkin.log with a line in died.log; the run before is always in previous-pumpkin.log
+- The check against starting Palm OS twice now also works on the Kindle when only Palm OS itself is still running
