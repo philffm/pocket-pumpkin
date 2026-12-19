@@ -1,6 +1,6 @@
 # pocket-pumpkin
 
-**A PalmOS reinterpretation on your E-Reader.** Same system, new body: the apps of 1996, a finger instead of a stylus, your own Nextcloud instead of a cable. It runs [PumpkinOS](https://github.com/migueletto/PumpkinOS), an open-source reimplementation of Palm OS, so no Palm ROM is needed.
+**A PalmOS reimplementation on your E-Reader.** Same system, new body: the apps of 1996, a finger instead of a stylus, your own Nextcloud instead of a cable. It runs [PumpkinOS](https://github.com/migueletto/PumpkinOS), an open-source reimplementation of Palm OS, so no Palm ROM is needed.
 
 **[Try it in your browser](https://philffm.github.io/pocket-pumpkin/)** (live, with made-up data) · **[Watch the film](https://www.youtube.com/watch?v=2U1GoJCUU5Y)** (3:43) · [Install](#install) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md)
 
