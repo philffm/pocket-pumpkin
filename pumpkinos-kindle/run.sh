@@ -11,6 +11,22 @@ if ! LD_TRACE_LOADED_OBJECTS=1 ./pumpkin >/dev/null 2>&1; then
   echo "Palm OS cannot run on this Kindle: this build needs firmware 5.16.3 or later. See docs/COMPATIBILITY.md" >&2
   exit 1
 fi
+# guard: one Palm OS at a time. Two sets of helpers would answer the same request files. The main run's process number
+# is kept in a file (its own background loops also show up as "run.sh"; a software update keeps the number).
+RUNPID=${RUNPID:-/tmp/pumpkin-run.pid} JOBS=${JOBS:-/tmp/pumpkin-run.jobs}
+old=$(cat "$RUNPID" 2>/dev/null)
+if [ -n "$old" ] && [ "$old" != $$ ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' || pgrep -x pumpkin >/dev/null 2>&1; then
+  echo "Palm OS is already running: not started again (to stop it: killall pumpkin)" >&2
+  exit 1
+fi
+echo $$ > "$RUNPID"
+# what an earlier run left behind when it ended badly: its background loops, its helpers, its event listener
+for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
+rm -f "$JOBS"
+for h in accounts alarm audio books btvoice claude create departures ha highlights mail mastodon monitor mpd ncsync phone \
+         power quiet ride rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
+pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
+# guard end
 # Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
 [ -s ./tz ] && export TZ="$(cat ./tz)"
 # Country for Palm's time zone and formats, from the Kindle's zone name (Europe/Madrid -> ES); logged to tz.log
@@ -392,6 +408,7 @@ while :; do
   PHPID=$!
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
+  echo "$PWPID $BTPID $PSPID $SVPID" > "$JOBS"   # for the guard at the top, should this run end badly
 
   rm -f vfs/app_card/PALM/Reader/reading   # "a book is open": left over from a Palm OS that did not end properly
   # start screen: a 90s self test, then a loading bar until Palm OS draws (libkindle stops it).

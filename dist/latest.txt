@@ -1,5 +1,5 @@
-version 0.101.1
+version 0.101.2
 file pumpkin-kindle-armhf.tar.gz
-size 3554658
-sha256 ddfc993971c4d757c223ecf289a9d2b94366837ecba0c1118fb6c8e304b6fcca
-- Created and community apps now carry their icon as a small line drawing, which Home shows in every icon style (Classic shows the line version). Update Create in Shelf; apps made before get one when you change them
+size 3554882
+sha256 675ec40080c68c998e0079f9e1d874736d00b08587c31f5d8341adedea4f962d
+- A second start while Palm OS is running does nothing, and a start after a crash first stops the helpers left behind. Two copies side by side made things behave oddly

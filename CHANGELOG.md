@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.101.2: Palm OS starts only once (not yet tried on a device)
+- A second start while Palm OS is running does nothing, and a start after a crash first stops the helpers left behind. Two copies side by side made things behave oddly
+
 ## 0.101.1: Drawn icons for created apps, in all four styles (not yet tried on a device)
 - Created and community apps now carry their icon as a small line drawing, which Home shows in every icon style (Classic shows the line version). Update Create in Shelf; apps made before get one when you change them
 
