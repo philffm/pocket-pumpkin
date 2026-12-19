@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.102.2: Ride with the street map off unless you choose it (not yet tried on a device)
+- Velin Ride 0.2.2: Ride no longer asks the phone for streets until you tap the map. Update Ride in Shelf, and on the phone uninstall the old app before installing velin-0.2.2.apk
+
 ## 0.102.1: Palm OS no longer closes by itself after System was opened from the dock (not yet tried on a device)
 - **Install** and **Exit to Kindle** tapped in System from the dock did nothing then, and closed Palm OS later, when you went Home from another app. They now act at once on Home, and a request left over is cleared at every start
 

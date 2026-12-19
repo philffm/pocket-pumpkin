@@ -1,5 +1,5 @@
-version 0.102.1
+version 0.102.2
 file pumpkin-kindle-armhf.tar.gz
-size 3555023
-sha256 93bd2277270caf449467b0db4d8cfcd668f14b83d83123ab6f11ae919d33e30b
-- Install and Exit to Kindle tapped in System from the dock did nothing then, and closed Palm OS later, when you went Home from another app. They now act at once on Home, and a request left over is cleared at every start
+size 3554966
+sha256 42691a49d77d3757f39d91b79c5c9c3513e9c9a711964a3de32e9a377e1bab60
+- Velin Ride 0.2.2: Ride no longer asks the phone for streets until you tap the map. Update Ride in Shelf, and on the phone uninstall the old app before installing velin-0.2.2.apk
