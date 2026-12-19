@@ -308,6 +308,7 @@ while :; do
   done
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch
+  rm -f vfs/app_card/PALM/Update/go   # a "close Palm OS" note nobody acted on would close this run later
   {
     [ -x "$(ko_dir)/koreader.sh" ] && echo "KOReader|koreader"
     kual_installed && echo "KUAL|kual"

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.102.1: Palm OS no longer closes by itself after System was opened from the dock (not yet tried on a device)
+- **Install** and **Exit to Kindle** tapped in System from the dock did nothing then, and closed Palm OS later, when you went Home from another app. They now act at once on Home, and a request left over is cleared at every start
+
 ## 0.102: Speak your app idea; a crash leaves its log (not yet tried on a device)
 - Create has a **Speak** button where a Bluetooth headset microphone works: 9 seconds, turned into text by your Claude bridge, to check before you tap Make. Update Create in Shelf and restart the bridge on your computer
 - When Palm OS dies, its log is kept as `pumpkin/died-pumpkin.log` with a line in `died.log`; the run before is always in `previous-pumpkin.log`

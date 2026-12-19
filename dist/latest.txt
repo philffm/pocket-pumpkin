@@ -1,7 +1,5 @@
-version 0.102
+version 0.102.1
 file pumpkin-kindle-armhf.tar.gz
-size 3555022
-sha256 c600e2b26b5b0713d715520b52d84873b5b1f4d34184368774ca85d823dc9ae2
-- Create has a Speak button where a Bluetooth headset microphone works: 9 seconds, turned into text by your Claude bridge, to check before you tap Make. Update Create in Shelf and restart the bridge on your computer
-- When Palm OS dies, its log is kept as pumpkin/died-pumpkin.log with a line in died.log; the run before is always in previous-pumpkin.log
-- The check against starting Palm OS twice now also works on the Kindle when only Palm OS itself is still running
+size 3555023
+sha256 93bd2277270caf449467b0db4d8cfcd668f14b83d83123ab6f11ae919d33e30b
+- Install and Exit to Kindle tapped in System from the dock did nothing then, and closed Palm OS later, when you went Home from another app. They now act at once on Home, and a request left over is cleared at every start

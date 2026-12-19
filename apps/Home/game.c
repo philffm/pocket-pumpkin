@@ -1368,7 +1368,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (hard) { clearLine(); placeLine(false); }
         handled = SysHandleEvent(&e);
         if (hard) draw();
-        if (handled) { pushDue = true; continue; } }
+        // System opened from the dock runs inside SysHandleEvent: its Restart or Exit to Kindle is acted on at once
+        if (handled) { pushDue = true; updGo(); continue; } }
       if (e.eType != nilEvent) lastInput = TimGetTicks();
       // The check for Nextcloud opens three databases (one is large) and holds the file system for several seconds: not in the
       // first 40 seconds after the start and not while someone is using the device (nothing touched for 4 seconds).
