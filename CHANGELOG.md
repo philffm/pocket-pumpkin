@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.112: sign in to a Kaivou library (not yet tried on a device)
+- Accounts > Kaivou library: choose where it lies, WebDAV, S3 or byPhil Cloud. For the cloud, "Send code" mails you a one-time code to type in
+- Only the account is connected so far: saved articles are not read on the Kindle yet
+- Update Accounts in Shelf after the system update
+
 ## 0.111.2: the Phone app has call tones (not yet tried on a device)
 - Calling: dialling, short pips while it connects, then the European ringing tone
 - A call coming in plays a short ringtone instead of the chime

@@ -1,7 +1,7 @@
-version 0.111.2
+version 0.112
 file pumpkin-kindle-armhf.tar.gz
-size 3690120
-sha256 962627abe70d9c684dff8bf33b17e9bd41d5816bcb4486badb948a444a46deb0
-- Calling: dialling, short pips while it connects, then the European ringing tone
-- A call coming in plays a short ringtone instead of the chime
-- With a Bluetooth headset as microphone the tones are probably not heard
+size 3690597
+sha256 0dfd86daf3d259fc52c138960b412e81d6af9be88af47f77d8bc237f1c153d98
+- Accounts > Kaivou library: choose where it lies, WebDAV, S3 or byPhil Cloud. For the cloud, "Send code" mails you a one-time code to type in
+- Only the account is connected so far: saved articles are not read on the Kindle yet
+- Update Accounts in Shelf after the system update

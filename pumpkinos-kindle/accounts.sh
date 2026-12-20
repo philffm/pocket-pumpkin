@@ -8,6 +8,9 @@
 #       uses <id>            -> reads "uses": what this account is used for
 #       show <id>            -> detail: name|kind|url|user|uses|offers
 #       remove <id>
+#       code                 -> Kaivou in byPhil Cloud: mails a one-time code to USER (the e-mail address)
+#   A Kaivou library lies on WebDAV, S3 or byPhil Cloud (STORE=webdav|s3|cloud). For the cloud, PASS is the code from the
+#   mail; what is saved is the session token the server gives for it.
 #   PALM/Accounts/status     "ok", "busy", "error: ...", written last; the app waits for it.
 #   Passwords never go into a log. Nothing is sent anywhere but to the server the user typed.
 PAUSE_LOCKED=1
@@ -25,7 +28,53 @@ nv() { sed -n "s/^$1=//p" "$D/new" | head -1; }
 # curl without the password on the command line: a config file in /tmp, mode 600, removed after
 CC=/tmp/accounts-curl.$$
 authfile() { ( umask 077; printf 'user = "%s:%s"\n' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')" "$(printf %s "$2" | sed 's/[\\"]/\\&/g')" > "$CC" ); }
-cleanup() { rm -f "$CC"; }
+cleanup() { rm -f "$CC" /tmp/accounts-body; }
+
+# ------------------------------------------------------------------ byPhil Cloud (Kaivou)
+KAIVOU_API=${KAIVOU_API:-https://api.byphil.eu}
+# unlike code() below, without -k: the session token goes only to a server whose certificate holds
+api() { m=$1; p=$2; shift 2; ( umask 077; curl -sS -m 30 -A "$UA" -X "$m" -o /tmp/accounts-body -w '%{http_code}' "$KAIVOU_API$p" "$@" 2>/dev/null ); }
+jv() { grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" /tmp/accounts-body 2>/dev/null | head -1 | sed 's/^[^:]*:[[:space:]]*"//; s/"$//'; }
+api_failed() {   # a sentence for a failed call; the server's own words when it sends some
+  case $1 in
+    000) MSG="no answer from byPhil (is Wi-Fi on, is the clock right?)";;
+    429) MSG="too many tries, please wait a bit";;
+    *) MSG=$(jv error | cut -c1-70); [ -n "$MSG" ] || MSG="byPhil answered with error $1";;
+  esac
+  return 1
+}
+email_ok() { case $1 in *[\"\\\ ]*) return 1;; ?*@?*.?*) return 0;; esac; return 1; }
+
+send_code() {
+  USER=$(nv USER)
+  email_ok "$USER" || { MSG="type your e-mail address first"; return 1; }
+  rm -f "$D/otp" "$D/token"
+  c=$(printf '{"email":"%s"}' "$USER" | api POST /v1/auth/request-otp -H 'Content-Type: application/json' --data-binary @-)
+  [ "$c" = 200 ] || { api_failed "$c"; return 1; }
+  otp=$(jv otpId); [ -n "$otp" ] || { MSG="byPhil sent no code session"; return 1; }
+  ( umask 077; printf %s "$otp" > "$D/otp" )
+}
+
+probe_cloud() {
+  USER=$(nv USER); PASS=$(nv PASS | tr -d ' ')
+  : > "$D/found"; OFFERS=""; EXTRA="ACC_STORE=cloud"
+  if [ ! -f "$D/token" ]; then
+    [ -f "$D/otp" ] || { MSG="press Send code first"; return 1; }
+    case $PASS in ""|*[!A-Za-z0-9]*) MSG="type the code from the mail"; return 1;; esac
+    c=$(printf '{"otpId":"%s","code":"%s"}' "$(cat "$D/otp")" "$PASS" | api POST /v1/auth/verify-otp -H 'Content-Type: application/json' --data-binary @-)
+    [ "$c" = 200 ] || { api_failed "$c"; return 1; }
+    tok=$(jv token); case $tok in ""|*[!A-Za-z0-9._-]*) MSG="byPhil sent no sign-in"; return 1;; esac
+    ( umask 077; printf %s "$tok" > "$D/token" ); rm -f "$D/otp"
+  fi
+  ( umask 077; printf 'header = "Authorization: Bearer %s"\n' "$(cat "$D/token")" > "$CC" )
+  c=$(api GET /v1/cloud -K "$CC")
+  case $c in 200) ;; 401) rm -f "$D/token"; MSG="the sign-in ran out: send a new code"; return 1;; 404|503) MSG="byPhil Cloud is not available yet"; return 1;; *) api_failed "$c"; return 1;; esac
+  grep -q '"available"[[:space:]]*:[[:space:]]*true' /tmp/accounts-body || { MSG="byPhil Cloud is not available yet"; return 1; }
+  if ! grep -q '"pass"[[:space:]]*:[[:space:]]*true' /tmp/accounts-body; then   # without the pass: only what is there already
+    grep -q '"files"[[:space:]]*:[[:space:]]*[1-9]' /tmp/accounts-body || { MSG="byPhil Cloud needs the Support Pass"; return 1; }
+  fi
+  add readlater "Read later"
+}
 
 # http CODE of a request: code METHOD URL [headers/args]; the answer goes to /tmp/accounts-body
 code() { m=$1; u=$2; shift 2; curl -sS -m 30 -k -K "$CC" -A "$UA" -X "$m" -o /tmp/accounts-body -w '%{http_code}' "$u" "$@" 2>/dev/null; }   # a failed request prints 000
@@ -44,6 +93,11 @@ check_code() {   # turns a failed code into a sentence; 0 = fine to go on
 
 probe() {
   KIND=$(nv KIND); URL=$(nv URL); URL=${URL%/}; USER=$(nv USER); PASS=$(nv PASS)
+  STORE=""
+  if [ "$KIND" = kaivou ]; then
+    STORE=$(nv STORE); case ${STORE:=webdav} in cloud) probe_cloud; return;; webdav|s3) ;; *) MSG="unknown place for the library"; return 1;; esac
+    KIND=$STORE   # the same check as for a plain WebDAV folder or S3 bucket
+  fi
   : > "$D/found"; OFFERS=""; EXTRA=""
   case $URL in http://*|https://*) ;; "") MSG="the server address is missing"; return 1;; *) URL="https://$URL";; esac
   [ -n "$USER" ] || [ "$KIND" = webdav ] || { MSG="the user name is missing"; [ "$KIND" = ai ] && MSG="the model name is missing"; return 1; }
@@ -100,10 +154,15 @@ ACC_REGION=$(acc_q "$REGION")";;
       case $URL in *openrouter.ai/*) p=key;; *) p=models;; esac   # OpenRouter lists its models to anyone
       c=$(code GET "$URL/$p"); check_code "$c" || { case $c in 401|403) MSG="the server did not accept the key";; esac; return 1; }
       add ai "Create apps";;
-    wallabag|kaivou)
+    wallabag)
       add readlater "Read later"; NOTE="not checked yet: this service is saved, and used when its part is ready";;
     *) MSG="unknown service"; return 1;;
   esac
+  if [ -n "$STORE" ]; then   # a Kaivou library: it is for reading later, wherever it lies
+    KIND=kaivou; : > "$D/found"; OFFERS=""; add readlater "Read later"
+    EXTRA="$EXTRA
+ACC_STORE=$STORE"
+  fi
   [ -n "$OFFERS" ] || { MSG="signed in, but nothing found that this app can use"; return 1; }
   return 0
 }
@@ -116,7 +175,12 @@ save_new() {   # save <id>: "new" + "uses"
   # the extra lines of a probe (ACC_*) are kept in "extra"
   set -- ; while IFS= read -r l; do [ -n "$l" ] && set -- "$@" "$l"; done < "$D/extra" 2>/dev/null
   KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai) ;; *) MSG="unknown service"; return 1;; esac
-  acc_save "$id" "$(nv NAME)" "$KIND" "$(nv URL)" "$(nv USER)" "$(nv PASS)" "$uses" "$@" || { MSG="could not write the account"; return 1; }
+  url=$(nv URL); secret=$(nv PASS)
+  if [ "$KIND" = kaivou ] && [ "$(nv STORE)" = cloud ]; then
+    url=$KAIVOU_API; secret=$(cat "$D/token" 2>/dev/null)
+    [ -n "$secret" ] || { MSG="not signed in: press Check again"; return 1; }
+  fi
+  acc_save "$id" "$(nv NAME)" "$KIND" "$url" "$(nv USER)" "$secret" "$uses" "$@" || { MSG="could not write the account"; return 1; }
   # what this account offers is kept, for the detail screen
   printf 'ACC_OFFERS=%s\n' "$(acc_q "$(cat "$D/offers" 2>/dev/null)")" >> "$ACC_DIR/$id.conf"
   return 0
@@ -129,6 +193,9 @@ handle() {
   acc_migrate 2>/dev/null
   case $cmd in
     list) ;;
+    code)
+      if send_code; then echo ok > "$D/status"; log "code sent"; else echo "error: $MSG" > "$D/status"; log "no code: $MSG"; fi
+      cleanup; return;;
     probe)
       if probe; then
         echo "$OFFERS" | sed 's/^ //' > "$D/offers"; printf '%s\n' "$EXTRA" | sed '/^$/d' > "$D/extra"
@@ -138,7 +205,7 @@ handle() {
     uses) acc_set_uses "$arg" "$(tr '\n' ' ' < "$D/uses" | sed 's/  */ /g; s/^ //; s/ $//')" || MSG="no such account";;
     show)
       f="$ACC_DIR/$(acc_id "$arg").conf"
-      if [ -f "$f" ]; then ( SYNC_NAME= SYNC_KIND= SYNC_URL= SYNC_USER= SYNC_USES= ACC_OFFERS=; . "$f" 2>/dev/null; echo "$SYNC_NAME|$SYNC_KIND|$SYNC_URL|$SYNC_USER|$SYNC_USES|$ACC_OFFERS" ) > "$D/detail"; else : > "$D/detail"; fi;;
+      if [ -f "$f" ]; then ( SYNC_NAME= SYNC_KIND= SYNC_URL= SYNC_USER= SYNC_USES= ACC_OFFERS= ACC_STORE=; . "$f" 2>/dev/null; echo "$SYNC_NAME|$SYNC_KIND|$SYNC_URL|$SYNC_USER|$SYNC_USES|$ACC_OFFERS|$ACC_STORE" ) > "$D/detail"; else : > "$D/detail"; fi;;
     remove) acc_remove "$arg" && log "removed $arg";;
   esac
   acc_list > "$D/list.tmp" && mv "$D/list.tmp" "$D/list"
@@ -157,6 +224,6 @@ while :; do
     rm -f "$D/request.run"
   fi
   # the app was closed: the typed password must not stay in a file
-  [ -f "$D/active" ] || rm -f "$D/new" "$D/uses" "$D/extra" "$D/found" "$D/offers" "$D/detail"
+  [ -f "$D/active" ] || rm -f "$D/new" "$D/uses" "$D/extra" "$D/found" "$D/offers" "$D/detail" "$D/otp" "$D/token"
   pause 1
 done

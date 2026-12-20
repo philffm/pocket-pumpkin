@@ -16,7 +16,11 @@
 typedef struct { char id[32], name[32], kind[12], uses[80]; } Acct;
 typedef struct { char use[12], label[40]; Boolean on; } Use;
 enum { S_LIST, S_PICK, S_SIGN, S_USES, S_DETAIL };
-enum { W_NONE, W_LIST, W_PROBE, W_SAVE, W_SHOW, W_EDIT };
+enum { W_NONE, W_LIST, W_PROBE, W_SAVE, W_SHOW, W_EDIT, W_CODE };
+// a Kaivou library lies in one of three places
+enum { P_WEBDAV, P_S3, P_CLOUD };
+static const char *places[3][2] = { { "webdav", "WebDAV" }, { "s3", "S3" }, { "cloud", "byPhil Cloud" } };
+static UInt16 place;
 
 static const char *kinds[NKIND][3] = {
   { "nextcloud", "Nextcloud", "Files, calendar, contacts, notes" },
@@ -128,14 +132,18 @@ static Boolean askText(const char *label, char *out, UInt16 max, const char *was
 }
 
 // ------------------------------------------------------------------ the fields of the sign-in screen
-static Boolean isS3(void) { return !StrCompare(kinds[kindIx][0], "s3"); }
+static Boolean isKaivou(void) { return !StrCompare(kinds[kindIx][0], "kaivou"); }
+static Boolean isCloud(void) { return isKaivou() && place == P_CLOUD; }
+static Boolean isS3(void) { return !StrCompare(kinds[kindIx][0], "s3") || (isKaivou() && place == P_S3); }
 static Boolean isAI(void) { return !StrCompare(kinds[kindIx][0], "ai"); }   // USER is the model, PASS the key
-static UInt16 nfields(void) { return isS3() ? 6 : 4; }
+static UInt16 nfields(void) { return isS3() ? 6 : isCloud() ? 3 : 4; }
+static UInt16 fieldIx(UInt16 i) { return isCloud() && i ? i + 1 : i; }   // the cloud has no server: name, e-mail (USER), code (PASS)
 static const char *fieldLabel(UInt16 i) {
   static const char *std[4] = { "Name", "Server", "User", "Password" };
   static const char *s3[6] = { "Name", "Endpoint", "Access key", "Secret", "Bucket", "Region" };
   static const char *ai[4] = { "Name", "Server", "Model", "API key" };
-  return isS3() ? s3[i] : isAI() ? ai[i] : std[i];
+  static const char *cl[3] = { "Name", "E-mail", "Code from the mail" };
+  return isS3() ? s3[i] : isAI() ? ai[i] : isCloud() ? cl[i] : std[i];
 }
 static void resetFields(void) {
   UInt16 i;
@@ -146,8 +154,9 @@ static void resetFields(void) {
   if (isAI()) StrCopy(fld[1], "https://openrouter.ai/api/v1");
 }
 static void sendNew(void) {   // the "new" file, then the check
-  char buf[520];
-  StrPrintF(buf, "KIND=%s\nNAME=%s\nURL=%s\nUSER=%s\nPASS=%s\nBUCKET=%s\nREGION=%s\n", kinds[kindIx][0], fld[0], fld[1], fld[2], fld[3], fld[4], fld[5]);
+  char buf[560];
+  StrPrintF(buf, "KIND=%s\nNAME=%s\nURL=%s\nUSER=%s\nPASS=%s\nBUCKET=%s\nREGION=%s\nSTORE=%s\n", kinds[kindIx][0], fld[0], fld[1], fld[2], fld[3], fld[4], fld[5],
+            isKaivou() ? places[place][0] : "");
   writeAll(BASE "/new", buf);
 }
 
@@ -199,17 +208,29 @@ static void draw(void) {
     char t[40], shownv[24];
     StrPrintF(t, "Sign in: %s", kinds[kindIx][1]);
     kTitle(t, "");
+    if (isKaivou()) {   // where the library lies
+      Coord x = 12;
+      for (i = 0; i < 3; i++) {
+        Coord w = i == P_CLOUD ? 176 : 92;
+        b = kAdd(500 + i, places[i][1], x, y, w, 34); b->inv = place == i; kDrawButton(b, boldFont);
+        x += w + 8;
+      }
+      y += 44;
+    }
     for (i = 0; i < nfields(); i++, y += 46) {
-      const char *v = fld[i];
-      if (i == (isS3() ? 3 : 3)) { dots(fld[3], shownv); v = shownv; }
+      UInt16 f = fieldIx(i);
+      const char *v = fld[f];
+      if (f == 3 && !isCloud()) { dots(fld[3], shownv); v = shownv; }
       kText(fieldLabel(i), 12, y, stdFont, false);
       kText(v[0] ? v : "tap to type", 12, y + 18, boldFont, false);
       kFill(12, y + 40, W - 24, 1, true);
       kAdd(300 + i, "", 0, y - 2, W, 44);
     }
     if (wait == W_PROBE) kText("Checking the server...", 12, y + 2, boldFont, false);
+    else if (wait == W_CODE) kText("Sending the code...", 12, y + 2, boldFont, false);
     else if (msg[0]) kText(msg, 12, y + 2, stdFont, false);
     b = kAdd(3, "Check", W - 12 - 120, H - 50, 120, 38); kDrawButton(b, boldFont);
+    if (isCloud()) { b = kAdd(7, "Send code", 112, H - 50, 140, 38); kDrawButton(b, boldFont); }
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
   } else if (scr == S_USES) {
     kTitle("Use for", "");
@@ -263,12 +284,18 @@ static void tap(Coord x, Coord y) {
     current = b->id - 100; confirmDel = false; editId[0] = 0;
     StrPrintF(req, "show %s\n", acc[current].id); request(req, W_SHOW); draw(); return;
   }
-  if (b->id >= 200 && b->id < 200 + NKIND) { kindIx = b->id - 200; editId[0] = 0; resetFields(); scr = S_SIGN; draw(); return; }
+  if (b->id >= 200 && b->id < 200 + NKIND) { kindIx = b->id - 200; editId[0] = 0; place = P_WEBDAV; resetFields(); scr = S_SIGN; draw(); return; }
   if (b->id >= 300 && b->id < 306 && scr == S_SIGN) {
     i = b->id - 300;
-    if (askText(fieldLabel(i), fld[i], sizeof(fld[i]), fld[i])) { /* typed */ }
+    { UInt16 f = fieldIx(i); askText(fieldLabel(i), fld[f], sizeof(fld[f]), fld[f]); }
     draw(); return;
   }
+  if (b->id >= 500 && b->id < 503 && scr == S_SIGN) {   // another place: its fields start empty, the name stays
+    char name[80];
+    StrCopy(name, fld[0]); place = b->id - 500; resetFields(); StrCopy(fld[0], name); msg[0] = 0;
+    draw(); return;
+  }
+  if (b->id == 7) { msg[0] = 0; sendNew(); request("code\n", W_CODE); draw(); return; }
   if (b->id == 3) { msg[0] = 0; sendNew(); request("probe\n", W_PROBE); draw(); return; }
   if (b->id >= 400 && b->id < 400 + MAXU) {
     i = b->id - 400; use[i].on = !use[i].on;
@@ -282,6 +309,12 @@ static void tap(Coord x, Coord y) {
     char name[40], kind[14], url[80], user[40], *p = detail;
     p = field(p, name, sizeof(name)); p = field(p, kind, sizeof(kind)); p = field(p, url, sizeof(url)); p = field(p, user, sizeof(user));
     for (i = 0; i < NKIND; i++) if (!StrCompare(kinds[i][0], kind)) kindIx = i;
+    {   // the seventh word: where a Kaivou library lies
+      char skip[80];
+      p = field(p, skip, sizeof(skip)); p = field(p, skip, sizeof(skip)); p = field(p, skip, sizeof(skip));
+      place = P_WEBDAV;
+      for (i = 0; i < 3; i++) if (!StrCompare(places[i][0], skip)) place = i;
+    }
     resetFields(); StrNCopy(fld[0], name, 79); StrNCopy(fld[1], url, 79); StrNCopy(fld[2], user, 79); fld[3][0] = 0;
     StrCopy(editId, acc[current].id); scr = S_SIGN; draw(); return;
   }
@@ -306,6 +339,7 @@ static void answered(void) {
     draw(); return;
   }
   switch (wait) {
+  case W_CODE: wait = W_NONE; StrCopy(msg, "Code sent. Type it in, then Check."); break;
   case W_PROBE: loadUses(BASE "/found", NULL); wait = W_NONE; scr = S_USES; break;
   case W_SAVE: wait = W_NONE; scr = S_LIST; request("list\n", W_LIST); break;
   case W_SHOW: {
