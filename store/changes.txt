@@ -101,3 +101,5 @@ reader|0.110|One bar instead of two: Books, Chapters and Aa sit in the dock; the
 search|0.111|Notes which database it was reading, to find a crash
 accounts|0.112|Kaivou library: choose WebDAV, S3 or byPhil Cloud, with a one-time code by mail for the cloud
 departures|0.112.1|Date Book titles with to, at, nach or travel now name a place too ("Flight to Berlin")
+departures|0.112.2|Add a connection to Date Book; at most five places under Where to?; online meetings are no longer places
+search|0.112.2|Notes each step while reading, to find the crash (not fixed yet)

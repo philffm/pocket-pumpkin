@@ -134,9 +134,12 @@ static Boolean skipRec(DmOpenRef db, UInt16 i) {
 
 // which database is being read and how many records it claims: names and counts only, to find out why Search dies on a Kindle
 static void trace(const char *db, UInt16 n) {
+  static char all[400];   // every step so far, so the last line is where it died
   char line[48];
   StrPrintF(line, "%s %u\n", db, n);
-  kWriteFile("/PALM/Search", "/PALM/Search/trace", line, StrLen(line));
+  if (StrLen(all) + StrLen(line) >= sizeof(all)) all[0] = 0;
+  StrCat(all, line);
+  kWriteFile("/PALM/Search", "/PALM/Search/trace", all, StrLen(all));
 }
 
 static void searchMemo(void) {
@@ -151,8 +154,13 @@ static void searchMemo(void) {
   for (i = 0; i < n && i < DmNumRecords(db); i++) {   // a database that went bad counts 0: stop, do not run on
     MemHandle mh;
     const char *t;
-    if (skipRec(db, i) || (mh = DmQueryRecord(db, i)) == NULL) continue;
+    if (skipRec(db, i)) continue;
+    trace("memo query", i);
+    mh = DmQueryRecord(db, i);
+    trace("memo error", DmGetLastErr());
+    if (mh == NULL) continue;
     t = (const char *)MemHandleLock(mh);
+    trace("memo size", t ? MemHandleSize(mh) : 0);
     if (t && has(t, query)) {
       char first[44];
       UInt16 k = 0;
@@ -162,7 +170,9 @@ static void searchMemo(void) {
     }
     MemHandleUnlock(mh);
   }
+  trace("memo close", i);
   DmCloseDatabase(db);
+  trace("memo closed", DmGetLastErr());
   finishGroup(at);
 }
 

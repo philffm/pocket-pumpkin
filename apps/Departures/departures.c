@@ -19,6 +19,7 @@
 #define MAXROW 8
 
 #define MAXSUG 3
+#define MAXCHIP 5   // under "Where to?": the calendar ones first, then places; the rest are under Places
 
 typedef struct { char *cat, *stop, *nick, *key; float lat, lon; Boolean placed; } Fav;
 typedef struct { UInt32 leaves, arrives; Int16 delay; char line[8], to[41], flag; } Dep;
@@ -56,7 +57,8 @@ static UInt32 shownHash;
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
   B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_CHIP = 20, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
-  B_EARLIER = 190, B_LATER, B_CONN = 200 };
+  B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
+static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
 #define MAXLABEL 14
 static char labels[MAXLABEL][20];
@@ -270,12 +272,24 @@ static const char *after(const char *t, const char *word) {
   while (*t == ' ') t++;
   return t;
 }
+// an online meeting is nowhere to go
+static Boolean online(const char *w, UInt16 len) {
+  static const char *not_[] = { "teams", "zoom", "webex", "skype", "google meet", "besprechung", "meeting", "online",
+    "remote", "virtual", "telefon", "http", "www.", "___", NULL };
+  UInt16 i, j, k;
+  for (i = 0; not_[i]; i++)
+    for (j = 0; j < len; j++) {
+      for (k = 0; not_[i][k] && j + k < len && low(w[j + k]) == not_[i][k]; k++) ;
+      if (!not_[i][k]) return true;
+    }
+  return false;
+}
 static void placeWord(const char *title, const char *note, char *out, UInt16 max) {
   UInt16 n = 0;
   out[0] = 0;
   if (note) {
     while (note[n] && note[n] != '\n' && n < 48) n++;
-    if (n > 2 && n < 48) {
+    if (n > 2 && n < 48 && note[n - 1] != '.' && !online(note, n)) {
       UInt16 i;
       Boolean plain = upper(note[0]);
       for (i = 0; i < n; i++) if (note[i] == '?' || note[i] == '!' || note[i] == ':' || note[i] == '/' || (note[i] == '.' && note[i + 1] == ' ' && note[i + 2] > '9')) plain = false;
@@ -305,6 +319,7 @@ static void placeWord(const char *title, const char *note, char *out, UInt16 max
         out[n++] = *w;
       }
       out[n] = 0;
+      if (online(out, n)) { out[0] = 0; continue; }
       if (out[0] >= 'a' && out[0] <= 'z') out[0] -= 32;
       return;
     }
@@ -572,7 +587,7 @@ static void drawMain(void) {
       n++;
     }
     { UInt16 ord[MAXFAV], m = inOrder(ord);
-      for (k = 0; k < m; k++) {
+      for (k = 0; k < m && n < MAXCHIP; k++) {
         char *comma;
         const char *t = name(&fav[ord[k]]);
         i = ord[k];
@@ -624,6 +639,7 @@ static void loadLegs(void) {
   FileRef f;
   UInt32 size = 0, got = 0;
   nleg = 0; legPage = 0; legPages = 1;
+  calMsg = NULL;
   StrPrintF(path, BASE "/%s.legs", trip.file);
   if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return;
   VFSFileSize(f, &size);
@@ -663,6 +679,41 @@ static void stopLine(UInt32 t, const char *name, const char *track, Coord y) {
   kText(s, 8, y, boldFont, false);
   if (track[0]) { StrPrintF(s, "Pl. %s", track); rw = kTextW(s, boldFont) + 6; kText(s, W - 2 - rw, y, boldFont, false); }
   trunc(name, 72, y, W - 80 - rw, boldFont);
+}
+// the connection shown, as an appointment: "Frankfurt - Mainz", the times as on screen, the legs in the note
+static void addToCalendar(void) {
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadWrite);
+  ApptDBRecordType r;
+  ApptDateTimeType when;
+  DateTimeType a, b;
+  static char title[90], note[600];
+  char t[8];
+  UInt16 i, idx;
+  UInt32 leaves = nleg ? leg[0].dep : conLeaves;
+  if (!db) { calMsg = "Open Date Book once"; return; }
+  TimSecondsToDateTime(leaves + UNIX_1904, &a);
+  TimSecondsToDateTime(conArrives + UNIX_1904, &b);
+  MemSet(&r, sizeof(r), 0); MemSet(&when, sizeof(when), 0);
+  when.date.year = a.year - firstYear; when.date.month = a.month; when.date.day = a.day;
+  when.startTime.hours = a.hour; when.startTime.minutes = a.minute;
+  if (b.day == a.day && b.month == a.month) { when.endTime.hours = b.hour; when.endTime.minutes = b.minute; }
+  else { when.endTime.hours = 23; when.endTime.minutes = 55; }   // arrives the next day
+  StrPrintF(title, "%s - %s", trip.from, trip.to);
+  note[0] = 0;
+  for (i = 0; i < nleg; i++) {   // "14:05 S8 Frankfurt Hbf, Pl. 4": a time first, so it is not taken for a place
+    Leg *l = &leg[i];
+    char line[140];
+    if (l->type != 'T') continue;
+    hhmm(l->dep, t);
+    StrPrintF(line, "%s %s %s%s%s\n", t, l->line, l->from[0] ? l->from : trip.from, l->track[0] ? ", Pl. " : "", l->track);
+    if (StrLen(note) + StrLen(line) + 60 < sizeof(note)) StrCat(note, line);
+  }
+  hhmm(conArrives, t);
+  StrPrintF(note + StrLen(note), "%s arrive %s", t, trip.to);
+  r.when = &when; r.description = title; r.note = note;
+  calMsg = ApptNewRecord(db, &r, &idx) == errNone ? "In Date Book" : "Could not add it";
+  DmCloseDatabase(db);
+  scanned = 0;   // the calendar is read again
 }
 static void drawLegs(void) {
   Coord y = KTITLE + 30, last = H - 46;
@@ -716,6 +767,8 @@ static void drawLegs(void) {
   }
   legPages = page + 1;
   button(B_BACK, "Back", 8, H - 40, 92, 34);
+  if (calMsg) kText(calMsg, 112, H - 30, boldFont, false);
+  else button(B_CAL, "Add to calendar", 108, H - 40, W - 232, 34);
   if (legPages > 1) { button(B_EARLIER, "<", W - 116, H - 40, 50, 34); button(B_LATER, ">", W - 58, H - 40, 50, 34); }
 }
 
@@ -1041,6 +1094,7 @@ static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
   if (!k) return;
+  if (k->id == B_CAL) { addToCalendar(); refreshScreen(true); return; }
   if (k->id >= B_CONN) {
     UInt16 i = k->id - B_CONN;
     if (i >= trip.n) return;

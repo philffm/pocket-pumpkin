@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.112.2: add a connection to the calendar (not yet tried on a device)
+- Departures (update it in Shelf): "Add to calendar" under a connection puts it into Date Book, with the legs in the note
+- Departures: "Where to?" shows at most five places; the others are under Places
+- Departures: online meetings (Teams, Zoom, ...) and sentences in an appointment's note are no longer taken for places
+- Search (update it in Shelf): notes each step while reading, to find out why it crashes. The crash is not fixed yet.
+
 ## 0.112.1: Departures understands more event titles (not yet tried on a device)
 - Departures (update it in Shelf): "Flight to Berlin", "Zug nach Mainz", "Meet at Mainhattan" and "travel Barcelona" name a place, not only "in" and "@"
 
