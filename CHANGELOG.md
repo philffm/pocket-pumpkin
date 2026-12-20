@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.112.3: Search no longer crashes (not yet tried on a device)
+- Search (update it in Shelf): fixed the crash while reading memos, contacts and dates. A record's details were written into too small a variable, which damaged the search's memory on the Kindle.
+
 ## 0.112.2: add a connection to the calendar (not yet tried on a device)
 - Departures (update it in Shelf): "Add to calendar" under a connection puts it into Date Book, with the legs in the note
 - Departures: "Where to?" shows at most five places; the others are under Places
