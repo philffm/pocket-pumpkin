@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.114: private books; appointments found by Search open on their day (not yet tried on a device)
+
+- Private books: with encryption on, books copied into private-books are encrypted, with their text and search index. Reader and Search show them; the Kindle's library and KOReader don't.
+- Tapping an appointment in Search opens Date Book on its day, with it selected. A repeating one opens at its next date and is marked "repeats".
+
 ## 0.113: search inside your books (not yet tried on a device)
 - Search finds words inside your books; tap a hit to open the book. Update Search and Reader in Shelf
 - Books are read in while the Kindle is locked or charging; the lock screen shows how far it is

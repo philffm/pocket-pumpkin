@@ -66,6 +66,8 @@ books() {
     [ -d "$r" ] || continue
     find "$r" -type f 2>/dev/null
   done | awk '!seen[$0]++' | while IFS= read -r f; do
+    # with encryption on, what waits in the private folder is not a book of the library
+    case $f in */private-books/*) pv_on && continue ;; esac
     case $f in */.*|*.sdr/*|*/system/*|*/koreader/*|*/pumpkin/*|*/extensions/*|*/palm/*|*"/My Clippings.txt") continue ;; esac
     case $f in *.[eE][pP][uU][bB]|*.[tT][xX][tT]|*.[hH][tT][mM]|*.[hH][tT][mM][lL]|*.[xX][hH][tT][mM][lL]) echo "$f" ;; esac
   done
@@ -91,6 +93,13 @@ list() {
     pc=; [ -n "$PCT" ] && pc=$(awk -v p="$PCT" 'BEGIN { printf "%d", p * 100 + 0.5 }')
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AT" "$title" "$who" "$pc" "$f" "$k" >> "$T/all"
   done < "$T/files"
+  # the private books (private.sh): their names exist only inside the encrypted storage
+  for id in $(pv_ids); do
+    meta=$(pv_dec "$id.meta") || continue
+    progress "$PVST/$id.book" "$id"
+    pc=; [ -n "$PCT" ] && pc=$(awk -v p="$PCT" 'BEGIN { printf "%d", p * 100 + 0.5 }')
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AT" "$(echo "$meta" | cut -d'|' -f1)" "$(echo "$meta" | cut -d'|' -f2)" "$pc" "$PVST/$id.book" "$id" >> "$T/all"
+  done
   # a scan that finds nothing (a drive that wasn't ready, an unlucky moment) must not wipe a list that worked
   if [ ! -s "$T/all" ] && [ -s "$D/index" ]; then log "list: the scan found no books ($nfiles files), keeping the old list"; status "ok list"; return; fi
   sort -t "$TAB" -k1,1nr -k2,2f "$T/all" > "$D/index"
@@ -108,7 +117,7 @@ epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2:
   printf '%s\t%s\n' "$(sed -n 's/^t\t//p' "$T/opf" | head -n 1)" "$(sed -n 's/^a\t//p' "$T/opf" | head -n 1)" > "$T/title"
   # the cover, for the lock screen while this book is open (Lock draws PALM/Reader/cache/cover): 390 x 412, 16 grays
   ch=$(sed -n 's/^c\t//p' "$T/opf" | head -n 1)
-  if [ -n "$ch" ] && [ -x ./bin/imgdither ]; then
+  if [ -n "$ch" ] && [ -x ./bin/imgdither ] && [ -z "${NOCOVER:-}" ]; then
     path=$dir$ch
     while :; do case $path in */../*|*/..) path=$(printf %s "$path" | sed 's#[^/]*/\.\./##') ;; *) break ;; esac; done
     unz "$1" "$path" > "$T/cover.in" 2>/dev/null && ./bin/imgdither "$T/cover.in" "$D/cache/cover" 390 412 4 >/dev/null 2>&1
@@ -130,9 +139,15 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   f=$(printf %s "$line" | cut -f5); title=$(printf %s "$line" | cut -f2)
   # a book found by Search that the list does not hold (it shows 300): booktext/ knows where it is
   [ -n "$f" ] || { f=$(cut -d'|' -f3- "${BTDIR:-$(dirname "$(readlink -f ./books.sh)")/booktext}/$1.meta" 2>/dev/null); title=${f##*/}; title=${title%.*}; }
+  private= NOCOVER=
+  if pv_is "$1"; then
+    private=$PVST/$1.book; f=$private; NOCOVER=1   # no cover: the lock screen would show it
+    title=$(pv_dec "$1.meta" | cut -d'|' -f1)
+  fi
   [ -f "$f" ] || { status "error: the book is gone"; return; }
   status "busy opening"
-  k=$(key "$f"); mkdir -p "$T/meta" "$D/pos" "$D/cache"
+  k=$(key "$f"); [ -n "$private" ] && k=$1
+  mkdir -p "$T/meta" "$D/pos" "$D/cache"
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
   [ -x ./bin/imgdither ] || bits=0
   export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
@@ -153,6 +168,11 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   fi
   if [ "$(cat "$D/cache/stamp" 2>/dev/null)" != "$stamp" ]; then
     began=$(date +%s)
+    if [ -n "$private" ]; then   # decrypted into RAM for the conversion only
+      name=$(pv_dec "$k.meta" | cut -d'|' -f3-); f=$T/private.${name##*.}
+      pv_dec "$k.book" > "$f" || { rm -f "$f"; status "error: could not decrypt"; return; }
+      rm -f "$D/cache/cover"
+    fi
     rm -f "$T/title"
     case $f in
       *.[eE][pP][uU][bB])
@@ -162,6 +182,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
         [ "$(wc -c < "$f")" -le 4000000 ] || { status "error: the file is too big"; return; }
         case $f in *.[tT][xX][tT]) lu txt < "$f" > "$D/cache/text" ;; *) lu html < "$f" > "$D/cache/text" ;; esac ;;
     esac
+    [ -n "$private" ] && rm -f "$f" && f=$private
     [ -s "$D/cache/text" ] || { status "error: no text in this book"; return; }
     lu split "$D/cache" < "$D/cache/text" > "$D/cache/parts" || { status "error: could not convert"; return; }
     [ -s "$T/title" ] && cp "$T/title" "$D/pos/$k.title"
@@ -179,9 +200,11 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   status "ok open"
 }
 
+. ./private.sh
 [ "$1" = source ] && return 0 2>/dev/null
 mkdir -p "$D"; rm -f "$D/request"
 log "start, unzip: ${UNZIP:-none}"
+rm -f "$T"/private.*
 while :; do
   setmode
   if [ -f "$D/request" ]; then
@@ -189,7 +212,7 @@ while :; do
     read -r verb n < "$D/request.run"
     case $verb in
       list) list 2>>./books.log ;;
-      open) case $n in ''|*[!0-9]*) ;; *) open "$n" 2>>./books.log ;; esac ;;
+      open) case $n in ''|*[!0-9]*) ;; *) open "$n" 2>>./books.log; rm -f "$T"/private.* ;; esac ;;
     esac
     rm -f "$D/request.run"
   fi

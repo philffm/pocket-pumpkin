@@ -1,9 +1,6 @@
-version 0.113
+version 0.114
 file pumpkin-kindle-armhf.tar.gz
-size 3699974
-sha256 92b54d95ce075bda2adaa747dff20fc496c6b23fd30012a81d660704b7808c19
-- Search finds words inside your books; tap a hit to open the book. Update Search and Reader in Shelf
-- Books are read in while the Kindle is locked or charging; the lock screen shows how far it is
-- The Kindle goes to sleep again while locked, and the light goes off
-- Reader lists EPUBs before saved web pages, so they no longer drop off the list
-- Shelf: the category is picked at the top right
+size 3716605
+sha256 f99445e19bee268339a95816864dce30eaa5e44ca9ae19f591da4eb1b122d5f4
+- Private books: with encryption on, books copied into private-books are encrypted, with their text and search index. Reader and Search show them; the Kindle's library and KOReader don't
+- Tapping an appointment in Search opens Date Book on its day, with it selected. A repeating one opens at its next date and is marked "repeats"

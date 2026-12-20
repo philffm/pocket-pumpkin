@@ -371,6 +371,24 @@ static int cmd_seal(const char *keyfile, const char *vault) {
   return 0;
 }
 
+// one file sealed with a key that is kept (the private books): decrypt it with that key, no passphrase.
+// All tags are checked before the first byte goes out.
+static int cmd_dec(const char *keyfile, const char *file) {
+  uint8_t kf[52], hdr[36], *buf;
+  FILE *k = fopen(keyfile, "rb"), *f;
+  int r;
+  if (!k || fread(kf, 1, 52, k) != 52) { fprintf(stderr, "vault: no key\n"); if (k) fclose(k); return 1; }
+  fclose(k);
+  if (!(f = fopen(file, "rb")) || fread(hdr, 1, 36, f) != 36 || memcmp(hdr, "KPV2", 4)) { fprintf(stderr, "vault: cannot read %s\n", file); if (f) fclose(f); wipe(kf, sizeof(kf)); return 1; }
+  if (!(buf = malloc(CHUNK + 16))) { fprintf(stderr, "vault: out of memory\n"); fclose(f); wipe(kf, sizeof(kf)); return 1; }
+  r = walk_chunks(f, kf + 20, hdr, NULL, buf);
+  if (r == 0) r = walk_chunks(f, kf + 20, hdr, stdout, buf);
+  if (r == 0 && fflush(stdout)) r = 4;
+  wipe(kf, sizeof(kf)); wipe(buf, CHUNK + 16); free(buf); fclose(f);
+  if (r) fprintf(stderr, "vault: could not decrypt %s\n", file);
+  return r;
+}
+
 // ------------------------------------------------------------------ self-test
 static int hexeq(const uint8_t *p, const char *hex) {
   size_t i;
@@ -407,7 +425,8 @@ int main(int argc, char **argv) {
   if (argc == 3 && !strcmp(argv[1], "new")) return cmd_new(argv[2]);
   if (argc == 4 && !strcmp(argv[1], "open")) return cmd_open(argv[2], argv[3]);
   if (argc == 4 && !strcmp(argv[1], "seal")) return cmd_seal(argv[2], argv[3]);
+  if (argc == 4 && !strcmp(argv[1], "dec")) return cmd_dec(argv[2], argv[3]);
   if (argc == 2 && !strcmp(argv[1], "test")) return cmd_test();
-  fprintf(stderr, "usage: vault new KEYFILE | open VAULT KEYFILE | seal KEYFILE VAULT | test\n");
+  fprintf(stderr, "usage: vault new KEYFILE | open VAULT KEYFILE | seal KEYFILE VAULT | dec KEYFILE FILE | test\n");
   return 1;
 }

@@ -1,9 +1,20 @@
 # Encryption
 
-Optional. When it's on, your Palm data is stored encrypted on the Kindle and can't be read over USB or SSH. The data covered is the Palm databases (Date Book, Address Book, Memo Pad, To Do, Deck, all apps), the Nextcloud files and every account of the Accounts app (Nextcloud, Mail, Phone, Mastodon, Claude, Home Assistant, music player, News). Not covered: the Kindle's own Wi-Fi and Bluetooth keys, books and music on the drive, and the log files of the helpers.
+Optional. When it's on, your Palm data is stored encrypted on the Kindle and can't be read over USB or SSH. The data covered is the Palm databases (Date Book, Address Book, Memo Pad, To Do, Deck, all apps), the Nextcloud files and every account of the Accounts app (Nextcloud, Mail, Phone, Mastodon, Claude, Home Assistant, music player, News). Not covered: the Kindle's own Wi-Fi and Bluetooth keys, books (other than the private ones, below) and music on the drive, and the log files of the helpers.
 
 - **Full start of Palm OS**: you type your passphrase on an on-screen keyboard, before Palm OS runs.
 - **Wake from sleep**: only the PIN, if you set one (System ▸ Settings ▸ PIN lock).
+
+## Private books
+
+With encryption on, there is a folder `private-books` on the Kindle's drive. Copy EPUB, TXT or HTML files into it over USB. While the Kindle is locked or charging, each one is encrypted into `pumpkin/private/`, checked, and the original is overwritten and deleted. The books then show up in **Reader** and in **Search** like any other, but only inside Palm OS; the Kindle's own library and KOReader don't see them.
+
+- Their names, text and search index are encrypted too. While Palm OS runs, decrypted copies are in RAM only. There is no cover on the lock screen.
+- The key for the books is random and lives in the encrypted Palm storage, so changing the passphrase doesn't touch the books. **Forgetting the passphrase loses them.** Keep a copy somewhere else.
+- **Turn off** decrypts the books back into `private-books` first.
+- Not taken: KFX, MOBI and PDF files and files over 30 MB; they stay in the folder, unencrypted.
+- A book you move in from `documents` loses its old search index and reading notes. KOReader's history may still list its file name.
+- Overwriting on flash memory is best effort, as below.
 
 ## Turn it on, change it, turn it off
 

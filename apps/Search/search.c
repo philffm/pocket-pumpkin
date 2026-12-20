@@ -3,6 +3,9 @@
 // looks like a freeze. No helper script: everything is read in place (the databases with the Dm calls, notes from /PALM/Knowledge).
 // Private records are skipped. Settings and apps are listed by name only.
 #include <PalmOS.h>
+#include "sections.h"
+#include "DateDB.h"
+#include "Datebook.h"
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
@@ -22,6 +25,7 @@ typedef struct {
   UInt32 creator;      // the app to open
   UInt16 more;         // head rows: how many more matches than shown
   char key[12];        // a book: what Reader opens it by
+  UInt16 rec;          // an appointment: its record, so Date Book opens on its day
 } Row;
 static Row rows[MAXR];
 static UInt16 nrows, page, pages, found;
@@ -208,17 +212,37 @@ static void searchDates(void) {
     len = MemHandleSize(mh);
     // 4 bytes of times, 2 of date, 2 of flags, then the optional blocks and the description
     if (len > 9 && hasInBytes(p, len, 8, query)) {
-      char title[44], sub[28];
+      char title[44], sub[36];
+      ApptDBRecordType ap;
+      MemHandle ah;
+      Boolean repeats = false;
       // PumpkinOS keeps records little-endian: start (minute, hour), end, date (year since 1904 : 7, month : 4, day : 5)
-      UInt16 d = (UInt16)(p[4] | (p[5] << 8)), mon = (d >> 5) & 15;
+      UInt16 d = (UInt16)(p[4] | (p[5] << 8)), mon, day = d & 31, year = 1904 + (d >> 9);
+      mon = (d >> 5) & 15;
+      // a repeating one is listed with the date Date Book opens it on: its next time, else its last
+      if (ApptGetRecord(db, i, &ap, &ah) == errNone) {
+        if (ap.repeat) {
+          DateTimeType now;
+          DateType next;
+          TimSecondsToDateTime(TimGetSeconds(), &now);
+          next.year = now.year - firstYear; next.month = now.month; next.day = now.day;
+          repeats = ApptNextRepeat(&ap, &next, true);
+          if (!repeats) { next = ap.repeat->repeatEndDate; repeats = ApptNextRepeat(&ap, &next, false); }
+          if (repeats) { day = next.day; mon = next.month; year = next.year + firstYear; }
+        }
+        MemHandleUnlock(ah);
+      }
       UInt32 k = 8;
       title[0] = 0; nextRun(p, len, &k, title, sizeof(title));
       sub[0] = 0;
       if (mon >= 1 && mon <= 12) {
-        if (p[0] != 0xff && p[1] < 24 && p[0] < 60) StrPrintF(sub, "%u %s %u, %u:%02u", d & 31, kMon[mon], 1904 + (d >> 9), p[1], p[0]);
-        else StrPrintF(sub, "%u %s %u", d & 31, kMon[mon], 1904 + (d >> 9));
+        if (p[0] != 0xff && p[1] < 24 && p[0] < 60) StrPrintF(sub, "%u %s %u, %u:%02u", day, kMon[mon], year, p[1], p[0]);
+        else StrPrintF(sub, "%u %s %u", day, kMon[mon], year);
       }
+      if (repeats && StrLen(sub) + 10 < sizeof(sub)) StrCat(sub, ", repeats");
+      UInt16 had = nrows;
       addHit(h, G_DATE, title[0] ? title : "(appointment)", sub, 'date');
+      if (nrows > had) rows[nrows - 1].rec = i;
     }
     MemHandleUnlock(mh);
   }
@@ -427,6 +451,22 @@ static void openApp(UInt32 creator) {
     SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
 
+// Date Book opened on the appointment: its day (for a repeating one, the next time), with it selected
+static void openAppointment(UInt16 rec) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id, data;
+  GoToParamsType *go;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'date', true, &card, &id) != errNone) return;
+  data = DmFindDatabase(0, "DatebookDB");
+  if ((go = (GoToParamsType *)MemPtrNew(sizeof(GoToParamsType))) == NULL) return;
+  MemSet(go, sizeof(GoToParamsType), 0);
+  go->dbID = data;
+  go->recordNum = rec;   // matchFieldNum 0: the description, so the day view and not the note
+  MemPtrSetOwner(go, 0);
+  SysUIAppSwitch(card, id, sysAppLaunchCmdGoTo, go);
+}
+
 static Boolean armed;   // a pen down of our own (not one left over from another app)
 static Boolean tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
@@ -437,9 +477,18 @@ static Boolean tap(Coord x, Coord y) {
   if (b->id == 2003) return true;
   if (b->id < nrows && !rows[b->id].head && rows[b->id].creator) {
     if (rows[b->id].key[0]) kWriteFile("/PALM/Reader", "/PALM/Reader/goto", rows[b->id].key, StrLen(rows[b->id].key));
-    closeKeyboard(); openApp(rows[b->id].creator); draw();
+    closeKeyboard();
+    if (rows[b->id].grp == G_DATE && rows[b->id].creator == 'date') openAppointment(rows[b->id].rec);
+    else openApp(rows[b->id].creator);
+    draw();
   }
   return false;
+}
+
+// DateDB.c references the Date Book preferences; this app only reads records
+Int16 DatebookLoadPrefs(DatebookPreferenceType *prefsP) {
+  MemSet(prefsP, sizeof(DatebookPreferenceType), 0);
+  return 0;
 }
 
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {

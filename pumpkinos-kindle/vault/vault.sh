@@ -167,6 +167,12 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
         "$VUI" msg "Passphrase changed" "Use the new passphrase from the next start of Palm OS." 100; sleep 3
       else
         "$VUI" msg "Turning off encryption" "Your data goes back to the drive, unencrypted." 30
+        # the private books first: without the key in the encrypted storage they would have no protection, and
+        # with it lost they would be lost. They go back to /mnt/us/private-books.
+        if [ -f "$P/private.sh" ] && ! ( cd "$P" && sh ./private.sh restore "$RUN/vfs" ) 2>>"$P/vault.log"; then
+          "$VUI" msg "Not turned off" "The private books could not be decrypted. Nothing was changed." -1; sleep 8; return 0
+        fi
+        rm -rf "$RUN/vfs/app_card/PALM/private"   # the books are back: their key is not to lie on the drive
         mkdir -p "$P/vfs"
         cp -a "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$P/vfs/" && { [ ! -f "$RUN/vfs/nextcloud.conf" ] || cp "$RUN/vfs/nextcloud.conf" "$CONF_NEW"; } && { [ ! -d "$RUN/vfs/accounts" ] || { rm -rf "$ACC_PLAIN"; cp -a "$RUN/vfs/accounts" "$ACC_PLAIN"; }; } || { vlog "off: copy failed"; return 0; }
         rm -f "$VAULT"; rm -rf "$RAM"/*; vault_umount
