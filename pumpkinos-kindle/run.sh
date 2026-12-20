@@ -194,7 +194,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
   stop_sound
   [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # Wi-Fi switched off by the power mode: back on
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
@@ -329,7 +329,9 @@ while :; do
       if [ -e vfs/app_card/PALM/powersave ]; then
         # an alarm that is set keeps the Kindle awake: waking it from sleep for the alarm is not built yet
         if [ -e vfs/app_card/PALM/asleep ] && [ ! -s vfs/app_card/PALM/Alarm/set ] && [ ! -e vfs/app_card/PALM/Alarm/ringing ]; then want=0; else want=1; fi
-        lipc-set-prop com.lab126.powerd preventScreenSaver $want 2>/dev/null
+        # only when it differs: every write starts powerd's sleep timer again, so it would never run out
+        [ "$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null)" = "$want" ] ||
+          lipc-set-prop com.lab126.powerd preventScreenSaver $want 2>/dev/null
         was=1
       elif [ -n "$was" ]; then
         lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null; was=
@@ -337,6 +339,24 @@ while :; do
       pause 2
     done ) &
   PSPID=$!
+  # the front light off while locked, and back on unlock: libkindle's own command for this fails to start on some
+  # Kindles. Once per lock, so that an alarm may still light the screen.
+  ( dark= was=
+    while :; do
+      if [ -e vfs/app_card/PALM/asleep ]; then
+        if [ -z "$dark" ] && [ ! -e vfs/app_card/PALM/Alarm/ringing ]; then
+          was=$(cat /tmp/pumpkin_dimsave 2>/dev/null || lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)
+          lipc-set-prop com.lab126.powerd flIntensity 0 2>/dev/null
+          dark=1
+        fi
+      elif [ -n "$dark" ]; then
+        [ "$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)" = 0 ] && [ "${was:-0}" -gt 0 ] &&
+          lipc-set-prop com.lab126.powerd flIntensity "$was" 2>/dev/null
+        dark=
+      fi
+      pause 1
+    done ) &
+  LIGHTPID=$!
   # Nextcloud sync helper (waits for the Nextcloud app's "Sync now")
   ./ncsync.sh &
   NCPID=$!
@@ -420,7 +440,7 @@ while :; do
   PHPID=$!
   SVPID=
   if encrypted; then vault_saver & SVPID=$!; fi
-  echo "$PWPID $BTPID $PSPID $SVPID" > "$JOBS"   # for the guard at the top, should this run end badly
+  echo "$PWPID $BTPID $PSPID $LIGHTPID $SVPID" > "$JOBS"   # for the guard at the top, should this run end badly
 
   rm -f vfs/app_card/PALM/Reader/reading   # "a book is open": left over from a Palm OS that did not end properly
   # start screen: a 90s self test, then a loading bar until Palm OS draws (libkindle stops it).
@@ -431,7 +451,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   run_pumpkin "$P/pumpkin.log" -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
