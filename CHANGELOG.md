@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.108: The keyboard stays on across restarts (not yet tried on a device)
+- A keyboard that was left on comes back by itself with Palm OS; "Turn off" ends that. No pairing again
+- The paired keyboard stays listed while it is off
+
 ## 0.107: The screen in a browser; the menu in Reader (not yet tried on a device)
 - System > Connections > Screen in browser shows this screen on a computer, phone or TV on your network, with a 6-digit code. Off until you switch it on, not encrypted, and it ends when you lock
 - Control from the browser has its own switch: clicks and typing on the page work on the Kindle

@@ -5,6 +5,7 @@
 #   PALM/Keyboard/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME" or "remove ADDRESS"
 #   PALM/Keyboard/active    exists while the page is open
 #   PALM/Keyboard/state     what the page shows (keyboard.lua writes the lines)
+#   keyboard.on             next to this script: it was left on, so it comes on again with Palm OS
 cd "$(dirname "$0")"
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
 D=${KBD_DIR:-./vfs/app_card/PALM/Keyboard}
@@ -14,6 +15,7 @@ T=/tmp/keyboard.$$
 STARTED=   # the program's process id, when this script started it
 TURNED=    # 1 when Bluetooth was turned on from here
 MSG=
+ON=${KBD_ON:-./keyboard.on}
 
 api() { curl -s -m 8 "$API$1"; }
 up() { api /health | grep -q '"ok"'; }
@@ -30,6 +32,7 @@ start() {   # the program, when it is not running yet, and Bluetooth on
   fi
   api /start > /dev/null
   TURNED=1
+  : > "$ON"
   MSG=
 }
 
@@ -50,7 +53,7 @@ state() {
     api /scan-status > "$T.scan"
     api /pair-status > "$T.pair"
   fi
-  lua ./keyboard.lua state $tool "$MSG" "$T.status" "$T.scan" "$T.pair" > "$D/state.tmp" && mv "$D/state.tmp" "$D/state"
+  lua ./keyboard.lua state $tool "$MSG" "$T.status" "$T.scan" "$T.pair" "$KHP/devices.conf" > "$D/state.tmp" && mv "$D/state.tmp" "$D/state"
 }
 
 mkdir -p "$D"
@@ -58,6 +61,8 @@ rm -f "$D/request" "$D/active" "$D/state"
 # what was turned on from here ends with Palm OS; a program that runs for something else (KOReader) is left alone.
 # The program stops some of the Kindle's Bluetooth services and does not start them again: a restart does.
 trap '[ -n "$TURNED" ] && stop; rm -f "$T".*; exit 0' TERM INT HUP
+# left on last time: on again, so the paired keyboard connects by itself
+[ -f "$ON" ] && { start; [ -f "$D/active" ] && state; }
 while :; do
   if [ -f "$D/request" ]; then
     mv "$D/request" "$D/request.run"
@@ -68,7 +73,7 @@ while :; do
     case $proto in ble) ;; *) proto=classic;; esac
     case $verb in
       on) start;;
-      off) stop;;
+      off) stop; rm -f "$ON";;
       scan) if start; then api /scan > /dev/null; fi;;
       pair) if [ -n "$addr" ] && start; then
               api "/pair?addr=$addr&protocol=$proto&name=$(printf %s "$name" | lua ./keyboard.lua encode)" > /dev/null

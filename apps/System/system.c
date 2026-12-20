@@ -966,7 +966,7 @@ static void drawKbd(void) {
   kText(kbOn ? "Keyboard Bluetooth: on" : "Keyboard Bluetooth: off", 14, y + 8, boldFont, false);
   b = kAdd(B_KBPOWER, kbOn ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !kbOn; kDrawButton(b, boldFont);
   y += 40;
-  kbText("No Bluetooth sound while it is on. To get sound back, restart the Kindle. It uses more battery.");
+  kbText("It stays on until you turn it off. No Bluetooth sound meanwhile: for sound, turn it off and restart the Kindle.");
   y += 6;
   if (kbMsg[0]) { kbText(kbMsg); y += 4; }
   if (nkbPaired) {

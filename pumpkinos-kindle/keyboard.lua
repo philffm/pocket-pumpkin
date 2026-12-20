@@ -1,5 +1,6 @@
 -- keyboard.lua: the text work of keyboard.sh (Lua 5.1 and up, no libraries).
---   keyboard.lua state TOOL MSG STATUS SCAN PAIR   the lines of PALM/Keyboard/state from the three JSON answers
+--   keyboard.lua state TOOL MSG STATUS SCAN PAIR CONF   the lines of PALM/Keyboard/state from the three JSON answers,
+--                                                      and, while the program is off, the paired ones from its file
 --   keyboard.lua encode                            a name from the Palm (Windows-1252) on stdin, for a web address
 -- State lines: tool|0/1, on|0/1, scan|0/1, pair|0/1, pin|NNNNNN, msg|text,
 --              p|address|protocol|name|connected (paired), f|address|protocol|name (found)
@@ -98,6 +99,16 @@ elseif arg[1] == "state" then
     if a then
       paired[a:upper()] = true
       out[#out + 1] = string.format("p|%s|%s|%s|%d", a, proto(d.protocol), latin(d.name or a), linked[a:upper()] and 1 or 0)
+    end
+  end
+  -- the program is off and says nothing: its file of paired keyboards, "ADDRESS PROTOCOL [NAME]"
+  if not status.devices then
+    for line in read(arg[7] or ""):gmatch("[^\r\n]+") do
+      local a, p, name = line:match("^([%x:]+)%s+(%a+)%s*(.-)%s*$")
+      if a and not paired[a:upper()] then
+        paired[a:upper()] = true
+        out[#out + 1] = string.format("p|%s|%s|%s|0", a, proto(p), latin(name ~= "" and name or a))
+      end
     end
   end
   for _, d in ipairs(scan.devices or {}) do
