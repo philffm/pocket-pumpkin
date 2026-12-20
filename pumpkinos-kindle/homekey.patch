@@ -1,0 +1,10 @@
+--- a/src/libpumpkin/SystemMgr.c
++++ b/src/libpumpkin/SystemMgr.c
+@@ -240,6 +240,7 @@
+         debug(DEBUG_INFO, PALMOS_MODULE, "SysHandleEvent vchrLaunch -> appStopEvent");
+         MemSet(&appStop, sizeof(EventType), 0);
+         appStop.eType = appStopEvent;
++        appStop.screenX = 0x4B48;   // from the Home key: Home itself ignores such a stop (HOME_KEY_STOP in apps/Home)
+         EvtAddEventToQueue(&appStop);
+         handled = true;
+       }

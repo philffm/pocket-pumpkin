@@ -27,7 +27,10 @@ run_pumpkin() {
   wait "$_pp"; _rc=$?
   kill "$_wd" 2>/dev/null
   if [ -f "$_wlog" ] && ! grep -q 'pit stopping' "$_wlog" 2>/dev/null; then
+    [ -f "${_wlog%/*}/died-pumpkin.log" ] && mv "${_wlog%/*}/died-pumpkin.log" "${_wlog%/*}/died-pumpkin-before.log"
     cp "$_wlog" "${_wlog%/*}/died-pumpkin.log" 2>/dev/null
+    # why it died (an abort says so on stderr, which is the launcher's log)
+    { echo "--- the launcher's log at that moment:"; grep -v FBInk "${WATCH_NOTE:-./kual.log}" | tail -n 30; } >> "${_wlog%/*}/died-pumpkin.log" 2>/dev/null
     echo "$(date '+%F %T') Palm OS died, exit status $_rc" >> "${_wlog%/*}/died.log"
   fi
   return $_rc

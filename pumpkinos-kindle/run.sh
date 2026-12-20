@@ -4,6 +4,7 @@
 # If it ever hangs, over SSH:  killall pumpkin; killall -CONT cvm awesome; start lab126_gui; then start KOReader from KUAL
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
+export LIBC_FATAL_STDERR_=1   # a crash message from the C library goes to the log, not to a terminal nobody sees
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 # A build for another kind of firmware cannot start (the package here needs hard-float, 5.16.3 and later): say so
 # before the Kindle screen is paused
@@ -192,7 +193,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
   stop_sound
   [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # Wi-Fi switched off by the power mode: back on
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
@@ -201,6 +202,8 @@ cleanup() {
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
   vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
+  # the Kindle screens take a while to come back: say so, or it looks frozen and gets the power button
+  [ "$LAUNCH" = usb ] || eips 2 2 " Palm OS closed. The Kindle is starting, please wait up to a minute. " >/dev/null 2>&1
   killall -CONT cvm awesome 2>/dev/null
   fw_start
   [ "$LAUNCH" = usb ] || killall -CONT volumd 2>/dev/null   # for usb, usb_handover wakes it once the drive is free

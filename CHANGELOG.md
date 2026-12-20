@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.103: A real keyboard over Bluetooth; Palm OS no longer quits after several Home presses (not yet tried on a device)
+- **Keyboard:** type on a Bluetooth keyboard, paired under System > Bluetooth > Keyboard, with the PIN shown on screen where one is needed. It needs [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough) installed separately (see docs/BLUETOOTH.md, have a way back before you install it). Tried in the simulator only, with no real keyboard yet
+- Pressing Home several times while an app was busy could shut Palm OS down. Home now stays
+- After Palm OS closes, a line on the screen says the Kindle is starting. Wait for it instead of holding the power button
+- Crashes leave more behind: the launcher's messages are added to `died-pumpkin.log`, the crash before is kept as `died-pumpkin-before.log`, and the last run's `kual.log` as `previous-kual.log`
+
 ## 0.102.3: Search: type on the screen itself, results fill in as they are found (not yet tried on a device)
 - No more dialog: the box on the screen takes the text, and searching starts when you pause. Apps and settings show first, memos, contacts, calendar and notes follow, with "Searching..." until done, so a big calendar no longer looks like a freeze. Update Search in Shelf
 

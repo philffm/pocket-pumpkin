@@ -1343,6 +1343,8 @@ Int16 DatebookLoadPrefs(DatebookPreferenceType *prefsP) {
   return 0;
 }
 
+#define HOME_KEY_STOP 0x4B48   // screenX of an appStopEvent that came from the Home key (homekey.patch)
+
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   Err err;
@@ -1356,6 +1358,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     do {
       // the clock in the title, the modem panel; a short wait when changes are still to be collected
       EvtGetEvent(&e, pushDue || openSoon ? SysTicksPerSecond() / 2 : netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);
+      // A stop made by the Home key (marked by SysHandleEvent, homekey.patch) is never Home's: several presses while another app was
+      // busy leave spare ones behind, and obeying one here ended Palm OS
+      if (e.eType == appStopEvent && e.screenX == HOME_KEY_STOP) { MemSet(&e, sizeof(e), 0); e.eType = nilEvent; continue; }   // cleared whole: a shutdown stop only sets eType
       // the Home icon while already home: nothing to do (stopping Home would end PumpkinOS)
       // on another start screen it closes "All apps", the register or a house
       if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrLaunch) {

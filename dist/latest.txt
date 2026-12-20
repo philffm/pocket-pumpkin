@@ -1,5 +1,8 @@
-version 0.102.3
+version 0.103
 file pumpkin-kindle-armhf.tar.gz
-size 3554887
-sha256 e2fb7a3977f5993f638f62a2fbb1e28b0da3ce2fc96c008f1572c598c82a7faf
-- No more dialog: the box on the screen takes the text, and searching starts when you pause. Apps and settings show first, memos, contacts, calendar and notes follow, with "Searching..." until done, so a big calendar no longer looks like a freeze
+size 3556177
+sha256 8a9d381aee99c37038e0f7865c90a4643e2f366aec0ce236e7d08870cc47aa58
+- Keyboard: type on a Bluetooth keyboard, paired under System > Bluetooth > Keyboard, with the PIN shown on screen where one is needed. It needs kindle-hid-passthrough installed separately (see docs/BLUETOOTH.md, have a way back before you install it)
+- Pressing Home several times while an app was busy could shut Palm OS down. Home now stays
+- After Palm OS closes, a line on the screen says the Kindle is starting. Wait for it instead of holding the power button
+- Crashes leave more behind: the launcher's messages are added to died-pumpkin.log, the crash before is kept as died-pumpkin-before.log, and the last run's kual.log as previous-kual.log
