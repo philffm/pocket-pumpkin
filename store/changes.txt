@@ -2,9 +2,14 @@
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
 create|0.100|New: describe an app, an AI writes it, open it from Home.
 accounts|0.100|New kind "AI server" for Create: OpenRouter or any OpenAI-compatible server.
+reader|0.86|Pictures in EPUB books: made small and dithered to black and white on the Kindle (PALM/Reader/pictures: 1, 4 for 16 grays, 0 off)
 mainhattan|0.84.3|Pictures: who stands in each district, icons for the goods, faces on the cards
+reader|0.84|Writes where you read to a small log on the device (switch off with PALM/Usage/off)
+reader|0.49|"Aa" switches between three text sizes
 wiki|0.49|"Aa" switches between three text sizes
 monitor|0.43|New: how busy your Kindle is, now and over the last week
+reader|0.47|Drag to highlight, then stretch or shorten it word by word
+reader|0.42|New: read your TXT, HTML and EPUB books where they are
 nextcloud|0.45|New screen: one big sync button, as on the old Palms; Log and Help
 departures|0.45|Travelling: the way home is no longer offered
 departures|0.41|Keeping an address now saves its nearest stop
@@ -42,9 +47,12 @@ travel|0.59|Trip: Leave and Back are picked in the calendar, an x clears a date
 knowledge|0.60|New: notes with [[links]], backlinks, search and a graph of the neighbours
 wiki|0.63|Note: keeps the article as a note in Knowledge (title, source, first paragraph); "Remove" is now "Del"
 highlights|0.63|Note: keeps a book's highlights, or a word's sentences, as a note in Knowledge
+reader|0.67|Highlight: Start and End arrows are a row above the buttons; dragging starts anywhere in the text
 wiki|0.67|Highlight: Start and End arrows are a row above the buttons; dragging starts anywhere in the text
+reader|0.68|A quick swipe across the page turns it; holding or a slow drag still marks words
 wiki|0.68|A quick swipe across the page turns it; holding or a slow drag still marks words
 travel|0.68|Phrases: swipe to the next or the one before
+reader|0.70|Highlighting: no text line is cut in half by the Start and End row
 wiki|0.70|Highlighting: no text line is cut in half by the Start and End row
 knowledge|0.75|ELSEWHERE: where a note's title is also in Wiki, Highlights, Travel and your memos; squares in the graph
 knowledge|0.76|Memos, books, kept Wiki articles and the Travel country are nodes of the graph: a memo that names three notes joins them
@@ -64,8 +72,10 @@ ride|0.82.3|The map is redrawn at most every 12 seconds, the numbers every 5: fa
 accounts|0.83|New: add several accounts and choose what each is used for
 mail|0.88|The envelope icon is in the app now (the one of 0.82 was never built in)
 nextcloud|0.88|Called Sync in the launcher and in the app
+reader|0.88|The last two books stay converted and open at once; the wait says part N of M; EPUB covers are made for the lock screen
 unicode|0.89|Chinese, Japanese and Korean characters (GNU Unifont, 16 pixels) and 181 one-colour emoji pictures
 music|0.89|Tap a folder to open it, the Back button goes up one level, the triangle plays a whole folder
+reader|0.89.1|With the Unicode plug-in books show Chinese, Japanese, Korean, Cyrillic and emoji; without it nothing changes
 wiki|0.89.1|With the Unicode plug-in articles show Chinese, Japanese, Korean, Cyrillic and emoji; kept articles are converted
 news|0.89.1|With the Unicode plug-in feeds show Chinese, Japanese, Korean and Cyrillic text
 mail|0.89.2|Fixed a write past the line list for mails over 500 lines
@@ -73,6 +83,7 @@ mastodon|0.89.2|Fixed a buffer that long error lines could overflow
 music|0.89.2|Fixed a buffer overflow in the change check and a hang on a long status line
 homectl|0.89.2|Redraws when a value changes without changing the size; reads a short status safely
 wiki|0.89.2|The open article stays safe when another cannot be read; marking works in the second half of long articles
+reader|0.89.2|Marking works beyond 32 KB of text
 news|0.89.2|Read and star marks are no longer lost when a refresh follows
 wiki|0.90|New articles show the facts of their infobox (Type, Place of origin, Main ingredients) at the top and keep the Wikidata item; load an article again to get them
 knowledge|0.90|Kept articles that are the same thing in two languages or sources are one item; the facts show with it
