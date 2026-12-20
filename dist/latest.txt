@@ -1,12 +1,6 @@
-version 1.0
+version 1.0.1
 file pumpkin-kindle-armhf.tar.gz
-size 3887935
-sha256 7fbc93903b2f905dcc35a6799d3a12e5ee847875581c8f745754288b6d957716
-- Mesh app (new, in Shelf). Messages over LoRa through your own Meshtastic or MeshCore node: channels, direct chats, the nodes your node knows, delivery marks
-- One Bluetooth program. bluetooth/kbt does sound to a speaker, a keyboard, volume and media keys, calls and voice input through a headset, and Low Energy, all at once and with no Bluetooth library
-- One Bluetooth page. Quick settings has a small settings icon on the Wi-Fi and Bluetooth tiles, and Settings has one list for speakers and keyboards, with "Add device"
-- Monitor shows what is around. Sensors has a Bluetooth page that lists nearby Low Energy devices (name, signal, maker)
-- Bluesky (new, in Shelf). The Mastodon screens for your Bluesky timeline and mentions; sign in with an app password in Accounts
-- Keyboard. Menus show the key for each command while a keyboard is connected; hold Cmd for a sheet with all of them
-- Turn the screen from Quick settings while Palm OS runs; the on-screen keys split to the two edges
-- Sound on the screen page. A Sound button in "Screen in browser" plays the Kindle's sound on the computer or TV, with optional visuals
+size 3887944
+sha256 9baca952288cee232dc676b89c55fb457f72934a6ff2b86a3ee4f4726dabf732
+- Fix: with encryption on, the new bluetooth folder was not linked into the running copy, so kbt never started and Bluetooth stayed on the old way (no speaker or keyboard connected, the Bluetooth list empty). It is linked now
+- Documentation: Bluetooth (kbt) rewritten without the old plans, and a new page for Screen in browser, sound on the page and Chromecast

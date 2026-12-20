@@ -15,7 +15,7 @@
 - **Tested on one device only:** the Kindle 11th gen (2022, the basic model, not the Paperwhite). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
 - **You need a jailbroken Kindle** with KUAL (see [kindlemodding.org](https://kindlemodding.org)), or on Véra, which has no KUAL, the scriptlets under [Start and stop](#start-and-stop) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. Install at your own risk; see the [disclaimer](#disclaimer).
 - **New releases are often not yet tried on a device**; the [changelog](CHANGELOG.md) says what changed.
-- **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. The two Bluetooth programs for that are not shipped (the BTstack licence allows personal, non-commercial use only), so you build them yourself.
+- **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. Our own Bluetooth program `kbt` is in the package and does sound, a keyboard, calls and the link to a mesh node; the headset's microphone also needs two kernel modules built for your firmware, which are not shipped ([docs/BLUETOOTH.md](docs/BLUETOOTH.md)).
 
 ## What's in it
 
@@ -133,6 +133,6 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here (
 - FBInk: GPL-3.0
 - DejaVu Sans (the font of the encryption screens and of the larger reading text, `apps/readfonts`): Bitstream Vera license
 
-The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0; `btphone` and `btmusic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here; build the two yourself with `tools/btmic/build.sh`, no ready-made binaries are distributed.
+The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0. `kbt` (`tools/kbt`) and `meshd` (`tools/mesh`) are our own code, statically linked with musl (MIT), and go into the package. The older `btphone` and `btmusic` in `tools/btmic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here; they are not needed with `kbt`, and no ready-made binaries of them are distributed.
 
 The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Departures, Emergency, Travel, Wiki, Body, Intro and Lock are GPL-3.0. Departures uses timetables from [Transitous](https://transitous.org/sources/) (address data © OpenStreetMap contributors) and map outlines from Natural Earth (public domain). Body's health texts contain public sector information licensed under the Open Government Licence v3.0 ([docs/BODY.md](docs/BODY.md)). Wiki shows text by the Wikipedia and Wikivoyage authors (CC BY-SA 4.0). The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1: Bluetooth works again with encryption on (patch, not yet tried on a device)
+
+- **Fix:** with encryption on, the new `bluetooth` folder was not linked into the running copy, so `kbt` never started and Bluetooth stayed on the old way (no speaker or keyboard connected, the Bluetooth list empty). It is linked now.
+- Documentation: Bluetooth (`kbt`) rewritten without the old plans, and a new page for Screen in browser, sound on the page and Chromecast.
+
 ## 1.0: Mesh, Bluesky, one Bluetooth program for sound, keyboard, calls and nodes (not all of it tried on a device)
 
 - **Mesh app (new, in Shelf).** Messages over LoRa through your own Meshtastic or MeshCore node: channels, direct chats, the nodes your node knows, delivery marks. It talks to the node over Wi-Fi, and MeshCore also over Bluetooth: pick the node, type the number it shows, done. Emoji come through, and "Clear this chat" and "Clear all chats" are in the menu. The Kindle keeps your last 200 messages.

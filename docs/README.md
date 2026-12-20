@@ -13,6 +13,7 @@
 - [docs/HOMEASSISTANT.md](HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
 - [docs/NEWS.md](NEWS.md): News, FreshRSS and Miniflux on the Kindle.
 - [docs/MASTODON.md](MASTODON.md): Mastodon, signing in with a QR code.
+- [docs/SCREEN.md](SCREEN.md): the screen as a web page, sound on the page, Chromecast.
 - [docs/MESH.md](MESH.md): the Mesh app for Meshtastic and MeshCore nodes, over Wi-Fi or Bluetooth.
 - [docs/PHONE.md](PHONE.md): Phone (experimental), SIP calls over Bluetooth.
 - [docs/MAHJONG.md](MAHJONG.md): Mahjong, Hong Kong rules, the coach.

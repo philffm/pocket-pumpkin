@@ -1,22 +1,64 @@
-# Bluetooth headset and microphone
+# Bluetooth: sound, keyboard, calls and nodes
 
-Experimental. The Kindle has no microphone and Amazon's Bluetooth stack only plays to headphones. This is how a Bluetooth headset's microphone works anyway: **no custom kernel**, two loadable modules and one program.
+Experimental, and tried on one device. The Kindle has no microphone and Amazon's Bluetooth stack only plays to headphones. Our own program, **`kbt`**, speaks to the Bluetooth chip itself (HCI, with no Bluetooth library) and does what Amazon's stack does not: sound, a keyboard, calls with a headset's microphone, and a link to a mesh node, all at once.
 
-## State (13 December 2026)
+## State (21 December 2026)
 
-Tried on one device: **Kindle 11th generation, firmware 5.17.1.0.3, kernel 4.9.77-lab126, MediaTek MT8110 / MT8512**, with REDMI Buds 8 Lite.
+Tried on one device: **Kindle 11th generation basic, firmware 5.17.1.0.3, kernel 4.9.77-lab126, MediaTek MT8110 / MT8512**, with REDMI Buds 8 Lite, a classic Bluetooth keyboard and a LilyGo T-Echo running MeshCore.
 
 | | State |
 |---|---|
-| Pairing key from Amazon's stack, hands-free link, voice link | works |
-| Microphone: recording from the headset | works |
-| Speaker: audio into the headset over the voice link | sent without errors (test beeps) |
-| Claude app, **Mic** (speak, the computer turns it into text) | works end to end |
-| Claude app, **Call** (conversation, Claude's answer spoken) | built, parts tested on the Mac, **not yet tried on a Kindle** |
-| Phone app with the headset, level meter | built; the audio path was tested with a local test call and test tones, **not yet in a real call** |
-| Music while the microphone is in use | no, see below |
+| Sound to a speaker (A2DP, SBC), speaker volume keys, play/pause/skip from the speaker | works |
+| A classic keyboard at the same time as the speaker | works; a keyboard that went away is looked for again every 30 seconds for ten minutes |
+| Calls and voice input through a headset (`hfp.h`) | works against a simulated headset; **not yet checked with a real call both ways** |
+| Low Energy scan (Monitor app, Sensors, Bluetooth) | works |
+| A MeshCore node over Bluetooth Low Energy (Mesh app, [MESH.md](MESH.md)) | works with a T-Echo: pairing with the number on its screen, then messages |
+| Low Energy keyboards, other Low Energy devices | not spoken |
+| Music while the old, BTstack microphone is in use | no: that is why `kbt` does both |
 
-## How it works
+## kbt
+
+`tools/kbt/kbt.c` is one program, started by `pumpkinos-kindle/kbt.sh` from `keyboard.sh` and kept running while Palm OS runs. It is the default where it can run (`sh kbt.sh can` decides: the chip device must be there, `bluetooth/kbt.off` must not exist, and it must not have failed since the last start). Everywhere else Palm OS keeps Amazon's way, and the reason is in `bluetooth/kbt.log`.
+
+What it does, on one radio, at the same time:
+
+- **Sound**: A2DP (SBC) to a speaker or headphones, fed by `audio.sh` through a pipe; the speaker's own volume (absolute volume), and its play, pause and skip keys reach the Music app (AVRCP). Apple-style media keys F7 to F12 on a keyboard do the same.
+- **Keyboard**: a classic (HID) keyboard, turned into a Linux input device (`/dev/uhid`) that libkindle reads. It is paired with the number to type on the keyboard; the keys are imported from kindle-hid-passthrough's pairing store when that is installed. The layout follows the on-screen keyboard (German, or English for every other choice).
+- **Calls and voice input** (`tools/kbt/hfp.h`): the headset that plays the music stays connected; kbt is the hands-free audio gateway itself (its own RFCOMM, service discovery and AT answers; the voice goes through `btcvsd_raw` as described below). Tones are mixed into the call and the music pauses.
+- **Low Energy**: an active scan (`lescan`, 30 seconds a time) whose list the Monitor app shows with name, signal, maker, whether a serial service (Nordic UART) is offered and whether the device can be connected. **One** Low Energy link: connect, pair with a typed number (legacy pairing, key kept in `/var/local/kbt/lekeys`, readable by root only, never logged), find the serial service and carry one frame per write or notification through the local socket `/var/local/kbt/mesh.sock`. Only the Mesh app uses it. See [MESH.md](MESH.md).
+
+Settings: Quick settings has a tile for Bluetooth with its own settings icon, and System > Bluetooth is one list for speakers and keyboards (connect, disconnect, forget, "Add device"). `kbt.sh` takes requests from the System app in `PALM/Keyboard/request` and writes what kbt knows to `PALM/Keyboard/state`; the commands of kbt itself are in the head of `kbt.c` (`/var/local/kbt/ctl`).
+
+Files: `bluetooth/kbt` (the program, with a [README](../pumpkinos-kindle/bluetooth/README.md)), `bluetooth/kbt.log` (states, counts, and once every 30 seconds while keys come how long kbt held a key report; never key codes, pairing numbers or message text), `bluetooth/kbt.off` (create it to go back to Amazon's stack). Its state, the pairing keys and the Low Energy key are in `/var/local/kbt`. Build with `tools/kbt/build.sh` (static, musl, armv7); `tools/kbt/test_peer.py` stands in for the chip, a speaker, keyboards, a headset and a Low Energy node (65 checks, also under qemu).
+
+**Things that were learnt the hard way** (they are comments in the code too): on this chip an ACL packet for a Low Energy link must go out with the packet-boundary flag "not flushable" (BTstack does the same), otherwise the chip keeps it and never reports it sent; the chip reports a new Low Energy connection twice (plain and enhanced); the LE scan is active, so devices see the Kindle asking; one Low Energy node takes one client, so close the phone's app first.
+
+**Keyboard shortcuts** (Palm OS with a keyboard, from `libkindle`): alone Cmd or the Windows key goes Home; with Space it opens Search, with Tab the app before, with M the menu, with L it locks, with 1 to 4 the four app buttons, with A, C, X, V select all, copy, cut and paste in a text field, and with another letter the menu command that has it. Menus show the key for each command while a keyboard is connected, and holding Cmd for a moment shows a sheet with all of them. Tab moves between the buttons of an app. In an open menu the arrows (or Tab) move, Return picks and Esc closes. The passphrase at startup still has to be typed on the screen.
+
+### If kbt does not start
+
+`bluetooth/kbt.log` says why. Then Palm OS uses the old way (Amazon's stack for sound, kindle-hid-passthrough for a keyboard, `btphone` where installed) until it is started again. A keyboard that was left on comes back with Palm OS.
+
+### Another Kindle or e-reader
+
+What is specific to the test device, all near the top or bottom of `kbt.c` and `kbt.sh`:
+
+| What | Here | On another device |
+|---|---|---|
+| Way to the chip | `/dev/stpbt`, plain H4 (`hci_open`) | a UART or an HCI user-channel socket (BlueZ), with its own open call |
+| Chip settings | MediaTek commands `0xfc1a` (address), `0xfc79`, `0xfc93`, `0xfc7a` (`setup_chip`) | leave out, or that maker's firmware upload and settings |
+| Stopping the maker's stack | `stop btmanagerd`, `stop acsbtfd` (`kbt.sh`) | the services of that system |
+| Old pairings | `/var/local/zbluetooth/bt_config.conf`, kindle-hid-passthrough's files | that system's store, or pair again |
+| Keyboard into the system | `/dev/uhid` | the same, if the kernel has it |
+| Low Energy buffers | the chip's own (`0x2002`), packet flag as above | read them the same way; some chips share the classic ones |
+
+kbt is built with its own SBC encoder, CVSD, HFP and AES (for the Low Energy pairing); nothing of BTstack is in it, which is why it can ship in the package. The static build links musl ([THIRD_PARTY.txt](../pumpkinos-kindle/licenses)).
+
+## The microphone path in detail
+
+Voice does not go over HCI on this chip. It goes through a small kernel module that reads the chip's voice buffer, and an ALSA loopback card for the apps. This is the same for `kbt` and for the older `btphone`.
+
+### How the older way works (btphone)
 
 Only one program can own the Bluetooth chip (`/dev/stpbt`). Amazon's `btmanagerd` owns it normally and plays the music. While the microphone is needed, `btvoice.sh` stops `acsbtfd` and `btmanagerd`, runs `btphone`, and starts them again however it ends. The headset disconnects and reconnects each time.
 
@@ -32,7 +74,7 @@ headset ⇄ chip ──ACL (pairing, hands-free control)──→ /dev/stpbt ─
 - **btvoice.sh** (`pumpkinos-kindle/`): `load`, `can`, `record`, `talk`, `call`.
 - **Apps:** the Claude app ([CLAUDE-APP.md](CLAUDE-APP.md)) and the Phone app ([PHONE.md](PHONE.md)). Recorded speech goes to your own computer and is turned into text there with [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
 
-## Other Kindles
+### Other Kindles
 
 **Only the device above has been tried.** What is tied to it:
 
@@ -42,9 +84,9 @@ headset ⇄ chip ──ACL (pairing, hands-free control)──→ /dev/stpbt ─
 
 To see what another Kindle has, run `tools/scoprobe.sh` on it (read-only; the output goes to `/mnt/us/scoprobe.txt`). Reports are welcome.
 
-## Building
+### Building the modules and btphone
 
-Nothing of this ships in the package or the store yet.
+The kernel modules (`btcvsd_raw.ko`, `snd-aloop.ko`) and `btphone` are **not** in the package: they depend on the exact firmware and on a licence that rules out redistribution (BTstack). `kbt` and `kbt.sh` are in the package.
 
 **btphone** (zig from `./setup.sh`):
 
@@ -70,45 +112,6 @@ BTstack's licence allows **personal, non-commercial use** without a commercial l
 
 **Install:** copy `btphone`, `btcvsd_raw.ko` and `snd-aloop.ko` to `pumpkin/audio/`, and the scripts from `pumpkinos-kindle/`. `run.sh` loads the modules at each start of Palm OS.
 
-## Next: one Bluetooth stack for music and microphone
-
-**All sound goes through `audio.sh`**, over this stack when it can: music, radio and the alarm. It opens `btmusic` at the first song (your alarm speakers first), keeps it for 30 minutes after the last sound (the stream pauses after 3 s of silence), and gives the chip back for pairing, for the microphone, when the speaker leaves and when Palm OS closes. When no speaker answers, the Kindle's own stack plays, as before. A file `PALM/Audio/amazon` turns our stack off. The headset's play, pause and skip buttons reach the Music app (AVRCP). Limits: the headset's volume is its own, and system sounds are left out while music plays.
-
-Started: `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset over A2DP; a test tone played on the Kindle. The plan: let our program play the music too (A2DP on BTstack), so Amazon's stack is stopped once and the headset never has to reconnect. That means taking over music playback (instead of `mixersink`), the headset's volume and buttons, and probably pairing. See [AUDIO.md](AUDIO.md) for how sound works today.
-
-## Tools used to find all this
+### Tools used to find all this
 
 `tools/scoprobe.sh` (where voice would go), `tools/btsnoop.sh` and `tools/btsnoop_read.py` (log Amazon's Bluetooth traffic; the log holds the pairing key, never share it).
-
-## A real keyboard
-
-Palm OS types with a Bluetooth keyboard when [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough) is installed on the Kindle. That program is made by others, is not part of this package, and does the Bluetooth work; read its advice on having a way back in before installing it.
-
-System > Bluetooth > Keyboard turns it on, searches, pairs (with the number to type on the keyboard) and forgets. `keyboard.sh` talks to the program's web interface on the Kindle itself, and libkindle reads the keyboard from `/dev/input`. While it is on, expect no sound over Bluetooth and more battery use. The program stops some of the Kindle's Bluetooth services and does not start them again, so restart the Kindle to get Bluetooth sound back. What Palm OS turned on is turned off again when Palm OS ends.
-
-The layout follows the on-screen keyboard's setting: German, or English for every other choice. Ctrl and Cmd work the same: alone Cmd or the Windows key goes Home; with Space it opens Search, with Tab the app before, with M the menu, with L it locks, with 1 to 4 the four app buttons, with A, C, X, V select all, copy, cut and paste in a text field, and with another letter the menu command that has it (A, C, X and V only edit). There is no undo yet. A keyboard that was left on comes back with Palm OS. In an open menu the arrows (or Tab) move, Return picks and Esc closes. The passphrase at startup still has to be typed on the screen.
-
-Tested only in the simulator, against a stand-in for the program and a virtual keyboard.
-
-## Our own Bluetooth program (kbt)
-
-`tools/kbt/kbt.c` does sound (A2DP, SBC) and a classic Bluetooth keyboard at the same time, with no Bluetooth library: it speaks HCI to the chip itself. `pumpkinos-kindle/kbt.sh` runs it; it is the default where it can run, and it does calls and voice input itself (below). `bluetooth/kbt.off` switches back to Amazon's stack. It also scans for Bluetooth Low Energy devices (the Monitor app lists them) and connects to a MeshCore node for the Mesh app ([MESH.md](MESH.md)): connection, pairing with a typed number, and the serial service, through a local socket. Build with `tools/kbt/build.sh`; `tools/kbt/test_peer.py` stands in for the chip, a speaker and keyboards.
-
-**Calls and voice input in kbt** (`tools/kbt/hfp.h`): the connected speaker or headset stays connected, the keyboard keeps typing, and tones are mixed into the call (the music pauses). kbt is the hands-free audio gateway itself (its own RFCOMM, SDP query and AT answers, CVSD through `btcvsd_raw` as described above), so neither BTstack nor `btphone` is needed: those, and the handing over of the radio described above, are only the older way without kbt. **Tested with a simulated headset only, not yet with a real one.**
-
-Tried on one device (Kindle 11th generation basic, MediaTek chip). If it does not start, Palm OS uses the old way until it is started again; the reason is in `bluetooth/kbt.log`. Someone whose keyboards in kindle-hid-passthrough are all Low Energy ones stays on the old way too (`sh kbt.sh can` decides).
-
-### Another Kindle or e-reader
-
-What is specific to that one device, all near the top or bottom of `kbt.c` and `kbt.sh`:
-
-| What | Here | On another device |
-|---|---|---|
-| Way to the chip | `/dev/stpbt`, plain H4 (`hci_open`) | a UART or an HCI user-channel socket (BlueZ), with its own open call |
-| Chip settings | MediaTek commands `0xfc1a` (address), `0xfc79`, `0xfc93`, `0xfc7a` (`setup_chip`) | leave out, or that maker's firmware upload and settings |
-| Stopping the maker's stack | `stop btmanagerd`, `stop acsbtfd` (`kbt.sh`) | the services of that system |
-| Old pairings | `/var/local/zbluetooth/bt_config.conf`, kindle-hid-passthrough's files | that system's store, or pair again |
-| Keyboard into the system | `/dev/uhid` | the same, if the kernel has it |
-
-Bluetooth Low Energy is not spoken.
-
