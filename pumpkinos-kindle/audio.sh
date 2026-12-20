@@ -590,7 +590,17 @@ btstate() {
     [ -s /tmp/audio-bt-pin ] && echo "pairing $(cat /tmp/audio-bt-pin)"; } | latin > "$D/bt.new"
   mv "$D/bt.new" "$D/bt"
 }
+# the keyboard program (keyboard.sh) stops Amazon's Bluetooth manager and leaves it stopped: a search then never ends and
+# paired headphones don't connect. Looked at with each start, every half minute and before a search. ("command": start is
+# our own function here.)
+btmanager() {
+  [ -z "$OWNHELD" ] && [ ! -d $LOCK ] || return 0   # our own sound or the voice input has the chip: stopped on purpose
+  pgrep -f kindle-hid-passthrough >/dev/null 2>&1 && return 0   # the keyboard program has it
+  initctl status btmanagerd 2>/dev/null | grep -q stop/ || return 0
+  log "starting btmanagerd"; start_amazon; sleep 4
+}
 bt() {
+  case $1 in on|scan|pair|connect) btmanager;; esac
   case $1 in   # these are the Kindle's: give it the chip first
     on|off|scan|pair|connect|disconnect|forget) if [ -n "$OWNHELD" ]; then [ "$STATE" = play ] && { halt; STATE=stop; now; }; own_close; sleep 4; fi;;
   esac
@@ -622,6 +632,7 @@ if [ -x $CACHE/btmusic ]; then touch "$D/ownstack"; else rm -f "$D/ownstack"; fi
 status ok; now
 sound startup startup
 log "audio started (gst: ${GST:-none})"
+btmanager
 rmdir "$D/.taglock" "$D/.scanning" 2>/dev/null   # left over from a stop mid-scan
 tick=0
 while :; do
@@ -691,6 +702,7 @@ while :; do
   fi
   tick=$((tick + 1))
   [ $tick = 90 ] && sync   # what you keep offline: fetch what is new, once after each start
+  [ $((tick % 30)) = 0 ] && btmanager
   if [ $((tick % 5)) = 0 ]; then
     [ "$STATE" = play ] && now
     [ -f "$D/active" ] && [ $((tick % 10)) = 0 ] && btstate

@@ -831,41 +831,7 @@ static void ddDraw(void) {
   }
 }
 
-static void drawBT(void) {
-  KButton *b;
-  UInt16 i;
-  kTitle("System", "Bluetooth");
-  y = KTITLE + 4;
-  kText("Bluetooth", 14, y + 10, boldFont, false);
-  b = kAdd(B_BTON, btOn == 0 ? "Turn on" : "Turn off", W - 120, y + 3, 108, 32); b->inv = btOn == 0; kDrawButton(b, boldFont);
-  y += 44; kFill(0, y - 4, W, 2, true);
-  if (btOn != 0) {
-    head("CONNECTED");
-    if (btConn[0]) {
-      UInt16 k;
-      for (k = 0; k < npaired && StrCompare(paired[k].name, btConn); k++) ;
-      kText(btConn, 14, y + 8, boldFont, false);
-      if (k < npaired) { b = kAdd((UInt16)(400 + k), "Disconnect", W - 124, y + 2, 112, 32); kDrawButton(b, boldFont); }
-      y += 40;
-    } else { kText("Nothing. Sounds stay silent.", 14, y + 8, stdFont, false); y += 36; }
-    head("PAIRED");
-    for (i = 0; i < npaired && y + 40 < H - 90; i++) {
-      if (!StrCompare(paired[i].name, btConn)) continue;
-      kText(paired[i].name, 14, y + 8, stdFont, false);
-      b = kAdd((UInt16)(300 + i), "Connect", W - 196, y + 2, 92, 32); kDrawButton(b, boldFont);
-      b = kAdd((UInt16)(500 + i), "Forget", W - 96, y + 2, 84, 32); kDrawButton(b, boldFont);
-      y += 40;
-    }
-    if (!npaired) { kText("None yet.", 14, y + 8, stdFont, false); y += 36; }
-  }
-  y += 8;
-  { const char *t = "Sounds, music and alarms go to the connected headphones or speaker. The Kindle has no speaker of its own.";
-    UInt16 len = StrLen(t); FntSetFont(stdFont);
-    while (len && y < H - 70) { UInt16 k = FntWordWrap(t, W - 28); WinDrawChars(t, k, 14, y); t += k; len -= k; y += 20; while (len && *t == ' ') { t++; len--; } } }
-  back();
-  b = kAdd(B_KBPAGE, "Keyboard", 94, H - 42, 110, 34); kDrawButton(b, boldFont);
-  if (btOn != 0) { b = kAdd(B_ADD, "Add device\x85", W - 146, H - 42, 140, 34); b->inv = true; kDrawButton(b, boldFont); }
-}
+static void drawBT(void);   // one list of sound and input devices; below the keyboard code
 static void drawAdd(void) {
   KButton *b;
   UInt16 i;
@@ -992,6 +958,63 @@ static void drawKbd(void) {
   } else if (!nkbPaired) kbText("Put the keyboard into pairing mode, then tap Search.");
   back();
   b = kAdd(B_KBSCAN, "Search", W - 130, H - 42, 124, 34); b->inv = !nkbPaired; kDrawButton(b, boldFont);
+}
+// what kind of device a row is: a speaker for sound, a keyboard for input
+static void soundIcon(Coord x, Coord ty) {
+  Coord k;
+  kFill(x + 2, ty + 9, 6, 10, true);
+  for (k = 0; k < 9; k++) kFill(x + 8 + k, ty + 9 - k, 1, 10 + 2 * k, true);
+  kFill(x + 20, ty + 10, 2, 8, true); kFill(x + 24, ty + 6, 2, 16, true);
+}
+static void keysIcon(Coord x, Coord ty) {
+  Coord i, k;
+  kFrame(x, ty + 5, 28, 19, 2);
+  for (k = 0; k < 2; k++) for (i = 0; i < 5; i++) kFill(x + 4 + i * 4 + k, ty + 9 + k * 4, 2, 2, true);
+  kFill(x + 7, ty + 18, 14, 2, true);
+}
+#define ROW 56
+static Boolean btRow(const char *name, const char *state, Boolean input, Boolean on) {   // icon, name, state; false: no room
+  if (y + ROW > H - 46) return false;
+  if (input) keysIcon(12, y); else soundIcon(12, y);
+  { Coord room = W - 62; FntSetFont(on ? boldFont : stdFont);
+    if (FntCharsWidth(name, StrLen(name)) > room) WinDrawTruncChars(name, StrLen(name), 50, y + 2, room); else kText(name, 50, y + 2, on ? boldFont : stdFont, false); }
+  kText(state, 50, y + 26, stdFont, false);
+  return true;
+}
+static void drawBT(void) {
+  KButton *b;
+  UInt16 i, pass, rows = 0;
+  kTitle("System", "Bluetooth");
+  y = KTITLE + 4;
+  kText("Sound", 14, y + 10, boldFont, false);
+  b = kAdd(B_BTON, btOn == 0 ? "Turn on" : "Turn off", W - 120, y + 3, 108, 32); b->inv = btOn == 0; kDrawButton(b, boldFont);
+  y += 44; kFill(0, y - 4, W, 2, true);
+  head("MY DEVICES");
+  for (pass = 0; pass < 2; pass++) {   // the connected ones first
+    Boolean want = pass == 0;
+    for (i = 0; i < npaired && btOn != 0; i++) {
+      Boolean on = btConn[0] && !StrCompare(paired[i].name, btConn);
+      if (on != want) continue;
+      if (!btRow(paired[i].name, on ? "Sound, connected" : "Sound", false, on)) break;
+      if (on) { b = kAdd((UInt16)(400 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont); }
+      else {
+        b = kAdd((UInt16)(300 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont);
+        b = kAdd((UInt16)(500 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
+      }
+      y += ROW; rows++;
+    }
+    for (i = 0; i < nkbPaired; i++) {
+      if (kbPaired[i].on != want) continue;
+      if (!btRow(kbPaired[i].name, want ? "Keyboard, connected" : "Keyboard", true, want)) break;
+      if (!want) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
+      b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
+      y += ROW; rows++;
+    }
+  }
+  if (!rows) { kText("None yet.", 14, y + 8, stdFont, false); y += 36; }
+  back();
+  b = kAdd(B_KBPAGE, "Keyboard", 94, H - 42, 110, 34); kDrawButton(b, boldFont);
+  if (btOn != 0) { b = kAdd(B_ADD, "Add sound\x85", W - 146, H - 42, 140, 34); b->inv = true; kDrawButton(b, boldFont); }
 }
 static void drawSounds(void) {
   KButton *b;
@@ -1297,7 +1320,7 @@ static void openPage(UInt8 p) {
   else VFSFileDelete(vol, "/PALM/Share/active");
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
-  if (p == 17) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
+  if (p == 17 || p == 1) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
   else VFSFileDelete(vol, "/PALM/Keyboard/active");
   if (p == 2) audio("bt scan");
   sig[0] = 0;
@@ -1482,7 +1505,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) {
       if (page == 7 && wifiChanged()) draw();
       if (page == 8 && shareChanged()) draw();
-      if (page == 17 && kbLoad()) draw();
+      if ((page == 17 || page == 1) && kbLoad()) draw();
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
       if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && load()) {

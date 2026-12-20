@@ -1,9 +1,7 @@
-version 0.111
+version 0.111.1
 file pumpkin-kindle-armhf.tar.gz
-size 3611096
-sha256 3fbfc5af24c0df3a3f5c1321797cd980bcf1068a472e156288720db7ea3f0257
-- With a keyboard connected, a field opens only the slim bar instead of the on-screen keys, with a Bluetooth keyboard tab; tap it again to choose the layout (the real keyboard types German or English). The dock stays as before
-- F1 and F2, or a keyboard's brightness keys, set the front light
-- On Home, Tab and the arrows walk the icons, Return opens. Other screens have no frame yet
-- A headset's remote buttons no longer count as a keyboard. The log notes keys pressed with Ctrl or Cmd and F keys, never typed text
-- Search (comes with Shelf): stops reading a database that went bad and notes which one in PALM/Search/trace. Its crash is not fixed by this
+size 3612011
+sha256 6237934addab65f856fce1283f009039434c36d52e0b03ff06f991e0cd8478cb
+- System > Bluetooth lists headphones, speakers and keyboards together, each with its own icon, connected ones first
+- The keyboard tool leaves the Kindle's Bluetooth manager stopped, so a search never ended. Palm OS now starts it again itself
+- Your own helper scripts: every local-*.sh next to Palm OS starts and ends with it

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.111.1: one Bluetooth list; Bluetooth comes back after the keyboard (not yet tried on a device)
+- System > Bluetooth lists headphones, speakers and keyboards together, each with its own icon, connected ones first
+- The keyboard tool leaves the Kindle's Bluetooth manager stopped, so a search never ended. Palm OS now starts it again itself. Sound and the keyboard still don't work at the same time
+- Your own helper scripts: every local-*.sh next to Palm OS starts and ends with it
+
 ## 0.111: typing on a real keyboard, light keys, Tab on Home (not yet tried on a device)
 - With a keyboard connected, a field opens only the slim bar instead of the on-screen keys, with a Bluetooth keyboard tab; tap it again to choose the layout (the real keyboard types German or English). The dock stays as before
 - F1 and F2, or a keyboard's brightness keys, set the front light

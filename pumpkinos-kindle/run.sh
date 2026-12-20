@@ -26,6 +26,7 @@ for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/
 rm -f "$JOBS"
 for h in accounts alarm audio books btvoice claude create departures ha highlights mail mastodon monitor mpd ncsync phone \
          power quiet ride rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
+pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
 pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
 # guard end
 # Clock follows the Kindle's time zone. If it is off, put a zone like Europe/Berlin in pumpkin/tz
@@ -357,6 +358,8 @@ while :; do
   # System > Bluetooth > Keyboard: pairs a keyboard through kindle-hid-passthrough, if that is installed
   ./keyboard.sh &
   KBPID=$!
+  # your own helpers, not part of Palm OS: every local-*.sh next to this script starts and ends with it
+  for l in ./local-*.sh; do [ -f "$l" ] && sh "$l" & done
   # System > Connections > Screen in browser: off until switched on there
   [ -x bin/pumpkin-screen ] && { ./screen.sh & SCPID=$!; }
   # News (FreshRSS / Miniflux): waits for the app's requests
@@ -441,6 +444,7 @@ while :; do
   pkill -f accounts.sh 2>/dev/null
   pkill -f create.sh 2>/dev/null
   pkill -f keyboard.sh 2>/dev/null
+  pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
   [ -n "${SCPID:-}" ] && { kill "$SCPID" 2>/dev/null; sleep 3; }   # it shuts its server and the firewall door
   pkill -x pumpkin-screen 2>/dev/null
   pkill -f rss.sh 2>/dev/null
