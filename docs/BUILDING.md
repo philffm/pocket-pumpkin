@@ -143,3 +143,5 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):
 
     zig cc -target arm-linux-musleabihf -mcpu=cortex_a8 -O2 -static -s -o pumpkin-screen screen.c
+
+The Chromecast button on that page is `cast.sh` (finds the devices, opens the connection with the Kindle's `openssl`) and `cast.lua` (the Cast protocol). The page is shown by DashCast, a receiver app made by others, which is told the address and the code.

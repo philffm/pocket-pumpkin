@@ -1,6 +1,5 @@
-version 0.108
+version 0.109
 file pumpkin-kindle-armhf.tar.gz
-size 3604813
-sha256 c4aff6c004625c60780bcd440566a531e6f86eb20257b70d2cf7fd991178b6a9
-- A keyboard that was left on comes back by itself with Palm OS; "Turn off" ends that. No pairing again
-- The paired keyboard stays listed while it is off
+size 3607487
+sha256 fca5092ccacb834bfef9b4060302f12e3c3b8e8ad1396dd6384e6b96efcfbecb
+- System > Connections > Screen in browser > Chromecast finds the devices on your network and shows this screen on the one you tap. It uses DashCast, a receiver app made by others, which is told this Kindle's address and the code

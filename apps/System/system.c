@@ -32,7 +32,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_CAST, B_CASTFIND, B_CASTTO = B_CASTFIND + 1 };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -175,6 +175,7 @@ static void drawWifi(void);
 static void drawNews(void);
 static void drawKbd(void);
 static void drawScreen(void);
+static void drawCast(void);
 static Boolean scLoad(void);
 static Boolean scOn;
 static void back(void);
@@ -201,6 +202,7 @@ static void drawPage(void) {
   if (page == 9) { drawNews(); return; }
   if (page == 17) { drawKbd(); return; }
   if (page == 18) { drawScreen(); return; }
+  if (page == 19) { drawCast(); return; }
   kTitle("About this device", NULL);
   y = KTITLE + 4;
   head("SOFTWARE");
@@ -1236,6 +1238,53 @@ static void drawScreen(void) {
     y += 42;
   }
   kbText(scControl ? "Clicks and typing there work here. Not encrypted: who watches this network could take the code and use this Kindle. Locking ends it." : "Shows this screen on a computer, phone or TV. Not encrypted: others on the network could read along. It ends when you lock, with Palm OS, or after 30 minutes unused.");
+  if (scOn && scAddr[0]) { b = kAdd(B_CAST, "Chromecast\x85", W - 160, H - 42, 148, 34); kDrawButton(b, boldFont); }
+  back();
+}
+
+// Chromecast: screen.sh writes "s|what it is doing" and "c|address|name" for each one found
+#define NCAST 6
+static char castState[12], castAddr[NCAST][16], castName[NCAST][32], castSig[400];
+static UInt16 ncast;
+static Boolean castLoad(void) {   // true when it changed
+  char *p = readAll("/PALM/Screen/casts"), *q, *next, *bar;
+  Boolean changed = !p ? castSig[0] != 0 : StrNCompare(p, castSig, sizeof(castSig) - 1) != 0;
+  ncast = 0; castState[0] = 0; castSig[0] = 0;
+  if (!p) return changed;
+  StrNCopy(castSig, p, sizeof(castSig) - 1); castSig[sizeof(castSig) - 1] = 0;
+  for (q = p; q && *q; q = next) {
+    if ((next = StrChr(q, '\n')) != NULL) *next++ = 0;
+    if (q[0] == 's' && q[1] == '|') { StrNCopy(castState, q + 2, sizeof(castState) - 1); castState[sizeof(castState) - 1] = 0; }
+    else if (q[0] == 'c' && q[1] == '|' && ncast < NCAST && (bar = StrChr(q + 2, '|')) != NULL) {
+      *bar = 0;
+      StrNCopy(castAddr[ncast], q + 2, 15); castAddr[ncast][15] = 0;
+      StrNCopy(castName[ncast], bar + 1, 31); castName[ncast][31] = 0;
+      ncast++;
+    }
+  }
+  MemPtrFree(p);
+  return changed;
+}
+static void scSend(const char *line) { writeText("/PALM/Screen", "/PALM/Screen/request", line); }
+static void drawCast(void) {
+  KButton *b;
+  UInt16 i;
+  kTitle("System", "Chromecast");
+  y = KTITLE + 8;
+  castLoad();
+  if (!StrCompare(castState, "looking")) kText("Looking, about 20 s\x85", 14, y, boldFont, false);
+  else if (!StrCompare(castState, "sending")) kText("Sending\x85", 14, y, boldFont, false);
+  else if (!StrCompare(castState, "sent")) kText("Sent. It may take a moment there.", 14, y, boldFont, false);
+  else if (!StrCompare(castState, "failed")) kText("That did not work.", 14, y, boldFont, false);
+  else if (castState[0] && !ncast) kText("None found on this network.", 14, y, boldFont, false);
+  else kText("Tap the one to show this screen on:", 14, y, boldFont, false);
+  y += 28;
+  for (i = 0; i < ncast; i++) {
+    b = kAdd(B_CASTTO + i, castName[i], 12, y, W - 24, 32); kDrawButton(b, boldFont); y += 38;
+  }
+  y += 4;
+  kbText("It is shown by DashCast, a receiver app made by others: it is told this Kindle's address and the code.");
+  b = kAdd(B_CASTFIND, "Search again", W - 160, H - 42, 148, 34); kDrawButton(b, boldFont);
   back();
 }
 
@@ -1323,6 +1372,10 @@ static void tap(Coord x, Coord yy) {
     draw(); return; }
   if (b->id >= 1100 && b->id < 1100 + MAXW) { wifiForget(wtop + b->id - 1100); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }
+  if (b->id >= B_CASTTO && b->id < B_CASTTO + NCAST) {   // a Chromecast: show this screen there
+    if (b->id - B_CASTTO < ncast) { char line[32]; StrPrintF(line, "cast show %s", castAddr[b->id - B_CASTTO]); scSend(line); }
+    return;
+  }
   if (page == 7 && (b->id == B_PREV || b->id == B_NEXT)) {
     wtop = b->id == B_NEXT ? wtop + wrows : wtop > wrows ? wtop - wrows : 0; draw(); return; }
   if (b->id >= 900 && b->id < 900 + AROWS) { dockChoose(apps[atop + b->id - 900].creator); openPage(5); draw(); return; }
@@ -1341,6 +1394,7 @@ static void tap(Coord x, Coord yy) {
       if (page == 2) { audio("bt done"); openPage(1); }
       else if (page == 17) openPage(1);
       else if (page == 18) openPage(13);
+      else if (page == 19) openPage(18);
       else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
       else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
       load(); draw(); break;
@@ -1350,6 +1404,8 @@ static void tap(Coord x, Coord yy) {
     case B_ADD: openPage(2); draw(); break;
     case B_KBPAGE: openPage(17); draw(); break;
     case B_SCREEN: openPage(18); draw(); break;
+    case B_CAST: scSend("cast find"); openPage(19); draw(); break;
+    case B_CASTFIND: scSend("cast find"); break;
     case B_SCPOWER: if (!scWait) { scWait = true; writeText("/PALM/Screen", "/PALM/Screen/request", scOn ? "off" : "on"); draw(); } break;
     case B_SCCONTROL: writeText("/PALM/Screen", "/PALM/Screen/request", scControl ? "control off" : "control on"); break;
     case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
@@ -1426,7 +1482,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (page == 8 && shareChanged()) draw();
       if (page == 17 && kbLoad()) draw();
       if ((page == 18 || page == 13) && scLoad()) draw();
-      if (page != 7 && page != 8 && page != 17 && page != 18 && load()) {
+      if (page == 19 && castLoad()) draw();
+      if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart && page != 9) askRestart();   // on the page of what is new the Install button is there

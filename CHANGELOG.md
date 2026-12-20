@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.109: The screen on a Chromecast (not yet tried on a device)
+- System > Connections > Screen in browser > Chromecast finds the devices on your network and shows this screen on the one you tap. It uses DashCast, a receiver app made by others, which is told this Kindle's address and the code
+
 ## 0.108: The keyboard stays on across restarts (not yet tried on a device)
 - A keyboard that was left on comes back by itself with Palm OS; "Turn off" ends that. No pairing again
 - The paired keyboard stays listed while it is off
