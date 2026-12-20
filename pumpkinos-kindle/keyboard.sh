@@ -2,7 +2,7 @@
 # keyboard.sh: pairing a Bluetooth keyboard from System > Bluetooth > Keyboard. Started by run.sh.
 # The Bluetooth work is done by kindle-hid-passthrough (a separate program the owner installs, not part of this
 # package); this only talks to its web interface on the Kindle itself. Characters then arrive through libkindle.
-#   PALM/Keyboard/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME" or "remove ADDRESS"
+#   PALM/Keyboard/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME", "connect ADDRESS" or "remove ADDRESS"
 #   PALM/Keyboard/active    exists while the page is open
 #   PALM/Keyboard/state     what the page shows (keyboard.lua writes the lines)
 #   keyboard.on             next to this script: it was left on, so it comes on again with Palm OS
@@ -78,6 +78,7 @@ while :; do
       pair) if [ -n "$addr" ] && start; then
               api "/pair?addr=$addr&protocol=$proto&name=$(printf %s "$name" | lua ./keyboard.lua encode)" > /dev/null
             fi;;
+      connect) if [ -n "$addr" ] && start; then api "/connect?addr=$addr" > /dev/null; fi;;
       remove) if [ -n "$addr" ] && up; then api "/remove?addr=$addr" > /dev/null; fi;;
     esac
     [ -f "$D/active" ] && state

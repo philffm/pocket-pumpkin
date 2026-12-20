@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.110.1: icons in the reading bar, Connect for keyboards (not yet tried on a device)
+- Books, Chapters and text size in the reading bar are icons now
+- System > Bluetooth > Keyboard: a paired keyboard that is not connected has a Connect button
+
 ## 0.110: Reader has one bar (not yet tried on a device)
 - With a book open the dock bar holds Home, Books, Chapters, Aa, light and fold away; Reader's own row of buttons is gone, so there is more page
 - The rule under the title shows how far you are (Reader comes with Shelf)

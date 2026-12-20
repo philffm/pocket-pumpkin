@@ -973,11 +973,12 @@ static void drawKbd(void) {
   if (kbMsg[0]) { kbText(kbMsg); y += 4; }
   if (nkbPaired) {
     head("PAIRED");
-    for (i = 0; i < nkbPaired && y + 48 < H - 60; i++) {   // the state under the name: names are long
+    for (i = 0; i < nkbPaired && y + 58 < H - 60; i++) {   // the state under the name: names are long
       kText(kbPaired[i].name, 14, y + 2, kbPaired[i].on ? boldFont : stdFont, false);
       kText(kbPaired[i].on ? "connected" : "not connected", 14, y + 24, stdFont, false);
-      b = kAdd((UInt16)(1320 + i), "Forget", W - 90, y + 6, 78, 32); kDrawButton(b, boldFont);
-      y += 48;
+      b = kAdd((UInt16)(1320 + i), "Forget", W - 92, y + 22, 82, 30); kDrawButton(b, boldFont);
+      if (!kbPaired[i].on) { b = kAdd((UInt16)(1340 + i), "Connect", W - 194, y + 22, 94, 30); kDrawButton(b, boldFont); }
+      y += 58;
     }
   }
   if (kbScan || nkbFound) {
@@ -1350,6 +1351,7 @@ static void tap(Coord x, Coord yy) {
     Kbd *d = &kbFound[b->id - 1300];
     char pl[72];
     StrPrintF(pl, "pair %s %s %s", d->mac, d->proto, d->name); kbSend(pl); return; }
+  if (b->id >= 1340 && b->id < 1340 + MAXK) { StrPrintF(line, "connect %s", kbPaired[b->id - 1340].mac); kbSend(line); StrCopy(kbMsg, "connecting: press a key on the keyboard"); draw(); return; }
   if (b->id >= 1320 && b->id < 1320 + MAXK) {
     if (kCustomAlert(ForgetAlert, kbPaired[b->id - 1320].name, NULL, NULL) == 0) { StrPrintF(line, "remove %s", kbPaired[b->id - 1320].mac); kbSend(line); }
     draw(); return; }

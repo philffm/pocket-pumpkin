@@ -154,7 +154,7 @@
 +
 +  } else if (lean(dia) && y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
 +    // kindle-palmos: the reading bar: Home, Books, Chapters, Aa, light, fold away. The grip brings it back
-+    int k = x < 48 ? 0 : x < 108 ? 1 : x < 188 ? 2 : x < 232 ? 3 : x < 276 ? 4 : 5;
++    int k = x < 56 ? 0 : x < 108 ? 1 : x < 160 ? 2 : x < 212 ? 3 : x < 264 ? 4 : 5;
 +    if (!down && current_task >= 0) {
 +      if (dia->taskbar_height == GRIP_H) {
 +        grip = 0;
