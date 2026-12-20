@@ -132,6 +132,13 @@ static Boolean skipRec(DmOpenRef db, UInt16 i) {
   return (attr & (dmRecAttrDelete | dmRecAttrSecret)) != 0;
 }
 
+// which database is being read and how many records it claims: names and counts only, to find out why Search dies on a Kindle
+static void trace(const char *db, UInt16 n) {
+  char line[48];
+  StrPrintF(line, "%s %u\n", db, n);
+  kWriteFile("/PALM/Search", "/PALM/Search/trace", line, StrLen(line));
+}
+
 static void searchMemo(void) {
   DmOpenRef db = openDb("MemoDB");
   UInt16 i, n, at = nrows;
@@ -140,7 +147,8 @@ static void searchMemo(void) {
   h = addHead(G_MEMO);
   if (!h) { DmCloseDatabase(db); return; }
   n = DmNumRecords(db);
-  for (i = 0; i < n; i++) {
+  trace("MemoDB", n);
+  for (i = 0; i < n && i < DmNumRecords(db); i++) {   // a database that went bad counts 0: stop, do not run on
     MemHandle mh;
     const char *t;
     if (skipRec(db, i) || (mh = DmQueryRecord(db, i)) == NULL) continue;
@@ -166,7 +174,8 @@ static void searchAddress(void) {
   h = addHead(G_ADDR);
   if (!h) { DmCloseDatabase(db); return; }
   n = DmNumRecords(db);
-  for (i = 0; i < n; i++) {
+  trace("AddressDB", n);
+  for (i = 0; i < n && i < DmNumRecords(db); i++) {   // a database that went bad counts 0: stop, do not run on
     MemHandle mh;
     const UInt8 *p;
     UInt32 len;
@@ -196,7 +205,8 @@ static void searchDates(void) {
   h = addHead(G_DATE);
   if (!h) { DmCloseDatabase(db); return; }
   n = DmNumRecords(db);
-  for (i = 0; i < n; i++) {
+  trace("DatebookDB", n);
+  for (i = 0; i < n && i < DmNumRecords(db); i++) {   // a database that went bad counts 0: stop, do not run on
     MemHandle mh;
     const UInt8 *p;
     UInt32 len;

@@ -1,0 +1,130 @@
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -142,6 +142,9 @@
+ 
+ // kindle-palmos: a book is open in Reader (PALM/Reader/reading): the dock makes room for a slim bar, or only its grip
+ static int reading, grip;
++// kindle-palmos: a real keyboard is connected (PALM/hwkbd, written by libkindle). keys_away: the input area is open, but only
++// the bar shows. layout_menu: the layout choice was opened from the keyboard's tab and goes away with the next tap on a key
++static int hwkbd, keys_away, layout_menu;
+ static int lean(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && !dia->state && dia->taskbar_height != DOCK_H; }
+ #define bar_x bar_edge
+ 
+@@ -298,7 +301,8 @@
+ static void bar_draw(dia_t *dia) {   // the slim bar under the keys or the pad (bar_img.h, made from the dock's pictures by dockgen/bargen.py)
+   UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+-  const unsigned char *img = dia->mode == DIA_MODE_GRAF ? bar_pad : bar_keys;
++  const unsigned char *img = !hwkbd ? (dia->mode == DIA_MODE_GRAF ? bar_pad : bar_keys) :
++                             keys_away ? bar_hw_off : dia->mode == DIA_MODE_GRAF ? bar_hw_pad : bar_hw_keys;
+   RGBColorType c, oldc;
+   int level, x, y;
+ 
+@@ -771,7 +775,7 @@
+ // height: surface, texture and the strip window are made again at that size, and the app's display follows
+ // (draw_task compares dia_get_main_dimension with the task's size and sends winDisplayChangedEvent).
+ static void dia_resize(dia_t *dia, int tall, int bar) {
+-  int a = (tall ? KBD_ALPHA_HEIGHT : ALPHA_HEIGHT) * (dia->dbl ? 2 : 1);
++  int a = keys_away ? 0 : (tall ? KBD_ALPHA_HEIGHT : ALPHA_HEIGHT) * (dia->dbl ? 2 : 1);
+   UInt16 prev;
+   WinHandle old;
+   Err err;
+@@ -803,6 +807,7 @@
+ }
+ 
+ static void dia_set_mode(dia_t *dia, int mode) {
++  if (mode == DIA_MODE_PANEL) keys_away = 0;
+   dia_resize(dia, dia->state || mode != DIA_MODE_GRAF, dia->state && mode != DIA_MODE_PANEL);   // open: the keyboard's height and the bar, Graffiti too
+   switch (mode) {
+     case DIA_MODE_GRAF:
+@@ -826,7 +831,7 @@
+   }
+ 
+   dia->mode = mode;
+-  if (dia->state && mode != DIA_MODE_PANEL) {   // what the user opened last
++  if (dia->state && mode != DIA_MODE_PANEL && !keys_away) {   // what the user opened last
+     int pad = mode == DIA_MODE_GRAF;
+     if (pad != input_last_pad) { input_last_pad = pad; input_save(); }
+   }
+@@ -888,6 +893,16 @@
+           else remove(PALM_DIR "/dockbar");
+         }
+       }
++      r = exists(PALM_DIR "/hwkbd");
++      if (r != hwkbd && dia->dbl && dia->width == DOCK_W && dia->mode != DIA_MODE_PANEL) {
++        hwkbd = r;
++        layout_menu = 0;
++        if (dia->state) {
++          keys_away = hwkbd;   // just connected: the keys make room; gone: they come back
++          if (hwkbd || input_last_pad) dia_set_mode(dia, DIA_MODE_GRAF);
++          else { pumpkin_kbd_check(); dia_set_mode(dia, DIA_MODE_LOWER); }
++        }
++      }
+       r = exists(PALM_DIR "/Reader/reading");
+       if (r != reading && dia->dbl && dia->width == DOCK_W && !dia->state && dia->mode == DIA_MODE_GRAF) {
+         reading = r;
+@@ -1080,7 +1095,44 @@
+   }
+   if (!down) updown_down = 0;
+ 
+-  if (kbd_bar(dia) && dia->state && y >= (dia->height - KBD_BAR_H) && y < dia->height && x >= 0 && x < dia->width) {
++  if (hwkbd && kbd_bar(dia) && dia->state && y >= (dia->height - KBD_BAR_H) && y < dia->height && x >= 0 && x < dia->width) {
++    // the bar with a real keyboard: Home, the keyboard's tab, Keys, Pad, Hide
++    int k = x < bar_hw_edge[1] ? 0 : x < bar_hw_edge[2] ? 1 : x < bar_hw_edge[3] ? 2 : x < bar_hw_edge[4] ? 3 : 4;
++    if (down) {
++      if (k == 0 && current_task >= 0) pumpkin_forward_msg(current_task, MSG_KEYUP, WINDOW_KEY_HOME, 0, 0);
++    } else {
++      if (dia->sel != -1) { dia_invert_key(dia, dia->sel); dia->sel = -1; }
++      if (k == 0) {
++        if (current_task >= 0) pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_HOME, 0, 0);
++      } else if (k == 1 && !keys_away) {   // back to typing on the real one
++        layout_menu = 0;
++        keys_away = 1;
++        dia_set_mode(dia, DIA_MODE_GRAF);
++      } else if (k == 1) {                 // already there: which layout it types
++        keys_away = 0;
++        pumpkin_kbd_check();
++        dia_set_mode(dia, DIA_MODE_LOWER);
++        if (pumpkin_kbd_hold(' ', 0)) {
++          layout_menu = 1;
++          dia->alt_from = DIA_MODE_LOWER;
++          dia_set_mode(dia, DIA_MODE_ALT);
++        }
++      } else if (k == 2) {
++        keys_away = 0;
++        layout_menu = 0;
++        pumpkin_kbd_check();
++        dia_set_mode(dia, (dia->graffiti_state == GRAFFITI_SHIFT || dia->graffiti_state == GRAFFITI_CAPS) ? DIA_MODE_UPPER : DIA_MODE_LOWER);
++      } else if (k == 3) {
++        keys_away = 0;
++        layout_menu = 0;
++        dia_set_mode(dia, DIA_MODE_GRAF);
++      } else {
++        dia_set_state(dia, 0);
++      }
++    }
++    r = 0;
++
++  } else if (kbd_bar(dia) && dia->state && y >= (dia->height - KBD_BAR_H) && y < dia->height && x >= 0 && x < dia->width) {
+     // kindle-palmos: the slim bar under the keyboard: Home, Keys, Pad, Hide
+     int k = x < bar_x[1] ? 0 : x < bar_x[2] ? 1 : x < bar_x[3] ? 2 : 3;
+     if (down) {
+@@ -1410,6 +1462,7 @@
+                 if (i >= CODE_LAYOUT && i < CODE_LAYOUT + 5 && dia->mode == DIA_MODE_ALT) {
+                   pumpkin_kbd_layout(i - CODE_LAYOUT);
+                   dia_set_mode(dia, dia->graffiti_state ? DIA_MODE_UPPER : DIA_MODE_LOWER);
++                  if (layout_menu) { layout_menu = 0; keys_away = 1; dia_set_mode(dia, DIA_MODE_GRAF); }
+                   break;
+                 }
+                 c = i;
+@@ -1470,7 +1523,9 @@
+     if (dia->state != state) {
+       int was = dia->state;
+       dia->state = state;
+-      if (state && !was && dia->mode != DIA_MODE_PANEL) {   // opens with the input used last
++      keys_away = state && !was && hwkbd && !input_last_pad && dia->mode == DIA_MODE_GRAF;
++      if (!state) layout_menu = 0;
++      if (state && !was && !keys_away && dia->mode != DIA_MODE_PANEL) {   // opens with the input used last
+         if (input_last_pad) { if (dia->mode != DIA_MODE_GRAF) dia_set_mode(dia, DIA_MODE_GRAF); }
+         else if (dia->mode == DIA_MODE_GRAF) {
+           pumpkin_kbd_check();

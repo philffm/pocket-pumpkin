@@ -36,6 +36,8 @@ static const UInt32 cloud[] = { 'date', 'addr', 'todo', 'memo', 'NCdk', 'NCsy', 
 
 static char title[16];
 static Coord gridY, cellW, cellH = 38, rows, dockY;
+// a real keyboard: Tab and the arrows walk the icons, Return opens. -1: no frame (a tap takes it away)
+static Int16 focus = -1;
 static Boolean nowOnHome;   // the footer shows what Music plays
 static Int16 lastMinute = -1;
 
@@ -655,6 +657,14 @@ static void draw(void) {
       r = i / 4; c = i % 4;
       drawAppIcon(shown[s.page * per + i], c * cellW + cellW / 2, gridY + r * cellH, true);
     }
+    if (focus >= (Int16)nshown) focus = nshown - 1;
+    if (focus >= 0 && (UInt16)focus / per == s.page) {   // two lines thick, so that it shows on e-ink
+      RectangleType fr;
+      RctSetRectangle(&fr, (focus % 4) * cellW + 3, gridY + ((focus % per) / 4) * cellH, cellW - 6, 35);
+      WinDrawRectangleFrame(roundFrame, &fr);
+      RctInsetRectangle(&fr, 1);
+      WinDrawRectangleFrame(rectangleFrame, &fr);
+    }
   }
   footPages = pages;
   if (cardY >= 0) drawUpdCard(cardY);
@@ -1179,6 +1189,7 @@ static Boolean MainHandler(EventType *e) {
       return true;
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
     case penDownEvent:
+      if (focus >= 0) { focus = -1; draw(); }
       if (netOpen) {   // its buttons; a tap elsewhere closes the panel (and only that)
         char line[40];
         if (RctPtInRectangle(e->screenX, e->screenY, &wfBtn)) {
@@ -1240,6 +1251,22 @@ static Boolean MainHandler(EventType *e) {
       return true;
     }
     case keyDownEvent:
+      if (!ownScreen() && nshown && !(e->data.keyDown.modifiers & commandKeyMask)) {
+        WChar k = e->data.keyDown.chr;
+        Int16 step = k == '\t' || k == chrRightArrow ? 1 : k == chrLeftArrow ? -1 : 0;
+        if (focus >= 0 && k == vchrPageDown) step = 4;
+        if (focus >= 0 && k == vchrPageUp) step = -4;
+        if (step) {
+          Int16 per = rows * 4;
+          if (focus < 0) focus = s.page * per;   // the first icon of the page on screen
+          else if (k == '\t') focus = (focus + 1) % nshown;
+          else if (focus + step >= 0 && focus + step < (Int16)nshown) focus += step;
+          s.page = focus / per;
+          draw();
+          return true;
+        }
+        if (focus >= 0 && k == chrLineFeed && focus < (Int16)nshown) { UInt16 i = shown[focus]; focus = -1; launch(i); return true; }
+      }
       if (mode == L_WRITE && !allApps && e->data.keyDown.chr == chrLineFeed) {   // return: the first hit
         lineText(typed, sizeof(typed));
         search();

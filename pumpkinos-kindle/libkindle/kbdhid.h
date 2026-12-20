@@ -4,6 +4,8 @@
 // An Apple keyboard (vendor 05ac) gets the Mac's Option combinations in German, others get AltGr as on a PC.
 #include <errno.h>
 
+#define HID_LIGHT_DOWN (-2)   // not Palm keys: libkindle sets the front light itself
+#define HID_LIGHT_UP   (-3)
 #define HID_MAX 4
 #define HID_NODES 24
 // What shortcuts send, besides WINDOW_KEY_HOME and the Palm's hard keys
@@ -21,6 +23,17 @@ static int hid_meta_used;   // another key came while Cmd or the Windows key was
 
 static int hid_bit(const unsigned long *bits, int n) {
   return (bits[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1;
+}
+
+// tells libpumpkin whether a keyboard is there (the slim bar gets a tab for it, the on-screen keys stay away)
+static void hid_flag(void) {
+  static int told = -1;
+  int s, have = 0;
+  for (s = 0; s < HID_MAX; s++) if (hid_fd[s] >= 0) have = 1;
+  if (have == told) return;
+  told = have;
+  if (have) { FILE *f = fopen("vfs/app_card/PALM/hwkbd", "w"); if (f) { fputs("1", f); fclose(f); } }
+  else remove("vfs/app_card/PALM/hwkbd");
 }
 
 // open keyboards that appeared since the last look
@@ -48,12 +61,14 @@ static void hid_scan(void) {
     xmemset(name, 0, sizeof(name));
     if (ioctl(fd, EVIOCGID, &id) < 0) id.vendor = 0;
     if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) < 0) name[0] = 0;
+    if (strstr(name, "Media Remote")) { close(fd); continue; }   // a headset's buttons, though it claims all the keys
     hid_fd[s] = fd;
     hid_node[s] = i;
     hid_apple[s] = id.vendor == 0x05ac || id.vendor == 0x004c;   // USB and Bluetooth ids of Apple
     hid_shift = hid_alt = hid_ctrl = hid_meta = 0;
     debug(DEBUG_INFO, "KINDLE", "keyboard %s on %s%s", name, dev, hid_apple[s] ? " (Apple)" : "");
   }
+  hid_flag();
 }
 
 typedef struct { int code; unsigned char n, s; } hid_key_t;   // key, plain, with shift
@@ -121,6 +136,9 @@ static int hid_translate(int code, int apple) {
     if (code == KEY_TAB) return HID_PREV;
   }
   switch (code) {
+    // the front light: the brightness keys, or F1 and F2 where an Apple keyboard sends those (nothing maps them there)
+    case KEY_BRIGHTNESSDOWN: case KEY_F1: return HID_LIGHT_DOWN;
+    case KEY_BRIGHTNESSUP: case KEY_F2: return HID_LIGHT_UP;
     case KEY_ENTER: case KEY_KPENTER: return '\n';
     case KEY_BACKSPACE: case KEY_DELETE: return 8;
     case KEY_TAB: return '\t';
@@ -199,8 +217,11 @@ static int hid_read(void) {
         hid_de = l < '1' || l > '9';
       }
       c = hid_translate(ie.code, hid_apple[s]);
+      // for finding out why a shortcut does nothing: only keys that are not text (with Ctrl or Cmd, F keys, unknown ones)
+      if (ie.value == 1 && (hid_ctrl || hid_meta || c == 0 || (ie.code >= KEY_F1 && ie.code <= KEY_F10)))
+        debug(DEBUG_INFO, "KINDLE", "shortcut key %d%s%s -> %d", ie.code, hid_meta ? " cmd" : "", hid_ctrl ? " ctrl" : "", c);
       // held down, only typing and moving repeat: a repeating Home or shortcut piles up while an app is busy
-      if (ie.value == 2 && !((c >= 32 && c < 256) || c == 8 || c == 0x1C || c == 0x1D || c == WINDOW_KEY_UP || c == WINDOW_KEY_DOWN)) continue;
+      if (ie.value == 2 && !((c >= 32 && c < 256) || c == 8 || c == HID_LIGHT_DOWN || c == HID_LIGHT_UP || c == 0x1C || c == 0x1D || c == WINDOW_KEY_UP || c == WINDOW_KEY_DOWN)) continue;
       if (c != 0) return c;
     }
     if (n < 0 && errno != EAGAIN && errno != EINTR) {
@@ -208,6 +229,7 @@ static int hid_read(void) {
       close(hid_fd[s]);
       hid_fd[s] = -1;
       hid_shift = hid_alt = hid_ctrl = hid_meta = 0;
+      hid_flag();
     }
   }
   return 0;

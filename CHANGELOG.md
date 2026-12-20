@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.111: typing on a real keyboard, light keys, Tab on Home (not yet tried on a device)
+- With a keyboard connected, a field opens only the slim bar instead of the on-screen keys, with a Bluetooth keyboard tab; tap it again to choose the layout (the real keyboard types German or English). The dock stays as before
+- F1 and F2, or a keyboard's brightness keys, set the front light
+- On Home, Tab and the arrows walk the icons, Return opens. Other screens have no frame yet
+- A headset's remote buttons no longer count as a keyboard. The log notes keys pressed with Ctrl or Cmd and F keys, never typed text
+- Search (comes with Shelf): stops reading a database that went bad and notes which one in PALM/Search/trace. Its crash is not fixed by this
+
 ## 0.110.2: a memory error ends Palm OS instead of freezing it (not yet tried on a device)
 - When the C library finds its memory damaged, Palm OS now stops at once; before, it could hang while printing the error and needed to be stopped by hand. What damaged the memory is not fixed by this
 

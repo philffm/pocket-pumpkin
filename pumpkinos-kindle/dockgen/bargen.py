@@ -44,6 +44,46 @@ open(f'{HERE}/bar_img.h', 'w').write('\n'.join(out) + '\n')
 if os.environ.get('PREVIEW'):
     pv = Image.new('L', (HW, HH * 2 + 10), 255); pv.paste(bar(1), (0, 0)); pv.paste(bar(2), (0, HH + 10)); pv.save(os.environ['PREVIEW'])
 
+# With a real keyboard connected: one cell more, the keyboard's own tab left of the on-screen keyboard's
+HX = [4, 52, 112, 190, 268, 316]
+def hw(on):   # on: index of the open cell (1 the real keyboard, 2 keys, 3 pad)
+    im = Image.new('L', (HW, HH), BG)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, HW, 3], fill=0)
+    def bt_kbd():   # the Bluetooth rune beside the keyboard
+        kbd = icon('kbd')
+        kbd = kbd.resize((round(kbd.width * 0.9), round(kbd.height * 0.9)), Image.LANCZOS)
+        g = Image.new('L', (90, 160), BG)
+        ImageDraw.Draw(g).line([(16, 44), (72, 112), (44, 144), (44, 16), (72, 48), (16, 116)], fill=0, width=12, joint='curve')
+        g = g.resize((27, 48), Image.LANCZOS)
+        both = Image.new('L', (g.width + 8 + kbd.width, max(g.height, kbd.height)), BG)
+        both.paste(g, (0, (both.height - g.height) // 2))
+        both.paste(kbd, (g.width + 8, (both.height - kbd.height) // 2))
+        return both
+    for i, n in enumerate(['home', None, 'kbd', 'pad', 'chev-down']):
+        x0, x1 = round(HX[i] * HW / W) + 5, round(HX[i + 1] * HW / W) - 5
+        box = (x0, 7, x1, HH - 5)
+        if n:
+            ic = icon(n)
+            ic = ic.resize((round(ic.width * 0.9), round(ic.height * 0.9)), Image.LANCZOS)
+        else:
+            ic = bt_kbd()
+        cell = Image.new('L', (box[2] - box[0], box[3] - box[1]), BG)
+        cell.paste(ic, ((cell.width - ic.width) // 2, (cell.height - ic.height) // 2))
+        if i == on: cell = cell.point(lambda v: 255 - min(255, v * 255 // BG))
+        else: ImageDraw.Draw(cell).rectangle([0, 0, cell.width - 1, cell.height - 1], outline=0, width=3)
+        im.paste(cell, box[:2])
+    return im
+
+out = ['static const short bar_hw_edge[6] = {' + ', '.join(map(str, HX)) + '};']
+for name, on in (('off', 1), ('keys', 2), ('pad', 3)):
+    data = pack(hw(on).resize((W, H), Image.LANCZOS))
+    out.append(f'static const unsigned char bar_hw_{name}[{len(data)}] = {{')
+    out += [', '.join(map(str, data[i:i + 32])) + ',' for i in range(0, len(data), 32)]
+    out.append('};')
+open(f'{HERE}/bar_img.h', 'a').write('\n'.join(out) + '\n')
+if os.environ.get('PREVIEW_HW'): hw(1).save(os.environ['PREVIEW_HW'])
+
 # The reading bar (a book is open in Reader: Home, Menu, light, back, forward, fold away) and the grip it folds into
 RX = [4, 56, 108, 160, 212, 264, 316]
 def reading():

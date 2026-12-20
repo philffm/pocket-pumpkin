@@ -98,3 +98,4 @@ ride|0.102.2|Street map off unless you tap the map to choose it (Velin Ride 0.2.
 search|0.102.3|Type right on the screen; results fill in as they are found
 reader|0.107|The menu opens properly instead of in pieces over the title
 reader|0.110|One bar instead of two: Books, Chapters and Aa sit in the dock; the rule under the title shows how far you are
+search|0.111|Notes which database it was reading, to find a crash

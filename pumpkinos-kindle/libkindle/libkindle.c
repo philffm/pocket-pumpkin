@@ -238,7 +238,8 @@ static int window_render(window_t *window) {
 #define DOCK_TEX_H_KBD 216   // with the keyboard open: alpha 188 (dia.c KBD_ALPHA_HEIGHT 94) + the slim bar 28
 #define DOCK_TEX_H_LEAN 158   // a book is open: the flat area 130 + the reading bar 28 (only the bar shows)
 #define DOCK_TEX_H_GRIP 140   // the reading bar folded into its grip of 10
-#define SLIM(h) ((h) == DOCK_TEX_H_KBD || (h) == DOCK_TEX_H_LEAN || (h) == DOCK_TEX_H_GRIP)   // strips with no dock in them
+#define DOCK_TEX_H_AWAY KBD_BAR_H   // a real keyboard: the input area is open but only the bar shows (alpha 0)
+#define SLIM(h) ((h) == DOCK_TEX_H_KBD || (h) == DOCK_TEX_H_LEAN || (h) == DOCK_TEX_H_GRIP || (h) == DOCK_TEX_H_AWAY)   // strips with no dock in them
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
@@ -518,7 +519,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     // the strip's 320 columns to the screen's (dia.c maps taps there back the same way). Where the dock is
     // unchanged, the sharp pixels of dock_hi.h take its place (drawn for a 1072 px panel).
     // (compact dock, the default: only the keyboard and panel are stretched, the dock keeps its own width)
-    if (t->invert && t->width == DOCK_W && f->bpp == 8 && t->height >= DOCK_H &&
+    if (t->invert && t->width == DOCK_W && f->bpp == 8 && (t->height >= DOCK_H || SLIM(t->height)) &&
         ((full && !SLIM(t->height) && ty + ly - y >= t->height - DOCK_H) || SLIM(t->height))) {
       int tr = ty + ly - y, top = t->height - DOCK_H, dockRow = -1, hy = -1;
       uint16_t *trow = &t->b16[tr * t->width];
@@ -867,6 +868,13 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   }
   if ((i = hid_read()) != 0 || (i = remote_key()) != 0) {
     f->used_at = mono_ms();
+    if (i == HID_LIGHT_DOWN || i == HID_LIGHT_UP) {   // the file the loop above turns into the front light
+      int level = f->light < 0 ? 0 : f->light;
+      level += i == HID_LIGHT_UP ? 2 : -2;
+      if (level < 0) level = 0;
+      if (level > 24) level = 24;
+      if (!f->locked) { FILE *lf = fopen("vfs/app_card/PALM/light", "w"); if (lf) { fprintf(lf, "%d", level); fclose(lf); } }
+    } else
     if (!f->locked && i == WINDOW_KEY_F7) {   // Cmd+L: as if the power button were pressed
       if (system("lipc-set-prop com.lab126.powerd powerButton 1 >/dev/null 2>&1 &") != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
     } else if (!f->locked) {
