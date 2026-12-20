@@ -71,12 +71,15 @@ books() {
   done
 }
 
+# EPUB first, then text files, then web pages: a folder full of saved pages must not push the books off the list
+byType() { awk '{ l = tolower($0); p = l ~ /\.epub$/ ? 1 : l ~ /\.txt$/ ? 2 : 3; print p "\t" $0 }' | sort | cut -f2-; }
+
 list() {
   status "busy looking for books"
   began=$(date +%s)
   mkdir -p "$T/meta" "$D/pos"
   : > "$T/all"
-  books | head -n 300 > "$T/files"
+  books | byType | head -n 300 > "$T/files"
   nfiles=$(grep -c . "$T/files")
   while IFS= read -r f; do
     k=$(key "$f"); name=${f##*/}; name=${name%.*}
@@ -125,6 +128,8 @@ epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2:
 open() {   # open KEY (not a row: the list may have been reordered since the app read it)
   line=$(awk -F'\t' -v k="$1" '$6 == k { print; exit }' "$D/index" 2>/dev/null)
   f=$(printf %s "$line" | cut -f5); title=$(printf %s "$line" | cut -f2)
+  # a book found by Search that the list does not hold (it shows 300): booktext/ knows where it is
+  [ -n "$f" ] || { f=$(cut -d'|' -f3- "${BTDIR:-$(dirname "$(readlink -f ./books.sh)")/booktext}/$1.meta" 2>/dev/null); title=${f##*/}; title=${title%.*}; }
   [ -f "$f" ] || { status "error: the book is gone"; return; }
   status "busy opening"
   k=$(key "$f"); mkdir -p "$T/meta" "$D/pos" "$D/cache"

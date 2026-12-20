@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.113: search inside your books (not yet tried on a device)
+- Search finds words inside your books; tap a hit to open the book. Update Search and Reader in Shelf
+- Books are read in while the Kindle is locked or charging; the lock screen shows how far it is
+- The Kindle goes to sleep again while locked, and the light goes off
+- Reader lists EPUBs before saved web pages, so they no longer drop off the list
+- Shelf: the category is picked at the top right
+
 ## 0.112.3: Search no longer crashes (not yet tried on a device)
 - Search (update it in Shelf): fixed the crash while reading memos, contacts and dates. A record's details were written into too small a variable, which damaged the search's memory on the Kindle.
 

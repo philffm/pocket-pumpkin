@@ -583,22 +583,29 @@ static void drawDetail(void) {
   if (status[0]) textFit(status, 12, H - 62, W - 24);
 }
 
-// the search box and the five tabs, one touch each
+// the search box; the category is picked at the top right, as in Palm's own apps
 #define SEARCHY (KTITLE + 8)
-#define TABY (SEARCHY + 52)
+static Boolean catOpen;
 static void drawHeader(void) {
-  UInt16 i;
-  Coord text = 0, x = 12, pad;
+  char t[24];
+  Coord w;
   KButton *b = kAdd(120, query[0] ? query : "Search apps", 12, SEARCHY, W - 24, 44);
   kDrawButton(b, query[0] ? boldFont : stdFont);
-  for (i = 0; i < NCAT; i++) text += kTextW(cats[i], stdFont);   // tabs as wide as their words need
-  pad = (W - 24 - (NCAT - 1) * 3 - text) / NCAT;
+  StrPrintF(t, "%s  v", cats[cat]);
+  w = kTextW(t, boldFont) + 24;
+  kAdd(121, "", W - w, 0, w, KTITLE);
+  kText(t, W - w + 12, KRULE + 5, boldFont, false);
+}
+static void drawCats(void) {   // the list that drops down from the title; only it takes taps while open
+  UInt16 i;
+  Coord w = 190, x = W - w - 4, y = KTITLE;
+  kClear();
+  kFill(x, y, w, NCAT * 44 + 8, false);
+  kFrame(x, y, w, NCAT * 44 + 8, 3);
   for (i = 0; i < NCAT; i++) {
-    Coord w = kTextW(cats[i], stdFont) + pad;
-    b = kAdd(110 + i, cats[i], x, TABY, w, 48);
+    KButton *b = kAdd(110 + i, cats[i], x + 4, y + 4 + i * 44, w - 8, 44);
     b->on = i == cat;
-    kDrawButton(b, stdFont);
-    x += w + 3;
+    kDrawButton(b, boldFont);
   }
 }
 
@@ -647,7 +654,7 @@ static void draw(void) {
   if (detail) { drawDetail(); return; }
   if (allUpd) { drawAllUpdates(); return; }
   drawHeader();
-  listTop = TABY + 48 + 8;
+  listTop = SEARCHY + 44 + 8;
   // the updates, on All and Installed: their apps are not repeated in the list
   boxH = 0;
   if (nupd && (cat == 0 || cat == 4) && !query[0]) {
@@ -716,6 +723,7 @@ static void draw(void) {
   { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
   drawPager(pages);
   textFit(status[0] ? status : top, 12, H - 62, W - 24);   // what happened, else when the list was fetched
+  if (catOpen) drawCats();
 }
 
 // every update that can be installed, one after the other; stops at the first that fails
@@ -745,10 +753,16 @@ static void openApp(App *a) { LocalID id = installedApp(a); if (id) SysUIAppSwit
 
 static void pen(Coord x, Coord y) {
   KButton *b = kHit(x, y);
+  if (catOpen) {   // a category, or a tap elsewhere to close the list
+    catOpen = false;
+    if (b && b->id >= 110 && b->id < 110 + NCAT) { cat = b->id - 110; page = 0; status[0] = 0; }
+    draw();
+    return;
+  }
   if (b) {
     UInt16 id = b->id;
     if (id >= B_SYSTEM) { openSystem(); return; }
-    if (id >= 110 && id < 110 + NCAT) { cat = id - 110; page = 0; status[0] = 0; draw(); return; }
+    if (id == 121) { catOpen = true; draw(); return; }
     if (id == 120) {
       char q[sizeof(query)];
       if (askText("Search apps", query, q, sizeof(q))) { StrCopy(query, q); page = 0; }

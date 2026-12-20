@@ -12,8 +12,8 @@
 #define ROWH 48
 #define QMAX 36
 
-enum { G_APPS, G_SET, G_MEMO, G_ADDR, G_DATE, G_NOTE, NGROUP };
-static const char *gname[NGROUP] = { "Apps", "Settings", "Memo Pad", "Address Book", "Date Book", "Knowledge" };
+enum { G_APPS, G_SET, G_MEMO, G_ADDR, G_DATE, G_NOTE, NGROUP, G_BOOK = NGROUP, NNAME };   // books come from a helper, last
+static const char *gname[NNAME] = { "Apps", "Settings", "Memo Pad", "Address Book", "Date Book", "Knowledge", "In your books" };
 
 typedef struct {
   Boolean head;
@@ -21,6 +21,7 @@ typedef struct {
   char text[44], sub[36];
   UInt32 creator;      // the app to open
   UInt16 more;         // head rows: how many more matches than shown
+  char key[12];        // a book: what Reader opens it by
 } Row;
 static Row rows[MAXR];
 static UInt16 nrows, page, pages, found;
@@ -284,10 +285,55 @@ static Boolean takeQuery(void) {
   return true;
 }
 
+// ------------------------------------------------------------------ the books: booktext.sh looks through their text
+static UInt32 bookSince;   // ticks of the question still unanswered (0: none)
+static void askBooks(void) {
+  bookSince = 0;
+  if (vol == 0xffff || StrLen(query) < 3) return;
+  VFSFileDelete(vol, "/PALM/Search/books");
+  kWriteFile("/PALM/Search", "/PALM/Search/request", query, StrLen(query));
+  bookSince = TimGetTicks();
+  if (!bookSince) bookSince = 1;
+}
+static Boolean takeBooks(void) {   // true: rows were added, or it is over
+  FileRef f;
+  UInt32 got = 0;
+  static char buf[1400];
+  char *p, *end;
+  Row *h;
+  if (!bookSince) return false;
+  if (TimGetTicks() - bookSince > 20 * SysTicksPerSecond()) { bookSince = 0; return true; }
+  if (VFSFileOpen(vol, "/PALM/Search/books", vfsModeRead, &f) != errNone) return false;
+  VFSFileRead(f, sizeof(buf) - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  end = StrChr(buf, '\n');
+  if (buf[0] != '?' || !end) return false;
+  *end = 0;
+  if (StrCompare(buf + 1, query)) return false;   // an answer to what was typed before
+  bookSince = 0;
+  h = addHead(G_BOOK);
+  if (!h) return true;
+  for (p = end + 1; *p && (end = StrChr(p, '\n')) != NULL; p = end + 1) {
+    char *title, *sub;
+    UInt16 before = nrows;
+    *end = 0;
+    if ((title = StrChr(p, '|')) == NULL) continue;
+    *title++ = 0;
+    if ((sub = StrChr(title, '|')) == NULL) continue;
+    *sub++ = 0;
+    addHit(h, G_BOOK, title, sub, 'Kbks');
+    if (nrows > before) StrNCopy(rows[before].key, p, sizeof(rows[0].key) - 1);
+  }
+  finishGroup((UInt16)(h - rows));
+  return true;
+}
+
 // ------------------------------------------------------------------ searching, a source at a time
 static void (*const source[NGROUP])(void) = { searchApps, searchSettings, searchMemo, searchAddress, searchDates, searchNotes };
 static void startSearch(void) {
   nrows = 0; page = 0; found = 0; typedAt = 0;
+  askBooks();
   step = query[0] ? 0 : NGROUP + 1;
 }
 static Boolean searching(void) { return step < NGROUP; }
@@ -347,8 +393,8 @@ static void draw(void) {
     FldDrawField(field()); }
   y = KTITLE + 14 + 52 + 12;
   if (!query[0]) kText("Apps, settings, memos, contacts,", 16, y + 6, stdFont, false);
-  if (!query[0]) kText("dates and notes in one place.", 16, y + 30, stdFont, false);
-  else if (nrows == 0) kText(searching() || typedAt ? "Searching..." : "Nothing found.", 16, y + 10, boldFont, false);
+  if (!query[0]) kText("dates, notes and books.", 16, y + 30, stdFont, false);
+  else if (nrows == 0) kText(searching() || typedAt || bookSince ? "Searching..." : "Nothing found.", 16, y + 10, boldFont, false);
   for (i = page * pp; i < nrows && i < (page + 1) * pp; i++, y += ROWH) {
     Row *r = &rows[i];
     if (r->head) {
@@ -362,7 +408,7 @@ static void draw(void) {
       if (r->sub[0]) kText(r->sub, 20, y + 26, stdFont, false);
     }
   }
-  if (nrows && searching()) kText("Searching...", 118, H - 42, stdFont, false);
+  if (nrows && (searching() || bookSince)) kText("Searching...", 118, H - 42, stdFont, false);
   // bottom bar: Done, and the pager when there is more than a page
   { KButton *b = kAdd(2003, "Done", 12, H - 50, 90, 40); kDrawButton(b, boldFont);
     if (pages > 1) {
@@ -389,7 +435,10 @@ static Boolean tap(Coord x, Coord y) {
   if (b->id == 2001) { if (page) page--; draw(); return false; }
   if (b->id == 2002) { if (page + 1 < pages) page++; draw(); return false; }
   if (b->id == 2003) return true;
-  if (b->id < nrows && !rows[b->id].head && rows[b->id].creator) { closeKeyboard(); openApp(rows[b->id].creator); draw(); }
+  if (b->id < nrows && !rows[b->id].head && rows[b->id].creator) {
+    if (rows[b->id].key[0]) kWriteFile("/PALM/Reader", "/PALM/Reader/goto", rows[b->id].key, StrLen(rows[b->id].key));
+    closeKeyboard(); openApp(rows[b->id].creator); draw();
+  }
   return false;
 }
 
@@ -403,7 +452,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   FrmGotoForm(MainForm);
   for (;;) {
     kGetEvent(&e, searching() ? 2 :   // not 0: PumpkinOS would neither show the screen nor read input
-               typedAt || openSoon ? SysTicksPerSecond() / 4 : 3 * SysTicksPerSecond());
+               typedAt || openSoon || bookSince ? SysTicksPerSecond() / 4 : 3 * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -439,6 +488,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         source[step++]();
         if (nrows != before || !searching()) draw();
       }
+      else if (takeBooks()) draw();   // after the others, so that its rows come last
       continue;
     }
     if (SysHandleEvent(&e)) continue;
@@ -450,7 +500,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     FrmDispatchEvent(&e);
-    if (readQuery()) { typedAt = TimGetTicks(); if (!typedAt) typedAt = 1; step = NGROUP + 1; }   // typing stops a search under way
+    if (readQuery()) { typedAt = TimGetTicks(); if (!typedAt) typedAt = 1; step = NGROUP + 1; bookSince = 0; }   // typing stops a search under way
   }
   closeKeyboard();
   FrmCloseAllForms();

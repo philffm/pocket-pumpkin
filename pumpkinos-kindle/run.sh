@@ -194,7 +194,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
   stop_sound
   [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # Wi-Fi switched off by the power mode: back on
   [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
@@ -413,6 +413,9 @@ while :; do
   # Reader: books on this Kindle, read where they are (PALM/Reader)
   ./books.sh &
   BKPID=$!
+  # full-text search in the books: reads them while locked or charging, answers the Search app
+  nice -n 19 ./booktext.sh &
+  BXPID=$!
   # Monitor: writes down how busy the Kindle is, for that app (pumpkin/monitor.log)
   ./monitor.sh &
   MNPID=$!
@@ -451,7 +454,7 @@ while :; do
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
   run_pumpkin "$P/pumpkin.log" -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -478,6 +481,7 @@ while :; do
   pkill -f share.sh 2>/dev/null
   pkill -f ride.sh 2>/dev/null
   pkill -f books.sh 2>/dev/null
+  pkill -f booktext.sh 2>/dev/null
   pkill -f monitor.sh 2>/dev/null
   pkill -f claude.sh 2>/dev/null
   pkill -f phone.sh 2>/dev/null; pkill baresip 2>/dev/null; pkill -f btvoice.sh 2>/dev/null

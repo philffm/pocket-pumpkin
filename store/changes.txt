@@ -104,3 +104,5 @@ departures|0.112.1|Date Book titles with to, at, nach or travel now name a place
 departures|0.112.2|Add a connection to Date Book; at most five places under Where to?; online meetings are no longer places
 search|0.112.2|Notes each step while reading, to find the crash (not fixed yet)
 search|0.112.3|Fixes the crash while searching
+search|0.113|Searches the text of your books (needs the 0.113 system update)
+reader|0.113|Opens a book picked in Search

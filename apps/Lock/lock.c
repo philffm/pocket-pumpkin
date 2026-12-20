@@ -205,6 +205,16 @@ static void toggleMusic(void) {   // a line for audio.sh
   VFSFileClose(f);
 }
 
+// booktext.sh reading the books: "done|total", shown in the footer
+static char indexShown[40];
+static void indexing(char *out) {
+  char s[24], *bar;
+  out[0] = 0;
+  if (!wqRead("/PALM/Search/indexing", s, sizeof(s)) || (bar = StrChr(s, '|')) == NULL) return;
+  *bar++ = 0;
+  if ((bar[0] >= '0' && bar[0] <= '9')) { char *nl = StrChr(bar, '\n'); if (nl) *nl = 0; StrPrintF(out, "Indexing books %s/%s", s, bar); }
+}
+
 // ------------------------------------------------------------------ drawing (double-density coordinates)
 static void center(const char *s, FontID font, Coord w, Coord y) {
   FntSetFont(font);
@@ -582,6 +592,8 @@ static void draw(void) {   // with power saving the picture is made once and sta
 
   // footer: sync status and battery (run.sh writes /PALM/battery as "<percent> <charging 0|1>")
   syncStatus(s, sizeof(s) - 1);
+  indexing(indexShown);
+  if (indexShown[0]) StrCopy(s, indexShown);
   {
     char bat[32];
     if (wqRead("/PALM/battery", bat, sizeof(bat))) {
@@ -596,7 +608,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
     }
   }
   { char owner[24], line[120];   // Home > Set up > Your name
-    if (wqRead("/PALM/owner", owner, sizeof(owner))) {
+    if (!indexShown[0] && wqRead("/PALM/owner", owner, sizeof(owner))) {
       Char *nl = StrChr(owner, '\n');
       if (nl) *nl = 0;
       if (owner[0]) { StrPrintF(line, "%s's Palm", owner); if (s[0]) { StrCat(line, "  \xB7  "); StrNCat(line, s, sizeof(line) - 1); } StrNCopy(s, line, sizeof(s) - 1); s[sizeof(s) - 1] = 0; }
@@ -636,7 +648,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   area = PINGetInputAreaState();
   FrmGotoForm(LockForm);
   for (;;) {
-    EvtGetEvent(&e, entering || showPass ? 5 * SysTicksPerSecond() : powerSave ? evtWaitForever : (nowSoon ? 2 : 60) * SysTicksPerSecond());
+    EvtGetEvent(&e, entering || showPass ? 5 * SysTicksPerSecond() : (nowSoon ? 2 : 60) * SysTicksPerSecond());
     if (e.eType == appStopEvent) break;
     if (e.eType == keyDownEvent) {
       if (e.data.keyDown.chr == vchrHard8) {          // woken up (power key again): wait for the swipe
@@ -694,7 +706,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         continue;
       }
       if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN typed: back to the clock
-      if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); } else draw();   // power saving: only after an unused keypad
+      if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); }
+      else if (!powerSave) draw();
+      else { char now[40]; indexing(now); if (StrCompare(now, indexShown)) draw(); }   // asleep: only when the count moved
       continue;
     }
     if (e.eType == penDownEvent) {

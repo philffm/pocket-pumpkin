@@ -467,7 +467,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   view = V_LIST; waiting = 0; message[0] = 0; noHelper = false; listPage = 0;
   listText = bookText = marksText = body = NULL;
   loadList();
-  refresh();
+  { char k[16], line[24];   // Search asks for a book it found
+    readFile(BASE "/goto", k, sizeof(k));
+    VFSFileDelete(vol, BASE "/goto");
+    if (k[0]) { StrPrintF(line, "open %s", k); request(line); } else refresh();
+  }
   FrmGotoForm(MainForm);
   do {
     kGetEvent(&e, waiting ? SysTicksPerSecond() : evtWaitForever);

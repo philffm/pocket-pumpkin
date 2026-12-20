@@ -1,7 +1,9 @@
-version 0.112
+version 0.113
 file pumpkin-kindle-armhf.tar.gz
-size 3690597
-sha256 0dfd86daf3d259fc52c138960b412e81d6af9be88af47f77d8bc237f1c153d98
-- Accounts > Kaivou library: choose where it lies, WebDAV, S3 or byPhil Cloud. For the cloud, "Send code" mails you a one-time code to type in
-- Only the account is connected so far: saved articles are not read on the Kindle yet
-- Update Accounts in Shelf after the system update
+size 3699974
+sha256 92b54d95ce075bda2adaa747dff20fc496c6b23fd30012a81d660704b7808c19
+- Search finds words inside your books; tap a hit to open the book. Update Search and Reader in Shelf
+- Books are read in while the Kindle is locked or charging; the lock screen shows how far it is
+- The Kindle goes to sleep again while locked, and the light goes off
+- Reader lists EPUBs before saved web pages, so they no longer drop off the list
+- Shelf: the category is picked at the top right
