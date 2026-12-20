@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.110.2: a memory error ends Palm OS instead of freezing it (not yet tried on a device)
+- When the C library finds its memory damaged, Palm OS now stops at once; before, it could hang while printing the error and needed to be stopped by hand. What damaged the memory is not fixed by this
+
 ## 0.110.1: icons in the reading bar, Connect for keyboards (not yet tried on a device)
 - Books, Chapters and text size in the reading bar are icons now
 - System > Bluetooth > Keyboard: a paired keyboard that is not connected has a Connect button

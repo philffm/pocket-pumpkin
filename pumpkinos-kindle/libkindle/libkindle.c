@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <signal.h>
 
+#include <malloc.h>
 #include "sys.h"
 #include "script.h"
 #include "pwindow.h"
@@ -612,6 +613,11 @@ static void map_touch(kfb_t *f, int rx, int ry) {
 
 #include "kbdhid.h"
 #include "remote.h"
+
+// A damaged heap ends Palm OS at once. By default glibc prints a backtrace first, and collecting it needs the very
+// allocator that is locked: the process then hangs for good (seen on a Kindle, "malloc(): memory corruption").
+// 2 = abort without printing; the launcher notes exit status 134 in died.log.
+__attribute__((constructor)) static void abort_on_damaged_heap(void) { mallopt(M_CHECK_ACTION, 2); }
 
 // returns a window event or 0 after waiting up to 'us' microseconds
 static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
