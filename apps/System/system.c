@@ -32,7 +32,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL };
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -174,6 +174,9 @@ static void drawShare(void);
 static void drawWifi(void);
 static void drawNews(void);
 static void drawKbd(void);
+static void drawScreen(void);
+static Boolean scLoad(void);
+static Boolean scOn;
 static void back(void);
 static void openPage(UInt8 p);
 static void ddDraw(void);
@@ -197,6 +200,7 @@ static void drawPage(void) {
   if (page == 8) { drawShare(); return; }
   if (page == 9) { drawNews(); return; }
   if (page == 17) { drawKbd(); return; }
+  if (page == 18) { drawScreen(); return; }
   kTitle("About this device", NULL);
   y = KTITLE + 4;
   head("SOFTWARE");
@@ -471,6 +475,8 @@ static void drawGroup(void) {
   } else if (page == 13) {   // Connections
   item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >");
   item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >");
+  scLoad();
+  item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >");
   if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
     StrCopy(v, !StrNCompare(ssh, "on ", 3) ? "On" : ssh[0] ? "Off" : "...");
     item(B_SSH, "SSH server", v);
@@ -491,6 +497,27 @@ static void drawGroup(void) {
   bar(false, "Back");
 }
 // the quick center: the things you reach for often, on one screen of their own (light, volume, six switches)
+// Screen in browser: screen.sh writes "off", or "on", the address and the code
+static Boolean scWait, scControl;
+static char scAddr[40], scCode[12], scSig[80];
+static Boolean scLoad(void) {   // true when it changed
+  char *p = readAll("/PALM/Screen/state"), *q, *f[4];
+  UInt16 i;
+  Boolean changed = !p ? scSig[0] != 0 : StrNCompare(p, scSig, sizeof(scSig) - 1) != 0;
+  scOn = false; scControl = false; scAddr[0] = 0; scCode[0] = 0; scSig[0] = 0;
+  if (!p) return changed;
+  StrNCopy(scSig, p, sizeof(scSig) - 1); scSig[sizeof(scSig) - 1] = 0;
+  for (i = 0, q = p; i < 4; i++) { f[i] = q; if (q) { q = StrChr(q, '\n'); if (q) *q++ = 0; } }
+  if (f[0] && !StrCompare(f[0], "on")) {
+    scOn = true;
+    if (f[1]) { StrNCopy(scAddr, f[1], sizeof(scAddr) - 1); scAddr[sizeof(scAddr) - 1] = 0; }
+    if (f[2]) { StrNCopy(scCode, f[2], sizeof(scCode) - 1); scCode[sizeof(scCode) - 1] = 0; }
+    scControl = f[3] && !StrCompare(f[3], "control");
+  }
+  MemPtrFree(p);
+  if (changed) scWait = false;
+  return changed;
+}
 static Int16 qvol = -1;
 static Boolean fromDock;   // opened by the adjust icon over another app: Done goes back there
 static Boolean closing;    // Done was touched: close when the finger lifts, or the app underneath gets the rest of the tap
@@ -1189,6 +1216,29 @@ static void drawShare(void) {
   (void)i;
 }
 
+static void drawScreen(void) {
+  KButton *b;
+  kTitle("System", "Screen in browser");
+  y = KTITLE + 8;
+  scLoad();
+  kText(scOn ? "On" : "Off", 14, y + 8, boldFont, false);
+  b = kAdd(B_SCPOWER, scWait ? "\x85" : scOn ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !scOn; kDrawButton(b, boldFont);
+  y += 44;
+  if (scOn && scAddr[0]) {
+    kText("Open in a browser on this network:", 14, y, stdFont, false); y += 24;
+    kText(scAddr, (W - kTextW(scAddr, largeBoldFont)) / 2, y, largeBoldFont, false); y += 34;
+    kText("and type this code:", 14, y, stdFont, false); y += 24;
+    kText(scCode, (W - kTextW(scCode, largeBoldFont)) / 2, y, largeBoldFont, false); y += 38;
+  } else if (scOn) { kbText("Waiting for Wi-Fi."); y += 6; }
+  if (scOn) {
+    kText("Control from the browser", 14, y + 8, boldFont, false);
+    b = kAdd(B_SCCONTROL, scControl ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !scControl; kDrawButton(b, boldFont);
+    y += 42;
+  }
+  kbText(scControl ? "Clicks and typing there work here. Not encrypted: who watches this network could take the code and use this Kindle. Locking ends it." : "Shows this screen on a computer, phone or TV. Not encrypted: others on the network could read along. It ends when you lock, with Palm OS, or after 30 minutes unused.");
+  back();
+}
+
 static void openPage(UInt8 p) {
   page = p;
   if (p == 7) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Wifi"); VFSFileCreate(vol, "/PALM/Wifi/active"); wtop = 0; wpick[0] = 0; }
@@ -1290,6 +1340,7 @@ static void tap(Coord x, Coord yy) {
       if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } break; }
       if (page == 2) { audio("bt done"); openPage(1); }
       else if (page == 17) openPage(1);
+      else if (page == 18) openPage(13);
       else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
       else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
       load(); draw(); break;
@@ -1298,6 +1349,9 @@ static void tap(Coord x, Coord yy) {
     case B_NEXT: atop += AROWS; draw(); break;
     case B_ADD: openPage(2); draw(); break;
     case B_KBPAGE: openPage(17); draw(); break;
+    case B_SCREEN: openPage(18); draw(); break;
+    case B_SCPOWER: if (!scWait) { scWait = true; writeText("/PALM/Screen", "/PALM/Screen/request", scOn ? "off" : "on"); draw(); } break;
+    case B_SCCONTROL: writeText("/PALM/Screen", "/PALM/Screen/request", scControl ? "control off" : "control on"); break;
     case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
     case B_KBSCAN: kbSend("scan"); break;
     case B_SCANAGAIN: audio("bt scan"); break;
@@ -1371,7 +1425,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (page == 7 && wifiChanged()) draw();
       if (page == 8 && shareChanged()) draw();
       if (page == 17 && kbLoad()) draw();
-      if (page != 7 && page != 8 && page != 17 && load()) {
+      if ((page == 18 || page == 13) && scLoad()) draw();
+      if (page != 7 && page != 8 && page != 17 && page != 18 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart && page != 9) askRestart();   // on the page of what is new the Install button is there

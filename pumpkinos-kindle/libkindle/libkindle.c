@@ -611,6 +611,7 @@ static void map_touch(kfb_t *f, int rx, int ry) {
 }
 
 #include "kbdhid.h"
+#include "remote.h"
 
 // returns a window event or 0 after waiting up to 'us' microseconds
 static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
@@ -626,14 +627,22 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   }
 
   for (;;) {
+    if ((r = remote_touch(f, arg1, arg2)) != 0) return r;
     r = read(f->tfd, &ev, sizeof(ev));
     if (r != sizeof(ev)) {
+      int top = f->tfd;
       FD_ZERO(&fds);
       FD_SET(f->tfd, &fds);
+      if (remote_fd >= 0) { FD_SET(remote_fd, &fds); if (remote_fd > top) top = remote_fd; }
       tv.tv_sec = us / 1000000;
       tv.tv_usec = us % 1000000;
-      if (select(hid_fdset(&fds, f->tfd) + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+      if (select(hid_fdset(&fds, top) + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
       if (hid_ready(&fds)) return 0;   // a key on a keyboard: window_event2 reads it
+      if (remote_fd >= 0 && FD_ISSET(remote_fd, &fds)) {
+        us = 0;
+        if (remote_len && remote_buf[0] == 'k') return 0;   // a typed key: window_event2 reads it
+        continue;
+      }
       us = 0;
       continue;
     }
@@ -816,6 +825,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     debug(DEBUG_INFO, "KINDLE", "power event %c: %s", c, lock ? "lock" : "unlock");
     if (lock != f->locked) {
       f->locked = lock;
+      if (lock) remote_off();
       // The power key also starts powerd's own sleep, which switches the touchscreen off; with the Kindle UI
       // paused nothing switches it back on. On unlock, wake powerd and turn touch on again.
       // The front light goes off while locked (the clock is readable without it) and comes back at its level.
@@ -847,8 +857,9 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   if (now_ms() >= f->hid_check) {
     f->hid_check = now_ms() + 2000;
     hid_scan();
+    remote_scan();
   }
-  if ((i = hid_read()) != 0) {
+  if ((i = hid_read()) != 0 || (i = remote_key()) != 0) {
     f->used_at = mono_ms();
     if (!f->locked && i == WINDOW_KEY_F7) {   // Cmd+L: as if the power button were pressed
       if (system("lipc-set-prop com.lab126.powerd powerButton 1 >/dev/null 2>&1 &") != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");

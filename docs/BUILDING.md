@@ -139,3 +139,7 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 `pumpkinos-kindle/shortcuts.patch` goes on top of those: Ctrl or Cmd with a letter on a real keyboard (menu commands, select all, copy, cut, paste) the key that goes back to the app before, and walking an open menu with the arrows.
 
 `pumpkinos-kindle/readbar.patch` (after keyfx.patch, with `dockgen/lean_img.h` next to `dia.c`) gives the input area the slim reading bar that replaces the dock while a book is open in Reader.
+
+`pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):
+
+    zig cc -target arm-linux-musleabihf -mcpu=cortex_a8 -O2 -static -s -o pumpkin-screen screen.c

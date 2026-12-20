@@ -1,5 +1,7 @@
-version 0.106
+version 0.107
 file pumpkin-kindle-armhf.tar.gz
-size 3561175
-sha256 0c9afe4ac693a695bebec3e45fe36f33dbe868f23d49bab207017804024cdc31
-- With a book open in Reader the dock makes room for one line: Home, Menu, light, page back, page forward, fold away. Folded, a small grip brings it back
+size 3604582
+sha256 0bdc73f132d3ab239fde6acb0738d09023ab73c367631ecfbe04fe1563b26426
+- System > Connections > Screen in browser shows this screen on a computer, phone or TV on your network, with a 6-digit code. Off until you switch it on, not encrypted, and it ends when you lock
+- Control from the browser has its own switch: clicks and typing on the page work on the Kindle
+- The menu in Reader and System opens full size instead of in pieces (Reader comes with Shelf)

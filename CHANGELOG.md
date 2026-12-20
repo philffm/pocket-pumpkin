@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.107: The screen in a browser; the menu in Reader (not yet tried on a device)
+- System > Connections > Screen in browser shows this screen on a computer, phone or TV on your network, with a 6-digit code. Off until you switch it on, not encrypted, and it ends when you lock
+- Control from the browser has its own switch: clicks and typing on the page work on the Kindle
+- The menu in Reader and System opens full size instead of in pieces (Reader comes with Shelf)
+
 ## 0.106: A slim bar while you read (not yet tried on a device)
 - With a book open in Reader the dock makes room for one line: Home, Menu, light, page back, page forward, fold away. Folded, a small grip brings it back
 

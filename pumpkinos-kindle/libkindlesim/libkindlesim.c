@@ -578,6 +578,7 @@ static void map_touch(kfb_t *f, int rx, int ry) {
 }
 
 #include "kbdhid.h"
+#include "remote.h"
 
 #ifndef KINDLE_SIM
 
@@ -655,6 +656,7 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
   int d;
   struct timeval tv;
   char line[160];
+  if ((d = remote_touch(f, arg1, arg2)) != 0) return d;
   if (sim_tpos >= 0) {   // typing a scripted string: key down then key up for each character
     if (sim_now() < sim_next) { tv.tv_sec = 0; tv.tv_usec = us; select(0, NULL, NULL, NULL, &tv); return 0; }
     *arg1 = (unsigned char)sim_text[sim_tpos]; *arg2 = 0;
@@ -823,6 +825,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     debug(DEBUG_INFO, "KINDLE", "power event %c: %s", c, lock ? "lock" : "unlock");
     if (lock != f->locked) {
       f->locked = lock;
+      if (lock) remote_off();
       f->flash_at = now_ms() + 1200;
       *arg1 = lock ? WINDOW_KEY_F7 : WINDOW_KEY_F8;
       *arg2 = 0;
@@ -842,8 +845,8 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   {
     static int64_t hid_check;
     int key;
-    if (now_ms() >= hid_check) { hid_check = now_ms() + 2000; hid_scan(); }
-    if ((key = hid_read()) != 0 && !f->locked) {
+    if (now_ms() >= hid_check) { hid_check = now_ms() + 2000; hid_scan(); remote_scan(); }
+    if (((key = hid_read()) != 0 || (key = remote_key()) != 0) && !f->locked) {
       *arg1 = key;
       *arg2 = 0;
       f->pend_key = key;

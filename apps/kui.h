@@ -209,6 +209,8 @@ static Boolean kMenuOpen(void) { MenuBarType *m = MenuGetActiveMenu(); return m 
 static void kGetEvent(EventType *e, Int32 timeout) {
   WinSetCoordinateSystem(kMenuOpen() ? kCoordinatesStandard : kCoordinatesDouble);
   EvtGetEvent(e, timeout);
+  // the key that opens the menu: it draws itself while handling it, so it needs standard coordinates already
+  if (e->eType == keyDownEvent && e->data.keyDown.chr == vchrMenu) WinSetCoordinateSystem(kCoordinatesStandard);
 }
 // a swipe that starts on bare screen: 1 (towards the left: next), -1 (back) or 0 (a tap, or anything slower than 0.4 s);
 // a quick, long, flat stroke. Waits for the pen-up, so call it only when a tap on bare screen does nothing

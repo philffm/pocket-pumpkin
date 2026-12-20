@@ -357,6 +357,8 @@ while :; do
   # System > Bluetooth > Keyboard: pairs a keyboard through kindle-hid-passthrough, if that is installed
   ./keyboard.sh &
   KBPID=$!
+  # System > Connections > Screen in browser: off until switched on there
+  [ -x bin/pumpkin-screen ] && { ./screen.sh & SCPID=$!; }
   # News (FreshRSS / Miniflux): waits for the app's requests
   ./rss.sh &
   RSPID=$!
@@ -439,6 +441,8 @@ while :; do
   pkill -f accounts.sh 2>/dev/null
   pkill -f create.sh 2>/dev/null
   pkill -f keyboard.sh 2>/dev/null
+  [ -n "${SCPID:-}" ] && { kill "$SCPID" 2>/dev/null; sleep 3; }   # it shuts its server and the firewall door
+  pkill -x pumpkin-screen 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
