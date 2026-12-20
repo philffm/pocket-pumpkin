@@ -11,6 +11,7 @@
 #define HID_VCHR_FIND 0x10A
 #define HID_CMD 0x200         // + letter: Ctrl or Cmd with it (shortcuts.patch)
 #define HID_PREV 0x280        // back to the app before (shortcuts.patch)
+#define HID_ESC 0x281         // closes an open menu, else Home (shortcuts.patch)
 
 static int hid_fd[HID_MAX] = { -1, -1, -1, -1 };
 static int hid_node[HID_MAX];
@@ -128,7 +129,8 @@ static int hid_translate(int code, int apple) {
     case KEY_RIGHT: return 0x1D;
     case KEY_UP: case KEY_PAGEUP: return WINDOW_KEY_UP;       // the Palm's up and down buttons
     case KEY_DOWN: case KEY_PAGEDOWN: return WINDOW_KEY_DOWN;
-    case KEY_ESC: case KEY_HOMEPAGE: return WINDOW_KEY_HOME;
+    case KEY_ESC: return HID_ESC;
+    case KEY_HOMEPAGE: return WINDOW_KEY_HOME;
   }
   if (code == KEY_COMPOSE || code == KEY_MENU) return HID_VCHR_MENU;
   if (hid_ctrl || hid_meta) {

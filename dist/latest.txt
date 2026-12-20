@@ -1,9 +1,5 @@
-version 0.104
+version 0.105
 file pumpkin-kindle-armhf.tar.gz
-size 3558865
-sha256 e007ee97788ec7c2f347c3dab1efa525ab09ecef954cdcdf021a7c6b7191c03e
-- Ctrl or Cmd work the same. Cmd or the Windows key alone goes Home
-- With A, C, X, V: select all, copy, cut and paste in a text field. With another letter: the menu command that has it
-- Copy and paste work at all: the screen driver had no clipboard, so they did nothing, by touch too
-- A held key repeats only for typing and moving, so a held Esc no longer sends Home over and over
-- To get Bluetooth sound back after using the keyboard, restart the Kindle; the keyboard page now says so
+size 3559788
+sha256 1332ec0c5ddf5badbbb70d1e87c51628473f9bb954e127405bcde7c5f293afa3
+- In an open menu the arrows move between menus and entries (Tab too), Return picks, Esc closes. Cmd or Ctrl + M opens the menu

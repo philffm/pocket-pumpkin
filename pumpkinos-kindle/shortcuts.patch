@@ -1,6 +1,6 @@
 --- a/src/libpumpkin/Event.c
 +++ b/src/libpumpkin/Event.c
-@@ -365,6 +365,17 @@
+@@ -365,6 +365,22 @@
      case WINDOW_KEY_F9:
        break;
      default:
@@ -12,6 +12,11 @@
 +      }
 +      if (key == 0x280) {
 +        event->data.keyDown.chr = 0x1F80;
++        event->data.keyDown.modifiers |= commandKeyMask;
++        break;
++      }
++      if (key == 0x281) {   // Esc: closes an open menu, else Home
++        event->data.keyDown.chr = 0x1F81;
 +        event->data.keyDown.modifiers |= commandKeyMask;
 +        break;
 +      }
@@ -39,10 +44,88 @@
            switch (eventP->data.keyDown.chr) {
 --- a/src/libpumpkin/Menu.c
 +++ b/src/libpumpkin/Menu.c
-@@ -432,6 +432,35 @@
+@@ -309,6 +309,48 @@
+   EvtAddEventToQueue(&ev);
+ }
+ 
++// Kindle, a real keyboard: an open menu is walked with the arrows (or Tab), Return picks
++static int menu_item_ok(MenuPullDownType *pd, int j) {
++  return j >= 0 && j < pd->numItems && pd->items[j].itemStr && pd->items[j].itemStr[0] != '-';
++}
++
++// the item is drawn into the pull-down's own window: put the whole of it on the screen
++static void menu_key_show(MenuPullDownType *pd) {
++  RectangleType r;
++  RctSetRectangle(&r, 0, 0, pd->bounds.extent.x, pd->bounds.extent.y);
++  WinCopyRectangle(pd->menuWin, WinGetDisplayWindow(), &r, pd->bounds.topLeft.x, pd->bounds.topLeft.y, winPaint);
++}
++
++static void menu_key_step(MenuPullDownType *pd, int dir) {
++  int j = pd->selectedItem, n;
++  if (menu_item_ok(pd, j)) menu_draw_item(pd, &pd->items[j], false);
++  else j = dir > 0 ? -1 : pd->numItems;
++  for (n = 0; n < pd->numItems; n++) {
++    j += dir;
++    if (j >= pd->numItems) j = 0;
++    if (j < 0) j = pd->numItems - 1;
++    if (menu_item_ok(pd, j)) break;
++  }
++  if (menu_item_ok(pd, j)) { pd->selectedItem = j; menu_draw_item(pd, &pd->items[j], true); menu_key_show(pd); }
++}
++
++static void menu_key_switch(MenuBarType *menuP, int dir) {
++  MenuPullDownType *pd = &menuP->menus[menuP->curMenu];
++  pumpkin_dirty_region_mode(dirtyRegionBegin);
++  pd->selectedItem = -1;
++  menu_show_pd_title(menuP, pd, -1);
++  if (!pd->hidden) menu_hide_pd(menuP, pd);
++  pd->hidden = 1;
++  menuP->curMenu = (menuP->curMenu + dir + menuP->numMenus) % menuP->numMenus;
++  pd = &menuP->menus[menuP->curMenu];
++  pd->selectedItem = -1;
++  menu_show_pd_title(menuP, pd, menuP->curMenu);
++  menu_show_pd(menuP, pd);
++  pd->hidden = 0;
++  menu_key_step(pd, 1);
++  pumpkin_dirty_region_mode(dirtyRegionEnd);
++}
++
+ Boolean MenuHandleEvent(MenuBarType *menuP, EventType *event, UInt16 *error) {
+   EventType ev;
+   FormType *frm;
+@@ -432,6 +474,64 @@
          }
          break;
        case keyDownEvent:
++        if (menuP && menuP->attr.visible && menuP->numMenus > 0 && !(event->data.keyDown.modifiers & commandKeyMask)) {
++          WChar c = event->data.keyDown.chr;
++          pd = &menuP->menus[menuP->curMenu];
++          if (c == 0x1C || c == 0x1D) { menu_key_switch(menuP, c == 0x1D ? 1 : -1); handled = true; break; }
++          if (c == vchrPageUp || c == vchrPageDown || c == '\t') {
++            if (!pd->hidden) menu_key_step(pd, c == vchrPageUp ? -1 : 1);
++            handled = true;
++            break;
++          }
++          if (c == '\n') {
++            if (!pd->hidden && menu_item_ok(pd, pd->selectedItem)) {
++              UInt16 id = pd->items[pd->selectedItem].id;
++              menu_draw_item(pd, &pd->items[pd->selectedItem], false);
++              menu_hide_pd(menuP, pd);
++              pd->selectedItem = -1;
++              RctSetRectFromWin(&rect, menuP->barWin);
++              WinRestoreRectangle(menuP->bitsBehind, &rect);
++              menuP->attr.visible = 0;
++              closeMenuEvents(menuP);
++              MenuSetActiveMenu(NULL);
++              MemSet(&ev, sizeof(EventType), 0);
++              ev.eType = menuEvent;
++              ev.data.menu.itemID = id;
++              EvtAddEventToQueue(&ev);
++            }
++            handled = true;
++            break;
++          }
++        }
 +        // Kindle: Ctrl or Cmd with a letter: the menu command with that shortcut; A, C, X, V are left to the field
 +        if ((event->data.keyDown.modifiers & commandKeyMask) && event->data.keyDown.chr >= 'a' && event->data.keyDown.chr <= 'z') {
 +          WChar c = event->data.keyDown.chr;
@@ -121,7 +204,7 @@
      hardPending = dbID;
      MemSet(&appStop, sizeof(EventType), 0);
      appStop.eType = appStopEvent;
-@@ -215,9 +245,14 @@
+@@ -215,9 +245,18 @@
    Boolean handled = false;
  
    pumpkin_yield();
@@ -129,7 +212,11 @@
  
    switch (eventP->eType) {
      case keyDownEvent:
-+      if (eventP->data.keyDown.chr == 0x1F80 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++      if (eventP->data.keyDown.chr == 0x1F81 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        MenuBarType *bar = MenuGetActiveMenu();
++        EvtEnqueueKey(bar && bar->attr.visible ? vchrMenu : vchrLaunch, 0, commandKeyMask);
++        handled = true;
++      } else if (eventP->data.keyDown.chr == 0x1F80 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
 +        previousApp();
 +        handled = true;
 +      } else

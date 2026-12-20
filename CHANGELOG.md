@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.105: Walk the menus with a real keyboard (not yet tried on a device)
+- In an open menu the arrows move between menus and entries (Tab too), Return picks, Esc closes. Cmd or Ctrl + M opens the menu
+
 ## 0.104: Shortcuts on a real keyboard; copy and paste work (not yet tried on a device)
 - **Ctrl or Cmd** work the same. Cmd or the Windows key alone goes Home. With Space: Search. With Tab: the app before. With M: the menu. With L: lock. With 1 to 4: the four app buttons
 - With A, C, X, V: select all, copy, cut and paste in a text field. With another letter: the menu command that has it. There is no undo yet
