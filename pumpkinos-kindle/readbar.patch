@@ -1,0 +1,166 @@
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -138,6 +138,11 @@
+ #define KBD_BAR_H 28
+ static int kbd_bar(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && dia->taskbar_height == KBD_BAR_H; }
+ #include "bar_img.h"
++#include "lean_img.h"
++
++// kindle-palmos: a book is open in Reader (PALM/Reader/reading): the dock makes room for a slim bar, or only its grip
++static int reading, grip;
++static int lean(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && !dia->state && dia->taskbar_height != DOCK_H; }
+ #define bar_x bar_edge
+ 
+ static void dock_blit(dia_t *dia, int x0, int y0, int w, int h, int on) {   // region of the strip; on: active
+@@ -256,6 +261,40 @@
+   FntSetFont(old);
+ }
+ 
++static void lean_draw(dia_t *dia) {
++  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
++  WinHandle old = WinSetDrawWindow(dia->wh);
++  int small = dia->taskbar_height == GRIP_H, h = small ? GRIP_H : KBD_BAR_H;
++  const unsigned char *img = small ? bar_grip : bar_read;
++  RGBColorType c, oldc;
++  int level, x, y;
++
++  WinPushDrawState();
++  for (level = 0; level < 16; level++) {
++    c.index = 0;
++    c.r = c.g = c.b = 255 - (level * 255) / 15;
++    WinSetForeColorRGB(&c, level == 0 ? &oldc : NULL);
++    for (y = 0; y < h; y++) for (x = 0; x < BAR_W; x++) {
++      int i = y * BAR_W + x;
++      int v = (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4);
++      if (v == level) WinDrawPixel(x, dia->alpha_height + y);
++    }
++  }
++  WinPopDrawState();
++  WinSetDrawWindow(old);
++  WinSetCoordinateSystem(prev);
++}
++
++static void bar_draw(dia_t *dia);
++static void dia_draw_dock(dia_t *dia);
++
++// what is under the keys or, closed, under the app
++static void foot_draw(dia_t *dia) {
++  if (lean(dia)) lean_draw(dia);
++  else if (kbd_bar(dia)) bar_draw(dia);
++  else dia_draw_dock(dia);
++}
++
+ static void bar_draw(dia_t *dia) {   // the slim bar under the keys or the pad (bar_img.h, made from the dock's pictures by dockgen/bargen.py)
+   UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+@@ -708,10 +747,12 @@
+ }
+ 
+ static void draw_graffiti_state(dia_t *dia) {
++  if (lean(dia)) return;
+   draw_symbol(dia, dia->graffiti_state, dia->graffiti_state, ICON_SHIFT);
+ }
+ 
+ static void draw_trigger(dia_t *dia) {
++  if (lean(dia)) return;
+   draw_symbol(dia, dia->trigger, dia->state ? TRIGGER_DOWN : TRIGGER_UP, ICON_UP_DOWN);
+   if (dia->wh && dia->dbl && !kbd_bar(dia) && dock_drawn_state != -1 && dock_drawn_state != dia->state) {
+     UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+@@ -724,6 +765,7 @@
+ }
+ 
+ static void dia_draw_bmp(UInt16 resID, Coord x, Coord y);
++static void foot_draw(dia_t *dia);
+ 
+ // kindle-palmos: the keyboard area is taller than the Graffiti area. Switching between them gives the strip a new
+ // height: surface, texture and the strip window are made again at that size, and the app's display follows
+@@ -733,7 +775,7 @@
+   UInt16 prev;
+   WinHandle old;
+   Err err;
+-  int tb = (dia->dbl && dia->width == DOCK_W) ? (bar ? KBD_BAR_H : DOCK_H) : dia->taskbar_height;
++  int tb = (dia->dbl && dia->width == DOCK_W) ? (bar ? KBD_BAR_H : (!tall && reading) ? (grip ? GRIP_H : KBD_BAR_H) : DOCK_H) : dia->taskbar_height;
+   if (a == dia->alpha_height && tb == dia->taskbar_height) return;
+   debug(DEBUG_INFO, "DIA", "strip %s: alpha %d", tall ? "tall (keyboard)" : "flat (Graffiti)", a);
+   dia->alpha_height = a;
+@@ -751,7 +793,7 @@
+     if ((dia->wh = WinCreateOffscreenWindow(dia->width, dia->graffiti_height, nativeFormat, &err)) != NULL) {
+       old = WinSetDrawWindow(dia->wh);
+       dia_draw_bmp(32501, 0, dia->alpha_height);
+-      if (kbd_bar(dia)) bar_draw(dia); else dia_draw_dock(dia);
++      foot_draw(dia);
+       WinSetDrawWindow(old);
+     }
+     WinSetCoordinateSystem(prev);
+@@ -788,7 +830,7 @@
+     int pad = mode == DIA_MODE_GRAF;
+     if (pad != input_last_pad) { input_last_pad = pad; input_save(); }
+   }
+-  if (kbd_bar(dia) && dia->wh) bar_draw(dia);   // the bar shows what is open (Keys or Pad): drawn again at every change
++  if (kbd_bar(dia) && !lean(dia) && dia->wh) bar_draw(dia);   // the bar shows what is open (Keys or Pad): drawn again at every change
+   dia->graffiti_dirty = 1;
+   dia->first = 1;
+ }
+@@ -833,7 +875,17 @@
+ 
+   {   // the width setting, looked up once a second
+     static uint64_t looked;
+-    if (!looked || now - looked > 1000000) { looked = now; dock_full = exists(PALM_DIR "/dockfull"); }
++    if (!looked || now - looked > 1000000) {
++      int r;
++      looked = now;
++      dock_full = exists(PALM_DIR "/dockfull");
++      r = exists(PALM_DIR "/Reader/reading");
++      if (r != reading && dia->dbl && dia->width == DOCK_W && !dia->state && dia->mode == DIA_MODE_GRAF) {
++        reading = r;
++        grip = 0;
++        dia_resize(dia, 0, 0);
++      }
++    }
+   }
+ 
+   // kindle-palmos: another app in front, the keyboard or the panel: draw the dock's marks anew
+@@ -897,7 +949,7 @@
+     // the keyboards' bitmaps bring their own copy of the dock: draw it again, with the marks due now
+     prev = WinSetCoordinateSystem(kCoordinatesDouble);
+     old = WinSetDrawWindow(dia->wh);
+-    if (kbd_bar(dia)) bar_draw(dia); else dia_draw_dock(dia);
++    foot_draw(dia);
+     WinSetDrawWindow(old);
+     WinSetCoordinateSystem(prev);
+ 
+@@ -984,7 +1036,7 @@
+   // kindle-palmos: the keyboard is shown stretched to the whole screen width (libkindle): map the tap back
+   // the dock is stretched the same way
+   if (dia->screen_width > dia->width && y < dia->height &&
+-      ((dia->dbl && dia->width == DOCK_W && dock_full && y >= (dia->height - dia->taskbar_height)) ||
++      ((dia->dbl && dia->width == DOCK_W && (dock_full || lean(dia)) && y >= (dia->height - dia->taskbar_height)) ||
+        (dia->state && y >= (dia->height - dia->graffiti_height) && (kbd_bar(dia) || y < (dia->height - dia->taskbar_height))))) {
+     x = (x + dia->xoff) * dia->width / dia->screen_width;
+   }
+@@ -1040,6 +1092,25 @@
+       }
+     }
+     r = 0;
++
++  } else if (lean(dia) && y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
++    // kindle-palmos: the reading bar: Home, Menu, light, back, forward, fold away. The grip brings it back
++    int k = x < 56 ? 0 : x < 108 ? 1 : x < 160 ? 2 : x < 212 ? 3 : x < 264 ? 4 : 5;
++    if (!down && current_task >= 0) {
++      if (dia->taskbar_height == GRIP_H) {
++        grip = 0;
++        dia_resize(dia, 0, 0);
++      } else if (k == 5) {
++        grip = 1;
++        dia_resize(dia, 0, 0);
++      } else {
++        // the same keys as a real keyboard: pressed, then released
++        int key = k == 0 ? WINDOW_KEY_HOME : k == 1 ? WINDOW_KEY_F5 : k == 2 ? WINDOW_KEY_F6 : k == 3 ? WINDOW_KEY_UP : WINDOW_KEY_DOWN;
++        pumpkin_forward_msg(current_task, MSG_KEYDOWN, key, 0, 0);
++        pumpkin_forward_msg(current_task, MSG_KEYUP, key, 0, 0);
++      }
++    }
++    r = 0;
+ 
+   } else if (y >= (dia->height - dia->button_height) && y < dia->height && x >= 3 && x < dia->width - 2) {
+     // hard button area

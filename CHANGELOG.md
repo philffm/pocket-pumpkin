@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.106: A slim bar while you read (not yet tried on a device)
+- With a book open in Reader the dock makes room for one line: Home, Menu, light, page back, page forward, fold away. Folded, a small grip brings it back
+
 ## 0.105: Walk the menus with a real keyboard (not yet tried on a device)
 - In an open menu the arrows move between menus and entries (Tab too), Return picks, Esc closes. Cmd or Ctrl + M opens the menu
 

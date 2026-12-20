@@ -230,7 +230,7 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
     // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
-    t->invert = (width == 320 && (height == DOCK_TEX_H || height == DOCK_TEX_H_KBD));
+    t->invert = (width == 320 && (height == DOCK_TEX_H || height == DOCK_TEX_H_KBD || height == 216 || height == 158 || height == 140));
   }
   return t;
 }
@@ -485,7 +485,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     // the strip's 320 columns to the screen's (dia.c maps taps there back the same way). Where the dock is
     // unchanged, the sharp pixels of dock_hi.h take its place (drawn for a 1072 px panel).
     if (t->invert && t->width == DOCK_W && f->bpp == 8 && t->height >= DOCK_H &&
-        ((full && ty + ly - y >= t->height - DOCK_H) || (t->height == DOCK_TEX_H_KBD && ty + ly - y < t->height - DOCK_H))) {
+        ((full && ty + ly - y >= t->height - DOCK_H) || (t->height == DOCK_TEX_H_KBD && ty + ly - y < t->height - DOCK_H) || t->height == 158 || t->height == 140)) {
       int tr = ty + ly - y, top = t->height - DOCK_H, dockRow = -1, hy = -1;
       uint16_t *trow = &t->b16[tr * t->width];
       int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
@@ -512,7 +512,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     }
     int dockRow = -1, hy = -1;
     // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
-    if (!full && t->invert && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
+    if (!full && t->invert && t->height != 158 && t->height != 140 && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
       int tr = ty + ly - y, top = t->height - DOCK_H;
       if (tr >= top) {
         dockRow = tr - top;

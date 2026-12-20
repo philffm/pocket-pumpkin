@@ -1,5 +1,5 @@
-version 0.105
+version 0.106
 file pumpkin-kindle-armhf.tar.gz
-size 3559788
-sha256 1332ec0c5ddf5badbbb70d1e87c51628473f9bb954e127405bcde7c5f293afa3
-- In an open menu the arrows move between menus and entries (Tab too), Return picks, Esc closes. Cmd or Ctrl + M opens the menu
+size 3561175
+sha256 0c9afe4ac693a695bebec3e45fe36f33dbe868f23d49bab207017804024cdc31
+- With a book open in Reader the dock makes room for one line: Home, Menu, light, page back, page forward, fold away. Folded, a small grip brings it back

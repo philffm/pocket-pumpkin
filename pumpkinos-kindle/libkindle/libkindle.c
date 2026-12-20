@@ -235,6 +235,9 @@ static int window_render(window_t *window) {
 #define KBD_BAR_H 28   // with the keyboard open the dock is not under it: a slim bar of this height (dia.c)
 #define DOCK_TEX_H_TALL 264   // the panel (light, sound) is as tall as the keyboard, with the dock under it: alpha 188 + 76
 #define DOCK_TEX_H_KBD 216   // with the keyboard open: alpha 188 (dia.c KBD_ALPHA_HEIGHT 94) + the slim bar 28
+#define DOCK_TEX_H_LEAN 158   // a book is open: the flat area 130 + the reading bar 28 (only the bar shows)
+#define DOCK_TEX_H_GRIP 140   // the reading bar folded into its grip of 10
+#define SLIM(h) ((h) == DOCK_TEX_H_KBD || (h) == DOCK_TEX_H_LEAN || (h) == DOCK_TEX_H_GRIP)   // strips with no dock in them
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
@@ -244,7 +247,7 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
     // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
-    t->invert = (width == 320 && (height == DOCK_TEX_H || height == DOCK_TEX_H_KBD || height == DOCK_TEX_H_TALL));
+    t->invert = (width == 320 && (height == DOCK_TEX_H || SLIM(height) || height == DOCK_TEX_H_TALL));
   }
   return t;
 }
@@ -497,7 +500,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   // The dock (or, with the keyboard open, the slim bar) once stayed black on a Kindle while the strip itself was right, so
   // something else wrote those rows. Here: remember where they are, and log any draw of another texture that reaches them.
   if (t->invert) f->strip_at = now_ms();
-  if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_KBD ? KBD_BAR_H : DOCK_H)) * S) / 1024;
+  if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_GRIP ? 10 : SLIM(t->height) ? KBD_BAR_H : DOCK_H)) * S) / 1024;
   else if (dock_band_top > 0 && py1 > dock_band_top) {
     snprintf(dock_last, sizeof(dock_last), "t=%p %dx%d tx %d ty %d w %d h %d at %d,%d rows %d..%d dark %d", (void *)t, t->width, t->height, tx, ty, w, h, x, y, py0, py1, f->dark);
     debug(DEBUG_INFO, "KINDLE", "dockband overlapped by %s", dock_last);
@@ -515,12 +518,12 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     // unchanged, the sharp pixels of dock_hi.h take its place (drawn for a 1072 px panel).
     // (compact dock, the default: only the keyboard and panel are stretched, the dock keeps its own width)
     if (t->invert && t->width == DOCK_W && f->bpp == 8 && t->height >= DOCK_H &&
-        ((full && t->height != DOCK_TEX_H_KBD && ty + ly - y >= t->height - DOCK_H) || t->height == DOCK_TEX_H_KBD)) {
+        ((full && !SLIM(t->height) && ty + ly - y >= t->height - DOCK_H) || SLIM(t->height))) {
       int tr = ty + ly - y, top = t->height - DOCK_H, dockRow = -1, hy = -1;
       uint16_t *trow = &t->b16[tr * t->width];
       int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
       if (c1 > f->sw) c1 = f->sw;
-      if (t->height != DOCK_TEX_H_KBD && tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
+      if (!SLIM(t->height) && tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
         dockRow = tr - top;
         hy = py - f->oy - (((y - ty) + top) * S) / 1024;
         if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
@@ -542,7 +545,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     }
     int dockRow = -1, hy = -1;
     // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
-    if (!full && t->invert && t->height != DOCK_TEX_H_KBD && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
+    if (!full && t->invert && !SLIM(t->height) && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
       int tr = ty + ly - y, top = t->height - DOCK_H;
       if (tr >= top) {
         dockRow = tr - top;

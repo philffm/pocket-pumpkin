@@ -137,3 +137,5 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 `pumpkinos-kindle/homekey.patch` goes on top of those: it marks the stop request that the Home key makes, so Home can ignore it (`HOME_KEY_STOP` in `apps/Home/game.c`).
 
 `pumpkinos-kindle/shortcuts.patch` goes on top of those: Ctrl or Cmd with a letter on a real keyboard (menu commands, select all, copy, cut, paste) the key that goes back to the app before, and walking an open menu with the arrows.
+
+`pumpkinos-kindle/readbar.patch` (after keyfx.patch, with `dockgen/lean_img.h` next to `dia.c`) gives the input area the slim reading bar that replaces the dock while a book is open in Reader.
