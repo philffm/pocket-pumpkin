@@ -38,6 +38,7 @@ static struct { uint16_t cid; uint8_t seid; uint16_t max_payload, count; uint32_
 static struct { int channels, blocks, subbands, bitpool, rate; btstack_sbc_allocation_method_t method; btstack_sbc_channel_mode_t mode; } sbc;
 static int audio_fd = -1, is_pipe, at_end;
 static unsigned long played;
+#include "btkbd.h"
 static int ramp;                 // seconds; 0: play once, as it is
 static int quiet_ms, asleep, waking;   // silence on the FIFO so far; the stream is paused; asked to start again
 static uint16_t avrcp_cid;
@@ -227,6 +228,7 @@ static void on_hci(uint8_t type, uint16_t channel, uint8_t * p, uint16_t size){
     if (btstack_event_state_get_state(p) != HCI_STATE_WORKING) return;
     printf("Bluetooth chip up, calling the headset\n");
     gap_store_link_key_for_bd_addr(headset, key, (link_key_type_t) key_type);
+    kbd_up();
     a2dp_source_establish_stream(headset, &out.cid);
 }
 
@@ -252,6 +254,7 @@ int main(int argc, char ** argv){
     hci_set_master_slave_policy(0);
     gap_set_local_name("Kindle");
     l2cap_init();
+    kbd_init(getenv("BTKBD_KEYS"));
     a2dp_source_init();
     a2dp_source_register_packet_handler(&on_a2dp);
     avdtp_stream_endpoint_t * endpoint = a2dp_source_create_stream_endpoint(AVDTP_AUDIO, AVDTP_CODEC_SBC, capabilities, sizeof(capabilities), configuration, sizeof(configuration));
