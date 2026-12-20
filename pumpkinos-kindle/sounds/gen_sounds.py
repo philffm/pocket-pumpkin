@@ -44,3 +44,24 @@ save('modem', mix((0, sines((350, 440), .35, .25)),
                   *[(.42 + k * .1, sines(keys[k], .07, .3)) for k in range(4)],
                   (.95, answer), (1.5, fsk(1650, 1850, .3, 300)), (1.82, fsk(1200, 2400, .22, 600, .25, 3)),
                   (2.05, hiss(.6))))
+
+# the Phone app, in the manner of phones around 2000 (our own tunes):
+def square(f, d, vol=.22):   # the thin voice of a one-note ringer
+    n = int(R * d)
+    return [vol * (math.sin(2 * math.pi * f * i / R) + math.sin(6 * math.pi * f * i / R) / 3 + math.sin(10 * math.pi * f * i / R) / 5)
+            * min(1, i / (R * .004), (n - i) / (R * .004)) for i in range(n)]
+# dialling: the line opens, then seven keys
+dialled = [(697, 1336), (852, 1209), (770, 1477), (941, 1336), (697, 1209), (852, 1477), (770, 1336)]
+save('call-dial', [v * .6 for v in mix((0, sines((425,), .5, .3)), *[(.62 + k * .15, sines(dialled[k], .09, .5)) for k in range(7)])])
+# connecting: two short pips, while nothing is heard from the other side yet
+save('call-wait', [v * .35 for v in mix((0, sines((1400,), .07, .4)), (.16, sines((1400,), .07, .4)))])
+# it rings at the other end: the European tone, one second
+save('call-ring', [v * .4 for v in sines((425,), 1.0, .5)])
+# somebody calls: a short monophonic tune, twice
+tune = [(988, .09), (1319, .09), (1568, .09), (1976, .18), (1568, .09), (1760, .09), (1319, .27)]
+notes, at = [], 0.0
+for again in (0.0, 1.25):
+    at = again
+    for f, d in tune:
+        notes.append((at, square(f, d * .92))); at += d
+save('call-incoming', [v * .7 for v in mix(*notes)])

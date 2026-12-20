@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.111.2: the Phone app has call tones (not yet tried on a device)
+- Calling: dialling, short pips while it connects, then the European ringing tone
+- A call coming in plays a short ringtone instead of the chime
+- With a Bluetooth headset as microphone the tones are probably not heard
+
 ## 0.111.1: one Bluetooth list; Bluetooth comes back after the keyboard (not yet tried on a device)
 - System > Bluetooth lists headphones, speakers and keyboards together, each with its own icon, connected ones first
 - The keyboard tool leaves the Kindle's Bluetooth manager stopped, so a search never ended. Palm OS now starts it again itself. Sound and the keyboard still don't work at the same time

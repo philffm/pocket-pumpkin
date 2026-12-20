@@ -1,7 +1,7 @@
-version 0.111.1
+version 0.111.2
 file pumpkin-kindle-armhf.tar.gz
-size 3612011
-sha256 6237934addab65f856fce1283f009039434c36d52e0b03ff06f991e0cd8478cb
-- System > Bluetooth lists headphones, speakers and keyboards together, each with its own icon, connected ones first
-- The keyboard tool leaves the Kindle's Bluetooth manager stopped, so a search never ended. Palm OS now starts it again itself
-- Your own helper scripts: every local-*.sh next to Palm OS starts and ends with it
+size 3690120
+sha256 962627abe70d9c684dff8bf33b17e9bd41d5816bcb4486badb948a444a46deb0
+- Calling: dialling, short pips while it connects, then the European ringing tone
+- A call coming in plays a short ringtone instead of the chime
+- With a Bluetooth headset as microphone the tones are probably not heard
