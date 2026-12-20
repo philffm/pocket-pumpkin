@@ -101,7 +101,7 @@
    dia->graffiti_dirty = 1;
    dia->first = 1;
  }
-@@ -833,7 +875,17 @@
+@@ -833,7 +875,26 @@
  
    {   // the width setting, looked up once a second
      static uint64_t looked;
@@ -110,6 +110,15 @@
 +      int r;
 +      looked = now;
 +      dock_full = exists(PALM_DIR "/dockfull");
++      {
++        static int told = -1;
++        int can = dia->dbl && dia->width == DOCK_W;
++        if (can != told) {
++          told = can;
++          if (can) { FILE *f = fopen(PALM_DIR "/dockbar", "w"); if (f) { fputs("1", f); fclose(f); } }
++          else remove(PALM_DIR "/dockbar");
++        }
++      }
 +      r = exists(PALM_DIR "/Reader/reading");
 +      if (r != reading && dia->dbl && dia->width == DOCK_W && !dia->state && dia->mode == DIA_MODE_GRAF) {
 +        reading = r;
@@ -120,7 +129,7 @@
    }
  
    // kindle-palmos: another app in front, the keyboard or the panel: draw the dock's marks anew
-@@ -897,7 +949,7 @@
+@@ -897,7 +958,7 @@
      // the keyboards' bitmaps bring their own copy of the dock: draw it again, with the marks due now
      prev = WinSetCoordinateSystem(kCoordinatesDouble);
      old = WinSetDrawWindow(dia->wh);
@@ -129,7 +138,7 @@
      WinSetDrawWindow(old);
      WinSetCoordinateSystem(prev);
  
-@@ -984,7 +1036,7 @@
+@@ -984,7 +1045,7 @@
    // kindle-palmos: the keyboard is shown stretched to the whole screen width (libkindle): map the tap back
    // the dock is stretched the same way
    if (dia->screen_width > dia->width && y < dia->height &&
@@ -138,14 +147,14 @@
         (dia->state && y >= (dia->height - dia->graffiti_height) && (kbd_bar(dia) || y < (dia->height - dia->taskbar_height))))) {
      x = (x + dia->xoff) * dia->width / dia->screen_width;
    }
-@@ -1040,6 +1092,25 @@
+@@ -1040,6 +1101,26 @@
        }
      }
      r = 0;
 +
 +  } else if (lean(dia) && y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
-+    // kindle-palmos: the reading bar: Home, Menu, light, back, forward, fold away. The grip brings it back
-+    int k = x < 56 ? 0 : x < 108 ? 1 : x < 160 ? 2 : x < 212 ? 3 : x < 264 ? 4 : 5;
++    // kindle-palmos: the reading bar: Home, Books, Chapters, Aa, light, fold away. The grip brings it back
++    int k = x < 48 ? 0 : x < 108 ? 1 : x < 188 ? 2 : x < 232 ? 3 : x < 276 ? 4 : 5;
 +    if (!down && current_task >= 0) {
 +      if (dia->taskbar_height == GRIP_H) {
 +        grip = 0;
@@ -155,7 +164,8 @@
 +        dia_resize(dia, 0, 0);
 +      } else {
 +        // the same keys as a real keyboard: pressed, then released
-+        int key = k == 0 ? WINDOW_KEY_HOME : k == 1 ? WINDOW_KEY_F5 : k == 2 ? WINDOW_KEY_F6 : k == 3 ? WINDOW_KEY_UP : WINDOW_KEY_DOWN;
++        // Books, Chapters and Aa reach Reader as Cmd + B, T and S (0x200 + letter, shortcuts.patch)
++        int key = k == 0 ? WINDOW_KEY_HOME : k == 1 ? 0x200 + 'b' : k == 2 ? 0x200 + 't' : k == 3 ? 0x200 + 's' : WINDOW_KEY_F6;
 +        pumpkin_forward_msg(current_task, MSG_KEYDOWN, key, 0, 0);
 +        pumpkin_forward_msg(current_task, MSG_KEYUP, key, 0, 0);
 +      }

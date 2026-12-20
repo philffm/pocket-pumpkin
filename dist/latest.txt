@@ -1,5 +1,6 @@
-version 0.109
+version 0.110
 file pumpkin-kindle-armhf.tar.gz
-size 3607487
-sha256 fca5092ccacb834bfef9b4060302f12e3c3b8e8ad1396dd6384e6b96efcfbecb
-- System > Connections > Screen in browser > Chromecast finds the devices on your network and shows this screen on the one you tap. It uses DashCast, a receiver app made by others, which is told this Kindle's address and the code
+size 3608117
+sha256 0aadf74c740c14d693d1f9d0a674f0cd61c687247c1119670cffd590a5ccdf1f
+- With a book open the dock bar holds Home, Books, Chapters, Aa, light and fold away; Reader's own row of buttons is gone, so there is more page
+- The rule under the title shows how far you are (Reader comes with Shelf)

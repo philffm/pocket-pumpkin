@@ -163,17 +163,27 @@ static const char *nextLine_(const char *p, UInt16 *len) {   // one wrapped line
   while (*s == ' ') s++;
   return s;
 }
+// the system's dock has a reading bar with Books, Chapters and Aa (it leaves PALM/dockbar): no buttons of our own then
+static Boolean dockBar(void) {
+  FileRef f;
+  if (VFSFileOpen(vol, "/PALM/dockbar", vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+static Coord foot = 46;   // the height kept free under the text
+
 static void paginate(void) {
   const char *p = body;
   Coord y = KTITLE + 6;
   UInt16 len;
   rpages = 1; rstart[0] = 0;
+  foot = dockBar() ? 8 : 46;
   startAt(body);
   while (*p && rpages < MAXPG) {
     Coord lh = lineFont(p);
     const char *q = nextLine_(p, &len);
     // a new page when the line no longer fits, and for a chapter's heading unless the page has barely begun
-    if (y + lh > H - 46 || (*p == 1 && y > H / 3)) { rstart[rpages++] = (UInt16)(p - body); y = KTITLE + 6; }
+    if (y + lh > H - foot || (*p == 1 && y > H / 3)) { rstart[rpages++] = (UInt16)(p - body); y = KTITLE + 6; }
     y += lh;
     p = q;
   }
@@ -310,7 +320,9 @@ static void drawRead(void) {
   kFill(0, 0, W, KTITLE, false);
   line(bookTitle, 10, 4, W - 80, largeBoldFont);
   kText(top, W - 8 - kTextW(top, boldFont), 9, boldFont, false);
-  kFill(0, KTITLE - 4, W, 4, true);
+  // how far you are: the rule under the title, thick up to here
+  kFill(0, KTITLE - 1, W, 1, true);
+  kFill(0, KTITLE - 4, total ? (Coord)(here() * W / total) : 0, 4, true);
   ksBegin();
   startAt(p);
   while (*p && p < end) {
@@ -336,6 +348,7 @@ static void drawRead(void) {
     y += lh;
   }
   if (ksActive()) { ksBar(); return; }
+  if (dockBar()) return;
   button(B_BACK, "Books", 8, H - 40, 70, false);
   if (nh) button(B_TOC, "Chapters", 84, H - 40, 108, false);
   button(B_SIZE, "Aa", 204, H - 40, 52, false);
@@ -431,7 +444,7 @@ static Boolean handler(EventType *e) {
       if (view != V_READ) return false;
       if (ksPen(e->screenX, e->screenY, draw)) { if (ksSwipe) { turn(ksSwipe); ksSwipe = 0; } draw(); return true; }
       // a short tap on the page turns it: right for on, the left third for back
-      if (!ksActive() && e->screenY > KTITLE && e->screenY < H - 46) { turn(e->screenX > W / 3 ? 1 : -1); draw(); return true; }
+      if (!ksActive() && e->screenY > KTITLE && e->screenY < H - foot) { turn(e->screenX > W / 3 ? 1 : -1); draw(); return true; }
       return false; }
     default: return false;
   }
@@ -461,6 +474,18 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) { poll(); continue; }
     if (kMenuOpen()) { if (SysHandleEvent(&e) || kMenu(&e)) continue; }
     else {
+      // the dock's reading bar, or a real keyboard: Cmd + B Books, T Chapters, S text size
+      if (e.eType == keyDownEvent && (e.data.keyDown.modifiers & commandKeyMask) && view != V_LIST &&
+          (e.data.keyDown.chr == 'b' || e.data.keyDown.chr == 't' || e.data.keyDown.chr == 's')) {
+        KButton k;
+        MemSet(&k, sizeof(k), 0);
+        if (e.data.keyDown.chr == 'b') { view = V_READ; k.id = B_BACK; }
+        else if (e.data.keyDown.chr == 's') { view = V_READ; k.id = B_SIZE; }
+        else if (view == V_TOC) k.id = B_BACK;
+        else if (nh) k.id = B_TOC;
+        if (k.id) tapped(&k);
+        continue;
+      }
       if (e.eType == keyDownEvent && view == V_READ && (e.data.keyDown.chr == vchrPageUp || e.data.keyDown.chr == vchrPageDown)) {
         turn(e.data.keyDown.chr == vchrPageUp ? -1 : 1);
         draw();

@@ -2,7 +2,7 @@
 # units, 16 gray levels (0 = black), like the dock: the cell of what is open is a black box with the picture in white.
 # Four cells (Home, Keys, Pad, fold away) in the ratio 1:2:2:1. Needs PIL only.  Run: python3 bargen.py
 import os
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 320, 28
 HW, HH = 1072, 74                       # the same at the panel's pixels (about 3.35 and 2.66 px per unit)
@@ -45,20 +45,25 @@ if os.environ.get('PREVIEW'):
     pv = Image.new('L', (HW, HH * 2 + 10), 255); pv.paste(bar(1), (0, 0)); pv.paste(bar(2), (0, HH + 10)); pv.save(os.environ['PREVIEW'])
 
 # The reading bar (a book is open in Reader: Home, Menu, light, back, forward, fold away) and the grip it folds into
-RX = [4, 56, 108, 160, 212, 264, 316]
+RX = [4, 48, 108, 188, 232, 276, 316]
 def reading():
     im = Image.new('L', (HW, HH), BG)
     d = ImageDraw.Draw(im)
     d.rectangle([0, 0, HW, 3], fill=0)
     down = icon('chev-down')
-    pics = [icon('home'), icon('menu'), icon('sun'), down.rotate(-90, expand=True, fillcolor=BG), down.rotate(90, expand=True, fillcolor=BG), down]
+    font = ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 30)
+    pics = [icon('home'), 'Books', 'Chapters', 'Aa', icon('sun'), down]   # the reading bar of Reader
     for i, ic in enumerate(pics):
         x0, x1 = round(RX[i] * HW / W) + 5, round(RX[i + 1] * HW / W) - 5
         box = (x0, 7, x1, HH - 5)
-        ic = ic.resize((round(ic.width * 0.9), round(ic.height * 0.9)), Image.LANCZOS)
         cell = Image.new('L', (box[2] - box[0], box[3] - box[1]), BG)
-        cell.paste(ic, ((cell.width - ic.width) // 2, (cell.height - ic.height) // 2))
-        ImageDraw.Draw(cell).rectangle([0, 0, cell.width - 1, cell.height - 1], outline=0, width=3)
+        cd = ImageDraw.Draw(cell)
+        if isinstance(ic, str):
+            cd.text((cell.width / 2, cell.height / 2), ic, font=font, fill=0, anchor='mm')
+        else:
+            ic = ic.resize((round(ic.width * 0.9), round(ic.height * 0.9)), Image.LANCZOS)
+            cell.paste(ic, ((cell.width - ic.width) // 2, (cell.height - ic.height) // 2))
+        cd.rectangle([0, 0, cell.width - 1, cell.height - 1], outline=0, width=3)
         im.paste(cell, box[:2])
     return im
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.110: Reader has one bar (not yet tried on a device)
+- With a book open the dock bar holds Home, Books, Chapters, Aa, light and fold away; Reader's own row of buttons is gone, so there is more page
+- The rule under the title shows how far you are (Reader comes with Shelf)
+
 ## 0.109: The screen on a Chromecast (not yet tried on a device)
 - System > Connections > Screen in browser > Chromecast finds the devices on your network and shows this screen on the one you tap. It uses DashCast, a receiver app made by others, which is told this Kindle's address and the code
 
