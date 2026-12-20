@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.112.1: Departures understands more event titles (not yet tried on a device)
+- Departures (update it in Shelf): "Flight to Berlin", "Zug nach Mainz", "Meet at Mainhattan" and "travel Barcelona" name a place, not only "in" and "@"
+
 ## 0.112: sign in to a Kaivou library (not yet tried on a device)
 - Accounts > Kaivou library: choose where it lies, WebDAV, S3 or byPhil Cloud. For the cloud, "Send code" mails you a one-time code to type in
 - Only the account is connected so far: saved articles are not read on the Kindle yet

@@ -249,17 +249,26 @@ static Boolean contains(const char *s, const char *word) {
 }
 static Boolean upper(char c) { return (c >= 'A' && c <= 'Z') || ((UInt8)c >= 0xC0 && (UInt8)c <= 0xDE); }
 // the place an event names: its location (the first line of the note, as Nextcloud keeps it, when that line
-// reads like a place), else the word after "in" or "@" in the title, written either way ("BBQ in chiva")
+// reads like a place), else the word after "in", "@" or "travel (to)" in the title, written either way ("BBQ in chiva"), or a
+// capitalised one after "to", "at" or "nach" ("Flight to Berlin"; not "call to ask")
 static Boolean noPlace(const char *w) {   // what else follows "in"
   static const char *not_[] = { "a", "an", "the", "der", "die", "das", "den", "dem", "einem", "einer", "my", "our", "your",
     "min", "mins", "minute", "minutes", "minuten", "hour", "hours", "stunde", "stunden", "day", "days", "tagen", "week",
-    "weeks", "woche", "wochen", "month", "months", "time", "person", "english", "german", "spanish", NULL };
+    "weeks", "woche", "wochen", "month", "months", "time", "person", "english", "german", "spanish", "do", "be", "go", "home",
+    "work", "noon", "night", "to", NULL };
   UInt16 i, k;
   for (i = 0; not_[i]; i++) {
     for (k = 0; not_[i][k] && low(w[k]) == not_[i][k]; k++) ;
     if (!not_[i][k] && (!w[k] || w[k] == ' ')) return true;
   }
   return false;
+}
+// is the word at t (lower case) followed by a space? Returns where the next one starts
+static const char *after(const char *t, const char *word) {
+  for (; *word; t++, word++) if (low(*t) != *word) return NULL;
+  if (*t != ' ') return NULL;
+  while (*t == ' ') t++;
+  return t;
 }
 static void placeWord(const char *title, const char *note, char *out, UInt16 max) {
   UInt16 n = 0;
@@ -279,12 +288,16 @@ static void placeWord(const char *title, const char *note, char *out, UInt16 max
   }
   { const char *t;
     for (t = title; *t; t++) {
-      const char *w;
+      const char *w, *to;
+      Boolean cap = false;   // the next word has to be written like a name
       if (t != title && t[-1] != ' ') continue;   // a word of its own: not the end of "Berlin"
-      if (low(t[0]) == 'i' && low(t[1]) == 'n' && t[2] == ' ') w = t + 3;
+      if ((w = after(t, "in")) != NULL) ;
       else if (t[0] == '@') w = t + 1;
+      else if ((w = after(t, "travel")) != NULL) { if ((to = after(w, "to")) != NULL) w = to; }
+      else if ((w = after(t, "to")) != NULL || (w = after(t, "at")) != NULL || (w = after(t, "nach")) != NULL) cap = true;
       else continue;
       while (*w == ' ') w++;
+      if (cap && !upper(*w)) continue;
       if (!(upper(*w) || (low(*w) >= 'a' && low(*w) <= 'z') || (UInt8)*w >= 0xDF) || noPlace(w)) continue;
       for (n = 0; *w && n < max - 1; w++) {
         if (*w == ',' || *w == '(' || *w == '-' || *w == '.' || *w == '\n') break;
