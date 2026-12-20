@@ -103,16 +103,21 @@ usbmic() { grep -qi usb /proc/asound/cards 2>/dev/null; }
 mic() {  # before a call: what it would use; during one: what it does use
   if usbmic; then echo usb; elif [ -n "$BT" ] || { [ "$STATE" = idle ] && ./btvoice.sh can; }; then echo bt; else echo none; fi
 }
-BT=
+BT= MUSIC=
 headset_on() {  # Bluetooth headset for this call: both directions over its voice link, if it comes up in time
   [ -n "$BT" ] && return
   usbmic && return 0
   ./btvoice.sh can || return 0
+  # kbt keeps the speaker and mixes what is played into the call: the music waits meanwhile. The older way hands the
+  # radio over, and then nothing else can sound.
+  own=; [ -s /tmp/kbt.pid ] && kill -0 "$(cat /tmp/kbt.pid)" 2>/dev/null && own=1
+  [ -n "$own" ] && grep -q '^state: play' "$AD/now" 2>/dev/null && { echo pause >> "$AD/request"; MUSIC=1; }
+  [ "$1" = dial ] && { echo "sound call-dial" >> "$AD/request"; [ -n "$own" ] || sleep 3; }   # the older way: the tone first
   rm -f /tmp/btvoice.log
   ./btvoice.sh call & BT=$!
   callfile
   i=0
-  while [ $i -lt 20 ]; do
+  while [ $i -lt 40 ]; do   # handing the radio over and calling the speaker takes over 20 s
     grep -q "audio up" /tmp/btvoice.log 2>/dev/null && { say "/auplay alsa,plughw:Loopback,0,1"; say "/ausrc alsa,plughw:Loopback,1,0"; log "headset microphone on"; return; }
     kill -0 $BT 2>/dev/null || break
     i=$((i + 1)); sleep 1
@@ -121,6 +126,7 @@ headset_on() {  # Bluetooth headset for this call: both directions over its voic
   headset_off
 }
 headset_off() {
+  [ -n "$MUSIC" ] && { echo resume >> "$AD/request"; MUSIC=; }
   [ -n "$BT" ] || return 0
   say "/auplay aufile,/tmp/phone-out.wav"; say "/ausrc alsa,null"
   sleep 1
@@ -328,7 +334,7 @@ while :; do
       case $verb in
         save) save_account && { stop_baresip; start_baresip; };;
         setup) write_conf "$a" "$b" "$c" "$d" && { settings; stop_baresip; start_baresip; };;   # the older app
-        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; CALLT=$(date +%s); SENT=0; BACK=0; callfile; wifi_awake; headset_on; hear; tones; say "/dial $n"; callfile; };;
+        dial) n=$(printf %s "$a" | tr -cd '0-9+*#A-Za-z@._:-'); [ -n "$n" ] && { PEER=$n; STATE=calling; DIR=out; CALLT=$(date +%s); SENT=0; BACK=0; callfile; wifi_awake; headset_on dial; hear; tones; say "/dial $n"; callfile; };;
         accept) rm -f /tmp/phone-ringing; wifi_awake; headset_on; hear; say "/accept"; callfile;;
         hangup) say "/hangup"; ended; log "hung up"; callfile;;
         mute) say "/mute"; MUTED=$((1 - MUTED)); callfile;;

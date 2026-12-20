@@ -1,9 +1,12 @@
 // pumpkin-screen: the Kindle's screen as a web page on the local network (System > Connections > Screen in browser).
 // With SCREEN_CONTROL set, clicks and typing on the page go to the Kindle through the pipe libkindle reads.
 // Usage: SCREEN_CODE=123456 pumpkin-screen port [picture.pgm]   (the picture file stands in for /dev/fb0 in tests)
+// "Sound" on the page: while somebody listens, audio.sh plays into a pipe (44.1 kHz, 16 bit, stereo) that is
+// passed on to the page instead of the speaker.
 // A new picture is sent only when the screen changed. After 30 wrong codes nothing is served any more, and after
 // 30 minutes with nobody looking it ends. GPL-3.0.
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <netinet/in.h>
@@ -14,13 +17,17 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#ifndef IDLE_END
 #define IDLE_END (30 * 60)
+#endif
 #define MAX_WRONG 30
 #define MAX_KIDS 6
 
@@ -150,7 +157,8 @@ static const char PAGE[] =
   "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Palm OS screen</title>"
   "<style>body{margin:0;background:#222;display:flex;justify-content:center;align-items:center;height:100vh}"
   "img{max-width:100%;max-height:100vh;background:#fff}p{position:fixed;top:4px;left:8px;color:#ccc;font:14px sans-serif}</style>"
-  "<img id=s alt=''><p id=m></p><script>"
+  "<img id=s alt=''><p id=m></p><canvas id=z style='display:none;position:fixed;top:0;left:0;width:100%;height:100%'></canvas>"
+  "<div style='position:fixed;bottom:8px;right:8px;opacity:.85'><button id=v style='font-size:16px'>Visuals</button> <button id=b style='font-size:16px'>Sound: off</button></div><script>"
   "var q=location.search,h=0,u;function next(){var x=new XMLHttpRequest();x.open('GET','/f'+q+'&h='+h);x.responseType='blob';x.timeout=40000;"
   "x.onload=function(){if(x.status==200){h=x.getResponseHeader('X-Hash');var n=URL.createObjectURL(x.response),i=document.getElementById('s');"
   "i.onload=function(){if(u)URL.revokeObjectURL(u);u=n};i.src=n}document.getElementById('m').textContent='';"
@@ -168,10 +176,56 @@ static const char PAGE[] =
   "i.onpointermove=function(e){if(down&&Date.now()-moved>80){moved=Date.now();send('m '+at(e))}};"
   "i.onpointerup=i.onpointercancel=function(e){if(down){down=0;send('u '+at(e))}};"
   "var N={Enter:'enter',Backspace:'back',Delete:'back',Tab:'tab',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',PageUp:'up',PageDown:'down',Escape:'esc',Home:'home',ContextMenu:'menu'};"
-  "document.onkeydown=function(e){var k=e.key,c;"
+  "document.onkeydown=function(e){var k=e.key,c;if(vis){if(k=='Escape')show(0);return}"
   "if((e.ctrlKey||e.metaKey)&&!e.altKey){c=k.toLowerCase();if(c==' ')k='find';else if(c=='m')k='menu';else if(/^[a-z]$/.test(c)&&c!='r')k='cmd '+c;else return}"
   "else if(N[k])k=N[k];else if(k.length==1&&k.charCodeAt(0)<256)k=k.charCodeAt(0);else return;"
-  "e.preventDefault();send('k '+k)}</script>";
+  "e.preventDefault();send('k '+k)};"
+  // sound: the raw stream, played piece by piece a quarter of a second behind
+  "var b=document.getElementById('b'),A=window.AudioContext||window.webkitAudioContext,ac=null,stop=null;"
+  "function play(c){var t=0,rest=new Uint8Array(0),ab=new AbortController();stop=function(){ab.abort()};"
+  "fetch('/a'+q,{signal:ab.signal}).then(function(r){if(!r.ok||r.headers.get('Content-Type')!='application/octet-stream')return;var rd=r.body.getReader();return rd.read().then(function step(x){if(x.done)return;"
+  "var d=new Uint8Array(rest.length+x.value.length);d.set(rest);d.set(x.value,rest.length);var n=d.length>>2;rest=d.slice(n*4);"
+  "if(n){var v=new DataView(d.buffer),B=c.createBuffer(2,n,44100),l=B.getChannelData(0),R=B.getChannelData(1),j;"
+  "for(j=0;j<n;j++){l[j]=v.getInt16(j*4,true)/32768;R[j]=v.getInt16(j*4+2,true)/32768}"
+  "var s=c.createBufferSource();s.buffer=B;s.connect(c.an);if(t<c.currentTime+.05)t=c.currentTime+.25;s.start(t);t+=B.duration}"
+  "return rd.read().then(step)})}).catch(function(){}).then(function(){if(ac===c)setTimeout(function(){if(ac===c)play(c)},2000)})}"
+  "function toggle(){b.blur();if(ac){var c=ac;ac=null;stop();c.close();b.textContent='Sound: off'}else if(A){ac=new A();ac.an=ac.createAnalyser();ac.an.fftSize=4096;ac.an.smoothingTimeConstant=.7;ac.an.connect(ac.destination);var sp=ac.createChannelSplitter(2);ac.an.connect(sp);ac.al=ac.createAnalyser();ac.ar=ac.createAnalyser();sp.connect(ac.al,0);sp.connect(ac.ar,1);ac.resume();b.textContent='Sound: on';play(ac)}}"
+  "b.onclick=toggle;"
+  // visuals: the sound that is playing, the song above it, in the colours of an old handheld. Three styles (vis 1..3): 64 bars,
+  // an oscilloscope with the two channels against each other, and a waterfall of the frequencies over time
+  "var z=document.getElementById('z'),g=z.getContext('2d'),V=document.getElementById('v'),vis=0,run=0,song='',by='',peaks=[],last=0;"
+  "var SH=['#b9c4a4','#8c9679','#545e47','#1d2418'],wf=document.createElement('canvas'),w=wf.getContext('2d');wf.width=128;wf.height=96;"
+  "var flag=0;function now(){fetch('/n'+q).then(function(r){return r.arrayBuffer()}).then(function(a){var t=new TextDecoder('windows-1252').decode(a);"
+  "song=(t.match(/^title: (.*)$/m)||[0,''])[1];by=(t.match(/^artist: (.*)$/m)||[0,''])[1];"
+  "var f=+(t.match(/^visuals: ([1-3])$/m)||[0,0])[1];if(f!=flag){flag=f;show(f)}}).catch(function(){}).then(function(){setTimeout(now,2000)})}"
+  "function put(t,y,px){g.font='bold '+px+'px monospace';g.textAlign='center';g.fillText(t,z.width/2,y,z.width*.9)}"
+  // the level at bin x of the spectrum, between two bins where a bar is narrower than one
+  "function level(d,lo,hi){var m=0,k,x=(lo+hi)/2,i=x|0;if(hi-lo<1)return(d[i]||0)*(1-x+i)+(d[i+1]||0)*(x-i);for(k=lo|0;k<hi&&k<d.length;k++)if(d[k]>m)m=d[k];return m}"
+  "function spectrum(an){var d=new Uint8Array(an?an.frequencyBinCount:0);if(an)an.getByteFrequencyData(d);return d}"
+  "function edge(i,n){return 4*Math.pow(380,i/n)}"
+  "function bars(W,H,an){var d=spectrum(an),N=W<600?32:64,cw=W*.92/N,u=Math.max(3,H*.56/40),i,j;"
+  "for(i=0;i<N;i++){var n=Math.round(Math.max(0,level(d,edge(i,N),edge(i+1,N))-40)/215*40);peaks[i]=Math.max(n,(peaks[i]||0)-.6);"
+  "for(j=0;j<Math.max(1,n);j++)g.fillRect(W*.04+i*cw,H*.9-(j+1)*u,cw*.75,u*.7);g.fillRect(W*.04+i*cw,H*.9-(Math.ceil(peaks[i])+1)*u,cw*.75,u*.3)}}"
+  "function wave(a){var d=new Uint8Array(a?2048:0);if(a)a.getByteTimeDomainData(d);return d}"
+  "function scope(W,H){var d=wave(ac&&ac.an),l=wave(ac&&ac.al),r=wave(ac&&ac.ar),p=Math.max(3,Math.round(H/160)),n=Math.round(W*.92/p),s=0,i,y,was;"
+  // start at a rising zero crossing, so that a steady tone stands still
+  "for(i=1;i<d.length/2;i++)if(d[i-1]<128&&d[i]>=128){s=i;break}"
+  "for(i=0;i<=n;i++){y=H*.45+((d.length?d[s+(i*(d.length/2)/n|0)]:128)-128)/128*H*.3;y=Math.max(H*.28,Math.min(H*.62,y));y=Math.round(y/p)*p;"
+  "if(!i)was=y;g.fillRect(W*.04+i*p,Math.min(y,was),p,Math.abs(y-was)+p);was=y}"
+  "var R=H*.14,cx=W/2,cy=H*.79;g.strokeStyle=SH[1];g.lineWidth=p/2;g.strokeRect(cx-R,cy-R,R*2,R*2);"
+  "for(i=0;i<l.length;i+=4){var X=Math.max(-.7,Math.min(.7,(l[i]-r[i])/128)),Y=Math.max(-.8,Math.min(.8,(l[i]+r[i]-256)/128));g.fillRect(cx+Math.round(X*R*1.4/p)*p,cy-Math.round(Y*R*1.2/p)*p,p,p)}}"
+  "function fall(W,H,an){var d=spectrum(an),i;w.drawImage(wf,0,1);for(i=0;i<128;i++){var v=level(d,edge(i,128),edge(i+1,128));"
+  "w.fillStyle=SH[v<90?0:v<140?1:v<190?2:3];w.fillRect(i,0,1,1)}g.imageSmoothingEnabled=false;g.drawImage(wf,W*.04,H*.29,W*.92,H*.65)}"
+  "function draw(ms){if(!vis){run=0;return}requestAnimationFrame(draw);if(ms-last<33)return;last=ms;"
+  "var W=z.width=z.clientWidth,H=z.height=z.clientHeight,an=ac&&ac.an;g.fillStyle=SH[0];g.fillRect(0,0,W,H);g.fillStyle=SH[3];"
+  "put(song||(ac?'':'Sound is off'),H*.14,Math.max(20,H/14));put(by,H*.22,Math.max(14,H/26));"
+  "if(vis==1)bars(W,H,an);else if(vis==2)scope(W,H);else fall(W,H,an)}"
+  "function show(n){var el=document.documentElement;vis=n;z.style.display=n?'block':'none';V.textContent=['Visuals','Scope','Waterfall','Screen'][n];"
+  "if(n){if(!ac)toggle();if(n==3){w.fillStyle=SH[0];w.fillRect(0,0,128,96)}if(!run){run=1;requestAnimationFrame(draw);"
+  "if(el.requestFullscreen&&!/CrKey/.test(navigator.userAgent))el.requestFullscreen().catch(function(){})}}"
+  "else if(document.fullscreenElement)document.exitFullscreen()}"
+  "V.onclick=function(){V.blur();show((vis+1)%4)};z.onclick=function(){show(0)};"
+  "if(/CrKey/.test(navigator.userAgent))toggle();now()</script>";
 
 static const char ASK[] =
   "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Palm OS screen</title>"
@@ -188,6 +242,64 @@ static void reply(int fd, const char *status, const char *type, const char *extr
     "Referrer-Policy: no-referrer\r\nConnection: close\r\n%s\r\n", status, type, n, extra);
   send_all(fd, h, k);
   send_all(fd, body, n);
+}
+
+// ---------------------------------------------------------------- sound
+#define SOUND_PIPE "/tmp/pumpkin-screen.audio"
+#define LISTEN "/tmp/pumpkin-screen.listen"   // the process that passes the sound on: audio.sh looks for it
+#define BYTES_PER_SEC (44100 * 4)
+static volatile sig_atomic_t quit;
+static void on_quit(int s) { (void)s; quit = 1; }
+static double seconds(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec + t.tv_nsec / 1e9;
+}
+static int listener(void) {
+  FILE *f = fopen(LISTEN, "r");
+  int p = 0;
+  if (f) { if (fscanf(f, "%d", &p) != 1) p = 0; fclose(f); }
+  return p;
+}
+// read the pipe no faster than the sound plays, so that the player is held back as by a speaker
+static void stream(int fd) {
+  static const char head[] = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+  static char buf[8192];
+  double t0 = 0, last = 0;
+  long long sent = 0;
+  alarm(0);
+  prctl(PR_SET_PDEATHSIG, SIGTERM);
+  signal(SIGTERM, on_quit);
+  mkfifo(SOUND_PIPE, 0600);
+  int in = open(SOUND_PIPE, O_RDWR | O_NONBLOCK);
+  FILE *f = in < 0 ? NULL : fopen(LISTEN, "w");
+  if (!f) return;
+  fprintf(f, "%d\n", (int)getpid());
+  fclose(f);
+  send_all(fd, head, sizeof(head) - 1);
+  while (!quit && listener() == getpid()) {   // until the page goes away or another one takes over
+    char gone;
+    ssize_t k = recv(fd, &gone, 1, MSG_DONTWAIT);
+    if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) break;
+    double now = seconds();
+    if (now - last > 0.5) { t0 = now; sent = 0; }   // after a silence: start counting anew
+    long long room = (long long)((now - t0 + 0.3) * BYTES_PER_SEC) - sent;
+    if (room >= 4) {
+      ssize_t n = read(in, buf, room > (long long)sizeof(buf) ? sizeof(buf) : (size_t)room);
+      if (n > 0) {
+        if (write(fd, buf, n) != n) break;
+        sent += n; last = now;
+        shared->used = time(NULL);   // only what goes out counts: a listener that vanished must not keep the server up
+        continue;
+      }
+    }
+    usleep(20000);
+  }
+  if (listener() == getpid()) {
+    unlink(LISTEN);
+    sleep(3);   // the pipe stays open while audio.sh turns the sound back to the speaker
+  }
+  close(in);
 }
 
 // only well formed lines reach the pipe
@@ -240,6 +352,20 @@ static void serve(int fd) {
     if (!control) { reply(fd, "403 Forbidden", "text/plain", "", "", 0); return; }
     input_lines(body);
     reply(fd, "204 No Content", "text/plain", "", "", 0);
+    return;
+  }
+  if (!strncmp(path, "/a?", 3)) { stream(fd); return; }
+  if (!strncmp(path, "/n?", 3)) {   // what plays, as the Audio app has it
+    static char now[1024];
+    int in = open("vfs/app_card/PALM/Audio/now", O_RDONLY);
+    ssize_t n = in < 0 ? 0 : read(in, now, sizeof(now) - 16);
+    if (in >= 0) close(in);
+    if (n < 0) n = 0;
+    char style = 0;   // Music > TV visuals: 1 bars, 2 scope, 3 waterfall
+    int v = open("vfs/app_card/PALM/Audio/visuals", O_RDONLY);
+    if (v >= 0) { if (read(v, &style, 1) != 1) style = 0; close(v); }
+    if (style >= '1' && style <= '3') { memcpy(now + n, "\nvisuals: 1\n", 12); now[n + 10] = style; n += 12; }
+    reply(fd, "200 OK", "text/plain; charset=windows-1252", "", now, n > 0 ? n : 0);
     return;
   }
   if (strncmp(path, "/f?", 3)) { reply(fd, "200 OK", "text/html", "", PAGE, sizeof(PAGE) - 1); return; }

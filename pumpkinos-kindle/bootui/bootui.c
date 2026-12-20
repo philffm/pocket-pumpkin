@@ -24,6 +24,7 @@
 #include <sys/time.h>
 #include <sys/select.h>
 #include "font8x16.h"
+#include "scrturn.h"
 #ifndef SIM
 #include <sys/ioctl.h>
 #include <linux/input.h>
@@ -40,6 +41,7 @@ static FBInkConfig cfg;
 // ------------------------------------------------------------------ drawing (gray: 0 black .. 255 white)
 static void put(int x, int y, uint8_t g) {
   if (x < 0 || y < 0 || x >= W || y >= H) return;
+  turn_point(&x, &y);
   if (dark) g = 255 - g;
   if (inverted) g = 255 - g;
   if (bpp == 8) fb[(size_t)y * stride + x] = g;
@@ -72,14 +74,15 @@ static void refresh(int x0, int y0, int x1, int y1, int flash) {
   (void)x0; (void)y0; (void)x1; (void)y1; (void)flash;
   snprintf(p, sizeof(p), "%s/frame_%03d.pgm", d ? d : "/tmp", simn++);
   if ((f = fopen(p, "wb")) == NULL) return;
-  fprintf(f, "P5\n%d %d\n255\n", W, H);
-  for (y = 0; y < H; y++) fwrite(fb + (size_t)y * stride, 1, W, f);
+  fprintf(f, "P5\n%d %d\n255\n", pw, ph);
+  for (y = 0; y < ph; y++) fwrite(fb + (size_t)y * stride, 1, pw, f);
   fclose(f);
 }
 static FILE *taps;
 static int open_screen(void) {
   W = 1072; H = 1448; stride = W; bpp = 8; inverted = 0;
   fb = malloc((size_t)W * H);
+  turn_init(&W, &H, turn_read());
   taps = getenv("SIM_TAPS") ? fopen(getenv("SIM_TAPS"), "r") : NULL;
   return fb ? 0 : -1;
 }
@@ -88,6 +91,7 @@ static int wait_tap(int *x, int *y, int ms) {
   char line[64];
   if (!taps || !fgets(line, sizeof(line), taps) || sscanf(line, "%d %d %d", &d, x, y) != 3) { usleep(ms * 1000); return 0; }
   usleep(d * 1000);
+  turn_back(x, y);
   return 1;
 }
 #else
@@ -95,6 +99,7 @@ static void refresh(int x0, int y0, int x1, int y1, int flash) {
   cfg.is_flashing = flash;
   cfg.wfm_mode = flash ? WFM_AUTO : WFM_DU;
   if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > W) x1 = W; if (y1 > H) y1 = H;
+  turn_box(&x0, &y0, &x1, &y1);
   fbink_refresh(fbfd, y0, x0, x1 - x0, y1 - y0, &cfg);
 }
 static int open_screen(void) {
@@ -108,6 +113,7 @@ static int open_screen(void) {
   fbink_get_state(&cfg, &st);
   W = st.screen_width; H = st.screen_height; bpp = st.bpp; stride = st.scanline_stride; inverted = st.inverted_grayscale;
   fb = fbink_get_fb_pointer(fbfd, &len);
+  turn_init(&W, &H, turn_read());
   for (i = 0; i < 10; i++) {   // the touchscreen: the input device with multitouch positions
     struct input_absinfo ax, ay;
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
@@ -132,8 +138,9 @@ static int wait_tap(int *x, int *y, int ms) {   // a finger lifted: 1 with its p
       else if ((ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID) || (ev.type == EV_KEY && ev.code == BTN_TOUCH)) {
         int d = ev.type == EV_KEY ? ev.value != 0 : ev.value >= 0;
         if (down && !d) {
-          *x = (int)((int64_t)(rx - xmin) * W / (xmax - xmin + 1));
-          *y = (int)((int64_t)(ry - ymin) * H / (ymax - ymin + 1));
+          *x = (int)((int64_t)(rx - xmin) * pw / (xmax - xmin + 1));
+          *y = (int)((int64_t)(ry - ymin) * ph / (ymax - ymin + 1));
+          turn_back(x, y);
           down = 0;
           return 1;
         }
@@ -197,9 +204,10 @@ static void target(int cx, int cy, int hit, int stylus) {
   refresh(cx - r, cy - 64, cx + 64, cy + r, 0);
 }
 static int touchTest(void) {           // 1 when all three were tapped
-  int pts[3][2] = { { 160, 940 }, { W - 160, 1340 }, { W / 2, 1140 } };
+  int side = W > H;   // the screen on its side has less room below the text
+  int pts[3][2] = { { 160, side ? 700 : 940 }, { W - 160, side ? 970 : 1340 }, { W / 2, side ? 840 : 1140 } };
   const char *msg[3] = { "TAP THE CROSS", "AND THIS ONE", "AND THE MIDDLE" };
-  int i, x, y, ok = 1, msgY = 800;
+  int i, x, y, ok = 1, msgY = side ? 560 : 800;
   for (i = 0; i < 3; i++) {
     fillr(0, msgY, W, msgY + 16 * S, 255);
     text(msg[i], (W - (int)strlen(msg[i]) * CW) / 2, msgY);
@@ -307,7 +315,7 @@ static void label(const char *s, int cx, int y) { text(s, cx - (int)strlen(s) * 
 static int askMount(void) {   // a Palm alert: title bar, two lines, two buttons
   const int x0 = 60, x1 = W - 60, y0 = H / 2 - 210, y1 = H / 2 + 210;
   const int by0 = y1 - 130, by1 = y1 - 40, a0 = x0 + 40, a1 = W / 2 - 20, b0 = W / 2 + 20, b1 = x1 - 40;
-  size_t len = (size_t)stride * H;
+  size_t len = (size_t)stride * ph;
   uint8_t *save = malloc(len);
   int x, y, answer = 1, d = dark;
   time_t until = time(NULL) + 30;

@@ -1,0 +1,53 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Mesh"
+  BEGIN
+    MENUITEM "Nodes" nodesCmd "N"
+    MENUITEM "Set up" setupCmd "S"
+    MENUITEM SEPARATOR
+    MENUITEM "Clear this chat" clearChatCmd
+    MENUITEM "Clear all chats" clearAllCmd
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  FIELD ID QueryField AT (11 29 138 13) EDITABLE SINGLELINE MAXCHARS 200 FONT 0
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Mesh"
+  MESSAGE "Messages over LoRa through your own Meshtastic or MeshCore node. The Kindle reaches the node over Wi-Fi, or MeshCore over Bluetooth. Not part of either project."
+  BUTTONS "OK"
+END
+
+ALERT ID ClearChatAlert
+CONFIRMATION
+BEGIN
+  TITLE "Clear this chat?"
+  MESSAGE "Its messages are deleted from the Kindle. The nodes keep nothing of them."
+  BUTTONS "Clear" "Cancel"
+END
+
+ALERT ID ClearAllAlert
+CONFIRMATION
+BEGIN
+  TITLE "Clear all chats?"
+  MESSAGE "All messages are deleted from the Kindle. The nodes keep nothing of them."
+  BUTTONS "Clear" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

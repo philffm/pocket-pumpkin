@@ -7,6 +7,8 @@
 #   PALM/Keyboard/state     what the page shows (keyboard.lua writes the lines)
 #   keyboard.on             next to this script: it was left on, so it comes on again with Palm OS
 cd "$(dirname "$0")"
+# our own program for keyboard and sound at once, where it can run (see "can" in kbt.sh)
+sh ./kbt.sh can 2>/dev/null && exec sh ./kbt.sh
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
 D=${KBD_DIR:-./vfs/app_card/PALM/Keyboard}
 KHP=${KHP_DIR:-/mnt/us/kindle_hid_passthrough}

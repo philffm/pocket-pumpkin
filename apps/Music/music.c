@@ -249,30 +249,121 @@ static void drawMini(Coord y) {   // what plays: title, artist, |< play/pause >|
   k = kAdd(62, ">|", W - 50, y + 8, 44, 38); kDrawButton(k, boldFont);
 }
 
-// bass and treble presets (audio.sh applies them; PALM/Audio/eq names the chosen one)
-static const char *kEqKey[] = { "flat", "bass", "treble", "voice" }, *kEqName[] = { "Sound: Flat", "Sound: Bass", "Sound: Treble", "Sound: Voice" };
-static UInt16 eqNow(void) {
-  char t[12];
-  UInt16 i;
+static void draw(void);
+// The sound window: presets and three bands (audio.sh applies them; PALM/Audio/eq holds a preset's name or
+// "custom BASS MID TREBLE", each -6..6)
+static const char *kEqKey[] = { "flat", "bass", "treble", "voice" }, *kEqName[] = { "Flat", "Bass", "Treble", "Voice" };
+static const Int16 kEqBands[4][3] = { { 0, 0, 0 }, { 6, 0, 0 }, { 0, 0, 6 }, { 0, 4, 0 } };
+static Boolean eqOpen;
+static Int16 eqVal[3], eqPreset;   // -1: your own
+static void eqLoad(void) {
+  char t[32], *p;
+  UInt16 i, k;
   firstLine(BASE "/eq", t, sizeof(t));
-  for (i = 1; i < 4; i++) if (!StrCompare(t, kEqKey[i])) return i;
-  return 0;
+  eqPreset = 0;
+  for (i = 1; i < 4; i++) if (!StrCompare(t, kEqKey[i])) eqPreset = i;
+  for (k = 0; k < 3; k++) eqVal[k] = kEqBands[eqPreset][k];
+  if (!StrNCompare(t, "custom ", 7)) {
+    eqPreset = -1;
+    for (k = 0, p = t + 7; k < 3; k++) {
+      eqVal[k] = (Int16)StrAToI(p);
+      if (eqVal[k] < -6 || eqVal[k] > 6) eqVal[k] = 0;
+      while (*p && *p != ' ') p++;
+      while (*p == ' ') p++;
+    }
+  }
 }
-static void eqNext(void) {
-  UInt16 i = (eqNow() + 1) % 4;
-  char line[20];
-  StrPrintF(line, "%s\n", kEqKey[i]);
+static void eqSave(void) {
+  char line[32];
+  if (eqPreset >= 0) StrPrintF(line, "%s\n", kEqKey[eqPreset]);
+  else StrPrintF(line, "custom %d %d %d\n", eqVal[0], eqVal[1], eqVal[2]);
   kWriteFile(BASE, BASE "/eq", line, StrLen(line));
   request("eq");
+}
+#define EQX 12
+#define EQY (KTITLE + 8)
+#define EQW (W - 2 * EQX)
+#define EQP (EQY + 40)          // the presets
+#define EQC (EQY + 108)         // the columns: seven cells each, +6 at the top
+#define EQCELL 24
+#define EQD (EQC + 7 * EQCELL + 36)   // Done
+#define EQH (EQD + 46 - EQY)
+static void drawEq(void) {
+  static const char *band[3] = { "Bass", "Mid", "Treble" };
+  Coord pw = (EQW - 20) / 4, cw = EQW / 3;
+  UInt16 i, k;
+  char t[8];
+  kFill(EQX - 3, EQY - 3, EQW + 6, EQH + 6, true);
+  kFill(EQX, EQY, EQW, EQH, false);
+  kFill(EQX, EQY, EQW, 30, true);
+  kText("Sound", EQX + 10, EQY + 6, boldFont, true);
+  for (i = 0; i < 4; i++) {
+    Coord x = EQX + 4 + i * (pw + 4);
+    Boolean on = eqPreset == (Int16)i;
+    kFrame(x, EQP, pw, 32, 2);
+    if (on) kFill(x + 2, EQP + 2, pw - 4, 28, true);
+    kText(kEqName[i], x + (pw - kTextW(kEqName[i], boldFont)) / 2, EQP + 7, boldFont, on);
+  }
+  for (k = 0; k < 3; k++) {
+    Coord cx = EQX + k * cw + cw / 2;
+    kText(band[k], cx - kTextW(band[k], stdFont) / 2, EQC - 24, stdFont, false);
+    for (i = 0; i < 7; i++) {
+      Int16 level = 6 - 2 * (Int16)i;
+      Coord y = EQC + i * EQCELL;
+      Boolean full = level <= eqVal[k];
+      if (level == 0) kFill(cx - 34, y + EQCELL / 2 - 1, 68, 3, true);   // the middle line
+      if (full) kFill(cx - 24, y + 2, 48, EQCELL - 4, true); else kFrame(cx - 24, y + 2, 48, EQCELL - 4, 1);
+    }
+    StrPrintF(t, eqVal[k] > 0 ? "+%d" : "%d", eqVal[k]);
+    kText(t, cx - kTextW(t, boldFont) / 2, EQC + 7 * EQCELL + 6, boldFont, false);
+  }
+  kFrame(EQX + EQW / 2 - 50, EQD, 100, 34, 2);
+  kText("Done", EQX + EQW / 2 - kTextW("Done", boldFont) / 2, EQD + 8, boldFont, false);
+}
+// a tap while the window is open: false when it closed
+static Boolean eqTap(Coord x, Coord y) {
+  Coord pw = (EQW - 20) / 4, cw = EQW / 3;
+  if (x < EQX || x >= EQX + EQW || y < EQY || y >= EQY + EQH || y >= EQD) return false;
+  if (y >= EQP && y < EQP + 32) {
+    UInt16 i = (x - EQX - 4) / (pw + 4), k;
+    if (i < 4) { eqPreset = i; for (k = 0; k < 3; k++) eqVal[k] = kEqBands[i][k]; eqSave(); }
+  } else if (y >= EQC && y < EQC + 7 * EQCELL) {
+    UInt16 k = (x - EQX) / cw;
+    if (k < 3) { eqVal[k] = 6 - 2 * (Int16)((y - EQC) / EQCELL); eqPreset = -1; eqSave(); }
+  }
+  return true;
+}
+static const char *tvName[4] = { "TV visuals", "TV: bars", "TV: scope", "TV: waterfall" };
+static UInt8 tvStyle(void) {   // PALM/Audio/visuals: the style the screen page shows (1..3), no file: none
+  FileRef f;
+  UInt32 got = 0;
+  char c = 0;
+  if (VFSFileOpen(vol, BASE "/visuals", vfsModeRead, &f) != errNone) return 0;
+  VFSFileRead(f, 1, &c, &got);
+  VFSFileClose(f);
+  return got == 1 && c >= '1' && c <= '3' ? (UInt8)(c - '0') : 0;
+}
+static void tvNext(void) {
+  FileRef f;
+  char c = (char)('0' + (tvStyle() + 1) % 4);
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  VFSFileDelete(vol, BASE "/visuals");
+  if (c == '0' || VFSFileCreate(vol, BASE "/visuals") != errNone || VFSFileOpen(vol, BASE "/visuals", vfsModeReadWrite, &f) != errNone) return;
+  VFSFileWrite(f, 1, &c, NULL);
+  VFSFileClose(f);
 }
 static void drawPopup(void) {   // the source popup under the title
   UInt8 i;
   Coord x = W - 170, y = KTITLE, w = 164, h = 40;
-  Coord tall = S_N * h + h + 3;
+  Coord tall = S_N * h + 2 * h + 3;
   kFill(x - 2, y - 2, w + 4, tall + 4, true);
   kFill(x, y, w, tall, false);
   kFill(x, y + S_N * h, w, 3, true);   // volume and output are behind the adjust icon in the dock
-  kText(kEqName[eqNow()], x + 14, y + S_N * h + 13, boldFont, false);
+  kText("Sound\x85", x + 14, y + S_N * h + 13, boldFont, false);
+  { UInt8 tv = tvStyle();   // on the screen page or the television that shows Palm OS
+    if (tv) kFill(x + 2, y + (S_N + 1) * h + 5, w - 4, h - 4, true);
+    kText(tvName[tv], x + 14, y + (S_N + 1) * h + 13, boldFont, tv != 0); }
   for (i = 0; i < S_N; i++) {
     KButton *k = kAdd((UInt16)(70 + i), srcName[i], x, y + i * h, w, h);
     (void)k;
@@ -281,7 +372,7 @@ static void drawPopup(void) {   // the source popup under the title
   }
 }
 
-static void draw(void) {
+static void drawBody(void) {
   char t[64];
   KButton *k;
   Coord y, by, miniY;
@@ -423,6 +514,11 @@ static void draw(void) {
   if (popup) drawPopup();
 }
 
+static void draw(void) {
+  drawBody();
+  if (eqOpen) drawEq();
+}
+
 // ------------------------------------------------------------------ taps
 static void openSource(UInt8 s) {
   source = s; view = 0; page = 0; pgDepth = 0; popup = false; nrows = 0; aSig[0] = 0; vis = false; lightBack();
@@ -436,11 +532,20 @@ static void openSource(UInt8 s) {
 static void tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   char line[80];
+  if (eqOpen) {
+    eqOpen = eqTap(x, y);
+    aSig[0] = 0; loadAll(); draw();
+    return;
+  }
   if (popup) {   // the popup lies over the list: look at it first
     Coord px = W - 170;
     popup = false;
     if (x >= px && x < px + 164 && y >= KTITLE && y < KTITLE + S_N * 40) openSource((UInt8)((y - KTITLE) / 40));
-    else if (x >= px && x < px + 164 && y >= KTITLE + S_N * 40 && y < KTITLE + S_N * 40 + 43) eqNext();
+    else if (x >= px && x < px + 164 && y >= KTITLE + S_N * 40 && y < KTITLE + S_N * 40 + 43) { eqLoad(); eqOpen = true; }
+    else if (x >= px && x < px + 164 && y >= KTITLE + S_N * 40 + 43 && y < KTITLE + S_N * 40 + 83) {
+      tvNext();
+      popup = true;   // stays open: tap again for the next style
+    }
     aSig[0] = 0; loadAll(); draw();
     return;
   }
@@ -522,10 +627,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
-      if (source == S_MPD) { if (mLoad()) draw(); else if (!showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress(); }
+      if (source == S_MPD) { if (mLoad()) draw(); else if (!eqOpen && !showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress(); }
       else if (kMenuOpen()) continue;   // nothing is drawn over an open menu
       else if (loadAll()) draw();
-      else if (vis && !popup) visTick();
+      else if (vis && !popup && !eqOpen) visTick();
       continue;
     }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }

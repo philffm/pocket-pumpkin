@@ -22,9 +22,9 @@ static struct { const char *name; Int32 cpu, mb; } proc[MAXP];
 static UInt16 nproc, procPage;
 static Boolean onProcs, onSens, week, byMemory, noHelper;
 static UInt16 sub;                   // the Sensors page
-enum { S_NOW, S_BATT, S_THIS, S_SIG };
+enum { S_NOW, S_BATT, S_THIS, S_SIG, S_BT };
 static UInt32 asked;                 // when this page was asked for, 0 once it has answered
-enum { B_24 = 1, B_7, B_PROCS, B_OVER, B_CPU, B_MEM, B_PREV, B_NEXT, B_SENS, B_SNOW, B_SBATT, B_STHIS, B_SSIG, B_ADD, B_DEL, B_PLACE = 40 };
+enum { B_24 = 1, B_7, B_PROCS, B_OVER, B_CPU, B_MEM, B_PREV, B_NEXT, B_SENS, B_SNOW, B_SBATT, B_STHIS, B_SSIG, B_SBT, B_BTSCAN, B_ADD, B_DEL, B_PLACE = 40 };
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -43,7 +43,7 @@ static char *nextField(char **p, char sep) {   // cuts the next field off *p
 }
 static Int32 toNum(const char *s) { Int32 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0'); return v; }
 static Int32 toInt(const char *s) { return *s == '-' ? -toNum(s + 1) : toNum(s); }
-static const char *senName(void) { return sub == S_NOW ? "now" : sub == S_BATT ? "batt" : sub == S_SIG ? "sig" : "this"; }
+static const char *senName(void) { return sub == S_NOW ? "now" : sub == S_BATT ? "batt" : sub == S_SIG ? "sig" : sub == S_BT ? "bt" : "this"; }
 // does this view answer the page that is open? A Sensors page wants "sen|<its name>"; the others must not get one.
 // (A helper from before the Sensors pages answers any request with an overview.)
 static Boolean answersMe(const char *v) {
@@ -108,6 +108,7 @@ static void parse(void) {
   }
 }
 
+static Coord colX = 12, colW = 0;   // where the charts are drawn: the whole width, or one half when the screen is wide
 static void tenths(char *s, Int32 v) { StrPrintF(s, "%ld.%ld", v / 10, v % 10); }
 static void dotted(Coord y) { Coord x; for (x = 12; x < W - 12; x += 6) kFill(x, y, 2, 2, true); }
 static void rightText(const char *s, Coord x, Coord y, FontID f) { kText(s, x - kTextW(s, f), y, f, false); }
@@ -125,8 +126,8 @@ static void number(const char *s, const char *label, Coord cx) {
 static void chart(Coord y, Coord h, Int32 max) {
   const char *p = bars;
   UInt16 n = week ? 42 : 48, i, run = 0, best = 0, bestEnd = 0;
-  Coord x0 = 12, step = (W - 24) / n, top = max < 10 ? 10 : max;
-  x0 += (W - 24 - step * n) / 2;
+  Coord cw = colW ? colW : W - 24, x0 = colX, step = cw / n, top = max < 10 ? 10 : max;
+  x0 += (cw - step * n) / 2;
   for (i = 0; i < n && *p; i++) {
     Coord x = x0 + i * step;
     if (*p == 'z') { if (++run > best) { best = run; bestEnd = i; } } else run = 0;
@@ -138,7 +139,7 @@ static void chart(Coord y, Coord h, Int32 max) {
     while (*p && *p != ' ') p++;
     while (*p == ' ') p++;
   }
-  kFill(12, y + h, W - 24, 2, true);
+  kFill(colX, y + h, colW ? colW : W - 24, 2, true);
   if (best * step >= 56) kTextC("asleep", x0 + (bestEnd + 1) * step - best * step / 2, y + h - 18, stdFont);
 }
 // the battery as a line, 0 to 100 percent of the height between its lowest and highest
@@ -146,8 +147,8 @@ static void batteryLine(UInt16 n, Coord y, Coord h) {
   const char *p = bats;
   UInt16 i;
   Int32 lo = 100, hi = 0, v;
-  Coord x0 = 12, step = (W - 24) / n, px = -1, py = 0, x, yy;
-  x0 += (W - 24 - step * n) / 2;
+  Coord cw = colW ? colW : W - 24, x0 = colX, step = cw / n, px = -1, py = 0, x, yy;
+  x0 += (cw - step * n) / 2;
   for (i = 0; i < n && *p; i++) {
     if (*p >= '0' && *p <= '9') { v = toNum(p); if (v < lo) lo = v; if (v > hi) hi = v; }
     while (*p && *p != ' ') p++;
@@ -165,7 +166,7 @@ static void batteryLine(UInt16 n, Coord y, Coord h) {
     while (*p && *p != ' ') p++;
     while (*p == ' ') p++;
   }
-  kFill(12, y + h, W - 24, 2, true);
+  kFill(colX, y + h, colW ? colW : W - 24, 2, true);
 }
 
 static void drawOverview(void) {
@@ -181,6 +182,20 @@ static void drawOverview(void) {
   y = KTITLE + 60;
   dotted(y);
   room = H - 40 - 24 - y;                       // what's between the numbers and the last line
+  if (W * 10 >= H * 13) {                       // wide: the CPU on the left, the battery on the right, side by side
+    Coord half = (W - 36) / 2;
+    ch = room - 34;
+    colW = half; colX = 12;
+    kText(week ? "CPU, last 7 days" : "CPU, last 24 hours", colX, y + 6, boldFont, false);
+    StrPrintF(s, "max %ld%%", max);
+    rightText(s, colX + half, y + 8, stdFont);
+    chart(y + 30, ch, max);
+    colX = 24 + half;
+    kText("Battery", colX, y + 6, boldFont, false);
+    if (fSum[2][0] != '-') { StrPrintF(s, "%s to %s%%", fSum[2], fSum[3]); rightText(s, colX + half, y + 8, stdFont); }
+    batteryLine(week ? 42 : 48, y + 30, ch);
+    colX = 12; colW = 0;
+  } else {
   bh = room > 240 ? room * 2 / 5 : 0;           // no battery curve when the Graffiti area is open
   ch = room - bh - 34;
   kText(week ? "CPU, last 7 days" : "CPU, last 24 hours", 12, y + 6, boldFont, false);
@@ -192,6 +207,7 @@ static void drawOverview(void) {
     kText("Battery", 12, y + 6, boldFont, false);
     if (fSum[2][0] != '-') { StrPrintF(s, "%s to %s%%", fSum[2], fSum[3]); rightText(s, W - 12, y + 8, stdFont); }
     batteryLine(week ? 42 : 48, y + 28, bh - 32);
+  }
   }
   StrPrintF(s, "Awake %ld h", (toNum(fSum[0]) + 30) / 60);
   if (toNum(fSum[0]) < 90) StrPrintF(s, "Awake %ld min", toNum(fSum[0]));
@@ -216,10 +232,12 @@ static void sensHead(void) {
   static const UInt16 ids[4] = { B_SNOW, B_SBATT, B_STHIS, B_SSIG };
   static const char *labels[4] = { "Now", "Battery", "Kindle", "Signal" };
   UInt16 i;
+  Coord ow = kTextW("Overview", boldFont) + KBTNPAD;
   kTitle("Sensors", NULL);
   kRow(12, KTITLE + 8, 34, boldFont, ids, labels, 4);
   for (i = 0; i < 4; i++) { KButton *b = kFind(ids[i]); b->on = (i == sub); kDrawButton(b, boldFont); }
-  button(B_OVER, "Overview", 12, kTextW("Overview", boldFont) + KBTNPAD, false);
+  button(B_OVER, "Overview", 12, ow, false);
+  button(B_SBT, "Bluetooth", 12 + ow + 8, kTextW("Bluetooth", boldFont) + KBTNPAD, sub == S_BT);
 }
 static void tile(const char *val, const char *label, UInt16 i) {
   Coord cx = (i & 1) ? W * 3 / 4 : W / 4, y = KTITLE + 54 + (i / 2) * 76;
@@ -418,7 +436,86 @@ static Boolean askName(void) {     // a name for a place, into typed
   return ok;
 }
 
+// ---------------------------------------------------------------- BT: what is on the air (Bluetooth LE), listened to by kbt
+#define MAXL 24
+static struct { char mac[18], name[32]; Int32 rssi, company, nus, age, conn; } le[MAXL];
+static UInt16 nle;
+static Boolean leTool, leOn;
+static UInt32 leSum;
+static UInt32 btRequested;
+static void btRequest(const char *s) { kWriteFile("/PALM/Keyboard", "/PALM/Keyboard/request", s, StrLen(s)); btRequested = TimGetSeconds(); }
+static void leaveBt(void) { btRequest("lestop\n"); VFSFileDelete(vol, "/PALM/Keyboard/active"); leOn = false; }
+static Boolean btLoad(void) {   // PALM/Keyboard/state, written by kbt.sh while "active" is there; true when it changed
+  static char buf[MAXV];
+  char *p = buf, *line, *tag;
+  UInt32 sum = 0, i;
+  readFile("/PALM/Keyboard/state", buf, MAXV);
+  for (i = 0; buf[i]; i++) sum = sum * 31 + (UInt8)buf[i];
+  if (sum == leSum && leSum) return false;
+  leSum = sum; nle = 0; leOn = false; leTool = false;
+  while (*p) {
+    line = nextField(&p, '\n');
+    tag = nextField(&line, '|');
+    if (!StrCompare(tag, "stack")) leTool = !StrCompare(line, "kbt");
+    else if (!StrCompare(tag, "le")) leOn = line[0] == '1';
+    else if (!StrCompare(tag, "l") && nle < MAXL) {
+      StrNCopy(le[nle].mac, nextField(&line, '|'), 17); le[nle].mac[17] = 0;
+      le[nle].rssi = toInt(nextField(&line, '|'));
+      StrNCopy(le[nle].name, nextField(&line, '|'), 31); le[nle].name[31] = 0;
+      le[nle].company = toNum(nextField(&line, '|'));
+      le[nle].nus = toNum(nextField(&line, '|'));
+      le[nle].age = toNum(nextField(&line, '|'));
+      le[nle].conn = toNum(nextField(&line, '|'));
+      nle++;
+    }
+  }
+  return true;
+}
+static const char *maker(Int32 c) {   // the company numbers that are common nearby
+  switch (c) {
+    case 6: return "Microsoft"; case 76: return "Apple"; case 117: return "Samsung"; case 224: return "Google";
+    case 301: return "Huawei"; case 343: return "Xiaomi"; case 89: return "Nordic"; case 135: return "Garmin";
+    case 0x0499: return "Ruuvi"; case 0x02e5: return "Espressif"; default: return NULL;
+  }
+}
+static void drawBt(void) {
+  UInt16 order[MAXL], i, j, rows, k;
+  Coord y;
+  char s[64];
+  sensHead();
+  kText("Bluetooth LE nearby", 12, KTITLE + 52, boldFont, false);
+  { KButton *b = kAdd(B_BTSCAN, leOn ? "Listening" : "Listen", W - 124, KTITLE + 46, 112, 34); b->on = leOn; kDrawButton(b, boldFont); }
+  if (!leTool) {
+    kText("This needs our own Bluetooth program,", 12, KTITLE + 100, stdFont, false);
+    kText("running: turn Bluetooth on in System.", 12, KTITLE + 122, stdFont, false);
+    return;
+  }
+  for (i = 0; i < nle; i++) {   // the strongest first
+    for (j = i; j > 0 && le[order[j - 1]].rssi < le[i].rssi; j--) order[j] = order[j - 1];
+    order[j] = i;
+  }
+  rows = (H - 40 - 12 - (KTITLE + 92)) / 50;
+  if (!nle) kText(leOn ? "Listening\x85" : "Tap Listen: 30 seconds.", 12, KTITLE + 100, stdFont, false);
+  for (i = 0, y = KTITLE + 90; i < rows && i < nle; i++, y += 50) {
+    k = order[i];
+    if (le[k].name[0]) StrCopy(s, le[k].name); else StrPrintF(s, "(no name) %s", le[k].mac + 9);
+    s[26] = 0;
+    kText(s, 12, y, le[k].nus ? boldFont : stdFont, false);
+    StrPrintF(s, "%s%ld dBm", le[k].rssi < 0 ? "-" : "", le[k].rssi < 0 ? -le[k].rssi : le[k].rssi);
+    rightText(s, W - 12, y, stdFont);
+    { Int32 q = le[k].rssi + 100; Coord bw = q < 0 ? 2 : q > 60 ? 60 : (Coord)q; kFill(W - 12 - 60, y + 22, bw, 6, true); }
+    s[0] = 0;
+    if (le[k].nus) StrCat(s, "UART service \x95 ");
+    if (maker(le[k].company)) { StrCat(s, maker(le[k].company)); StrCat(s, " \x95 "); }
+    StrCat(s, le[k].conn ? "connectable" : "broadcast only");
+    { char t[16]; StrPrintF(t, " \x95 %lds", le[k].age); StrCat(s, t); }
+    FntSetFont(stdFont);
+    WinDrawTruncChars(s, StrLen(s), 12, y + 22, W - 12 - 76);
+    dotted(y + 46);
+  }
+}
 static void drawSens(void) {
+  if (sub == S_BT) { drawBt(); return; }
   sensHead();
   if (sub == S_NOW) drawSensNow(); else if (sub == S_BATT) drawSensBatt(); else if (sub == S_SIG) drawSensSig(); else drawSensThis();
 }
@@ -469,9 +566,14 @@ static void drawProcs(void) {
 
 static void draw(void) {
   kScreen();
+  {   // for finding why a turned screen is cut off: what size the app was given (no private data)
+    static Coord lw, lh;
+    if (W != lw || H != lh) { char t[32]; StrPrintF(t, "%d x %d\n", (int)W, (int)H); kWriteFile(BASE, BASE "/size", t, StrLen(t)); lw = W; lh = H; }
+  }
   kFill(0, 0, W, H, false);
   kClear();
   parse();
+  if (onSens && sub == S_BT) { drawBt(); return; }
   if (!shown[0] || !answersMe(shown)) {
     if (onSens) sensHead(); else kTitle("Monitor", NULL);
     kTextC(noHelper ? (onSens ? (sub == S_SIG ? "Needs the system update 0.53" : "Needs the system update 0.50") : "Needs the system update 0.43") : "Measuring...", W / 2, H / 2 - 10, boldFont);
@@ -481,16 +583,24 @@ static void draw(void) {
 }
 
 static void open(Boolean procs, Boolean w) {
+  if (onSens && sub == S_BT) leaveBt();
   onProcs = procs; onSens = false; week = w; procPage = 0;
   ask();
   draw();                        // what is there already; the answer for this page follows in a few seconds
 }
 static void openSens(UInt16 page) {
+  if (onSens && sub == S_BT && page != S_BT) leaveBt();
   onSens = true; onProcs = false; sub = page; noHelper = false; measuring = -1; removing = false; lastT[0] = 0;
+  if (page == S_BT) {   // no helper here: kbt listens, kbt.sh copies its state while "active" is there
+    kWriteFile("/PALM/Keyboard", "/PALM/Keyboard/active", "1", 1);
+    leSum = 0; btLoad(); btRequest("lescan\n");
+    draw(); return;
+  }
   ask();
   draw();                        // what is there already; the answer for this page follows in a few seconds
 }
 static void poll(void) {
+  if (onSens && sub == S_BT) { if (btLoad()) draw(); return; }
   if (readFile(BASE "/view", view, MAXV) && StrCompare(view, shown)) {
     // a view of the other range would be drawn with the wrong number of bars: wait for ours
     char *c = StrStr(view, "\ncpu|");
@@ -523,6 +633,8 @@ static void tap(Coord x, Coord y) {
     case B_SBATT: openSens(S_BATT); break;
     case B_STHIS: openSens(S_THIS); break;
     case B_SSIG: openSens(S_SIG); break;
+    case B_SBT: openSens(S_BT); break;
+    case B_BTSCAN: btRequest("lescan\n"); break;
     case B_ADD:
       if (nplace >= MAXPL) break;
       if (askName()) { StrCopy(place[nplace].name, typed); place[nplace++].dbm = 0; savePlaces(); }
@@ -585,6 +697,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   } while (e.eType != appStopEvent);
   VFSFileDelete(vol, BASE "/active");
+  if (onSens && sub == S_BT) leaveBt();
   FrmCloseAllForms();
   return 0;
 }

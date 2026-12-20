@@ -5,6 +5,7 @@
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/bin"
 export LIBC_FATAL_STDERR_=1   # a crash message from the C library goes to the log, not to a terminal nobody sees
+export PUMPKIN_ROTLAST="$PWD/rotate.last"   # the way up the screen was last used, for the screens before Palm OS
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 # A build for another kind of firmware cannot start (the package here needs hard-float, 5.16.3 and later): say so
 # before the Kindle screen is paused
@@ -24,7 +25,7 @@ echo $$ > "$RUNPID"
 # what an earlier run left behind when it ended badly: its background loops, its helpers, its event listener
 for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
 rm -f "$JOBS"
-for h in accounts alarm audio books btvoice claude create departures ha highlights mail mastodon monitor mpd ncsync phone \
+for h in accounts alarm audio bluesky books btvoice claude create departures ha highlights mail mastodon mesh monitor mpd ncsync phone \
          power quiet ride rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
 pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
 pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -341,7 +342,7 @@ while :; do
   PSPID=$!
   # the front light off while locked, and back on unlock: libkindle's own command for this fails to start on some
   # Kindles. Once per lock, so that an alarm may still light the screen.
-  ( dark= was=
+  ( dark= was= lost=0
     while :; do
       if [ -e vfs/app_card/PALM/asleep ]; then
         if [ -z "$dark" ] && [ ! -e vfs/app_card/PALM/Alarm/ringing ]; then
@@ -353,6 +354,16 @@ while :; do
         [ "$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)" = 0 ] && [ "${was:-0}" -gt 0 ] &&
           lipc-set-prop com.lab126.powerd flIntensity "$was" 2>/dev/null
         dark=
+      elif [ ! -e vfs/app_card/PALM/Alarm/ringing ]; then   # (an alarm blinks the light itself)
+        # a command that got lost (lock and unlock in quick succession on a busy Kindle): unlocked, Palm OS wants
+        # light, the Kindle has none. Looked at every few seconds; twice in a row, then set it again.
+        lost=$((lost + 1))
+        if [ $((lost % 4)) = 0 ]; then
+          want=$(cat vfs/app_card/PALM/light 2>/dev/null)
+          if [ "${want:-0}" -gt 0 ] 2>/dev/null && [ "$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)" = 0 ]; then
+            if [ $lost -ge 8 ]; then lipc-set-prop com.lab126.powerd flIntensity "$want" 2>/dev/null; lost=0; fi
+          else lost=0; fi
+        fi
       fi
       pause 1
     done ) &
@@ -376,6 +387,7 @@ while :; do
   ./create.sh &
   CRPID=$!
   # System > Bluetooth > Keyboard: pairs a keyboard through kindle-hid-passthrough, if that is installed
+  rm -f /tmp/kbt.failed   # our Bluetooth program gets another try with every start
   ./keyboard.sh &
   KBPID=$!
   # your own helpers, not part of Palm OS: every local-*.sh next to this script starts and ends with it
@@ -390,6 +402,10 @@ while :; do
   # Mastodon: waits for the app's requests; the account stays in /mnt/us/mastodon.conf
   ./mastodon.sh &
   MDPID=$!
+  # Bluesky: waits for the app's requests; the account is one of the Accounts app
+  ./bluesky.sh &
+  # Mesh: the link to a Meshtastic or MeshCore node, while that app is in use (PALM/Mesh)
+  ./mesh.sh &
   # Mail: IMAP and SMTP through curl, waits for the app's requests (PALM/Mail); the account stays in /mnt/us/mail.conf and mail.netrc
   ./mail.sh &
   MLPID=$!
@@ -467,12 +483,15 @@ while :; do
   pkill -f accounts.sh 2>/dev/null
   pkill -f create.sh 2>/dev/null
   pkill -f keyboard.sh 2>/dev/null
+  pkill -f kbt.sh 2>/dev/null
+  [ -s /tmp/kbt.pid ] && kill "$(cat /tmp/kbt.pid)" 2>/dev/null
   pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
   [ -n "${SCPID:-}" ] && { kill "$SCPID" 2>/dev/null; sleep 3; }   # it shuts its server and the firewall door
   pkill -x pumpkin-screen 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
+  pkill -f bluesky.sh 2>/dev/null
   pkill -f mail.sh 2>/dev/null
   pkill -f departures.sh 2>/dev/null
   pkill -f wiki.sh 2>/dev/null

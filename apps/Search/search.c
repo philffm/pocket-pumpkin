@@ -379,6 +379,7 @@ static void type(void) {   // the field has the keys and the keyboard is up
   PINSetInputAreaState(pinInputAreaOpen);
   openSoon = 4;
 }
+static UInt16 hideSoon;   // nil events until the keyboard goes
 static void closeKeyboard(void) { openSoon = 0; PINSetInputAreaState(pinInputAreaClosed); }
 // the field's text as the query, without the spaces around it; true when it changed
 static Boolean readQuery(void) {
@@ -501,7 +502,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   FrmGotoForm(MainForm);
   for (;;) {
     kGetEvent(&e, searching() ? 2 :   // not 0: PumpkinOS would neither show the screen nor read input
-               typedAt || openSoon || bookSince ? SysTicksPerSecond() / 4 : 3 * SysTicksPerSecond());
+               typedAt || openSoon || hideSoon || bookSince ? SysTicksPerSecond() / 4 : 3 * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -527,10 +528,27 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (tap(e.screenX, e.screenY)) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
       continue;
     }
+    // design/LANGUAGE.md, keyboard: Tab leaves the field for the results (the ring), typing comes back to the field
+    if (e.eType == keyDownEvent && !(e.data.keyDown.modifiers & commandKeyMask)) {
+      FormType *frm = FrmGetActiveForm();
+      WChar c = e.data.keyDown.chr;
+      if (c == '\t' && FrmGetFocus(frm) != noFocus) {
+        if (readQuery()) startSearch();
+        FrmSetFocus(frm, noFocus);
+        hideSoon = 2;   // not here: closing the on-screen keyboard with a pen still down crashes PumpkinOS
+        draw();
+        kFocus = 2000;   // the query box: this Tab goes on to what follows it
+        kFocusKey(&e);
+        continue;
+      }
+      if (FrmGetFocus(frm) == noFocus && ((c >= ' ' && c < 0x100) || c == '\b'))
+        FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField));
+    }
     // Return: search now. The keyboard stays: it types on pen down, and closing it before the pen lifts crashes PumpkinOS
     if (e.eType == keyDownEvent && (e.data.keyDown.chr == '\n' || e.data.keyDown.chr == '\r')) { readQuery(); startSearch(); draw(); continue; }
     if (e.eType == nilEvent) {
       if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
+      if (hideSoon && !armed && !--hideSoon) { closeKeyboard(); draw(); }
       if (typedAt && TimGetTicks() - typedAt >= SysTicksPerSecond() * 3 / 5) { startSearch(); if (!query[0]) draw(); }
       else if (searching()) {   // one source; the screen is redrawn only when it brought something, and at the end
         UInt16 before = nrows;

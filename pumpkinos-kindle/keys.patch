@@ -1,0 +1,200 @@
+--- a/src/libpumpkin/Event.c
++++ b/src/libpumpkin/Event.c
+@@ -376,6 +376,11 @@
+         event->data.keyDown.modifiers |= commandKeyMask;
+         break;
+       }
++      if (key == 0x282 || key == 0x283) {   // Cmd or the Windows key held: the shortcuts sheet, and let go of
++        event->data.keyDown.chr = key - 0x282 + 0x1F82;
++        event->data.keyDown.modifiers |= commandKeyMask;
++        break;
++      }
+       if (key == 0x281) {   // Esc: closes an open menu, else Home
+         event->data.keyDown.chr = 0x1F81;
+         event->data.keyDown.modifiers |= commandKeyMask;
+--- a/src/libpumpkin/SystemMgr.c
++++ b/src/libpumpkin/SystemMgr.c
+@@ -240,6 +240,129 @@
+   }
+ }
+ 
++// kindle-palmos: the shortcuts, while Cmd or the Windows key is held (the driver sends 0x1F82, then 0x1F83). Drawn over the
++// app with Palm's fonts; what the app in front can do comes from the command letters of its menus. Nothing else runs
++// until the key is let go, so nothing draws over it.
++static void keyCap(const char *s, Coord x, Coord y) {
++  RectangleType r;
++  RctSetRectangle(&r, x, y, FntCharsWidth(s, StrLen(s)) + 10, FntCharHeight() + 2);
++  WinDrawRectangle(&r, 3);
++  WinDrawInvertedChars(s, StrLen(s), x + 5, y + 1);
++}
++static void keyRow(const char *key, const char *what, Coord x, Coord y, Coord w) {
++  Coord kw;
++  FntSetFont(boldFont);
++  kw = FntCharsWidth(key, StrLen(key)) + 10;
++  keyCap(key, x + w - kw, y);
++  FntSetFont(stdFont);
++  WinDrawTruncChars(what, StrLen(what), x, y + 1, w - kw - 6);
++}
++static void keyHead(const char *s, Coord x, Coord y, Coord w) {
++  RectangleType r;
++  FntSetFont(boldFont);
++  WinDrawChars(s, StrLen(s), x, y);
++  RctSetRectangle(&r, x, y + FntCharHeight() + 1, w, 2);
++  WinDrawRectangle(&r, 0);
++}
++static void shortcutSheet(void) {
++  static const char *all[][2] = { { "cmd", "Home" }, { "cmd space", "Search" }, { "cmd tab", "App before" }, { "cmd M", "Menu" }, { "cmd L", "Lock" }, { "F1 F2", "Light" } };
++  static const char *move[][2] = { { "tab", "Next" }, { "return", "Open" }, { "esc", "Home" }, { "cmd A", "Select all" }, { "cmd C X", "Copy, cut" }, { "cmd V", "Paste" } };
++  static const char *app[4] = { "Dates", "Address", "To Do", "Memo" };
++  static const Int16 at[4] = { -128, -64, 64, 128 };   // the dock's four round buttons, from the middle
++  UInt16 prev, err, i, j, n = 0;
++  Coord W, H, y, col, colw;
++  RectangleType r;
++  WinHandle old, bits;
++  MenuBarType *bar;
++  EventType e, later[12];   // what came for the app meanwhile: handed back afterwards
++  UInt16 nl = 0;
++  UInt32 start;
++  FormType *frm;
++  LocalID db = 0;
++  UInt32 crid = 0;
++
++  // the app's menu, loaded the way a shortcut loads it (Menu.c)
++  if ((bar = MenuGetActiveMenu()) == NULL && (frm = FrmGetActiveForm()) != NULL && frm->menuRscId) {
++    bar = frm->mbar ? frm->mbar : MenuInit(frm->menuRscId);
++    frm->mbar = bar;
++    MenuSetActiveMenu(bar);
++  }
++
++  prev = WinSetCoordinateSystem(kCoordinatesStandard);
++  old = WinSetDrawWindow(WinGetDisplayWindow());
++  WinPushDrawState();
++  WinGetDisplayExtent(&W, &H);
++  RctSetRectangle(&r, 0, 0, W, H);
++  WinSetClip(&r);
++  bits = WinSaveBits(&r, &err);   // saved and put back in standard coordinates: in double ones only a part came back
++  WinSetCoordinateSystem(kCoordinatesDouble);
++  WinGetDisplayExtent(&W, &H);
++  RctSetRectangle(&r, 0, 0, W, H);
++  WinSetClip(&r);
++  WinEraseRectangle(&r, 0);
++  FntSetFont(largeBoldFont);
++  WinDrawChars("Shortcuts", 9, 10, 4);
++  RctSetRectangle(&r, 0, 30, W, 4);
++  WinDrawRectangle(&r, 0);
++  colw = (W - 36) / 2;
++  col = 24 + colw;
++  keyHead("Everywhere", 12, 40, colw);
++  keyHead("Move and text", col, 40, colw);
++  for (i = 0, y = 66; i < 6; i++, y += 23) { keyRow(all[i][0], all[i][1], 12, y, colw); keyRow(move[i][0], move[i][1], col, y, colw); }
++  y += 10;
++  if (bar != NULL) {
++    for (i = 0; i < bar->numMenus; i++) {
++      for (j = 0; j < bar->menus[i].numItems; j++) {
++        MenuItemType *it = &bar->menus[i].items[j];
++        char k[8];
++        if (!it->command || !it->itemStr || StrChr("acxvACXV", it->command) ||   // those four only edit text here
++            y + (n / 2) * 23 > H - 62) continue;
++        if (!n) { keyHead("In this app", 12, y, W - 24); y += 26; }
++        StrPrintF(k, "cmd %c", it->command >= 'a' && it->command <= 'z' ? it->command - 32 : it->command);
++        keyRow(k, it->itemStr, n & 1 ? col : 12, y + (n / 2) * 23, colw);
++        n++;
++      }
++    }
++  }
++  // Reader takes these itself, they are in no menu (while a book is open)
++  SysCurAppDatabase(NULL, &db);
++  if (db) DmDatabaseInfo(0, db, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &crid);
++  if (crid == 'Kbks') {
++    keyHead("While reading", 12, y, W - 24); y += 26;
++    keyRow("cmd B", "Books", 12, y, colw);
++    keyRow("cmd T", "Chapters", col, y, colw);
++    keyRow("cmd S", "Text size", 12, y + 23, colw);
++  }
++  // cmd 1 to 4, each above the button it presses
++  FntSetFont(boldFont);
++  for (i = 0; i < 4; i++) {
++    char d[2] = { (char)('1' + i), 0 };
++    Coord cx = W / 2 + at[i];
++    FntSetFont(stdFont);
++    WinDrawChars(app[i], StrLen(app[i]), cx - FntCharsWidth(app[i], StrLen(app[i])) / 2, H - 40);
++    FntSetFont(boldFont);
++    keyCap(d, cx - (FntCharsWidth(d, 1) + 10) / 2, H - 22);
++  }
++  FntSetFont(stdFont);
++  WinDrawChars("cmd +", 5, W / 2 - FntCharsWidth("cmd +", 5) / 2, H - 21);
++  WinResetClip();
++
++  for (start = TimGetTicks(); TimGetTicks() - start < 20 * SysTicksPerSecond();) {
++    EvtGetEvent(&e, SysTicksPerSecond());
++    if (e.eType == keyDownEvent && e.data.keyDown.chr == 0x1F83) break;
++    if (e.eType == penDownEvent) break;   // a tap only closes the sheet (the app may see the pen come up)
++    if (e.eType == nilEvent || (e.eType == keyDownEvent && e.data.keyDown.chr == 0x1F82)) continue;
++    if (nl < 12) later[nl++] = e;
++    if (e.eType == appStopEvent || e.eType == keyDownEvent) break;
++  }
++  WinSetCoordinateSystem(kCoordinatesStandard);
++  if (bits) WinRestoreBits(bits, 0, 0);
++  WinPopDrawState();
++  WinSetDrawWindow(old);
++  WinSetCoordinateSystem(prev);
++  for (i = 0; i < nl; i++) EvtAddEventToQueue(&later[i]);
++}
++
+ Boolean SysHandleEvent(EventPtr eventP) {
+   EventType appStop;
+   Boolean handled = false;
+@@ -249,6 +372,14 @@
+ 
+   switch (eventP->eType) {
+     case keyDownEvent:
++      if ((eventP->data.keyDown.chr == 0x1F82 || eventP->data.keyDown.chr == 0x1F83) && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        LocalID cur = 0;
++        UInt32 curCreator = 0;
++        SysCurAppDatabase(NULL, &cur);
++        if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
++        if (eventP->data.keyDown.chr == 0x1F82 && curCreator != 'Klck') shortcutSheet();   // never on the lock screen
++        handled = true;
++      } else
+       if (eventP->data.keyDown.chr == 0x1F81 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
+         MenuBarType *bar = MenuGetActiveMenu();
+         EvtEnqueueKey(bar && bar->attr.visible ? vchrMenu : vchrLaunch, 0, commandKeyMask);
+--- a/src/libpumpkin/Menu.c
++++ b/src/libpumpkin/Menu.c
+@@ -1,4 +1,5 @@
+ #include <PalmOS.h>
++#include <VFSMgr.h>
+ 
+ #include "sys.h"
+ #include "thread.h"
+@@ -206,8 +207,28 @@
+   WinEraseRectangle(&item->bounds, 0);
+   WinDrawChars(item->itemStr, sys_strlen(item->itemStr), 2, y);
+   if (item->command) {
+-    cmd[1] = item->command;
+-    WinDrawChars(cmd, 2, item->bounds.extent.x - px, y);
++    static UInt32 seen = 0;   // looked at again after 3 seconds, not for every item
++    static Boolean keys = false;
++    // kindle-palmos: with a real keyboard connected (PALM/hwkbd) the letter is a key, not a Graffiti stroke
++    if (!seen || TimGetTicks() - seen > 3 * SysTicksPerSecond()) {
++      UInt16 vol;
++      UInt32 it = vfsIteratorStart;
++      FileRef f = NULL;
++      seen = TimGetTicks();
++      keys = VFSVolumeEnumerate(&vol, &it) == errNone && VFSFileOpen(vol, "/PALM/hwkbd", vfsModeRead, &f) == errNone;
++      if (keys) VFSFileClose(f);
++    }
++    if (keys) {
++      RectangleType key;
++      char c = item->command >= 'a' && item->command <= 'z' ? item->command - 32 : item->command;
++      Coord w = FntCharWidth(c), x = item->bounds.extent.x - w - 5;
++      WinDrawChars(&c, 1, x, y);
++      RctSetRectangle(&key, x - 3, y, w + 5, FntCharHeight());
++      WinDrawRectangleFrame(rectangleFrame, &key);
++    } else {
++      cmd[1] = item->command;
++      WinDrawChars(cmd, 2, item->bounds.extent.x - px, y);
++    }
+   }
+   WinResetClip();
+ 

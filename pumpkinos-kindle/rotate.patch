@@ -1,0 +1,240 @@
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -1,3 +1,4 @@
++#include <stdio.h>
+ #include <PalmOS.h>
+ #include <UIResourcesPrv.h>
+ #include <VFSMgr.h>
+@@ -957,7 +958,35 @@
+   }
+ }
+ 
++// kindle-palmos: the picture can be turned (PALM/rotate: 0, 90, 180, 270). The driver turns the panel; here only the
++// logical width changes, between the upright one and the one of the screen lying on its side.
++static int upright_width;
++static int turned_width(void) {
++  return upright_width ? (pumpkin_module.full_height * pumpkin_module.full_height / upright_width) & ~1 : 0;
++}
++static void rotate_check(void) {
++  static int64_t looked;
++  int64_t now = sys_get_clock();
++  int deg = 0, width;
++  FILE *f;
++  if (now - looked < 500000 || !upright_width || !pumpkin_module.dia || pumpkin_module.mode != 1) return;
++  looked = now;
++  if ((f = fopen("vfs/app_card/PALM/rotate", "r")) != NULL) {
++    if (fscanf(f, "%d", &deg) != 1) deg = 0;
++    fclose(f);
++  }
++  width = (deg == 90 || deg == 270) ? turned_width() : upright_width;
++  if (width == pumpkin_module.width) return;
++  debug(DEBUG_INFO, PUMPKINOS, "turned %d: width %d to %d", deg, pumpkin_module.width, width);
++  pumpkin_module.width = width;
++  dia_rotate(pumpkin_module.dia, width);
++  if (pumpkin_module.wm) wman_resize(pumpkin_module.wm, width, pumpkin_module.height);
++  pumpkin_module.refresh = 1;
++  pumpkin_module.render = 1;
++}
++
+ void pumpkin_set_window(window_t *w, int width, int height, int full_height) {
++  upright_width = width;
+   debug(DEBUG_INFO, PUMPKINOS, "set window %dx%d (%dx%d)", width, height, width, full_height);
+   pumpkin_module.w = w;
+   pumpkin_module.width = width;
+@@ -2534,7 +2563,12 @@
+     th = height + gh;
+     if (dia_get_main_dimension(pumpkin_module.dia, &mw, &mh) == 0 && mh + gh > th) th = mh + gh;
+     { int tw2, tb; if (dia_get_taskbar_dimension(pumpkin_module.dia, &tw2, &tb) == 0) th += tb; }   // room for StatHide too
+-    WinInitModule(task->density, width, th, task->depth, littleEndian, NULL);
++    // and wide enough for the screen on its side
++    WinInitModule(task->density, turned_width() > width && task->density == pumpkin_module.density ? turned_width() : width, th, task->depth, littleEndian, NULL);
++    WinScreenMode(winScreenModeSet, &w, &h, NULL, NULL);
++  } else if (pumpkin_module.dia && pumpkin_module.mode == 1 && task->density == pumpkin_module.density && turned_width() > width) {
++    UInt32 w = width, h = height;
++    WinInitModule(task->density, turned_width(), height, task->depth, littleEndian, NULL);
+     WinScreenMode(winScreenModeSet, &w, &h, NULL, NULL);
+   } else {
+     WinInitModule(task->density, width, height, task->depth, littleEndian, NULL);
+@@ -3475,11 +3509,22 @@
+             if (pumpkin_module.mode == 2) {
+               pumpkin_forward_msg(i, MSG_DISPLAY, width, height, 0);
+             } else {
++              int turned;
+               task = (pumpkin_task_t *)thread_get(task_key);
++              turned = task->width != width;
+               task->width = width;
+               task->height = height;
+               prev = WinSetCoordinateSystem(kCoordinatesDouble);
+               WinSetDisplayExtent(width, height);
++              if (turned) {   // turned: the old rows make no sense at the new width
++                RectangleType all;
++                WinHandle before = WinSetDrawWindow(WinGetDisplayWindow());
++                RctSetRectangle(&all, 0, 0, width, height);
++                WinSetClip(&all);
++                WinEraseRectangle(&all, 0);
++                WinResetClip();
++                WinSetDrawWindow(before);
++              }
+               WinSetCoordinateSystem(prev);
+               MemSet(&event, sizeof(EventType), 0);
+               event.eType = winDisplayChangedEvent;
+@@ -3955,6 +4000,7 @@
+           }
+         }
+ 
++        rotate_check();
+         if (pumpkin_module.fullrefresh || pumpkin_module.refresh) {
+           for (j = 0; j < pumpkin_module.num_tasks; j++) {
+             i = pumpkin_module.task_order[j];
+@@ -4298,6 +4344,7 @@
+   now = sys_get_clock();
+ 
+   if ((now - pumpkin_module.lastUpdate) > 50000) {
++    rotate_check();   // this is the Kindle's loop: one app at a time (mode 1)
+     if (pumpkin_module.fullrefresh) {
+       draw_task(0, &x, &y, &w, &h);
+       wman_update(pumpkin_module.wm, 0, 0, 0, pumpkin_module.tasks[0].width, pumpkin_module.tasks[0].height);
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -393,6 +393,40 @@
+   update_area(dia, &all, dia->height - dia->graffiti_height);
+ }
+ 
++// kindle-palmos: on its side the keys are split, a half at each edge, for the thumbs. Where a row of pixels is cut is
++// the gap between two keys closest to the middle; the driver (libkindle) reads the cuts from PALM/kbdsplit.
++#define SPLIT_ROWS 256
++static uint16_t split_at[SPLIT_ROWS];
++static int split_rows;
++static void split_keys(dia_t *dia) {
++  static int told = -1;
++  int r, i, j, e, best, last = 160, rows = 0;
++  FILE *f;
++  if (dia->screen_width >= 600 && dia->state && dia->mode != DIA_MODE_GRAF && dia->mode != DIA_MODE_PANEL && dia->bounds) {
++    rows = dia->alpha_height < SPLIT_ROWS ? dia->alpha_height : SPLIT_ROWS;
++    for (r = 0; r < rows; r++) {
++      best = -1;
++      for (i = 0; i < 2 * 256; i++) {
++        RectangleType *k = &dia->bounds[i / 2];
++        if (!k->extent.x || r < k->topLeft.y || r >= k->topLeft.y + k->extent.y) continue;
++        e = i & 1 ? k->topLeft.x + k->extent.x : k->topLeft.x;
++        for (j = 0; j < 256; j++) {
++          RectangleType *o = &dia->bounds[j];
++          if (o->extent.x && r >= o->topLeft.y && r < o->topLeft.y + o->extent.y && e > o->topLeft.x && e < o->topLeft.x + o->extent.x) break;
++        }
++        if (j == 256 && (best < 0 || abs(e - 160) < abs(best - 160))) best = e;
++      }
++      if (best >= 0) last = best;
++      split_at[r] = last;
++    }
++  }
++  if (!rows && told == 0) return;
++  split_rows = rows;
++  told = rows;
++  if (!rows) { remove(PALM_DIR "/kbdsplit"); return; }
++  if ((f = fopen(PALM_DIR "/kbdsplit", "w")) != NULL) { fwrite(split_at, sizeof(uint16_t), rows, f); fclose(f); }
++}
++
+ static void dia_set_mode(dia_t *dia, int mode);
+ 
+ static void panel_open(dia_t *dia) {
+@@ -984,6 +1018,7 @@
+ 
+     raw = (uint8_t *)dia->surface->getbuffer(dia->surface->data, &len);
+     dia->wp->update_texture(dia->w, dia->graffiti, raw);
++    split_keys(dia);
+     if (dia->state) {
+       // show whole DIA
+       dia->wp->draw_texture(dia->w, dia->graffiti, dia->xoff, dia->height - dia->graffiti_height);
+@@ -1057,6 +1092,13 @@
+   }
+ 
+   x -= dia->xoff;
++  if (split_rows && dia->state && y >= (dia->height - dia->graffiti_height) && y < (dia->height - dia->graffiti_height + split_rows)) {
++    // split keys: each half is 2/5 of the screen wide; the space between them belongs to no key
++    int cut = split_at[y - (dia->height - dia->graffiti_height)], xs = x + dia->xoff, w = dia->screen_width;
++    if (xs < cut * w / 400) x = xs * 400 / w;
++    else if (xs >= w - (320 - cut) * w / 400) x = 320 - (w - xs) * 400 / w;
++    else x = -1000;
++  } else
+   // kindle-palmos: the keyboard is shown stretched to the whole screen width (libkindle): map the tap back
+   // the dock is stretched the same way
+   if (dia->screen_width > dia->width && y < dia->height &&
+@@ -1679,6 +1721,15 @@
+   dia->stroke_dirty = 1;
+ }
+ 
++// kindle-palmos: the screen was turned: the strip is centred anew and drawn in full
++void dia_rotate(dia_t *dia, int screen_width) {
++  if (dia && screen_width >= dia->width) {
++    dia->screen_width = screen_width;
++    dia->xoff = (screen_width - dia->width) / 2;
++    dia->first = 1;
++  }
++}
++
+ void dia_set_screen_width(dia_t *dia, int screen_width) {
+   if (dia && screen_width > dia->width) {
+     dia->screen_width = screen_width;
+--- a/src/libpumpkin/dia.h
++++ b/src/libpumpkin/dia.h
+@@ -8,6 +8,7 @@
+ typedef struct dia_t dia_t;
+ void dia_hold(dia_t *dia);
+ 
++void dia_rotate(dia_t *dia, int screen_width);
+ void dia_set_screen_width(dia_t *dia, int screen_width);
+ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl);
+ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds);
+--- a/src/libpumpkin/wman.c
++++ b/src/libpumpkin/wman.c
+@@ -347,6 +347,10 @@
+   }
+ }
+ 
++void wman_resize(wman_t *wm, int width, int height) {   // kindle-palmos: the screen was turned
++  if (wm) set_rect(&wm->r, 0, 0, width, height, "wman_resize");
++}
++
+ wman_t *wman_init(window_provider_t *wp, window_t *w, int width, int height) {
+   wman_t *wm;
+ 
+--- a/src/libpumpkin/wman.h
++++ b/src/libpumpkin/wman.h
+@@ -1,6 +1,7 @@
+ typedef struct wman_t wman_t;
+ 
+ wman_t *wman_init(window_provider_t *wp, window_t *w, int width, int height);
++void wman_resize(wman_t *wm, int width, int height);
+ int wman_set_background(wman_t *wm, int depth, uint8_t r, uint8_t g, uint8_t b);
+ int wman_set_image_background(wman_t *wm, int depth, void *image);
+ int wman_set_border(wman_t *wm, int depth, int size, uint8_t rsel, uint8_t gsel, uint8_t bsel, uint8_t rlck, uint8_t glck, uint8_t blck, uint8_t r, uint8_t g, uint8_t b);
+--- a/src/libpumpkin/SystemMgr.c
++++ b/src/libpumpkin/SystemMgr.c
+@@ -198,7 +198,15 @@
+ 
+ // kindle-palmos: the adjust icon of the dock (hard key 6). It runs System nested in the current app, like the lock
+ // screen; System finds the flag and shows its Quick settings page, and Done there comes back to the app underneath.
++static int screenTurn(void) {   // PALM/rotate, written by Quick settings
++  int deg = 0;
++  FILE *f = fopen("vfs/app_card/PALM/rotate", "r");
++  if (f) { if (fscanf(f, "%d", &deg) != 1) deg = 0; fclose(f); }
++  return deg;
++}
++
+ static void quickSettings(void) {
++  int turn = screenTurn();
+   DmSearchStateType state;
+   UInt16 cardNo;
+   LocalID dbID = 0, cur = 0;
+@@ -218,6 +226,11 @@
+     hardNested--;
+     pumpkin_resync_display();
+   }
++  // turned from upright to its side or back: the app underneath starts again and lays itself out for the new width
++  if (!hardPending && cur && hardNested == 0 && (screenTurn() % 180) != (turn % 180)) {
++    SysUIAppSwitch(0, cur, sysAppLaunchCmdNormalLaunch, NULL);
++    return;
++  }
+   if (hardPending && hardPending == cur) hardPending = 0;   // the button of the app underneath: just go back to it
+   if (hardPending) {   // a button was pressed on the page: the app underneath ends and the launcher starts that one
+     if (hardNested > 0) {

@@ -32,7 +32,14 @@ static UInt32 waiting;               // when a request went out, 0: none
 static Boolean noHelper, opening;   // opening: a book was asked for, a list still on its way doesn't count
 enum { V_LIST, V_READ, V_TOC };
 static UInt16 view;
-enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_BOOK = 100, B_HEAD = 500 };
+enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_VIEW, B_VIEWS, B_BOOK = 100, B_HEAD = 500, B_DONE = 2000 };
+// Reading status, as for mail: what the list shows. Done is what you ticked, or read to the last page; the keys are
+// kept in PALM/Reader/done, the books themselves are never touched.
+enum { S_ALL, S_NEW, S_READING, S_DONE, NSHOW };
+static const char *showName[NSHOW] = { "All", "New", "Reading", "Done" };
+static UInt16 show, shown[MAXB], nshown;
+static Boolean showOpen;
+static char doneKeys[MAXB * 12];
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -69,6 +76,39 @@ static void loadList(void) {
   nbooks = 0;
   for (p = listText; p && *p && nbooks < MAXB; ) books[nbooks++] = nextField(&p, '\n');
 }
+static void keyOf(UInt16 i, char *key) {   // the line starts with the book's key
+  const char *k = books[i];
+  UInt16 n;
+  for (n = 0; k[n] && k[n] != '|' && n < 15; n++) key[n] = k[n];
+  key[n] = 0;
+}
+static char *doneLine(const char *key) {   // where the key stands in the list of finished books, or NULL
+  char *p = doneKeys;
+  UInt16 n = StrLen(key);
+  while (*p) {
+    if (!StrNCompare(p, key, n) && p[n] == '\n') return p;
+    while (*p && *p++ != '\n') ;
+  }
+  return NULL;
+}
+static void setDone(const char *key, Boolean on) {
+  char *at = doneLine(key);
+  UInt16 n = StrLen(key), len = StrLen(doneKeys);
+  if (!key[0] || (at != NULL) == on) return;
+  if (at) MemMove(at, at + n + 1, len - (at - doneKeys) - n);
+  else if (len + n + 2 < sizeof(doneKeys)) { StrCopy(doneKeys + len, key); StrCat(doneKeys, "\n"); }
+  else return;
+  kWriteFile(BASE, BASE "/done", doneKeys, StrLen(doneKeys));
+}
+static UInt16 statusOf(UInt16 i) {
+  char key[16], rec[220], *p = rec, *pct;
+  keyOf(i, key);
+  if (doneLine(key)) return S_DONE;
+  StrNCopy(rec, books[i], sizeof(rec) - 1); rec[sizeof(rec) - 1] = 0;
+  nextField(&p, '|'); pct = nextField(&p, '|'); nextField(&p, '|'); nextField(&p, '|');
+  return p[0] == '1' || toNum(pct) > 0 ? S_READING : S_NEW;
+}
+
 // The lock screen shows the book's cover while a book is open: Lock looks for this file (and for cache/cover)
 static void reading(Boolean on) {
   if (on) kWriteFile(BASE, BASE "/reading", "1", 1); else VFSFileDelete(vol, BASE "/reading");
@@ -260,6 +300,7 @@ static void turn(Int16 d) {
   }
   ksn = 0;
   savePos();
+  if (d > 0 && piece + 1 == nc && rpage + 1 == rpages) setDone(bookKey, true);   // the last page: finished
 }
 
 // ------------------------------------------------------------------ drawing
@@ -282,20 +323,40 @@ static void line(const char *s, Coord x, Coord y, Coord w, FontID f) {
 
 static void drawList(void) {
   Coord y = KTITLE + 4;
-  UInt16 i, per = (H - 46 - y) / 44;
-  kTitle("Reader", waiting && !noHelper ? "looking..." : "");
-  if (listPage * per >= nbooks) listPage = 0;
-  for (i = listPage * per; i < nbooks && i < (listPage + 1) * per; i++) {
+  UInt16 i, k, x, per = (H - 46 - y) / 44;
+  KButton *bt;
+  kTitle("Reader", NULL);
+  bt = kAdd(B_VIEW, showName[show], W - 138, 4, 130, 26); kDrawButton(bt, boldFont);
+  for (x = 0; x < 5; x++) WinDrawLine(W - 28 + x, 14 + x - 2, W - 20 - x, 14 + x - 2);
+  if (showOpen) {   // the list of what can be shown, over the books
+    kFill(W - 198, KTITLE, 190, NSHOW * 36 + 4, true);
+    kFill(W - 196, KTITLE + 2, 186, NSHOW * 36, false);
+    for (i = 0; i < NSHOW; i++) { bt = kAdd(B_VIEWS + i, showName[i], W - 194, KTITLE + 4 + i * 36, 182, 32); bt->inv = i == show; kDrawButton(bt, boldFont); }
+    return;
+  }
+  for (nshown = 0, i = 0; i < nbooks; i++) if (show == S_ALL || statusOf(i) == show) shown[nshown++] = i;
+  if (listPage * per >= nshown) listPage = 0;
+  for (k = listPage * per; k < nshown && k < (listPage + 1) * per; k++) {
     char rec[220], sub[80], *p = rec, *pct, *title, *who;
+    Boolean done;
+    i = shown[k];
+    done = statusOf(i) == S_DONE;
     StrNCopy(rec, books[i], sizeof(rec) - 1); rec[sizeof(rec) - 1] = 0;
     nextField(&p, '|'); pct = nextField(&p, '|'); title = nextField(&p, '|'); who = nextField(&p, '|');
-    line(title, 10, y + 2, W - 20, boldFont);
+    line(title, 10, y + 2, W - 58, boldFont);
     sub[0] = 0;
-    if (i == 0 && p[0] == '1') StrCopy(sub, "Continue");
-    if (*pct) { if (sub[0]) StrCat(sub, ", "); StrCat(sub, pct); StrCat(sub, "%"); }
+    if (done) StrCopy(sub, "Done");
+    else {
+      if (i == 0 && p[0] == '1') StrCopy(sub, "Continue");
+      if (*pct) { if (sub[0]) StrCat(sub, ", "); StrCat(sub, pct); StrCat(sub, "%"); }
+    }
     if (*who && StrLen(sub) + StrLen(who) < sizeof(sub) - 4) { if (sub[0]) StrCat(sub, " - "); StrCat(sub, who); }
-    line(sub, 10, y + 21, W - 20, stdFont);
-    kAdd(B_BOOK + i, "", 0, y, W, 44);
+    line(sub, 10, y + 21, W - 58, stdFont);
+    kAdd(B_BOOK + i, "", 0, y, W - 46, 44);
+    // the box to tick a book off, as in To Do
+    kAdd(B_DONE + i, "", W - 46, y, 46, 44);
+    kFrame(W - 36, y + 9, 24, 24, 2);
+    if (done) { WinDrawLine(W - 31, y + 20, W - 26, y + 25); WinDrawLine(W - 31, y + 21, W - 26, y + 26); WinDrawLine(W - 26, y + 25, W - 17, y + 14); WinDrawLine(W - 26, y + 26, W - 17, y + 15); }
     rule(y + 42);
     y += 44;
   }
@@ -305,10 +366,12 @@ static void drawList(void) {
   } else if (!nbooks && !waiting) {
     kTextC("No books found.", W / 2, 130, boldFont);
     kTextC("TXT, HTML or EPUB in documents", W / 2, 154, stdFont);
+  } else if (!nshown && !waiting) {
+    kTextC(show == S_DONE ? "Nothing finished yet." : show == S_NEW ? "Nothing new." : "Nothing begun.", W / 2, 130, boldFont);
   }
-  if (message[0]) line(message, 10, H - 60, W - 20, boldFont);
+  if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
   button(B_REFRESH, "Refresh", 8, H - 40, 92, false);
-  if (nbooks > per) { pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, (listPage + 1) * per < nbooks); }
+  if (nshown > per) { pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, (listPage + 1) * per < nshown); }
 }
 
 static void drawRead(void) {
@@ -406,7 +469,14 @@ static void poll(void) {   // what has the helper answered?
 }
 
 static void tapped(KButton *b) {
-  if (b->id == B_REFRESH) refresh();
+  if (b->id >= B_DONE) { char key[16]; keyOf(b->id - B_DONE, key); setDone(key, !doneLine(key)); }
+  else if (b->id == B_VIEW) showOpen = !showOpen;
+  else if (b->id >= B_VIEWS && b->id < B_VIEWS + NSHOW) {
+    char v = '0' + (b->id - B_VIEWS);
+    show = b->id - B_VIEWS; showOpen = false; listPage = 0;
+    kWriteFile(BASE, BASE "/view", &v, 1);
+  }
+  else if (b->id == B_REFRESH) refresh();
   else if (b->id == B_BACK) {
     if (view == V_TOC) view = V_READ;
     else { view = V_LIST; reading(false); refresh(); }   // the order and the percent have changed
@@ -441,6 +511,7 @@ static Boolean handler(EventType *e) {
       KButton *b = kHit(e->screenX, e->screenY);
       if (b && b->id >= KS_ID && b->id < KS_ID + KS_N) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
+      if (showOpen) { showOpen = false; draw(); return true; }   // a tap beside the list closes it
       if (view != V_READ) return false;
       if (ksPen(e->screenX, e->screenY, draw)) { if (ksSwipe) { turn(ksSwipe); ksSwipe = 0; } draw(); return true; }
       // a short tap on the page turns it: right for on, the left third for back
@@ -467,6 +538,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   view = V_LIST; waiting = 0; message[0] = 0; noHelper = false; listPage = 0;
   listText = bookText = marksText = body = NULL;
   loadList();
+  { char v[4]; readFile(BASE "/done", doneKeys, sizeof(doneKeys)); readFile(BASE "/view", v, sizeof(v)); show = v[0] >= '0' && v[0] < '0' + NSHOW ? v[0] - '0' : S_ALL; showOpen = false; }
   { char k[16], line[24];   // Search asks for a book it found
     readFile(BASE "/goto", k, sizeof(k));
     VFSFileDelete(vol, BASE "/goto");

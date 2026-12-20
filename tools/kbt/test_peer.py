@@ -1,0 +1,664 @@
+#!/usr/bin/env python3
+# A stand-in for the radio, a speaker and two keyboards, to test kbt without Bluetooth.
+# usage: test_peer.py KBT_BINARY WORKDIR [runner...]   (runner: e.g. qemu-arm-static)
+# It checks what it can: pairing answers, channel set-up, sound frames, key reports. Exit 0: all passed.
+import os, select, socket, struct, subprocess, sys, time
+
+binary, work, runner = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]
+os.makedirs(work, exist_ok=True)
+for f in os.listdir(work):
+    os.remove(os.path.join(work, f))
+os.chdir(work)
+
+SPK, KBD, NEW = 'AA:00:00:00:00:01', 'BB:00:00:00:00:02', 'CC:00:00:00:00:03'
+def raw(a): return bytes.fromhex(a.replace(':', ''))[::-1]
+KEY_SPK, KEY_KBD, KEY_NEW = bytes(range(16)), bytes(range(16, 32)), bytes(range(32, 48))
+open('bt.conf', 'w').write('[Adapter]\nAddress = 11:22:33:44:55:66\n\n[%s]\nName = Test Speaker\nLinkKey = %s\nLinkKeyType = 4\nService = 0000110b-0000-1000-8000-00805f9b34fb\n'
+                           % (SPK.lower(), KEY_SPK[::-1].hex()))
+open('devices.conf', 'w').write('%s classic Apple Wireless Keyboard\n' % KBD)
+open('khp.json', 'w').write('{"%s/P": {"link_key": {"authenticated": false, "value": "%s"}, "link_key_type": 4}}' % (KBD, KEY_KBD.hex()))
+
+results = []
+def check(name, ok, extra=''):
+    results.append(ok)
+    print(('ok   ' if ok else 'FAIL ') + name + (' ' + extra if extra else ''), flush=True)
+
+srv = socket.socket(socket.AF_UNIX)
+srv.bind('hci.sock'); srv.listen(1)
+sco_srv = socket.socket(socket.AF_UNIX)
+sco_srv.bind('sco.sock'); sco_srv.listen(1)
+env = dict(os.environ, KBT_SCO='sco.sock', KBT_HCI='hci.sock', KBT_UHID='uhid.bin', BTMUSIC_GAIN='gain', BTMUSIC_KEYS='./buttons')
+log = open('kbt.log', 'w')
+proc = subprocess.Popen(runner + [binary, '-d', 'd', '-a', 'fifo', '-b', 'bt.conf', '-k', 'khp.json', '-n', 'devices.conf'], env=env, stdout=log, stderr=log)
+srv.settimeout(10)
+c, _ = srv.accept()
+
+def event(code, data): c.sendall(bytes([4, code, len(data)]) + data)
+def complete(op, ret=b'\0'): event(0x0e, b'\x01' + struct.pack('<H', op) + ret)
+def status(op, st=0): event(0x0f, bytes([st, 1]) + struct.pack('<H', op))
+
+links, by_addr = {}, {}
+media = []          # sbc frames received
+counts = {'keycalls': 0, 'suspend': 0, 'start': 0, 'buttons_rsp': 0}
+pairing_log = []
+volumes = []        # what kbt set the speaker's own volume to
+rf = {'frames': [], 'at': b'', 'sent': [], 'closed': 0, 'sco': None}
+
+def rfc_fcs(p):
+    crc = 0xff
+    for x in p:
+        crc ^= x
+        for _ in range(8): crc = crc >> 1 ^ 0xe0 if crc & 1 else crc >> 1
+    return (0xff - crc) & 0xff
+def rfc_frame(dlci, control, data=b'', credits=None):
+    head = bytes([dlci << 2 | (1 if control != 0xef and control != 0xff else 1), control, len(data) << 1 | 1])
+    body = bytes([credits]) if credits is not None else b''
+    return head + body + data + bytes([rfc_fcs(head[:2] if control & 0xef == 0xef else head)])
+def headset(l, ch, d):   # the hands-free side of a speaker, channel 3
+    dlci, control, n = d[0] >> 2, d[1], d[2] >> 1
+    check_fcs = d[-1] == rfc_fcs(d[:2] if control & 0xef == 0xef else d[:3])
+    if not check_fcs: check('RFCOMM checksum', False, d.hex())
+    k = 4 if control == 0xff else 3
+    data = d[k:k + n]
+    def out(*a, **kw): l.send(ch['remote'], rfc_frame(*a, **kw))
+    def say(text): out(6, 0xef, text)
+    if control == 0x3f:
+        out(dlci, 0x73)
+        return
+    if control == 0x53:
+        rf['closed'] += 1; return
+    if dlci == 0 and data:
+        if data[0] == 0x83:
+            out(0, 0xef, bytes([0x81, data[1]]) + bytes([data[2], 0xe0]) + data[4:9] + bytes([7]))
+        elif data[0] == 0xe3:
+            out(0, 0xef, bytes([0xe1]) + data[1:])
+            out(0, 0xef, data)          # and its own modem status
+            say(b'AT+BRSF=895\r')
+        return
+    if dlci == 6 and data:
+        rf['at'] += data
+        while b'\r\n' in rf['at'].lstrip(b'\r\n'):
+            line, rf['at'] = rf['at'].lstrip(b'\r\n').split(b'\r\n', 1)
+            rf['sent'].append(line.decode())
+            if line == b'OK':
+                nxt = {1: b'AT+CIND=?\r', 2: b'AT+CIND?\r', 3: b'AT+CMER=3,0,0,1\r'}.get(rf['sent'].count('OK'))
+                if nxt: say(nxt)
+sdp_answers = []
+
+class Link:
+    def __init__(s, addr, handle):
+        s.addr, s.handle, s.chans, s.next, s.buf, s.need, s.ident = addr, handle, {}, 0x80, b'', 0, 10
+        links[handle] = s; by_addr[addr] = s
+    def send(s, cid, payload, pieces=1):
+        pdu = struct.pack('<HH', len(payload), cid) + payload
+        step = max(1, (len(pdu) + pieces - 1) // pieces)
+        for off in range(0, len(pdu), step):
+            part = pdu[off:off + step]
+            c.sendall(b'\x02' + struct.pack('<HH', s.handle | (0x2000 if off == 0 else 0x1000), len(part)) + part)
+    def sig(s, code, ident, data): s.send(1, struct.pack('<BBH', code, ident, len(data)) + data)
+    def open_channel(s, psm):   # we call kbt
+        local = s.next; s.next += 1; s.ident += 1
+        s.chans[local] = {'psm': psm, 'remote': None, 'done': 0, 'media': False}
+        s.sig(2, s.ident, struct.pack('<HH', psm, local))
+        return local
+    def by_psm(s, psm, nth=0):
+        found = [k for k, v in s.chans.items() if v['psm'] == psm]
+        return found[nth] if len(found) > nth else None
+
+def avdtp(l, cid, label, mtype, sig, data=b''):
+    l.send(l.chans[cid]['remote'], bytes([label << 4 | mtype, sig]) + data)
+
+# ---- a node over Bluetooth LE: legacy pairing with a number on its screen, the serial service
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+def aes(key, data):
+    e = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+    return e.update(data) + e.finalize()
+def smp_e(k, d): return aes(k[::-1], d[::-1])[::-1]
+def c1(k, r, preq, pres, iat, ia, rat, ra):
+    p1 = bytes([iat, rat]) + preq + pres
+    p2 = ra + ia + bytes(4)
+    t = smp_e(k, bytes(a ^ b for a, b in zip(r, p1)))
+    return smp_e(k, bytes(a ^ b for a, b in zip(t, p2)))
+def s1(k, r1, r2): return smp_e(k, r2[:8] + r1[:8])
+NODE, OWN, PIN = 'EE:00:00:00:00:07', '11:22:33:44:55:66', 482913
+le = {'writes': [], 'preq': b'', 'pres': b'', 'mconf': b'', 'srand': bytes(range(100, 116)), 'stk': b'', 'ltk': bytes(range(200, 216)), 'ediv': b'\x12\x34', 'rnd': bytes(range(8)), 'enc': False, 'bonded': False, 'fail': 0, 'cmds': []}
+def uu(n): return bytes.fromhex('9ecadc240ee5a9e093f3a3b5') + bytes([n, 0, 0x40, 0x6e])
+def le_peer(l, cid, d):
+    if cid == 6:
+        if d[0] == 1:
+            le['preq'] = d[:7]; le['pres'] = bytes([2, 0, 0, 0x05, 16, 0, 1])
+            check('LE: the pairing request is keyboard-only, bonding and a number, no secure connections', d[1] == 2 and d[3] == 0x05 and d[5] == 0 and d[6] == 1, d.hex())
+            l.send(6, le['pres'])
+        elif d[0] == 3:
+            le['mconf'] = d[1:17]
+            tk = PIN.to_bytes(4, 'little') + bytes(12)
+            l.send(6, b'\x03' + c1(tk, le['srand'], le['preq'], le['pres'], 0, raw(OWN), 1, raw(NODE)))
+        elif d[0] == 4:
+            tk = PIN.to_bytes(4, 'little') + bytes(12)
+            if c1(tk, d[1:17], le['preq'], le['pres'], 0, raw(OWN), 1, raw(NODE)) != le['mconf']:
+                le['fail'] += 1; l.send(6, bytes([5, 4])); return
+            le['stk'] = s1(tk, le['srand'], d[1:17])
+            l.send(6, b'\x04' + le['srand'])
+    elif cid == 4:
+        h = lambda x: struct.pack('<H', x)
+        op = d[0]
+        if op == 2: l.send(4, bytes([3]) + h(247))
+        elif op == 6 and d[5:7] == b'\x00\x28' and d[7:23] == uu(1):
+            l.send(4, bytes([7]) + h(0x10) + h(0x15))
+        elif op == 8:
+            start = struct.unpack('<H', d[1:3])[0]
+            if start <= 0x11:
+                l.send(4, bytes([9, 21]) + h(0x11) + bytes([0x0c]) + h(0x12) + uu(2) + h(0x13) + bytes([0x10]) + h(0x14) + uu(3))
+            else: l.send(4, bytes([1, 8]) + h(start) + bytes([0x0a]))
+        elif op == 4: l.send(4, bytes([5, 1]) + h(0x15) + h(0x2902))
+        elif op == 0x12:
+            if not le['enc']: l.send(4, bytes([1, 0x12]) + d[1:3] + bytes([0x0f]))
+            else: le['cccd'] = d[3:5]; l.send(4, bytes([0x13]))
+        elif op == 0x52 and struct.unpack('<H', d[1:3])[0] == 0x12: le['writes'].append(d[3:])
+le_links = {}
+def le_command(op, p):
+    if op == 0x2002: complete(op, b'\0' + struct.pack('<HB', 60, 3)); return True
+    if op == 0x1009: complete(op, b'\0' + raw(OWN)); return True
+    if op == 0x200d:
+        status(op); a = addr_of(p[6:12]); lk = Link(a, 0x31); lk.le = True; le_links[0x31] = lk
+        le['cmds'].append(('connect', p[5]))
+        event(0x3e, b'\x01\0' + struct.pack('<H', 0x31) + bytes([0, p[5]]) + p[6:12] + struct.pack('<HHH', 24, 0, 200) + b'\0')
+        return True
+    if op == 0x2019:
+        status(op); h = struct.unpack('<H', p[:2])[0]; rnd, ediv, ltk = p[2:10], p[10:12], p[12:28]
+        ok = ltk == le['stk'] if not le['bonded'] else (ltk == le['ltk'] and ediv == le['ediv'] and rnd == le['rnd'])
+        le['cmds'].append(('enc', 'bonded' if le['bonded'] else 'stk', ok))
+        event(0x08, bytes([0 if ok else 6]) + struct.pack('<HB', h, 1 if ok else 0))
+        if ok:
+            le['enc'] = True
+            if not le['bonded']:
+                le['bonded'] = True
+                lk = links[h]
+                lk.send(6, b'\x06' + le['ltk']); lk.send(6, b'\x07' + le['ediv'] + le['rnd'])
+        return True
+    if op == 0x0406 and struct.unpack('<H', p[:2])[0] == 0x31:
+        status(op); event(0x05, b'\0' + struct.pack('<H', 0x31) + b'\x16'); links.pop(0x31, None); le['enc'] = False; return True
+    return False
+
+def on_frame(l, cid, d):
+    if getattr(l, 'le', False): le_peer(l, cid, d); return
+    if cid == 1:
+        code, ident, n = struct.unpack('<BBH', d[:4]); d = d[4:4 + n]
+        if code == 2:        # kbt connects to us
+            psm, scid = struct.unpack('<HH', d[:4])
+            local = l.next; l.next += 1
+            l.chans[local] = {'psm': psm, 'remote': scid, 'done': 0, 'media': l.by_psm(psm) is not None}
+            l.sig(3, ident, struct.pack('<HHHH', local, scid, 0, 0))
+            l.ident += 1
+            l.sig(4, l.ident, struct.pack('<HHBBH', scid, 0, 1, 2, 672 if psm == 0x19 else 48 if psm in (0x11, 0x13) else 672))
+        elif code == 3:      # its answer to our request
+            dcid, scid, result, _ = struct.unpack('<HHHH', d[:8])
+            if result == 0:
+                l.chans[scid]['remote'] = dcid
+                l.ident += 1
+                l.sig(4, l.ident, struct.pack('<HHBBH', dcid, 0, 1, 2, 672))
+            elif result != 1:
+                l.chans[scid]['refused'] = result
+        elif code == 4:
+            dcid = struct.unpack('<H', d[:2])[0]
+            ch = l.chans[dcid]
+            l.sig(5, ident, struct.pack('<HHH', ch['remote'], 0, 0))
+            ch['done'] += 1
+        elif code == 5:
+            scid = struct.unpack('<H', d[:2])[0]
+            l.chans[scid]['done'] += 1
+        return
+    ch = l.chans.get(cid)
+    if not ch:
+        return
+    psm = ch['psm']
+    if psm == 0x19 and not ch['media']:
+        label, mtype, sig = d[0] >> 4, d[0] & 3, d[1] & 0x3f
+        if mtype != 0:
+            return
+        if sig == 1:   avdtp(l, cid, label, 2, 1, bytes([1 << 2, 0x08, 2 << 2, 0x08]))   # two sinks
+        elif sig == 2:
+            if d[2] >> 2 == 1: avdtp(l, cid, label, 2, 2, bytes([1, 0, 7, 8, 0, 2, 0x80, 1, 0x8c, 0x83, 0xe8, 0]))   # AAC only
+            else:              avdtp(l, cid, label, 2, 2, bytes([1, 0, 7, 6, 0, 0, 0xff, 0xff, 2, 53]))
+        elif sig == 3:
+            check('sound format set to 44.1 kHz joint stereo SBC, second sink', d[2] >> 2 == 2 and d[6:14] == bytes([7, 6, 0, 0, 0x21, 0x15, 2, 53]), d.hex())
+            avdtp(l, cid, label, 2, 3)
+        elif sig == 7: counts['start'] += 1; avdtp(l, cid, label, 2, 7)
+        elif sig == 9: counts['suspend'] += 1; avdtp(l, cid, label, 2, 9)
+        else: avdtp(l, cid, label, 2, sig)
+    elif psm == 0x19:
+        assert d[0] == 0x80 and d[1] == 0x60
+        frames, body = d[12], d[13:]
+        size = len(body) // frames
+        for i in range(frames):
+            media.append(body[i * size:(i + 1) * size])
+    elif psm == 0x11:
+        if d == b'\x70':
+            counts['keycalls'] += 1
+    elif psm == 0x17:
+        if d[0] & 2 and d[3] == 0x09:
+            counts['buttons_rsp'] += 1
+        elif not d[0] & 2 and len(d) == 14 and d[6:10] == bytes([0x00, 0x19, 0x58, 0x50]):
+            volumes.append(d[13])
+            l.send(ch['remote'], bytes([d[0] | 2]) + d[1:3] + bytes([0x09]) + d[4:])
+    elif psm == 0x03:
+        headset(l, ch, d)
+    elif psm == 0x01:
+        if d[0] == 0x06 and b'\x19\x11\x1e' in d:      # which channel is your hands-free on: 3
+            attrs = bytes([0x35, 17, 0x35, 15, 0x09, 0x00, 0x04, 0x35, 0x0c, 0x35, 3, 0x19, 0x01, 0x00, 0x35, 5, 0x19, 0x00, 0x03, 0x08, 3])
+            attrs = bytes([0x35, len(attrs) - 2]) + attrs[2:]
+            body = struct.pack('>H', len(attrs)) + attrs + b'\0'
+            l.send(ch['remote'], struct.pack('>BHH', 7, 1, len(body)) + body)
+        else:
+            sdp_answers.append(d)
+
+commands = []
+unreachable = []
+def connect_complete(addr, handle):
+    Link(addr, handle)
+    event(0x03, bytes([0]) + struct.pack('<H', handle) + raw(addr) + b'\x01\x00')
+
+HANDLES = {SPK: 0x21, KBD: 0x22, NEW: 0x23}
+keys_for = {SPK: KEY_SPK, KBD: KEY_KBD, NEW: KEY_NEW}
+def addr_of(b): return ':'.join('%02X' % x for x in b[::-1])
+
+def on_command(op, p):
+    if le_command(op, p): commands.append(op); return
+    if op == 0x0428:     # open the voice link: agreed
+        commands.append(op); status(op)
+        h = struct.unpack('<H', p[:2])[0]
+        event(0x2c, bytes([0]) + struct.pack('<H', 0x80) + raw(links[h].addr) + bytes([2, 12, 4]) + struct.pack('<HH', 60, 60) + bytes([2]))
+        rf['sco'] = 0x80
+        return
+    if op == 0x0406 and struct.unpack('<H', p[:2])[0] == 0x80:
+        commands.append(op); status(op); event(0x05, bytes([0]) + struct.pack('<H', 0x80) + bytes([0x16])); return
+    commands.append(op)
+    if op == 0x1005:
+        complete(op, b'\0' + struct.pack('<HBHH', 310, 0, 4, 0))   # small packets, few credits: forces splitting
+    elif op == 0x0405:
+        status(op); a = addr_of(p[:6])
+        if a == SPK and unreachable: event(0x03, b'\x04\0\0' + p[:6] + b'\x01\0'); pairing_log.append(('timeout',))
+        else: connect_complete(a, HANDLES[a])
+    elif op == 0x0411:
+        status(op); l = links[struct.unpack('<H', p)[0]]
+        event(0x17, raw(l.addr))
+    elif op in (0x040b, 0x040c):
+        complete(op); a = addr_of(p[:6]); l = by_addr[a]
+        if op == 0x040b:
+            check('link key for %s is the stored one' % a[:2], p[6:22] == keys_for[a])
+            event(0x06, b'\0' + struct.pack('<H', l.handle))
+        else:
+            check('no key offered while pairing anew', a == NEW)
+            event(0x31, raw(a))
+    elif op == 0x042b:
+        complete(op); pairing_log.append(('iocap', p[6], p[8]))
+        event(0x3b, raw(addr_of(p[:6])) + struct.pack('<I', 4321))
+        pairing_log.append(('passkey_at', time.time()))
+    elif op == 0x0413:
+        status(op); h = struct.unpack('<H', p[:2])[0]
+        event(0x08, b'\0' + struct.pack('<HB', h, 1))
+    elif op == 0x0401:
+        status(op)
+        event(0x02, b'\x01' + raw(NEW) + b'\x01\0\0' + bytes([0x40, 0x05, 0x00]) + b'\0\0')
+        event(0x22, b'\x01' + raw('DD:00:00:00:00:04') + b'\x01\0' + bytes([0x0c, 0x02, 0x5a]) + b'\0\0\xc0')   # a phone: not shown
+        event(0x01, b'\0')
+    elif op == 0x0419:
+        status(op); event(0x07, b'\0' + p[:6] + 'Testtastatur \u00fc'.encode().ljust(248, b'\0'))
+    elif op == 0x0406:
+        status(op); h = struct.unpack('<H', p[:2])[0]
+        event(0x05, b'\0' + struct.pack('<H', h) + b'\x16'); links.pop(h, None)
+    elif op == 0x0409:
+        status(op); a = addr_of(p[:6]); pairing_log.append(('accept', a, p[6])); connect_complete(a, HANDLES[a])
+    else:
+        complete(op)
+
+rx = b''
+def pump(seconds, until=None):
+    global rx
+    end = time.time() + seconds
+    while time.time() < end:
+        if until and until():
+            return True
+        r, _, _ = select.select([c], [], [], 0.02)
+        if not r:
+            continue
+        data = c.recv(8192)
+        if not data:
+            return False
+        rx += data
+        while rx:
+            if rx[0] == 1:
+                if len(rx) < 4 or len(rx) < 4 + rx[3]: break
+                op = struct.unpack('<H', rx[1:3])[0]; p = rx[4:4 + rx[3]]; rx = rx[4 + len(p):]
+                on_command(op, p)
+            elif rx[0] == 2:
+                if len(rx) < 5: break
+                hf, n = struct.unpack('<HH', rx[1:5])
+                if len(rx) < 5 + n: break
+                part = rx[5:5 + n]; rx = rx[5 + n:]
+                if n > 310: check('packet within the chip limit', False, str(n))
+                l = links.get(hf & 0xfff)
+                if l and getattr(l, 'le', False) and (hf >> 12) & 3 != 0 and (hf >> 12) & 3 != 1:
+                    le['flushable'] = le.get('flushable', 0) + 1; continue   # a real chip holds these back on an LE link
+                event(0x13, b'\x01' + struct.pack('<HH', hf & 0xfff, 1))
+                if not l: continue
+                if (hf >> 12) & 3 != 1: l.buf, l.need = b'', struct.unpack('<H', part[:2])[0] + 4
+                l.buf += part
+                if len(l.buf) >= l.need:
+                    on_frame(l, struct.unpack('<H', l.buf[2:4])[0], l.buf[4:])
+            else:
+                check('only commands and data from kbt', False, rx[:8].hex()); rx = b''
+    return until() if until else True
+
+def state(): 
+    try: return open('d/state', 'rb').read().decode('latin-1')
+    except OSError: return ''
+def ctl(line):
+    with open('d/ctl', 'w') as f: f.write(line + '\n')
+def key_reports():
+    try: data = open('uhid.bin', 'rb').read()
+    except OSError: return []
+    out, size = [], 4380
+    for i in range(0, len(data), size):
+        e = data[i:i + size]
+        if struct.unpack('<I', e[:4])[0] == 12:      # UHID_INPUT2
+            out.append(e[6:14])
+    return out
+
+# 1. the keyboard is called at the start
+pump(8, lambda: 'p|%s|classic|Apple Wireless Keyboard|1' % KBD in state())
+check('keyboard connected at start, with its name', 'p|%s|classic|Apple Wireless Keyboard|1' % KBD in state(), repr(state()))
+check('chip set up with the paired address', 0xfc1a in commands and 0x0c56 in commands)
+k = by_addr.get(KBD)
+report = bytes([0xa1, 0x01, 0x02, 0x00, 0x04, 0, 0, 0, 0, 0])   # shift + a
+k.send(k.chans[k.by_psm(0x13)]['remote'], report)
+pump(3, lambda: len(key_reports()) >= 1)
+check('key report reaches the kernel', key_reports()[-1:] == [report[2:]])
+create = open('uhid.bin', 'rb').read()[:4380]
+check('an Apple keyboard is told to the system as one', struct.unpack('<I', create[4 + 128 + 64 + 64 + 4:][:4])[0] == 0x05ac)
+check('imported pairings kept, file private', os.stat('d/keys').st_mode & 0o777 == 0o600 and open('d/keys').read().count('\n') == 2)
+
+# 2. sound: the speaker is called when something is written; keys keep coming
+import math
+pcm = b''.join(struct.pack('<hh', int(8000 * math.sin(2 * math.pi * 440 * i / 44100)), int(6000 * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(44100 * 3))
+fifo = os.open('fifo', os.O_WRONLY | os.O_NONBLOCK)
+sent, began, keys_sent = 0, time.time(), 1
+while sent < len(pcm) and time.time() - began < 20:
+    try:
+        sent += os.write(fifo, pcm[sent:sent + 4096])
+    except BlockingIOError:
+        pass
+    pump(0.01)
+    if keys_sent < 1 + (time.time() - began) * 4:
+        k.send(k.chans[k.by_psm(0x13)]['remote'], report, pieces=2); keys_sent += 1
+pump(1.5)
+log_text = open('kbt.log').read()
+check('stream started', counts['start'] >= 1 and 'audio up' in log_text)
+check('keys arrive while sound plays', len(key_reports()) >= keys_sent - 1 and len(key_reports()) > 5, '%d of %d' % (len(key_reports()), keys_sent))
+frames = len(media)
+check('about three seconds of sound frames sent', 1000 <= frames <= 1650, str(frames))
+check('frames are SBC, 119 bytes', all(f[0] == 0x9c and f[1] == 0xbd and f[2] == 53 and len(f) == 119 for f in media))
+open('got.sbc', 'wb').write(b''.join(media))
+open('sent.raw', 'wb').write(pcm)
+
+# 3. quiet: the stream pauses, the link stays
+pump(6, lambda: counts['suspend'] >= 1)
+check('stream paused when quiet', counts['suspend'] == 1 and ('a|%s|classic|Test Speaker|1' % SPK) in state())
+
+# 3b. the speaker's own volume is set, on a channel kbt opens when the speaker does not
+open('gain', 'w').write('10\n')
+sent, began = 0, time.time()
+while sent < 44100 * 4 and time.time() - began < 8:
+    try:
+        sent += os.write(fifo, pcm[sent:sent + 4096])
+    except BlockingIOError:
+        pass
+    pump(0.01)
+pump(1)
+check("the speaker's volume is set", volumes[:1] == [127] and volumes[-1:] == [12], str(volumes))
+check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').read())
+
+# 3c. a call over the same link: nothing disconnected, the keyboard still types
+ctl_before = 'a|%s|classic|Test Speaker|1' % SPK
+for n in ('mic', 'spk'): os.mkfifo(n)
+mic = os.open('mic', os.O_RDONLY | os.O_NONBLOCK)
+spk = os.open('spk', os.O_RDWR | os.O_NONBLOCK)
+ctl('call %s/mic %s/spk' % (work, work))
+sco_srv.settimeout(5)
+voice, _ = sco_srv.accept()
+def call_state():
+    try: return open('d/call').read().strip()
+    except OSError: return ''
+pump(6, lambda: call_state() == 'up' or call_state().startswith('failed'))
+check('call: hands-free link and voice up', call_state() == 'up', call_state() + ' ' + str(rf['sent']))
+check('call: the headset was told a call is on', '+CIEV: 2,1' in rf['sent'] and '+BRSF: 0' in rf['sent'], str(rf['sent']))
+os.write(fifo, pcm[:44100 * 2])    # a tone while the call runs
+os.write(spk, struct.pack('<h', 9000) * 1600)
+voice.setblocking(False)
+heard = b''
+got_mic = b''
+for i in range(60):
+    voice.send(b'\x55' * 48)
+    pump(0.02)
+    try: heard += voice.recv(4096)
+    except BlockingIOError: pass
+    try: got_mic += os.read(mic, 4096)
+    except BlockingIOError: pass
+check('call: voice flows both ways', len(heard) >= 2000 and len(got_mic) >= 2000, '%d out, %d in' % (len(heard), len(got_mic)))
+check('call: something audible is sent', len(set(heard)) > 4)
+n_keys = len(key_reports())
+k.send(k.chans[k.by_psm(0x13)]['remote'], report)
+pump(2, lambda: len(key_reports()) > n_keys)
+check('call: the keyboard still types', len(key_reports()) > n_keys)
+check('call: the speaker stays connected', ctl_before in state(), repr(state()))
+ctl('hangup')
+pump(3, lambda: call_state() == 'off')
+check('call: hung up, links closed', call_state() == 'off' and rf['closed'] >= 1, '%s %d' % (call_state(), rf['closed']))
+voice.close()
+
+# 3d. voice input: files instead of pipes (record), then talking with a program (each thing said becomes a file)
+def voice_link():
+    v, _ = sco_srv.accept()
+    pump(6, lambda: call_state() == 'up' or call_state().startswith('failed'))
+    v.setblocking(False)
+    return v
+def speak(v, blocks, byte):
+    out = b''
+    for i in range(blocks):
+        v.send((byte * 480)[:480])
+        pump(0.004)
+        try: out += v.recv(65536)
+        except BlockingIOError: pass
+    return out
+open('beep', 'wb').write(struct.pack('<h', 12000) * 4000)
+rf['sent'].clear()
+ctl('call %s/rec.raw %s/beep' % (work, work))
+voice = voice_link()
+out = speak(voice, 30, b'\x55')
+ctl('hangup'); pump(3, lambda: call_state() == 'off')
+check('record: the microphone lands in a file, the beep is played', os.path.getsize('rec.raw') > 8000 and len(set(out)) > 4, '%d %d' % (os.path.getsize('rec.raw'), len(set(out))))
+voice.close()
+rf['sent'].clear(); rf['at'] = b''
+os.mkfifo('say')
+ctl('call /dev/null %s/say %s/heard' % (work, work))
+voice = voice_link()
+speak(voice, 40, b'\x55')      # over the first 1.5 s: not listened to
+speak(voice, 40, b'\xff' * 4 + b'\0' * 4)   # loud: 1 kHz
+speak(voice, 40, b'\x55')      # quiet for 2 s: that was one thing said
+pump(3, lambda: os.path.exists('heard'))
+check('talk: what was said appears as a file', os.path.exists('heard') and 4000 < os.path.getsize('heard') < 70000, str(os.path.getsize('heard')) if os.path.exists('heard') else 'none')
+ctl('hangup'); pump(3, lambda: call_state() == 'off')
+voice.close()
+
+# 4. the speaker's buttons and what it may look up
+s = by_addr[SPK]
+av = s.open_channel(0x17); sdp = s.open_channel(0x01)
+pump(3, lambda: s.chans[av]['done'] >= 2 and s.chans[sdp]['done'] >= 2)
+s.send(s.chans[av]['remote'], bytes([0x00, 0x11, 0x0e, 0x00, 0x48, 0x7c, 0x4b, 0x00]))
+pattern = bytes([0x35, 3, 0x19, 0x11, 0x0a])
+body = pattern + b'\xff\xff' + bytes([0x35, 5, 0x0a, 0, 0, 0xff, 0xff]) + b'\0'
+s.send(s.chans[sdp]['remote'], struct.pack('>BHH', 6, 1, len(body)) + body)
+pump(2, lambda: counts['buttons_rsp'] and sdp_answers)
+check('button press written', os.path.exists('buttons') and open('buttons').read() == 'next\n')
+a = sdp_answers[0] if sdp_answers else b''
+check('service answer lists the A2DP source', len(a) > 7 and a[0] == 7 and b'\x19\x11\x0a' in a, a.hex())
+
+# 5. a stranger is turned away
+event(0x04, raw('EE:00:00:00:00:05') + bytes([0x40, 0x05, 0x00]) + b'\x01')
+pump(1)
+check('unknown device rejected', 0x040a in commands)
+
+# 6. search and pair a new keyboard with a passkey
+ctl('scan')
+pump(4, lambda: ('f|%s|classic|Testtastatur' % NEW) in state())
+check('search finds the keyboard, not the phone', ('f|%s|classic|Testtastatur \xfc' % NEW) in state() and 'DD:00' not in state(), repr(state()))
+ctl('pair ' + NEW)
+seen_pin = []
+def paired():
+    if 'pin|004321' in state(): seen_pin.append(1)
+    n = by_addr.get(NEW)
+    if pairing_log and n and not seen_pin and 'pin|004321' in state(): seen_pin.append(1)
+    return bool(seen_pin)
+pump(4, paired)
+check('passkey shown', bool(seen_pin), repr(state()))
+check('asked for a pairing that protects the keys', ('iocap', 1, 5) in pairing_log)
+n = by_addr[NEW]
+event(0x36, b'\0' + raw(NEW)); event(0x18, raw(NEW) + KEY_NEW + b'\x05'); event(0x06, b'\0' + struct.pack('<H', n.handle))
+pump(4, lambda: 'msg|Paired' in state())
+check('paired and stored', 'msg|Paired' in state() and NEW in open('d/keys', encoding='latin-1').read(), repr(state()))
+
+# 6b. the keyboard goes to sleep and calls again by itself; it opens the channels before the link is encrypted
+h = HANDLES[KBD]
+event(0x05, b'\0' + struct.pack('<H', h) + b'\x13'); links.pop(h, None)
+pump(1, lambda: ('p|%s|classic|Apple Wireless Keyboard|0' % KBD) in state())
+check('keyboard asleep is shown as not connected', ('p|%s|classic|Apple Wireless Keyboard|0' % KBD) in state(), repr(state()))
+before = len(key_reports())
+event(0x04, raw(KBD) + bytes([0x40, 0x05, 0x00]) + b'\x01')
+pump(2, lambda: KBD in by_addr and by_addr[KBD].handle in links)
+k = by_addr[KBD]
+ctrl = k.open_channel(0x11); intr = k.open_channel(0x13)
+pump(4, lambda: k.chans[ctrl]['done'] >= 2 and k.chans[intr]['done'] >= 2)
+check('keyboard taken back, as central', ('accept', KBD, 0) in pairing_log and k.chans[ctrl]['done'] >= 2 and k.chans[intr]['done'] >= 2)
+k.send(k.chans[intr]['remote'], report)
+pump(3, lambda: len(key_reports()) > before)
+check('and types again', len(key_reports()) > before and key_reports()[-1] == report[2:])
+
+# 6c. the speaker is away: the keyboard goes on, and whoever plays something is not left hanging
+h = HANDLES[SPK]
+unreachable.append(1)
+event(0x05, b'\0' + struct.pack('<H', h) + b'\x08'); links.pop(h, None)
+pump(1)
+sent, began = 0, time.time()
+while sent < 44100 * 4 and time.time() - began < 8:
+    try: sent += os.write(fifo, pcm[sent:sent + 4096])
+    except BlockingIOError: pass
+    pump(0.01)
+check('speaker away: playing does not block', sent >= 44100 * 4 and ('timeout',) in pairing_log, '%d bytes in %.1f s' % (sent, time.time() - began))
+before = len(key_reports())
+k.send(k.chans[intr]['remote'], report)
+pump(3, lambda: len(key_reports()) > before)
+check('speaker away: the keyboard still types', len(key_reports()) > before)
+
+# 6d. the media keys: told to the Audio app, not passed on as keys
+open('volume', 'w').write('60\n')
+if os.path.exists('buttons'): os.remove('buttons')
+def tap(usage):
+    k.send(k.chans[intr]['remote'], bytes([0xa1, 0x01, 0, 0, usage, 0, 0, 0, 0, 0])); pump(0.3)
+    k.send(k.chans[intr]['remote'], bytes([0xa1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0])); pump(0.3)
+for u in (0x40, 0x41, 0x42): tap(u)
+check('media keys reach the Audio app', open('buttons').read().split() == ['prev', 'toggle', 'next'])
+check('and are not typed', all(not any(0x40 <= x <= 0x45 for x in r[2:]) for r in key_reports()))
+tap(0x45); tap(0x45)
+check('volume keys, two steps louder', open('volume.want').read().strip() == '80')
+tap(0x43)
+check('mute', open('volume.want').read().strip() == '0')
+
+# 6e. connect and disconnect from the Bluetooth page
+unreachable.clear()
+ctl('connect ' + SPK)
+pump(5, lambda: ('a|%s|classic|Test Speaker|1' % SPK) in state())
+check('speaker connects when asked', ('a|%s|classic|Test Speaker|1' % SPK) in state(), repr(state()))
+ctl('disconnect ' + SPK)
+pump(3, lambda: ('a|%s|classic|Test Speaker|0' % SPK) in state())
+check('and disconnects', ('a|%s|classic|Test Speaker|0' % SPK) in state(), repr(state()))
+
+# 6f. Bluetooth LE: what is on the air (a MeshCore node, a beacon)
+le_cmds = []
+ctl('lescan')
+pump(1)
+def adv(addr, name, rssi, nus=False, company=None):
+    d = bytes([2, 1, 6]) + bytes([len(name) + 1, 9]) + name.encode()
+    if nus: d += bytes([17, 7]) + bytes.fromhex('9ecadc240ee5a9e093f3a3b50100406e')
+    if company: d += bytes([3, 0xff]) + struct.pack('<H', company)
+    event(0x3e, bytes([2, 1]) + bytes([0]) + bytes([1]) + raw(addr) + bytes([len(d)]) + d + bytes([rssi & 255]))
+adv('DD:00:00:00:00:04', 'MeshCore-T-Echo', -67, nus=True)
+adv('DD:00:00:00:00:05', 'Beacon', -90, company=0x004c)
+pump(1, lambda: 'MeshCore-T-Echo' in state())
+st = state()
+check('LE: a node is listed with name, signal and the UART service', 'l|DD:00:00:00:00:04|-67|MeshCore-T-Echo|0|1|' in st, repr(st))
+check('LE: a beacon with its maker', 'l|DD:00:00:00:00:05|-90|Beacon|76|0|' in st, repr(st))
+check('LE: scanning is shown', 'le|1' in st)
+ctl('lestop'); pump(1)
+check('LE: stops', 'le|0' in state(), repr(state()))
+
+
+# 6g. a node over Bluetooth LE: pair with the number it shows, find the serial service, carry frames both ways
+import socket as _s
+def le_line():
+    for ln in state().split('\n'):
+        if ln.startswith('lec|'): return ln
+    return ''
+ctl('leconnect %s 1' % NODE)
+pump(5, lambda: le_line().startswith('lec|pin|'))
+check('LE: connects and asks for the number', le_line().startswith('lec|pin|' + NODE), le_line())
+ctl('lepass 111111')
+pump(5, lambda: le_line().startswith('lec|failed'))
+check('LE: a wrong number is refused', 'Wrong number' in le_line() and le['fail'] == 1, le_line())
+pump(2)
+le['bonded'] = False
+ctl('leconnect %s 1' % NODE)
+pump(5, lambda: le_line().startswith('lec|pin|'))
+ctl('lepass %d' % PIN)
+pump(8, lambda: le_line().startswith('lec|ready'))
+check('LE: with the right number it is ready', le_line().startswith('lec|ready|' + NODE), le_line())
+check('LE: encrypted with the short term key, then notifications switched on', ('enc', 'stk', True) in le['cmds'] and le.get('cccd') == b'\x01\x00', repr(le['cmds']))
+keyfile = open('d/lekeys').read() if os.path.exists('d/lekeys') else ''
+check('LE: the key is kept, in a file only we can read', NODE in keyfile and oct(os.stat('d/lekeys').st_mode & 0o777) == '0o600' if keyfile else False)
+bs = _s.socket(_s.AF_UNIX); bs.connect('d/mesh.sock'); bs.settimeout(3)
+frame = bytes([1, 2, 3, 4, 5]) + bytes(range(60))
+bs.sendall(b'<' + struct.pack('<H', len(frame)) + frame)
+pump(2, lambda: le['writes'])
+check('LE: a frame from the app reaches the node as one write', le['writes'] == [frame], repr(le['writes'])[:80])
+lk = links[0x31]
+note = bytes([0x88]) + bytes(range(150))
+lk.send(4, bytes([0x1b]) + struct.pack('<H', 0x14) + note)
+pump(1)
+got = b''
+try:
+    while len(got) < 3 + len(note): got += bs.recv(400)
+except Exception as e: pass
+check('LE: a frame from the node comes back framed', got == b'>' + struct.pack('<H', len(note)) + note, got[:8].hex())
+bs.close()
+ctl('ledisconnect'); pump(2)
+log_le = open('kbt.log').read()
+check('LE: nothing went out with the flushable flag', le.get('flushable', 0) == 0, str(le.get('flushable')))
+check('LE: no key or number in the log', str(PIN) not in log_le and le['ltk'].hex() not in log_le and le['stk'].hex() not in log_le)
+# again: with the kept key, no number
+ctl('leconnect %s 1' % NODE)
+pump(8, lambda: le_line().startswith('lec|ready'))
+check('LE: the next time it needs no number', le_line().startswith('lec|ready|') and ('enc', 'bonded', True) in le['cmds'], le_line() + repr(le['cmds']))
+ctl('ledisconnect'); pump(2)
+
+# 7. removed, and a clean stop
+ctl('remove ' + NEW)
+pump(1)
+check('removed', NEW not in open('d/keys', encoding='latin-1').read())
+proc.terminate()
+pump(2)
+try: rc = proc.wait(5)
+except subprocess.TimeoutExpired: proc.kill(); rc = -9
+check('stops cleanly', rc == 0, str(rc))
+log_text = open('kbt.log').read()
+check('no key material in the log', KEY_KBD.hex() not in log_text and KEY_SPK.hex() not in log_text)
+print('%d of %d passed' % (sum(results), len(results)))
+sys.exit(0 if all(results) else 1)

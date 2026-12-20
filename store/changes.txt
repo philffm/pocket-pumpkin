@@ -107,3 +107,12 @@ search|0.112.3|Fixes the crash while searching
 search|0.113|Searches the text of your books (needs the 0.113 system update)
 reader|0.113|Opens a book picked in Search
 search|0.114|Tapping an appointment opens Date Book on its day.
+mesh|1.0|New: Meshtastic and MeshCore messages, MeshCore over Bluetooth, emoji, clear chats (needs the 1.0 system update).
+bluesky|1.0|New: Bluesky timeline and mentions (needs the 1.0 system update).
+accounts|1.0|Bluesky account: handle and app password.
+monitor|1.0|Bluetooth page for nearby Low Energy devices; side by side in landscape.
+music|1.0|A Sound window with bass, mid and treble.
+reader|1.0|Reading status: All, New, Reading, Done.
+search|1.0|Tab to the results.
+mastodon|1.0|The screens Bluesky shares; the sign-in code field.
+deck|1.0|Three lists side by side when the screen is turned.

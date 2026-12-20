@@ -54,6 +54,13 @@ typedef struct {
   uint8_t *shadow;      // the screen as last sent to the panel (8 bpp): what really changed is refreshed, no more
   long acc;             // area refreshed since the last flash: the next periodic flash is due by area, not by count
   FBInkConfig cfg;
+  // the picture turned (turn.h)
+  uint8_t *hw;                 // the panel's own memory; fbp points to a turned buffer when rot is not 0
+  int hw_sw, hw_sh, hw_stride, rot, lw0, want_scale;
+  int64_t turn_looked;
+  int64_t osd_until, osd_looked, touch_at;   // osd.h
+  int osd_on, osd_x, osd_y, osd_sw, osd_light, osd_vol;
+  uint8_t *osd_under, *osd_drawn;
 } kfb_t;
 
 // --- on-screen button bar (replaces the Palm silkscreen / DIA) ---
@@ -195,6 +202,13 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   stop_bootui();
   f->lw = *width;
   f->lh = *height;
+  f->lw0 = f->lw;
+  f->want_scale = f->scale;
+  f->hw = f->fbp;
+  f->hw_sw = f->sw;
+  f->hw_sh = f->sh;
+  f->hw_stride = f->stride;
+  f->rot = 0;
   // largest uniform scale that fits above the button bar, in 1/1024 units
   f->bar_y = f->sh - f->barh;
   s = (f->sw * 1024) / f->lw;
@@ -315,12 +329,21 @@ static int lastX0, lastY0, lastX1, lastY1;
 static int64_t lastAt;
 static int lastDu;
 static int64_t now_ms(void);
+static int dock_band_top;
+#include "turn.h"
+#include "osd.h"
+
 static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
   int full = w == 0 && h == 0, x1 = full ? f->sw : x + w, y1 = full ? f->sh : y + h, x0 = full ? 0 : x, y0 = full ? 0 : y;
   int ink = f->down && cfg->wfm_mode == WFM_DU && !cfg->is_flashing;
   if (!(ink && lastDu) && lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
     fbink_wait_for_complete(f->fbfd, LAST_MARKER);
-  fbink_refresh(f->fbfd, y, x, w, h, cfg);
+  if (f->rot) {   // turned: the drawn part goes to its place in the panel's memory first
+    int tx = x0, ty = y0, tw = x1 - x0, th = y1 - y0;
+    turn_blit(f, x0, y0, x1, y1);
+    turn_rect(f, &tx, &ty, &tw, &th);
+    fbink_refresh(f->fbfd, full ? 0 : ty, full ? 0 : tx, full ? 0 : tw, full ? 0 : th, cfg);
+  } else fbink_refresh(f->fbfd, y, x, w, h, cfg);
   lastX0 = x0; lastY0 = y0; lastX1 = x1; lastY1 = y1; lastAt = now_ms(); lastDu = ink;
 }
 
@@ -471,6 +494,32 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
 static int dock_band_top = -1;   // first panel row of the dock or bar, from the last strip draw
 static char dock_last[160];
 
+// On its side the bottom bar is stretched much wider than it is tall. Its boxes may be, their frames and pictures not:
+// the middle of each button and its two sides (FRAME columns) are taken at the height's scale (and as much wider as
+// upright), the empty parts between fill what is left. e: the buttons' edges in the strip's 320 columns.
+#define BAR_FRAME 6
+static int bar_column(int c, const int *e, int n, int sw, double kx) {
+  int i, k;
+  double a, b, mid, r, t[6], s[6];
+  for (i = 0; i < n; i++) {
+    a = e[i] * sw / (double)DOCK_W;
+    b = e[i + 1] * sw / (double)DOCK_W;
+    if (c < a || c >= b) continue;
+    r = (e[i + 1] - e[i]) / 2.0 - BAR_FRAME - 3;
+    if (r > 20) r = 20;
+    mid = (a + b) / 2;
+    t[0] = e[i];                        s[0] = a;
+    t[1] = e[i] + BAR_FRAME;            s[1] = a + BAR_FRAME * kx;
+    t[2] = (e[i] + e[i + 1]) / 2.0 - r; s[2] = mid - r * kx;
+    t[3] = (e[i] + e[i + 1]) / 2.0 + r; s[3] = mid + r * kx;
+    t[4] = e[i + 1] - BAR_FRAME;        s[4] = b - BAR_FRAME * kx;
+    t[5] = e[i + 1];                    s[5] = b;
+    for (k = 0; k < 4 && c >= s[k + 1]; k++) {}
+    return (int)(t[k] + (c - s[k]) * (t[k + 1] - t[k]) / (s[k + 1] - s[k]));
+  }
+  return (c * DOCK_W) / sw;
+}
+
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
   int S, px0, px1, py0, py1, px, py, lx, ly, n;
@@ -510,6 +559,25 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
   int full = 1;
   if (t->invert) { struct stat st; full = stat("vfs/app_card/PALM/dockfull", &st) == 0; }
+  uint16_t cuts[256];   // where each row of the split keys is cut (dia.c), read once for the whole draw
+  int ncuts = 0;
+  if ((f->rot == 90 || f->rot == 270) && t->invert && t->height == DOCK_TEX_H_KBD) {
+    FILE *sf = fopen("vfs/app_card/PALM/kbdsplit", "r");
+    if (sf) {
+      ncuts = fread(cuts, 2, 256, sf);
+      fclose(sf);
+    }
+    if (ncuts > t->height - KBD_BAR_H) ncuts = t->height - KBD_BAR_H;
+  }
+  static const int cells_read[7] = { 0, 53, 107, 160, 213, 267, 320 }, cells_hw[6] = { 4, 52, 112, 190, 268, 316 }, cells_keys[5] = { 4, 56, 160, 264, 316 };
+  const int *cells = NULL;   // the bottom bar's buttons, when it is shown on its side
+  int ncells = 0;
+  if ((f->rot == 90 || f->rot == 270) && t->invert && SLIM(t->height) && t->height != DOCK_TEX_H_GRIP) {
+    struct stat st;
+    if (t->height == DOCK_TEX_H_LEAN) { cells = cells_read; ncells = 6; }
+    else if (stat("vfs/app_card/PALM/hwkbd", &st) == 0) { cells = cells_hw; ncells = 5; }
+    else { cells = cells_keys; ncells = 4; }
+  }
   for (py = py0; py < py1; py++) {
     ly = ((py - f->oy) * 1024) / S;
     if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
@@ -525,6 +593,9 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       uint16_t *trow = &t->b16[tr * t->width];
       int c, c0 = (tx * f->sw) / DOCK_W, c1 = ((tx + w) * f->sw + DOCK_W - 1) / DOCK_W;
       if (c1 > f->sw) c1 = f->sw;
+      // on its side the keys are drawn in two halves, at the left and right edge (dia.c split_keys wrote where to cut)
+      int cut = -1;
+      if (tr < ncuts && cuts[tr] <= DOCK_W) { cut = cuts[tr]; c0 = 0; c1 = f->sw; }
       if (!SLIM(t->height) && tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
         dockRow = tr - top;
         hy = py - f->oy - (((y - ty) + top) * S) / 1024;
@@ -532,6 +603,16 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       }
       for (c = c0; c < c1; c++) {
         int tc = (c * DOCK_W) / f->sw, hi = -1;
+        if (cells && tr >= t->height - KBD_BAR_H) {
+          tc = bar_column(c, cells, ncells, f->sw, S * 1.26 / 1024);
+          if (tc < 0) tc = 0; else if (tc >= DOCK_W) tc = DOCK_W - 1;
+        }
+        if (cut >= 0) {
+          if (c < cut * f->sw / 400) tc = c * 400 / f->sw;
+          else if (c >= f->sw - (DOCK_W - cut) * f->sw / 400) tc = DOCK_W - 1 - (f->sw - 1 - c) * 400 / f->sw;
+          else tc = 0;   // between the halves: the strip's background
+          if (tc < 0) tc = 0; else if (tc >= DOCK_W) tc = DOCK_W - 1;
+        }
         uint8_t g = gray565(trow[tc]);
         if (dockRow >= 0 && c < DOCK_HI_W) {
           hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * DOCK_HI_W + c);
@@ -601,8 +682,9 @@ static int window_draw_texture(window_t *window, texture_t *t, int x, int y) {
 }
 
 static void map_touch(kfb_t *f, int rx, int ry) {
-  int px = (int)((int64_t)(rx - f->xmin) * f->sw / (f->xmax - f->xmin + 1));
-  int py = (int)((int64_t)(ry - f->ymin) * f->sh / (f->ymax - f->ymin + 1));
+  int px = (int)((int64_t)(rx - f->xmin) * f->hw_sw / (f->xmax - f->xmin + 1));
+  int py = (int)((int64_t)(ry - f->ymin) * f->hw_sh / (f->ymax - f->ymin + 1));
+  turn_touch(f, &px, &py);
   int lx = ((px - f->ox) * 1024) / f->scale, ly = ((py - f->oy) * 1024) / f->scale;
   f->ppx = px;
   f->ppy = py;
@@ -689,6 +771,7 @@ static int64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return
 
 static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   kfb_t *f = (kfb_t *)window;
+  turn_poll(f);
   int ev, i;
   char c;
 
@@ -789,6 +872,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     }
   }
   if (f->flash_at && f->dirty) f->flash_at = now_ms() + 600;   // still drawing: flash once it has been quiet
+  osd_poll(f);
   flush(f);
 
   if (f->du && !f->down && !f->dirty) {   // pen up: the DU area once more in full quality, against ghosting
@@ -866,7 +950,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
     hid_scan();
     remote_scan();
   }
-  if ((i = hid_read()) != 0 || (i = remote_key()) != 0) {
+  if ((i = hid_read()) != 0 || (i = remote_key()) != 0 || (!f->locked && (i = hid_hold()) != 0)) {
     f->used_at = mono_ms();
     if (i == HID_LIGHT_DOWN || i == HID_LIGHT_UP) {   // the file the loop above turns into the front light
       int level = f->light < 0 ? 0 : f->light;
@@ -897,6 +981,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   // made this a busy loop that, in an optimized build, left the app thread no time to handle touches.
   ev = input_event(f, wait * 1000, arg1, arg2);
   if (ev > 0 || f->down) f->used_at = mono_ms();
+  if (f->down) f->touch_at = mono_ms();
   if (ev == WINDOW_BUTTONDOWN || ev == WINDOW_BUTTONUP)
     debug(DEBUG_INFO, "KINDLE", "touch %s phys %d,%d logical %d,%d", ev == WINDOW_BUTTONDOWN ? "down" : "up", f->ppx, f->ppy, *arg1, *arg2);
 

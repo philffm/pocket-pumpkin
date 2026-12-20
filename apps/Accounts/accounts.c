@@ -11,11 +11,13 @@
 #define BASE "/PALM/Accounts"
 #define MAXA 6   // what fits on one screen
 #define MAXU 8
-#define NKIND 7
+#define NKIND 8
 
 typedef struct { char id[32], name[32], kind[12], uses[80]; } Acct;
 typedef struct { char use[12], label[40]; Boolean on; } Use;
-enum { S_LIST, S_PICK, S_SIGN, S_USES, S_DETAIL };
+enum { S_LIST, S_PICK, S_SIGN, S_USES, S_DETAIL, S_SOCIAL };
+#define KBLUESKY 7   // the services before it are picked directly, the social networks on a screen of their own
+static Boolean noMastodon;
 enum { W_NONE, W_LIST, W_PROBE, W_SAVE, W_SHOW, W_EDIT, W_CODE };
 // a Kaivou library lies in one of three places
 enum { P_WEBDAV, P_S3, P_CLOUD };
@@ -29,7 +31,8 @@ static const char *kinds[NKIND][3] = {
   { "s3", "S3 storage", "Amazon, Cloudflare R2, Backblaze, MinIO" },
   { "wallabag", "Wallabag", "Read it later" },
   { "kaivou", "Kaivou library", "Your saved articles" },
-  { "ai", "AI server", "OpenRouter or compatible, for Create" } };
+  { "ai", "AI server", "OpenRouter or compatible, for Create" },
+  { "bluesky", "Bluesky", "Handle and app password" } };
 
 static Acct acc[MAXA];
 static Use use[MAXU];
@@ -41,9 +44,9 @@ static UInt32 waitSince;
 
 static const char *useLabel(const char *w) {
   static const char *t[][2] = { { "calendar", "Calendar" }, { "contacts", "Contacts" }, { "notes", "Notes" }, { "deck", "Deck" },
-                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" } };
+                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" }, { "bluesky", "Bluesky" } };
   UInt16 i;
-  for (i = 0; i < 7; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
+  for (i = 0; i < 8; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
   return w;
 }
 
@@ -143,6 +146,8 @@ static const char *fieldLabel(UInt16 i) {
   static const char *s3[6] = { "Name", "Endpoint", "Access key", "Secret", "Bucket", "Region" };
   static const char *ai[4] = { "Name", "Server", "Model", "API key" };
   static const char *cl[3] = { "Name", "E-mail", "Code from the mail" };
+  static const char *bs[4] = { "Name", "Server", "Handle", "App password" };
+  if (!StrCompare(kinds[kindIx][0], "bluesky")) return bs[i];
   return isS3() ? s3[i] : isAI() ? ai[i] : isCloud() ? cl[i] : std[i];
 }
 static void resetFields(void) {
@@ -152,6 +157,7 @@ static void resetFields(void) {
   if (!StrCompare(kinds[kindIx][0], "nextcloud")) StrCopy(fld[1], "https://");
   if (isS3()) StrCopy(fld[5], "auto");
   if (isAI()) StrCopy(fld[1], "https://openrouter.ai/api/v1");
+  if (!StrCompare(kinds[kindIx][0], "bluesky")) StrCopy(fld[1], "https://bsky.social");
 }
 static void sendNew(void) {   // the "new" file, then the check
   char buf[560];
@@ -197,12 +203,26 @@ static void draw(void) {
     kTitle("Add account", "");
     kText("Which service?", 12, y, boldFont, false);
     y += 26;
-    for (i = 0; i < NKIND; i++, y += 46) {
-      b = kAdd(200 + i, "", 0, y - 2, W, 46);
+    b = kAdd(8, "", 0, y + KBLUESKY * 42 - 2, W, 42);
+    kText("Social media", 12, y + KBLUESKY * 42, boldFont, false);
+    kText("Mastodon, Bluesky", 12, y + KBLUESKY * 42 + 19, stdFont, false);
+    for (i = 0; i < KBLUESKY; i++, y += 42) {   // with Social media eight rows fit above Back
+      b = kAdd(200 + i, "", 0, y - 2, W, 42);
       kText(kinds[i][1], 12, y, boldFont, false);
-      kText(kinds[i][2], 12, y + 20, stdFont, false);
+      kText(kinds[i][2], 12, y + 19, stdFont, false);
+      kFill(0, y + 39, W, 1, true);
+    }
+    b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
+  } else if (scr == S_SOCIAL) {
+    static const char *nets[2][2] = { { "Mastodon", "Any Fediverse server: sign in with your phone" }, { "Bluesky", "Handle and app password" } };
+    kTitle("Social media", "");
+    for (i = 0; i < 2; i++, y += 46) {
+      b = kAdd(600 + i, "", 0, y - 2, W, 46);
+      kText(nets[i][0], 12, y, boldFont, false);
+      kText(nets[i][1], 12, y + 20, stdFont, false);
       kFill(0, y + 43, W, 1, true);
     }
+    if (noMastodon) kText("Get the Mastodon app from Shelf first.", 12, y + 8, stdFont, false);
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
   } else if (scr == S_SIGN) {
     char t[40], shownv[24];
@@ -279,6 +299,18 @@ static void tap(Coord x, Coord y) {
   UInt16 i;
   if (!b || wait) return;
   if (b->id == 1) { scr = S_PICK; draw(); return; }
+  if (b->id == 8) { noMastodon = false; scr = S_SOCIAL; draw(); return; }
+  if (b->id == 600) {   // Mastodon signs in inside its own app (a QR code for the phone)
+    DmSearchStateType st;
+    UInt16 card;
+    LocalID db;
+    if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kmst', true, &card, &db) == errNone) SysUIAppSwitch(card, db, sysAppLaunchCmdNormalLaunch, NULL);
+    else { noMastodon = true; draw(); }
+    return;
+  }
+  if (b->id == 601) { kindIx = KBLUESKY; editId[0] = 0; place = P_WEBDAV; resetFields(); scr = S_SIGN; draw(); return; }
+  if (b->id == 2 && scr == S_SOCIAL) { scr = S_PICK; draw(); return; }
+  if (b->id == 2 && scr == S_SIGN && !editId[0] && kindIx == KBLUESKY) { scr = S_SOCIAL; draw(); return; }
   if (b->id == 2) { if (scr == S_USES) scr = S_SIGN; else if (scr == S_SIGN && editId[0]) scr = S_DETAIL; else if (scr == S_SIGN) scr = S_PICK; else { confirmDel = false; scr = S_LIST; } draw(); return; }
   if (b->id >= 100 && b->id < 100 + MAXA && scr == S_LIST) {
     current = b->id - 100; confirmDel = false; editId[0] = 0;

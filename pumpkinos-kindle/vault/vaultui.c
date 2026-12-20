@@ -19,6 +19,7 @@
 #include <sys/time.h>
 #include <sys/select.h>
 #include "font.h"
+#include "../bootui/scrturn.h"
 #ifndef SIM
 #include <sys/ioctl.h>
 #include <linux/input.h>
@@ -36,6 +37,7 @@ static FBInkConfig cfg;
 static uint8_t get(int x, int y) {
   uint8_t g;
   if (x < 0 || y < 0 || x >= W || y >= H) return 255;
+  turn_point(&x, &y);
   if (bpp == 8) g = fb[(size_t)y * stride + x];
   else if (bpp == 16) { uint16_t p = ((uint16_t *)(fb + (size_t)y * stride))[x]; g = (uint8_t)(((p >> 5) & 0x3f) << 2); }
   else g = (uint8_t)(((uint32_t *)(fb + (size_t)y * stride))[x] >> 8);
@@ -43,6 +45,7 @@ static uint8_t get(int x, int y) {
 }
 static void put(int x, int y, uint8_t g) {
   if (x < 0 || y < 0 || x >= W || y >= H) return;
+  turn_point(&x, &y);
   if (inverted) g = 255 - g;
   if (bpp == 8) fb[(size_t)y * stride + x] = g;
   else if (bpp == 16) ((uint16_t *)(fb + (size_t)y * stride))[x] = (uint16_t)(((g >> 3) << 11) | ((g >> 2) << 5) | (g >> 3));
@@ -120,14 +123,15 @@ static void refresh(int x0, int y0, int x1, int y1, int flash) {
   (void)x0; (void)y0; (void)x1; (void)y1; (void)flash;
   snprintf(p, sizeof(p), "%s/frame_%03d.pgm", d ? d : "/tmp", simn++);
   if ((f = fopen(p, "wb")) == NULL) return;
-  fprintf(f, "P5\n%d %d\n255\n", W, H);
-  for (y = 0; y < H; y++) fwrite(fb + (size_t)y * stride, 1, W, f);
+  fprintf(f, "P5\n%d %d\n255\n", pw, ph);
+  for (y = 0; y < ph; y++) fwrite(fb + (size_t)y * stride, 1, pw, f);
   fclose(f);
 }
 static FILE *taps;
 static int open_screen(void) {
   W = 1072; H = 1448; stride = W; bpp = 8; inverted = 0;
   fb = malloc((size_t)W * H);
+  turn_init(&W, &H, turn_read());
   taps = getenv("SIM_TAPS") ? fopen(getenv("SIM_TAPS"), "r") : NULL;
   return fb ? 0 : -1;
 }
@@ -136,6 +140,7 @@ static int wait_tap(int *x, int *y, int ms) {   // 1 tap, 0 timeout
   char line[64];
   if (!taps || !fgets(line, sizeof(line), taps) || sscanf(line, "%d %d %d", &d, x, y) != 3) { usleep(ms * 1000); if (!taps || feof(taps)) exit(3); return 0; }
   usleep(d * 1000);
+  turn_back(x, y);
   return 1;
 }
 #else
@@ -143,6 +148,7 @@ static void refresh(int x0, int y0, int x1, int y1, int flash) {
   cfg.is_flashing = flash;
   cfg.wfm_mode = flash ? WFM_AUTO : WFM_DU;
   if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > W) x1 = W; if (y1 > H) y1 = H;
+  turn_box(&x0, &y0, &x1, &y1);
   fbink_refresh(fbfd, y0, x0, x1 - x0, y1 - y0, &cfg);
 }
 static int open_screen(void) {
@@ -156,6 +162,7 @@ static int open_screen(void) {
   fbink_get_state(&cfg, &st);
   W = st.screen_width; H = st.screen_height; bpp = st.bpp; stride = st.scanline_stride; inverted = st.inverted_grayscale;
   fb = fbink_get_fb_pointer(fbfd, &len);
+  turn_init(&W, &H, turn_read());
   for (i = 0; i < 10; i++) {   // the touchscreen: the input device with multitouch positions
     struct input_absinfo ax, ay;
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
@@ -179,8 +186,9 @@ static int wait_tap(int *x, int *y, int ms) {   // a finger lifted: 1 with its p
       else if ((ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID) || (ev.type == EV_KEY && ev.code == BTN_TOUCH)) {
         int d = ev.type == EV_KEY ? ev.value != 0 : ev.value >= 0;
         if (down && !d) {
-          *x = (int)((int64_t)(rx - xmin) * W / (xmax - xmin + 1));
-          *y = (int)((int64_t)(ry - ymin) * H / (ymax - ymin + 1));
+          *x = (int)((int64_t)(rx - xmin) * pw / (xmax - xmin + 1));
+          *y = (int)((int64_t)(ry - ymin) * ph / (ymax - ymin + 1));
+          turn_back(x, y);
           down = 0;
           return 1;
         }
@@ -221,7 +229,7 @@ static void layoutKeyboard(void) {
   static const char *upper[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
   static const char *syms[] = { "1234567890", "!@#$%&*()?", "-_=+;:'\"/", ".,<>[]{}~" };
   const char **rows = sym ? syms : shift ? upper : lower;
-  int m = 20, g = 12, kw = (W - 2 * m - 9 * g) / 10, kh = 108, r, i, y, x, n;
+  int m = 20, g = 12, kw = (W - 2 * m - 9 * g) / 10, kh = W > H ? 86 : 108, r, i, y, x, n;
   nkeys = 0;
   kbTop = H - (5 * kh + 4 * g + 2 * m);
   y = kbTop + m;
@@ -389,6 +397,7 @@ static void msgScreen(const char *title, const char *body, int pct) {
 }
 
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "new")) unsetenv("PUMPKIN_ROTLAST");   // setting up: its long text needs the screen upright
   if (argc < 2 || open_screen()) { fprintf(stderr, "usage: vaultui unlock|new|msg ... (and a Kindle screen)\n"); return 1; }
   if (!strcmp(argv[1], "msg") && argc >= 4) { msgScreen(argv[2], argv[3], argc > 4 ? atoi(argv[4]) : -1); return 0; }
   if (!strcmp(argv[1], "unlock")) {

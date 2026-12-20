@@ -19,14 +19,15 @@ MENUID MainMenu
 BEGIN
 END
 
-FORM ID TextForm AT (2 60 156 60)
+FORM ID TextForm AT (2 28 156 84)
 MODAL
 USABLE
 BEGIN
   TITLE "Mastodon"
   LABEL "                                        " ID TextLabel AT (4 15) FONT 0
-  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 120 FONT 0
-  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  // three lines: a one-line field takes no more than fits its width, and a sign-in code is longer than that
+  FIELD ID TextField AT (4 28 148 36) EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 120 FONT 0
+  BUTTON "OK" ID TextOK AT (4 68 40 12)
   BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
 END
 

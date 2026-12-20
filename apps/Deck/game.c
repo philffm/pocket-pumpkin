@@ -350,13 +350,14 @@ static void drawRow(UInt16 r, Coord y) {
 }
 
 // ---- columns (B)
-#define COLS 2
+#define PEEK 22                          // on its side: three lists, and this much of the next one
+static UInt16 cols = 2;                  // lists side by side: 2 upright, 3 when the screen is on its side
 static Coord colW, colY;
 static UInt16 colFirst;                  // the first list shown
 static UInt16 hitRec[40], nHit;          // what was drawn where, for taps
 static RectangleType hitBox[40];
-static UInt16 moreStack[COLS];
-static Coord moreY[COLS];
+static UInt16 moreStack[4];              // by column; the fourth is the one only peeking in
+static Coord moreY[4];
 
 static UInt16 wrapLines(const char *t, Coord w, UInt16 maxLines, UInt16 *starts, UInt16 *lens) {
   UInt16 n = 0, off = 0, len = StrLen(t);
@@ -423,10 +424,10 @@ static void drawColumn(UInt16 col, UInt16 st) {
 }
 
 static UInt16 pages(void) {
-  if (!prefs.list) return nStacks ? (nStacks + COLS - 1) / COLS : 1;
+  if (!prefs.list) return nStacks ? (nStacks + cols - 1) / cols : 1;
   return nRows ? (nRows + perPage - 1) / perPage : 1;
 }
-static UInt16 pageNow(void) { return prefs.list ? top / perPage : colFirst / COLS; }
+static UInt16 pageNow(void) { return prefs.list ? top / perPage : colFirst / cols; }
 
 static void draw(void) {
   UInt16 r;
@@ -452,12 +453,14 @@ static void draw(void) {
     if (top >= nRows) top = 0;
     for (r = top; r < nRows && r < top + perPage; r++) drawRow(r, listY + (r - top) * ROWH);
   } else {
-    colW = (gW - 4 - (COLS - 1) * 4) / COLS;
+    cols = gW > 300 ? 3 : 2;
+    colW = cols == 3 ? (gW - 4 - cols * 4 - PEEK) / cols : (gW - 4 - (cols - 1) * 4) / cols;
+    colFirst -= colFirst % cols;
     colY = 31;
     if (colFirst >= nStacks) colFirst = 0;
     nHit = 0;
-    for (r = 0; r < COLS && colFirst + r < nStacks; r++) drawColumn(r, colFirst + r);
-    for (; r < COLS; r++) moreStack[r] = 0xffff;
+    for (r = 0; r < cols + (cols == 3) && colFirst + r < nStacks; r++) drawColumn(r, colFirst + r);   // the one past the edge is cut off
+    for (; r < 4; r++) moreStack[r] = 0xffff;
   }
   // the pager in the button row
   StrPrintF(pg, "%u/%u", pageNow() + 1, pages());
@@ -973,8 +976,8 @@ static void page(Int16 dir) {
     else if (dir < 0 && top) top = top > perPage ? top - perPage : 0;
     else return;
   } else {
-    if (dir > 0 && colFirst + COLS < nStacks) colFirst += COLS;
-    else if (dir < 0 && colFirst) colFirst = colFirst > COLS ? colFirst - COLS : 0;
+    if (dir > 0 && colFirst + cols < nStacks) colFirst += cols;
+    else if (dir < 0 && colFirst) colFirst = colFirst > cols ? colFirst - cols : 0;
     else return;
     prefs.stack = stackIds[colFirst];
   }
@@ -989,7 +992,7 @@ static void setView(Boolean list, UInt16 openStack) {   // openStack: in the lis
     buildRows();
     for (r = 0, top = 0; r < nRows; r++) if (rows[r].type == DECK_STACK && rows[r].stack == openStack) { top = r; break; }
   } else if (list) { buildRows(); top = 0; }
-  else { if (openStack != 0xffff) colFirst = openStack - openStack % COLS; }
+  else { if (openStack != 0xffff) colFirst = openStack - openStack % cols; }
   draw();
 }
 
@@ -1007,7 +1010,8 @@ static void tap(Coord x, Coord y) {
     return;
   }
   if (!prefs.list) {
-    for (r = 0; r < COLS; r++)   // "+ n more": that list in the list view
+    if (cols == 3 && colFirst + cols < nStacks && x >= 2 + cols * (colW + 4)) { page(1); return; }   // the peeking list
+    for (r = 0; r < cols; r++)   // "+ n more": that list in the list view
       if (moreStack[r] != 0xffff && x >= 2 + r * (colW + 4) && x < 2 + r * (colW + 4) + colW && y >= moreY[r] && y < moreY[r] + 12) { setView(true, moreStack[r]); return; }
     if (y < 29) {   // a column heading: that list in the list view
       r = (x - 2) / (colW + 4);

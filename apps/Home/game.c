@@ -13,6 +13,7 @@
 #include "../depline.h"
 #include "../dock.h"
 #include "../nowline.h"
+#define KUI_NO_FOCUS   // Home moves through its icons itself
 #include "../kui.h"
 #include "../wxquote.h"
 #include "../agenda.h"

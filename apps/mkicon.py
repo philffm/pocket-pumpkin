@@ -8,6 +8,9 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.rounded_rectangle(L(5, 2, 20, 20), radius=2 * k, outline=0, width=w)
         d.line(L(8, 8, 10, 6, 12, 9, 14, 6, 16, 8), fill=0, width=w, joint='curve')
         d.line(L(8, 13, 17, 13), fill=0, width=w); d.line(L(8, 16, 14, 16), fill=0, width=w)
+    elif kind == 'mesh':   # three radios, each hearing the others
+        d.line(L(5, 16, 12.5, 5, 20, 16, 5, 16), fill=0, width=w, joint='curve')
+        for x, y in ((5, 16), (12.5, 5), (20, 16)): d.ellipse(L(x - 3, y - 3, x + 3, y + 3), fill=0)
     elif kind == 'calc':
         d.rounded_rectangle(L(6, 1, 19, 21), radius=2 * k, outline=0, width=w)
         d.rectangle(L(8.5, 3.5, 16.5, 7.5), outline=0, width=w)

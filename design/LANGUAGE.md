@@ -72,6 +72,21 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 - **Quick settings**: full screen so it refreshes cleanly. Light and Volume as steppers, six tiles (Wi-Fi, Bluetooth, Dark mode, Bold text, Power saving, Quiet hour).
 - **Accessibility and typing** (drawn, not built): text size, bold, touch size 48 or 56, handedness, less flashing, long press, keyboard page.
 
+## Keyboard and accessibility
+
+With a keyboard, every action can be reached without touching the screen.
+
+1. **Tab** goes through the targets in the order they are drawn (the `kAdd` order). Arrows and Space stay with lists, reading and games.
+2. **The focus is visible**: a ring `focus.width` thick, `focus.offset` outside the target. It inverts what is under it, so it shows on paper and on black.
+3. **Enter** does what a tap would. **Esc**, typing or a finger on the screen lets the focus go.
+4. A text field and an open menu keep their own keys. A screen that opens in its field (Search) still lets Tab go on to the results, and typing comes back to the field.
+5. A popup takes the focus from what lies under it.
+6. Never tell a state by gray alone; targets keep the minimum size.
+
+`apps/kui.h` does 1 to 5 for every button added with `kAdd`. An area the app hit-tests itself is **not** reachable: add it as a button (it need not be drawn as one). Apps that do not use `kui.h`, and Palm dialogs, are not covered yet.
+
+Shortcuts show themselves only while a keyboard is connected: a key cap in the menu, and one sheet while ⌘ is held. An app adds a line to that sheet by giving its menu item a command letter (not A, C, X or V, which edit text).
+
 ## Do / do not
 
 | Do | Do not |

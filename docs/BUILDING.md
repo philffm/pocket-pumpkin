@@ -138,6 +138,10 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 
 `pumpkinos-kindle/shortcuts.patch` goes on top of those: Ctrl or Cmd with a letter on a real keyboard (menu commands, select all, copy, cut, paste) the key that goes back to the app before, and walking an open menu with the arrows.
 
+`pumpkinos-kindle/keys.patch` goes on top of that: while Cmd or the Windows key is held, a sheet with the shortcuts, including the app's own menu commands; with a keyboard connected the menus show a key cap in place of the Graffiti stroke.
+
+`pumpkinos-kindle/rotate.patch` goes on top of that: the picture can be turned while Palm OS runs (Quick settings > Turn, file `PALM/rotate`). `libkindle/turn.h` turns what is drawn into the panel's memory; Palm OS only changes its logical width. On its side the on-screen keys are split, a half at each edge: dia.c writes where each row is cut to `PALM/kbdsplit`, libkindle draws the halves. Not yet covered: the touches and picture of Screen in browser are untested when turned, and the start and passphrase screens stay upright.
+
 `pumpkinos-kindle/readbar.patch` (after keyfx.patch, with `dockgen/lean_img.h` next to `dia.c`) gives the input area the slim reading bar that replaces the dock while a book is open in Reader.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):

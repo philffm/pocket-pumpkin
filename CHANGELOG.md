@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0: Mesh, Bluesky, one Bluetooth program for sound, keyboard, calls and nodes (not all of it tried on a device)
+
+- **Mesh app (new, in Shelf).** Messages over LoRa through your own Meshtastic or MeshCore node: channels, direct chats, the nodes your node knows, delivery marks. It talks to the node over Wi-Fi, and MeshCore also over Bluetooth: pick the node, type the number it shows, done. Emoji come through, and "Clear this chat" and "Clear all chats" are in the menu. The Kindle keeps your last 200 messages.
+- **One Bluetooth program.** `bluetooth/kbt` does sound to a speaker, a keyboard, volume and media keys, calls and voice input through a headset, and Low Energy, all at once and with no Bluetooth library. A keyboard that went away is looked for again by itself. Where it cannot run, Palm OS keeps Amazon's way.
+- **One Bluetooth page.** Quick settings has a small settings icon on the Wi-Fi and Bluetooth tiles, and Settings has one list for speakers and keyboards, with "Add device".
+- **Monitor shows what is around.** Sensors has a Bluetooth page that lists nearby Low Energy devices (name, signal, maker). In landscape the overview puts CPU and battery side by side.
+- **Bluesky (new, in Shelf).** The Mastodon screens for your Bluesky timeline and mentions; sign in with an app password in Accounts.
+- **Keyboard.** Menus show the key for each command while a keyboard is connected; hold Cmd for a sheet with all of them. Search and the other apps can be used with Tab.
+- **Turn the screen** from Quick settings while Palm OS runs; the on-screen keys split to the two edges.
+- **Sound on the screen page.** A Sound button in "Screen in browser" plays the Kindle's sound on the computer or TV, with optional visuals. Music has a Sound window (bass, mid, treble).
+- **Reader shows reading status** (All, New, Reading, Done), as Mail does. Deck shows three lists side by side when the screen is turned.
+- **Update the apps in Shelf**: Accounts, Deck, Mastodon, Monitor, Music, Reader and Search; the base package brings Home, System and Lock.
+
 ## 0.114: private books; appointments found by Search open on their day (not yet tried on a device)
 
 - Private books: with encryption on, books copied into private-books are encrypted, with their text and search index. Reader and Search show them; the Kindle's library and KOReader don't.

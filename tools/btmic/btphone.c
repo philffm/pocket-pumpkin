@@ -195,6 +195,8 @@ int main(int argc, char ** argv){
     if (argc < 4){ printf("usage: %s <bt_config.conf> <mic.raw> <speaker.raw> [seconds]\n", argv[0]); return 2; }
     if (argc > 4) seconds = atoi(argv[4]);
     if (argc > 5) utt_path = argv[5];
+    want_addr = getenv("BTPHONE_ADDR");            // the one in use, told by btvoice.sh: never another paired one
+    if (want_addr && !*want_addr) want_addr = NULL;
     if (read_config(argv[1])){ printf("no paired hands-free headset found\n"); return 2; }
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);

@@ -58,8 +58,54 @@ static void kTitle(const char *t, const char *right) {
   if (right) kText(right, W - KMARGIN - kTextW(right, boldFont), KRULE + 5, boldFont, false);
 }
 
+// Keyboard focus (design/LANGUAGE.md): Tab goes through the buttons in the order they were added, a ring marks the one
+// in turn, Enter taps it, Esc or any typing lets go. A finger on the screen lets go too. An app with its own way
+// of doing this defines KUI_NO_FOCUS before this file.
+#define KRING 3          // focus.width
+#define KRINGGAP 2       // focus.offset
+static UInt16 kFocus;    // the id of the button in turn (ids start above 0), 0: none
+static Boolean kRingOn, kRingDue, kSynth;
+static RectangleType kRingAt;
+
+// a piece of the ring, leaving out every other button: they stand closer than the ring is wide in places
+static void kRingPiece(Coord x, Coord y, Coord x2, Coord y2, int from, Boolean show) {
+  RectangleType r;
+  int i;
+  if (x >= x2 || y >= y2) return;
+  for (i = from; i < nkb; i++) {
+    RectangleType *b = &kb[i].r, *me = &kRingAt;
+    Coord bx = b->topLeft.x, by = b->topLeft.y, bx2 = bx + b->extent.x, by2 = by + b->extent.y;
+    if (bx < me->topLeft.x + me->extent.x && bx2 > me->topLeft.x && by < me->topLeft.y + me->extent.y && by2 > me->topLeft.y) continue;   // itself, or one it lies in
+    if (bx >= x2 || bx2 <= x || by >= y2 || by2 <= y) continue;
+    kRingPiece(x, y, x2, by, i + 1, show);
+    kRingPiece(x, by2, x2, y2, i + 1, show);
+    kRingPiece(x, by > y ? by : y, bx, by2 < y2 ? by2 : y2, i + 1, show);
+    kRingPiece(bx2, by > y ? by : y, x2, by2 < y2 ? by2 : y2, i + 1, show);
+    return;
+  }
+  RctSetRectangle(&r, x, y, x2 - x, y2 - y);
+  if (show) WinDrawRectangle(&r, 0); else WinEraseRectangle(&r, 0);
+}
+
+// black to show it, erased to take it away: an app may have drawn over it in between, and nothing is left black then
+static void kRingDraw(Boolean show) {
+  Coord g = KRING + KRINGGAP, x = kRingAt.topLeft.x - g, y = kRingAt.topLeft.y - g;
+  Coord x2 = kRingAt.topLeft.x + kRingAt.extent.x + g, y2 = kRingAt.topLeft.y + kRingAt.extent.y + g;
+  RectangleType r;
+  if (x < 0) x = 0;
+  if (y < 0) y = 0;
+  if (x2 > W) x2 = W;
+  kRingPiece(x, y, x2, y + KRING, 0, show);
+  kRingPiece(x, y2 - KRING, x2, y2, 0, show);
+  kRingPiece(x, y + KRING, x + KRING, y2 - KRING, 0, show);
+  kRingPiece(x2 - KRING, y + KRING, x2, y2 - KRING, 0, show);
+  // the panel is a fraction larger than the screen here: redraw a little more all round, or a hairline stays behind
+  RctSetRectangle(&r, x > 3 ? x - 3 : 0, y > 3 ? y - 3 : 0, x2 - x + 6, y2 - y + 6);
+  WinInvertRectangle(&r, 0); WinInvertRectangle(&r, 0);
+}
+
 // rounded buttons: added in layout order, drawn, then found by kHit
-static void kClear(void) { nkb = 0; }
+static void kClear(void) { nkb = 0; kRingOn = false; kRingDue = true; }
 static KButton *kAdd(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h) {
   KButton *b = &kb[nkb < KMAXB ? nkb++ : KMAXB - 1];
   RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false; b->off = false;
@@ -206,9 +252,63 @@ static UInt16 kCustomAlert(UInt16 id, const char *a, const char *b, const char *
 // Menus draw and track the pen in standard coordinates. While one is open the app takes its events in
 // standard coordinates and hands them to the menu; otherwise in double coordinates.
 static Boolean kMenuOpen(void) { MenuBarType *m = MenuGetActiveMenu(); return m && m->attr.visible; }
+#ifndef KUI_NO_FOCUS
+// can the keyboard reach it: not switched off, and no button added later lies over it (a popup over the page)
+static Boolean kReachable(UInt16 i) {
+  Coord cx = kb[i].r.topLeft.x + kb[i].r.extent.x / 2, cy = kb[i].r.topLeft.y + kb[i].r.extent.y / 2;
+  UInt16 j;
+  if (kb[i].off || !kb[i].id) return false;
+  for (j = i + 1; j < nkb; j++) if (RctPtInRectangle(cx, cy, &kb[j].r)) return false;
+  return true;
+}
+static Int16 kFocusAt(void) {
+  UInt16 i;
+  for (i = 0; kFocus && i < nkb; i++) if (kb[i].id == kFocus && kReachable(i)) return i;
+  return -1;
+}
+static void kRingShow(void) {   // after the app has drawn its screen, or after a move
+  Int16 i = kFocusAt();
+  if (kRingOn) { kRingDraw(false); kRingOn = false; }
+  if (i >= 0) { kRingAt = kb[i].r; kRingDraw(true); kRingOn = true; }
+  kRingDue = false;
+}
+static void kFocusKey(EventType *e) {
+  FormType *frm;
+  WChar c = e->data.keyDown.chr;
+  Int16 at, i, n;
+  if (c == 0x1F81 && kFocus && !kMenuOpen()) { kFocus = 0; kRingShow(); e->eType = nilEvent; return; }   // Esc lets go first
+  if (e->data.keyDown.modifiers & commandKeyMask) return;
+  if (kMenuOpen() || !(frm = FrmGetActiveForm()) || FrmGetFocus(frm) != noFocus) return;   // the menu's or the field's keys
+  at = kFocusAt();
+  if (c == '\t') {
+    for (n = 1; n <= (Int16)nkb; n++) {
+      i = (at + n) % nkb;
+      if (kReachable(i)) { kFocus = kb[i].id; kRingShow(); e->eType = nilEvent; break; }
+    }
+  } else if (c == '\n' && at >= 0) {
+    EventType pen;
+    MemSet(&pen, sizeof(pen), 0);
+    pen.screenX = kb[at].r.topLeft.x + kb[at].r.extent.x / 2;
+    pen.screenY = kb[at].r.topLeft.y + kb[at].r.extent.y / 2;
+    pen.eType = penDownEvent; pen.penDown = true; EvtAddEventToQueue(&pen);
+    pen.eType = penUpEvent; pen.penDown = false; EvtAddEventToQueue(&pen);
+    kSynth = true;
+    e->eType = nilEvent;
+  } else if (kFocus) {
+    kFocus = 0; kRingShow();
+  }
+}
+#endif
 static void kGetEvent(EventType *e, Int32 timeout) {
   WinSetCoordinateSystem(kMenuOpen() ? kCoordinatesStandard : kCoordinatesDouble);
+#ifndef KUI_NO_FOCUS
+  if (kRingDue && kFocus && !kMenuOpen()) kRingShow();
+#endif
   EvtGetEvent(e, timeout);
+#ifndef KUI_NO_FOCUS
+  if (e->eType == keyDownEvent) kFocusKey(e);
+  else if (e->eType == penDownEvent) { if (kSynth) kSynth = false; else if (kFocus) { kFocus = 0; kRingShow(); } }
+#endif
   // the key that opens the menu: it draws itself while handling it, so it needs standard coordinates already
   if (e->eType == keyDownEvent && e->data.keyDown.chr == vchrMenu) WinSetCoordinateSystem(kCoordinatesStandard);
 }

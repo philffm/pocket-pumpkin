@@ -36,6 +36,7 @@ The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([d
 - **Nextcloud** (in Shelf): two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
 - **News** (*Shelf*): RSS and Atom feeds without any server, or your FreshRSS or Miniflux; articles open as pages to turn ([docs/NEWS.md](NEWS.md)).
+- **Mesh** (*Shelf*, new): messages over LoRa through your own Meshtastic or MeshCore node, over Wi-Fi or (MeshCore) Bluetooth; emoji, clear chats ([docs/MESH.md](MESH.md)). Experimental.
 - **Mastodon** (*Shelf*): home timeline and mentions, favourite, boost, reply and write; sign in by QR code ([docs/MASTODON.md](MASTODON.md)).
 - **Mail** (*Shelf*): IMAP and SMTP with any provider; Inbox, People and Triage views of the same mail; read, reply, write ([docs/MAIL.md](MAIL.md)).
 - **Home Control** (*Shelf*): Home Assistant room by room: lights, switches, covers, sensors, scenes ([docs/HOMEASSISTANT.md](HOMEASSISTANT.md)).

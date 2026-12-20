@@ -154,6 +154,12 @@ ACC_REGION=$(acc_q "$REGION")";;
       case $URL in *openrouter.ai/*) p=key;; *) p=models;; esac   # OpenRouter lists its models to anyone
       c=$(code GET "$URL/$p"); check_code "$c" || { case $c in 401|403) MSG="the server did not accept the key";; esac; return 1; }
       add ai "Create apps";;
+    bluesky)   # an app password (bsky.app > Settings > App passwords), checked by signing in once
+      body=$(printf '{"identifier":"%s","password":"%s"}' "$(printf %s "${USER#@}" | sed 's/[\\"]/\\&/g')" "$(printf %s "$PASS" | sed 's/[\\"]/\\&/g')")
+      c=$(printf %s "$body" | ( umask 077; curl -sS -m 30 -A "$UA" -o /tmp/accounts-body -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$URL/xrpc/com.atproto.server.createSession" 2>/dev/null ))
+      case $c in 400) c=401;; 429) MSG="too many sign-ins, please try later"; return 1;; esac
+      check_code "$c" || { [ "$c" = 401 ] && MSG="Bluesky did not accept the handle or app password"; return 1; }
+      add bluesky "Bluesky";;
     wallabag)
       add readlater "Read later"; NOTE="not checked yet: this service is saved, and used when its part is ready";;
     *) MSG="unknown service"; return 1;;
@@ -174,7 +180,7 @@ save_new() {   # save <id>: "new" + "uses"
   uses=$(tr '\n' ' ' < "$D/uses" 2>/dev/null | sed 's/  */ /g; s/^ //; s/ $//')
   # the extra lines of a probe (ACC_*) are kept in "extra"
   set -- ; while IFS= read -r l; do [ -n "$l" ] && set -- "$@" "$l"; done < "$D/extra" 2>/dev/null
-  KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai) ;; *) MSG="unknown service"; return 1;; esac
+  KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai|bluesky) ;; *) MSG="unknown service"; return 1;; esac
   url=$(nv URL); secret=$(nv PASS)
   if [ "$KIND" = kaivou ] && [ "$(nv STORE)" = cloud ]; then
     url=$KAIVOU_API; secret=$(cat "$D/token" 2>/dev/null)

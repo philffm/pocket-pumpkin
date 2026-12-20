@@ -557,13 +557,46 @@ static void qStep(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 i
   }
   y += 44;
 }
-static void qTile(UInt16 id, Coord x, const char *name, const char *value, Boolean on) {
-  Coord w = (W - 36) / 2;
-  kAdd(id, "", x, y, w, 58);
+// cut off with "..." at the tile's edge
+static void qText(const char *s, Coord x, Coord y, Coord width, FontID f, Boolean on) {
+  char t[64];
+  UInt16 n;
+  FntSetFont(f);
+  if (kTextW(s, f) <= width) { kText(s, x, y, f, on); return; }
+  n = StrLen(s) < 60 ? StrLen(s) : 60;
+  for (; n > 1; n--) {
+    MemMove(t, s, n);
+    StrCopy(t + n, "...");
+    if (kTextW(t, f) <= width) break;
+  }
+  kText(t, x, y, f, on);
+}
+#define QGEAR 46   // the settings section at the right end of a tile
+// gearId: the tile gets a small section of its own with the settings icon (three sliders), which opens that page
+static void qTile(UInt16 id, UInt16 gearId, Coord x, const char *name, const char *value, Boolean on) {
+  Coord w = (W - 36) / 2, tw = gearId ? w - QGEAR : w;
+  kAdd(id, "", x, y, tw, 58);
   if (on) kFill(x, y, w, 58, true);
   kFrame(x, y, w, 58, 2);
-  kText(name, x + 10, y + 8, boldFont, on);
-  kText(value, x + 10, y + 32, stdFont, on);
+  qText(name, x + 10, y + 8, tw - 20, boldFont, on);
+  qText(value, x + 10, y + 32, tw - 20, stdFont, on);   // a speaker's name is often longer than the tile
+  if (gearId) {
+    Coord gx = x + tw, k;
+    kAdd(gearId, "", gx, y, QGEAR, 58);
+    kFill(gx, y + 8, 2, 42, !on);   // the dividing line
+    for (k = 0; k < 3; k++) {   // sliders: a line with a knob on it
+      Coord ly = y + 15 + k * 12;
+      kFill(gx + 10, ly + 2, 26, 2, !on);
+      kFill(gx + 12 + (k == 1 ? 12 : k == 2 ? 4 : 18), ly - 1, 6, 8, !on);
+    }
+  }
+}
+static Int16 screenTurn(void) {   // how far the picture is turned (libkindle reads the same file)
+  char k[8];
+  Int16 deg;
+  firstLine("/PALM/rotate", k, sizeof(k));
+  deg = k[0] ? StrAToI(k) : 0;
+  return deg == 90 || deg == 180 || deg == 270 ? deg : 0;
 }
 static void drawQuick(void) {
   Coord w = (W - 36) / 2;
@@ -576,16 +609,16 @@ static void drawQuick(void) {
   qStep("Light", lightNow(), 24, 12, 1210, 1214);
   qStep("Volume", qvol, 100, 10, 1212, 1215);
   y += 4;
-  qTile(1200, 12, "Wi-Fi", !StrCompare(wifi, "CONNECTED") ? "Connected" : "Not connected", !StrCompare(wifi, "CONNECTED"));
-  qTile(1201, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
+  qTile(1200, 1207, 12, "Wi-Fi", !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
+  qTile(1201, 1208, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
   y += 66;
-  qTile(1202, 12, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off", fileThere("/PALM/dark"));
-  qTile(1203, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
+  qTile(1202, 0, 12, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off", fileThere("/PALM/dark"));
+  qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
   y += 66;
   { UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL; n = end > now;
     StrCopy(v, n ? "On" : "Off");
-    qTile(1205, 12 + w + 12, "Quiet hour", v, n); }
-  qTile(1204, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
+    qTile(1205, 0, 12 + w + 12, "Quiet hour", v, n); }
+  qTile(1204, 0, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
   y += 66;
   if (fileThere("/PALM/Audio/ownstack")) {   // only where our own Bluetooth stack is installed
     Boolean own = outputOwn();
@@ -596,6 +629,7 @@ static void drawQuick(void) {
   }
   b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont);
   b = kAdd(B_BACK + 2000, "Settings", 96, H - 42, 110, 34); kDrawButton(b, boldFont);
+  { static char label[12]; StrPrintF(label, "Turn %d\260", screenTurn()); b = kAdd(1216, label, W - 126, H - 42, 120, 34); kDrawButton(b, boldFont); }
 }
 static void toggle(const char *path, const char *not) {   // a flag file; "not": the one it can't go with
   if (fileThere(path)) VFSFileDelete(vol, path);
@@ -861,11 +895,11 @@ static void drawAdd(void) {
   b = kAdd(B_SCANAGAIN, "Look again", W - 130, H - 42, 124, 34); kDrawButton(b, boldFont);
 }
 // ------------------------------------------------------------------ Bluetooth keyboard (keyboard.sh does the work)
-#define MAXK 6
-typedef struct { char mac[18], proto[8], name[32]; Boolean on; } Kbd;
+#define MAXK 12
+typedef struct { char mac[18], proto[8], name[32]; Boolean on, audio; } Kbd;
 static Kbd kbPaired[MAXK], kbFound[MAXK];
 static UInt16 nkbPaired, nkbFound;
-static Boolean kbTool, kbOn, kbScan, kbPairing;
+static Boolean kbTool, kbOn, kbScan, kbPairing, kbOne;   // kbOne: our own Bluetooth program lists sound and keyboards together
 static char kbPin[12], kbMsg[48];
 static UInt32 kbSum;
 
@@ -876,7 +910,7 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
   for (q = p; q && *q; q++) sum = sum * 31 + (UInt8)*q;
   if (sum == kbSum) { if (p) MemPtrFree(p); return false; }
   kbSum = sum;
-  nkbPaired = nkbFound = 0; kbPin[0] = kbMsg[0] = 0; kbOn = kbScan = kbPairing = false; kbTool = true;
+  nkbPaired = nkbFound = 0; kbPin[0] = kbMsg[0] = 0; kbOn = kbScan = kbPairing = kbOne = false; kbTool = true;
   for (q = p; q && *q; ) {
     char line[96];
     for (i = 0; *q && *q != '\n'; q++) if (i < sizeof(line) - 1) line[i++] = *q;
@@ -885,15 +919,17 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
     for (k = 0, i = 0; k < 5; k++) { f[k] = line + i; while (line[i] && line[i] != '|') i++; if (line[i]) line[i++] = 0; }
     if (!StrCompare(f[0], "tool")) kbTool = f[1][0] == '1';
     else if (!StrCompare(f[0], "on")) kbOn = f[1][0] == '1';
+    else if (!StrCompare(f[0], "stack")) kbOne = !StrCompare(f[1], "kbt");
     else if (!StrCompare(f[0], "scan")) kbScan = f[1][0] == '1';
     else if (!StrCompare(f[0], "pair")) kbPairing = f[1][0] == '1';
     else if (!StrCompare(f[0], "pin")) StrNCopy(kbPin, f[1], sizeof(kbPin) - 1);
     else if (!StrCompare(f[0], "msg")) StrNCopy(kbMsg, f[1], sizeof(kbMsg) - 1);
-    else if ((!StrCompare(f[0], "p") && nkbPaired < MAXK) || (!StrCompare(f[0], "f") && nkbFound < MAXK)) {
-      Kbd *d = f[0][0] == 'p' ? &kbPaired[nkbPaired++] : &kbFound[nkbFound++];
+    else if (((!StrCompare(f[0], "p") || !StrCompare(f[0], "a")) && nkbPaired < MAXK) || (!StrCompare(f[0], "f") && nkbFound < MAXK)) {
+      Kbd *d = f[0][0] == 'f' ? &kbFound[nkbFound++] : &kbPaired[nkbPaired++];
       MemSet(d, sizeof(Kbd), 0);
+      d->audio = f[0][0] == 'a' || (f[0][0] == 'f' && f[4][0] == 'a');
       StrNCopy(d->mac, f[1], sizeof(d->mac) - 1); StrNCopy(d->proto, f[2], sizeof(d->proto) - 1);
-      StrNCopy(d->name, f[3], sizeof(d->name) - 1); d->on = f[4][0] == '1';
+      StrNCopy(d->name, f[3], sizeof(d->name) - 1); d->on = f[0][0] != 'f' && f[4][0] == '1';
     }
   }
   if (p) MemPtrFree(p);
@@ -908,6 +944,17 @@ static void kbText(const char *t) {   // a paragraph at y
   while (len && y < H - 60) { UInt16 k = FntWordWrap(t, W - 28); WinDrawChars(t, k, 14, y); t += k; len -= k; y += 20; while (len && *t == ' ') { t++; len--; } }
 }
 
+static void kbPairBox(void) {   // the number to type on the keyboard itself; nothing else to tap meanwhile
+  Coord bx = 14, by = 130, bw = W - 28, bh = 150;
+  kFill(bx - 3, by - 3, bw + 6, bh + 6, true); kFill(bx, by, bw, bh, false); kFrame(bx, by, bw, bh, 2);
+  kText("Pairing\x85", bx + 14, by + 12, largeBoldFont, false);
+  if (kbPin[0]) {
+    kText("Type this on the keyboard,", bx + 14, by + 46, stdFont, false);
+    kText("then press Return:", bx + 14, by + 66, stdFont, false);
+    kText(kbPin, bx + (bw - kTextW(kbPin, largeBoldFont)) / 2, by + 100, largeBoldFont, false);
+  } else kText("This takes a few seconds.", bx + 14, by + 50, stdFont, false);
+}
+
 static void drawKbd(void) {
   KButton *b;
   UInt16 i;
@@ -919,18 +966,7 @@ static void drawKbd(void) {
     back();
     return;
   }
-  if (kbPairing) {   // the number to type on the keyboard itself; nothing else to tap meanwhile
-    Coord bx = 14, by = 130, bw = W - 28, bh = 150;
-    kFill(bx - 3, by - 3, bw + 6, bh + 6, true); kFill(bx, by, bw, bh, false); kFrame(bx, by, bw, bh, 2);
-    kText("Pairing\x85", bx + 14, by + 12, largeBoldFont, false);
-    if (kbPin[0]) {
-      kText("Type this on the keyboard,", bx + 14, by + 46, stdFont, false);
-      kText("then press Return:", bx + 14, by + 66, stdFont, false);
-      kText(kbPin, bx + (bw - kTextW(kbPin, largeBoldFont)) / 2, by + 100, largeBoldFont, false);
-    } else kText("This takes a few seconds.", bx + 14, by + 50, stdFont, false);
-    back();
-    return;
-  }
+  if (kbPairing) { kbPairBox(); back(); return; }
   kText(kbOn ? "Keyboard Bluetooth: on" : "Keyboard Bluetooth: off", 14, y + 8, boldFont, false);
   b = kAdd(B_KBPOWER, kbOn ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !kbOn; kDrawButton(b, boldFont);
   y += 40;
@@ -981,9 +1017,46 @@ static Boolean btRow(const char *name, const char *state, Boolean input, Boolean
   kText(state, 50, y + 26, stdFont, false);
   return true;
 }
+// with our own Bluetooth program: sound and keyboards in one list, one search, one way to pair
+static void drawBTone(void) {
+  KButton *b;
+  UInt16 i, pass, rows = 0;
+  kTitle("System", "Bluetooth");
+  if (kbPairing) { kbPairBox(); back(); return; }
+  y = KTITLE + 4;
+  if (kbMsg[0]) { kText(kbMsg, 14, y + 8, boldFont, false); y += 34; }
+  head("MY DEVICES");
+  for (pass = 0; pass < 2; pass++) {   // the connected ones first
+    Boolean want = pass == 0;
+    for (i = 0; i < nkbPaired; i++) {
+      Kbd *d = &kbPaired[i];
+      if (d->on != want) continue;
+      if (!btRow(d->name, d->audio ? (want ? "Sound, connected" : "Sound") : (want ? "Keyboard, connected" : "Keyboard"), !d->audio, want)) break;
+      if (want && d->audio) { b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont); }
+      else {
+        if (!want) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
+        b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
+      }
+      y += ROW; rows++;
+    }
+  }
+  if (!rows) { kText("None yet.", 14, y + 8, stdFont, false); y += 36; }
+  if (kbScan || nkbFound) {
+    head(kbScan ? "LOOKING\x85" : "FOUND");
+    if (kbScan && !nkbFound) { kText("Put the device into pairing mode.", 14, y + 8, stdFont, false); y += 30; }
+    for (i = 0; i < nkbFound; i++) {
+      if (!btRow(kbFound[i].name, kbFound[i].audio ? "Sound" : "Keyboard", !kbFound[i].audio, false)) break;
+      b = kAdd((UInt16)(1300 + i), "Pair", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
+      y += ROW;
+    }
+  }
+  back();
+  b = kAdd(B_KBSCAN, "Add device\x85", W - 160, H - 42, 154, 34); b->inv = !rows; kDrawButton(b, boldFont);
+}
 static void drawBT(void) {
   KButton *b;
   UInt16 i, pass, rows = 0;
+  if (kbOne) { drawBTone(); return; }
   kTitle("System", "Bluetooth");
   y = KTITLE + 4;
   kText("Sound", 14, y + 10, boldFont, false);
@@ -1330,13 +1403,16 @@ static void quickTap(UInt16 id, Coord x) {
   char t[8];
   Int16 v;
   switch (id) {
-    case 1200: ret = 16; openPage(7); return;
+    case 1200: audio(!StrCompare(wifi, "CONNECTED") ? "wifi off" : "wifi on"); return;   // the radio; the gear opens the page
+    case 1207: ret = 16; openPage(7); return;
+    case 1208: ret = 16; openPage(1); return;
     case 1201: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; return;
     case 1202: toggle("/PALM/dark", NULL); return;
     case 1203: toggle("/PALM/boldtext", NULL); return;
     case 1204: toggle("/PALM/powersave", "/PALM/touchwake"); return;
     case 1205: setting(B_QHOUR); return;
     case 1206: writeText("/PALM/Audio", "/PALM/Audio/stack.want", outputOwn() ? "kindle\n" : "own\n"); return;
+    case 1216: { char deg[8]; StrPrintF(deg, "%d\n", (screenTurn() + 90) % 360); writeText("/PALM", "/PALM/rotate", deg); return; }
     case 1210: case 1211:
       v = lightNow() + (id == 1211 ? 2 : -2); v = v < 0 ? 0 : v > 24 ? 24 : v;
       StrPrintF(t, "%d", v); writeText("/PALM", "/PALM/light", t); return;
@@ -1375,6 +1451,7 @@ static void tap(Coord x, Coord yy) {
     char pl[72];
     StrPrintF(pl, "pair %s %s %s", d->mac, d->proto, d->name); kbSend(pl); return; }
   if (b->id >= 1340 && b->id < 1340 + MAXK) { StrPrintF(line, "connect %s", kbPaired[b->id - 1340].mac); kbSend(line); StrCopy(kbMsg, "connecting: press a key on the keyboard"); draw(); return; }
+  if (b->id >= 1360 && b->id < 1360 + MAXK) { StrPrintF(line, "disconnect %s", kbPaired[b->id - 1360].mac); kbSend(line); draw(); return; }
   if (b->id >= 1320 && b->id < 1320 + MAXK) {
     if (kCustomAlert(ForgetAlert, kbPaired[b->id - 1320].name, NULL, NULL) == 0) { StrPrintF(line, "remove %s", kbPaired[b->id - 1320].mac); kbSend(line); }
     draw(); return; }

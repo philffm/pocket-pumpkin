@@ -1,0 +1,678 @@
+// Mesh: messages over a LoRa mesh, through your own node: Meshtastic or MeshCore. The Kindle has no LoRa radio and
+// meshd (tools/mesh) talks to the node over the network. This app only reads and writes /PALM/Mesh:
+// account and request are written; status, channels, nodes and msgs are read (formats: tools/mesh/meshd.c).
+// "active" exists while the app is open; "seen" keeps what was read in each chat.
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "../kui.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
+
+#define DIR "/PALM/Mesh"
+#define ROWH 50
+#define MAXCH 40
+#define MAXND 200
+#define MAXMS 200
+#define BUFSZ 66000
+
+typedef struct { char key[16], name[40]; UInt16 unread; UInt32 last; char line[60]; } Chat;
+typedef struct { char key[16], name[40]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr; } Node;
+typedef struct { UInt32 id, time; char *chat, *from, *state, *text; } Msg;
+
+enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN };
+static UInt8 view = V_LIST;
+static Chat chats[MAXCH + 32];
+static UInt16 nchats;
+static Node *nodes;
+static UInt16 nnodes, nmsg, page, pages, vol = 0xffff;
+static Msg msgs[MAXMS];
+static char *msgbuf;
+static char bleType[4] = "1";
+static char netname[16], state[16], why[96], me[40], cur[16], curName[40], netSel[16], host[64], linkKind[8], bleSel[20];
+static Boolean useBle;   // Set up: the node over Bluetooth (MeshCore, through kbt) instead of Wi-Fi
+#define MAXBLE 8
+typedef struct { char mac[18], name[32]; Int32 rssi; UInt8 atype; } BleRow;
+static BleRow bles[MAXBLE];
+static UInt16 nbles;
+static UInt32 bleSum;
+static UInt16 maxText = 200, seenN;
+static UInt32 rev;
+static struct { char chat[16]; UInt32 id; } seen[64];
+static Boolean armed, first = true, typing;
+static UInt8 openSoon, hideSoon;
+
+// ------------------------------------------------------------------ files
+static UInt32 readFile(const char *name, char *buf, UInt32 room) {
+  char path[48];
+  FileRef f;
+  UInt32 got = 0, size = 0;
+  buf[0] = 0;
+  StrPrintF(path, DIR "/%s", name);
+  if (vol == 0xffff || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return 0;
+  VFSFileSize(f, &size);
+  if (size > room - 1) VFSFileSeek(f, vfsOriginBeginning, size - (room - 1));
+  VFSFileRead(f, room - 1, buf, &got);
+  VFSFileClose(f);
+  buf[got] = 0;
+  return got;
+}
+static void writeFile(const char *name, const char *data) {
+  char path[48];
+  StrPrintF(path, DIR "/%s", name);
+  kWriteFile(DIR, path, data, StrLen(data));
+}
+static void request(const char *line) {   // appended: meshd takes the file whole
+  FileRef f;
+  UInt32 size = 0;
+  if (vol == 0xffff) return;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, DIR);
+  if (VFSFileOpen(vol, DIR "/request", vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, DIR "/request") != errNone || VFSFileOpen(vol, DIR "/request", vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileWrite(f, 1, "\n", NULL);
+  VFSFileClose(f);
+}
+// the next line of *p, cut at '|' into at most n parts; false at the end
+static Boolean fields(char **p, char **part, UInt16 n) {
+  char *s = *p, *end;
+  UInt16 k = 1, i;
+  if (!*s) return false;
+  end = StrChr(s, '\n');
+  if (end) { *end = 0; *p = end + 1; } else *p = s + StrLen(s);
+  part[0] = s;
+  while (k < n && (s = StrChr(s, '|')) != NULL) { *s++ = 0; part[k++] = s; }
+  for (i = k; i < n; i++) part[i] = "";
+  return true;
+}
+static void copy(char *to, const char *from, UInt16 room) { StrNCopy(to, from, room - 1); to[room - 1] = 0; }
+
+static UInt32 seenOf(const char *chat) {
+  UInt16 i;
+  for (i = 0; i < seenN; i++) if (!StrCompare(seen[i].chat, chat)) return seen[i].id;
+  return 0;
+}
+static void seenLoad(void) {
+  static char buf[1600];
+  char *p = buf, *f[2];
+  readFile("seen", buf, sizeof(buf));
+  for (seenN = 0; seenN < 64 && fields(&p, f, 2); seenN++) { copy(seen[seenN].chat, f[0], 16); seen[seenN].id = StrAToI(f[1]); }
+}
+static void seenMark(const char *chat, UInt32 id) {
+  static char out[1600];
+  UInt16 i, n = 0;
+  if (id <= seenOf(chat)) return;
+  for (i = 0; i < seenN && StrCompare(seen[i].chat, chat); i++);
+  if (i == seenN) { if (seenN < 64) seenN++; else i = 0; }
+  copy(seen[i].chat, chat, 16); seen[i].id = id;
+  for (i = 0; i < seenN; i++) n += StrPrintF(out + n, "%s|%lu\n", seen[i].chat, seen[i].id);
+  writeFile("seen", out);
+}
+
+static Chat *chatGet(const char *key, const char *name) {
+  UInt16 i;
+  for (i = 0; i < nchats; i++) if (!StrCompare(chats[i].key, key)) return &chats[i];
+  if (nchats == MAXCH + 32) return NULL;
+  MemSet(&chats[nchats], sizeof(Chat), 0);
+  copy(chats[nchats].key, key, 16);
+  copy(chats[nchats].name, name, 40);
+  return &chats[nchats++];
+}
+static const char *nodeName(const char *key) {
+  UInt16 i;
+  for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, key)) return nodes[i].name;
+  return NULL;
+}
+
+static void load(void) {
+  static char buf[14000];
+  char *p, *f[8];
+  UInt16 i;
+  UInt32 top = 0;
+  p = buf;
+  readFile("status", buf, sizeof(buf));
+  copy(state, "", sizeof(state)); why[0] = netname[0] = me[0] = linkKind[0] = 0; maxText = 200;
+  while (fields(&p, f, 1)) {
+    char *v = StrChr(f[0], ' ');
+    if (!v) continue;
+    *v++ = 0;
+    if (!StrCompare(f[0], "rev")) top = StrAToI(v);
+    else if (!StrCompare(f[0], "state")) copy(state, v, sizeof(state));
+    else if (!StrCompare(f[0], "why")) copy(why, v, sizeof(why));
+    else if (!StrCompare(f[0], "net")) copy(netname, v, sizeof(netname));
+    else if (!StrCompare(f[0], "node")) copy(me, v, sizeof(me));
+    else if (!StrCompare(f[0], "max")) maxText = StrAToI(v);
+    else if (!StrCompare(f[0], "link")) copy(linkKind, v, sizeof(linkKind));
+  }
+  rev = top;
+  nnodes = 0;
+  readFile("nodes", buf, sizeof(buf));
+  for (p = buf; nnodes < MAXND && fields(&p, f, 8);) {
+    Node *n = &nodes[nnodes++];
+    copy(n->key, f[0], 16); copy(n->name, f[1], 40);
+    n->type = StrAToI(f[3]); n->heard = StrAToI(f[4]);
+    n->hops = f[5][0] ? StrAToI(f[5]) : -1;
+    n->hasSnr = f[6][0] != 0; n->snr = StrAToI(f[6]);
+    n->batt = f[7][0] ? StrAToI(f[7]) : -1;
+  }
+  nchats = 0;
+  readFile("channels", buf, sizeof(buf));
+  for (p = buf; nchats < MAXCH && fields(&p, f, 2);) chatGet(f[0], f[1]);
+  nmsg = 0;
+  readFile("msgs", msgbuf, BUFSZ);
+  for (p = msgbuf; fields(&p, f, 6);) {
+    Msg *m;
+    Chat *c;
+    if (!f[1][0] || !f[5][0]) continue;   // the first line of a cut file
+    if (nmsg == MAXMS) { MemMove(msgs, msgs + 1, (MAXMS - 1) * sizeof(Msg)); nmsg--; }
+    m = &msgs[nmsg++];
+    m->id = StrAToI(f[0]); m->chat = f[1]; m->from = f[2]; m->state = f[3]; m->time = StrAToI(f[4]); m->text = f[5];
+    c = chatGet(m->chat, m->chat[0] == 'd' && nodeName(m->chat) ? nodeName(m->chat) : m->from[0] ? m->from : m->chat);
+    if (!c) continue;
+    c->last = m->id;
+    StrNCopy(c->line, m->from[0] ? m->from : "You", 20); c->line[19] = 0;
+    StrCat(c->line, ": ");
+    i = StrLen(c->line);
+    copy(c->line + i, m->text, sizeof(c->line) - i);
+    if (!StrCompare(m->state, "in") && m->id > seenOf(m->chat)) c->unread++;
+  }
+}
+
+// ------------------------------------------------------------------ the field (the address, or what to send)
+static FieldType *field(void) { FormType *frm = FrmGetActiveForm(); return FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QueryField)); }
+static void fieldSet(const char *t) {
+  FieldType *f = field();
+  if (FldGetTextLength(f)) FldDelete(f, 0, FldGetTextLength(f));
+  if (t[0]) FldInsert(f, t, StrLen(t));
+}
+static const char *fieldText(void) { const char *t = FldGetTextPtr(field()); return t ? t : ""; }
+static void type(void) {
+  FormType *frm = FrmGetActiveForm();
+  typing = true;
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField));
+  kFill(0, KTITLE, W, H - KTITLE, false);
+  PINSetInputAreaState(pinInputAreaOpen);
+  openSoon = 2;
+}
+static void stopTyping(void) {
+  typing = false; openSoon = 0;
+  FrmSetFocus(FrmGetActiveForm(), noFocus);
+  hideSoon = 2;   // closing the on-screen keyboard with a pen still down crashes PumpkinOS
+}
+
+// ------------------------------------------------------------------ screen
+static void fit(const char *s, Coord x, Coord y, Coord w, FontID font, Boolean inv) {   // one line, cut with ".."
+  FontID old = FntSetFont(font);
+  Int16 n = StrLen(s);
+  if (FntCharsWidth(s, n) <= w) { if (inv) WinDrawInvertedChars(s, n, x, y); else WinDrawChars(s, n, x, y); }
+  else {
+    while (n && FntCharsWidth(s, n) + FntCharsWidth("..", 2) > w) n--;
+    if (inv) { WinDrawInvertedChars(s, n, x, y); WinDrawInvertedChars("..", 2, x + FntCharsWidth(s, n), y); }
+    else { WinDrawChars(s, n, x, y); WinDrawChars("..", 2, x + FntCharsWidth(s, n), y); }
+  }
+  FntSetFont(old);
+}
+static void ago(UInt32 unixTime, char *out) {   // the files carry Unix time, Palm counts from 1904
+  Int32 d = TimGetSeconds() - 2082844800UL - unixTime;
+  DateTimeType t;
+  TimSecondsToDateTime(TimGetSeconds(), &t);
+  if (!unixTime) out[0] = 0;
+  else if (d < 90) StrCopy(out, "now");
+  else if (d < 3600) StrPrintF(out, "%ld min", d / 60);
+  else if (d < 86400) StrPrintF(out, "%ld h", d / 3600);
+  else StrPrintF(out, "%ld d", d / 86400);
+}
+static const char *netTitle(void) { return !StrCompare(netname, "meshcore") ? "MeshCore" : !StrCompare(netname, "meshtastic") ? "Meshtastic" : ""; }
+static void statusLine(const char *s) {
+  Coord x;
+  fit(s, 8, KTITLE + 6, W - 16, stdFont, false);
+  for (x = 4; x < W - 4; x += 6) kFill(x, KTITLE + 30, 2, 2, true);
+}
+static void connState(char *out) {
+  if (!StrCompare(state, "on")) StrPrintF(out, "Node \"%s\" over %s", me[0] ? me : "?", !StrCompare(linkKind, "ble") ? "Bluetooth" : "Wi-Fi");
+  else if (!StrCompare(state, "pin")) StrCopy(out, "Type the number the node shows.");
+  else if (!StrCompare(state, "failed")) copy(out, why, 80);
+  else if (!StrCompare(state, "setup")) StrCopy(out, "Choose your node under Set up.");
+  else StrCopy(out, "Connecting...");
+}
+static KButton *btn(UInt16 id, const char *label, Coord x, Coord w, Boolean filled) {
+  KButton *b = kAdd(id, label, x, H - 46, w, 40);
+  b->on = filled;
+  kDrawButton(b, boldFont);
+  return b;
+}
+static void pager(UInt16 rows, UInt16 per) {
+  char t[16];
+  pages = rows ? (rows + per - 1) / per : 1;
+  if (page >= pages) page = pages - 1;
+  if (pages < 2) return;
+  StrPrintF(t, "%u/%u", page + 1, pages);
+  btn(2001, "<", 92, 36, false);
+  kText(t, 134, H - 36, boldFont, false);
+  btn(2002, ">", 174, 36, false);
+}
+
+static void drawList(void) {
+  char t[96];
+  UInt16 i, per = (H - KTITLE - 34 - 52) / ROWH;
+  Coord y = KTITLE + 34;
+  connState(t);
+  statusLine(t);
+  if (!per) per = 1;
+  for (i = page * per; i < nchats && i < (page + 1) * per; i++, y += ROWH) {
+    Chat *c = &chats[i];
+    Coord room = W - 16;
+    kAdd(100 + i, "", 0, y, W, ROWH);
+    if (c->unread) {
+      StrPrintF(t, "%u new", c->unread);
+      kText(t, W - 8 - kTextW(t, boldFont), y + 6, boldFont, false);
+      room -= 70;
+    }
+    fit(c->name[0] ? c->name : c->key, 8, y + 2, room, c->unread ? boldFont : largeFont, false);
+    fit(c->line[0] ? c->line : c->key[0] == 'c' ? "Channel" : "", 8, y + 29, W - 16, stdFont, false);
+    kFill(0, y + ROWH - 1, W, 1, true);
+  }
+  if (!nchats && !StrCompare(state, "on")) kText("No channels yet.", 8, y + 6, stdFont, false);
+  btn(2000, "Done", 8, 78, false);
+  pager(nchats, per);
+  btn(2003, "Nodes", W - 180, 84, false);
+  btn(2004, "Set up", W - 90, 84, false);
+}
+
+// the lines a text takes at this width; draws them when y >= 0
+static UInt16 wrap(const char *s, Coord x, Coord y, Coord w, Boolean inv) {
+  UInt16 n = 0;
+  FontID old = FntSetFont(stdFont);
+  while (*s && n < 8) {
+    UInt16 k = FntWordWrap(s, w), len;
+    if (!k) k = 1;
+    len = k;
+    while (len && (s[len - 1] == ' ' || s[len - 1] == '\n')) len--;
+    if (y >= 0) { if (inv) WinDrawInvertedChars(s, len, x, y + n * 22); else WinDrawChars(s, len, x, y + n * 22); }
+    s += k; n++;
+  }
+  FntSetFont(old);
+  return n;
+}
+static void drawChat(void) {
+  char t[96], when[16];
+  Int16 i;
+  Coord bottom = H - 100, y = bottom, bw = W - 70;
+  UInt32 newest = 0;
+  if (StrCompare(state, "on")) connState(t);
+  else StrCopy(t, cur[0] == 'c' ? "Everyone on this channel" : "Only the two of you");
+  statusLine(t);
+  for (i = nmsg - 1; i >= 0; i--) {
+    Msg *m = &msgs[i];
+    Boolean mine = !StrCompare(m->state, "wait") || !StrCompare(m->state, "sent") || !StrCompare(m->state, "heard") || !StrCompare(m->state, "delivered") || (!StrCompare(m->state, "failed") && !m->from[0]);
+    Coord h, x;
+    DateTimeType d;
+    if (StrCompare(m->chat, cur)) continue;
+    if (m->id > newest) newest = m->id;
+    h = 10 + wrap(m->text, 0, -1, bw - 20, false) * 22 + 26;
+    if (y - h < KTITLE + 34) break;
+    y -= h;
+    x = mine ? W - 8 - bw : 8;
+    if (mine) kFill(x, y, bw, h - 6, true); else kFrame(x, y, bw, h - 6, 2);
+    wrap(m->text, x + 10, y + 4, bw - 20, mine);
+    TimSecondsToDateTime(m->time + 2082844800UL, &d);
+    ago(m->time, when);
+    if (mine) StrPrintF(t, "%s%s%s", !StrCompare(m->state, "wait") ? "sending" : !StrCompare(m->state, "failed") ? "NOT SENT" : m->state, when[0] ? " - " : "", when);
+    else StrPrintF(t, "%s - %s", m->from, when);
+    fit(t, x + 10, y + h - 32, bw - 20, stdFont, mine);
+  }
+  if (newest) seenMark(cur, newest);
+  // the field
+  { KButton *b = kAdd(2010, "", 8, H - 94, W - 16, 42); kDrawButton(b, stdFont); }
+  { RectangleType r;
+    FormType *frm = FrmGetActiveForm();
+    RctSetRectangle(&r, 20, H - 85, W - 40, 26);
+    FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+    FldDrawField(field()); }
+  btn(2000, "Back", 8, 78, false);
+  StrPrintF(t, "%u / %u", (UInt16)StrLen(fieldText()), maxText);
+  kText(t, W / 2 - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
+  btn(2011, "Send", W - 90, 82, true);
+}
+
+static void drawNodes(void) {
+  char t[96], when[16];
+  UInt16 i, per = (H - KTITLE - 34 - 52) / ROWH;
+  Coord y = KTITLE + 34;
+  StrPrintF(t, "%u nodes known to yours. Tap one to write.", nnodes);
+  statusLine(t);
+  if (!per) per = 1;
+  for (i = page * per; i < nnodes && i < (page + 1) * per; i++, y += ROWH) {
+    Node *n = &nodes[i];
+    UInt16 k = 0;
+    kAdd(100 + i, "", 0, y, W, ROWH);
+    ago(n->heard, when);
+    kText(when, W - 8 - kTextW(when, stdFont), y + 6, stdFont, false);
+    fit(n->name, 8, y + 2, W - 90, largeFont, false);
+    t[0] = 0;
+    if (n->type == 2) k += StrPrintF(t + k, "repeater  ");
+    if (n->type == 3) k += StrPrintF(t + k, "room  ");
+    if (n->hops == 0) k += StrPrintF(t + k, "direct  ");
+    else if (n->hops > 0) k += StrPrintF(t + k, "%d hop%s  ", n->hops, n->hops > 1 ? "s" : "");
+    if (n->hasSnr) k += StrPrintF(t + k, "SNR %d  ", n->snr);
+    if (n->batt > 100) k += StrPrintF(t + k, "on power");
+    else if (n->batt >= 0) k += StrPrintF(t + k, "battery %d%%", n->batt);
+    fit(t, 8, y + 29, W - 16, stdFont, false);
+    kFill(0, y + ROWH - 1, W, 1, true);
+  }
+  btn(2000, "Back", 8, 78, false);
+  pager(nnodes, per);
+}
+
+#define KBD "/PALM/Keyboard"
+static Boolean bleRead(void) {   // the nodes kbt hears with the serial service; true when the list changed
+  static char buf[4000];
+  char *p = buf, *f[9];
+  FileRef fr;
+  UInt32 got = 0, size = 0, sum = 0, i;
+  UInt16 a, b;
+  buf[0] = 0;
+  if (vol != 0xffff && VFSFileOpen(vol, KBD "/state", vfsModeRead, &fr) == errNone) {
+    VFSFileSize(fr, &size);
+    VFSFileRead(fr, size < sizeof(buf) - 1 ? size : sizeof(buf) - 1, buf, &got);
+    VFSFileClose(fr);
+    buf[got] = 0;
+  }
+  nbles = 0;
+  while (fields(&p, f, 9)) {
+    if (StrCompare(f[0], "l") || StrCompare(f[5], "1") || nbles == MAXBLE) continue;   // only nodes that offer the serial service
+    copy(bles[nbles].mac, f[1], 18); copy(bles[nbles].name, f[3][0] ? f[3] : f[1], 32);
+    bles[nbles].atype = f[8][0] == '0' ? 0 : 1;
+    bles[nbles].rssi = f[2][0] == '-' ? -StrAToI(f[2] + 1) : StrAToI(f[2]);
+    for (i = 0; f[1][i]; i++) sum = sum * 31 + (UInt8)f[1][i];   // who is there, not how loud: no redraw for every change of signal
+    for (i = 0; f[3][i]; i++) sum = sum * 31 + (UInt8)f[3][i];
+    nbles++;
+  }
+  if (sum == bleSum && bleSum) return false;
+  bleSum = sum;
+  for (a = 1; a < nbles; a++) for (b = a; b > 0 && bles[b].rssi > bles[b - 1].rssi; b--) { BleRow t = bles[b]; bles[b] = bles[b - 1]; bles[b - 1] = t; }
+  return true;
+}
+static void bleScan(Boolean on) {   // kbt.sh copies its state to PALM/Keyboard while "active" is there
+  if (on) { kWriteFile(KBD, KBD "/active", "1", 1); kWriteFile(KBD, KBD "/request", "lescan\n", 7); }
+  else if (vol != 0xffff) { kWriteFile(KBD, KBD "/request", "lestop\n", 7); VFSFileDelete(vol, KBD "/active"); }
+}
+static void drawPin(void) {
+  RectangleType r;
+  FormType *frm = FrmGetActiveForm();
+  Coord y = KTITLE + 30;
+  kText("Your node asks for a number.", 8, y, boldFont, false);
+  y += 30;
+  kText("It shows six digits on its screen.", 8, y, stdFont, false);
+  y += 22;
+  kText("Type them here:", 8, y, stdFont, false);
+  y += 36;
+  kAdd(2010, "", 8, y, W - 16, 52);
+  kFrame(8, y, W - 16, 52, 2);
+  RctSetRectangle(&r, 20, y + 12, W - 40, 28);
+  FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+  FldDrawField(field());
+  y += 70;
+  if (why[0]) fit(why, 8, y, W - 16, stdFont, false);
+  btn(2000, "Cancel", 8, 100, false);
+  btn(2023, "Pair", W - 118, 110, true);
+}
+static void drawSetup(void) {
+  char t[96];
+  Coord y = KTITLE + 40;
+  statusLine("The Kindle has no LoRa: it talks to your node.");
+  kText("Network", 8, y, boldFont, false);
+  y += 26;
+  { KButton *b = kAdd(2020, "Meshtastic", 8, y, (W - 24) / 2, 44); b->on = !StrCompare(netSel, "meshtastic"); kDrawButton(b, boldFont);
+    b = kAdd(2021, "MeshCore", 16 + (W - 24) / 2, y, (W - 24) / 2, 44); b->on = !StrCompare(netSel, "meshcore"); kDrawButton(b, boldFont); }
+  y += 58;
+  { Boolean canBle = !StrCompare(netSel, "meshcore");
+    KButton *b = kAdd(2030, "Wi-Fi", 8, y, (W - 24) / 2, 40); b->on = !useBle; kDrawButton(b, boldFont);
+    b = kAdd(2031, "Bluetooth", 16 + (W - 24) / 2, y, (W - 24) / 2, 40); b->on = useBle && canBle; b->off = !canBle; kDrawButton(b, boldFont);
+    y += 52; }
+  if (!useBle || StrCompare(netSel, "meshcore")) {
+    kText("The node's address on your Wi-Fi", 8, y, boldFont, false);
+    y += 26;
+    { KButton *b = kAdd(2010, "", 8, y, W - 16, 42); kDrawButton(b, stdFont); }
+    { RectangleType r;
+      FormType *frm = FrmGetActiveForm();
+      RctSetRectangle(&r, 20, y + 9, W - 40, 26);
+      FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+      FldDrawField(field()); }
+    y += 52;
+    kText(StrCompare(netSel, "meshcore") ? "For example 192.168.1.40. Bluetooth: MeshCore only." : "For example 192.168.1.40", 8, y, stdFont, false);
+    y += 30;
+  } else {
+    UInt16 i, rows = (H - 46 - 40 - y - 30) / 46;
+    kText("Nodes nearby (Bluetooth on)", 8, y, boldFont, false);
+    y += 28;
+    if (!nbles) { kText("Listening... none heard yet.", 8, y + 6, stdFont, false); y += 36; }
+    for (i = 0; i < nbles && i < rows; i++, y += 46) {
+      KButton *b = kAdd(2040 + i, "", 8, y, W - 16, 42);
+      Boolean chosen = !StrCompare(bles[i].mac, bleSel);
+      b->on = chosen; kDrawButton(b, boldFont);
+      kText(bles[i].name, 20, y + 10, boldFont, chosen);
+      StrPrintF(t, "%s%ld dBm", bles[i].rssi < 0 ? "-" : "", bles[i].rssi < 0 ? -bles[i].rssi : bles[i].rssi);
+      kText(t, W - 24 - kTextW(t, stdFont), y + 12, stdFont, chosen);
+    }
+  }
+  connState(t);
+  if (StrCompare(state, "setup")) fit(t, 8, y, W - 16, stdFont, false);
+  btn(2000, "Back", 8, 78, false);
+  btn(2022, "Connect", W - 118, 110, true);
+}
+
+static void draw(void) {
+  kScreen();
+  kFill(0, 0, W, H, false);
+  kClear();
+  kTitle(view == V_CHAT ? curName : view == V_NODES ? "Nodes" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
+  FrmHideObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
+  if (view == V_CHAT || view == V_PIN || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
+  if (view == V_LIST) drawList();
+  else if (view == V_CHAT) drawChat();
+  else if (view == V_NODES) drawNodes();
+  else if (view == V_PIN) drawPin();
+  else drawSetup();
+}
+
+// ------------------------------------------------------------------ what a tap does
+static Boolean scanning;
+static UInt32 scanAt;
+static void go(UInt8 v) {
+  if (typing) stopTyping();
+  view = v; page = 0; kFocus = 0;
+  if (scanning && v != V_SETUP) { bleScan(false); scanning = false; }
+  if (v == V_SETUP) {
+    static char buf[200];
+    request("idle");   // meshd lets the node go while we choose
+    char *p = buf, *f[1];
+    netSel[0] = host[0] = bleSel[0] = 0; useBle = false;
+    readFile("account", buf, sizeof(buf));
+    while (fields(&p, f, 1)) {
+      if (!StrNCompare(f[0], "net ", 4)) copy(netSel, f[0] + 4, sizeof(netSel));
+      if (!StrNCompare(f[0], "host ", 5)) copy(host, f[0] + 5, sizeof(host));
+      if (!StrNCompare(f[0], "ble ", 4)) { copy(bleSel, f[0] + 4, sizeof(bleSel)); useBle = true; if (StrLen(bleSel) > 18) { copy(bleType, bleSel + 18, sizeof(bleType)); bleSel[17] = 0; } }
+    }
+    if (useBle) { bleSum = 0; bleRead(); bleScan(true); scanning = true; scanAt = TimGetTicks(); }
+    if (!netSel[0]) StrCopy(netSel, "meshtastic");
+    fieldSet(host);
+  } else fieldSet("");
+  load();
+  draw();
+}
+static void openChat(const char *key, const char *name) {
+  copy(cur, key, sizeof(cur));
+  copy(curName, name, 17);
+  go(V_CHAT);
+}
+static void send(void) {
+  static char line[260];
+  const char *t = fieldText();
+  if (!t[0]) return;
+  if (StrLen(t) > maxText) return;
+  StrPrintF(line, "send %s ", cur);
+  copy(line + StrLen(line), t, sizeof(line) - StrLen(line));
+  request(line);
+  fieldSet("");
+  draw();
+}
+static void connect(void) {
+  static char text[200];
+  const char *t = fieldText();
+  while (*t == ' ') t++;
+  if (useBle && !StrCompare(netSel, "meshcore")) {
+    if (!bleSel[0]) return;   // pick a node first
+    StrPrintF(text, "net meshcore\nble %s %s\n", bleSel, bleType);
+  } else {
+    StrPrintF(text, "net %s\nhost ", netSel);
+    copy(text + StrLen(text), t, 64);
+    StrCat(text, "\n");
+  }
+  writeFile("account", text);
+  request("reload");
+  go(V_LIST);
+}
+static void pairNow(void) {
+  static char line[24];
+  const char *t = fieldText();
+  UInt16 i, n = 0;
+  for (i = 0; t[i]; i++) if (t[i] >= '0' && t[i] <= '9') n++;
+  if (n != 6 || StrLen(t) != 6) { copy(why, "Six digits, please.", sizeof(why)); draw(); return; }
+  StrPrintF(line, "pin %s", t);
+  request(line);
+  fieldSet("");
+  copy(why, "", sizeof(why));
+  draw();
+}
+static void cancelPair(void) {   // let the node go and start over in Set up
+  writeFile("account", "net meshcore\n");
+  request("reload");
+  go(V_SETUP);
+}
+static Boolean tap(Coord x, Coord y) {
+  KButton *b = kHit(x, y);
+  UInt16 id;
+  if (!b) return false;
+  id = b->id;
+  if (id == 2000 && view == V_PIN) cancelPair();
+  else if (id == 2000) { if (view == V_LIST) return true; if (view == V_SETUP) request("reload"); go(V_LIST); }
+  else if (id == 2001) { if (page) page--; draw(); }
+  else if (id == 2002) { if (page + 1 < pages) page++; draw(); }
+  else if (id == 2003) go(V_NODES);
+  else if (id == 2004) go(V_SETUP);
+  else if (id == 2010) { type(); draw(); }
+  else if (id == 2011) send();
+  else if (id == 2020 || id == 2021) { StrCopy(netSel, id == 2020 ? "meshtastic" : "meshcore"); if (id == 2020 && useBle) { useBle = false; if (scanning) { bleScan(false); scanning = false; } } draw(); }
+  else if (id == 2022) connect();
+  else if (id == 2023) pairNow();
+  else if (id == 2030 || id == 2031) { useBle = id == 2031 && !StrCompare(netSel, "meshcore"); if (useBle && !scanning) { bleSum = 0; bleRead(); bleScan(true); scanning = true; scanAt = TimGetTicks(); } else if (!useBle && scanning) { bleScan(false); scanning = false; } draw(); }
+  else if (id >= 2040 && id < 2040 + MAXBLE && view == V_SETUP) { if (id - 2040 < nbles) { copy(bleSel, bles[id - 2040].mac, sizeof(bleSel)); bleType[0] = bles[id - 2040].atype ? '1' : '0'; bleType[1] = 0; } draw(); }
+  else if (id >= 100 && view == V_LIST && id - 100 < nchats) openChat(chats[id - 100].key, chats[id - 100].name);
+  else if (id >= 100 && view == V_NODES && id - 100 < nnodes) openChat(nodes[id - 100].key, nodes[id - 100].name);
+  return false;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 prev;
+  UInt32 it = vfsIteratorStart;
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) vol = 0xffff;
+  nodes = MemPtrNew(MAXND * sizeof(Node));
+  msgbuf = MemPtrNew(BUFSZ);
+  if (!nodes || !msgbuf) return 0;
+  writeFile("active", "1");
+  { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in the text is UTF-8 (emoji, other scripts); meshd follows PALM/Mesh/utf8
+    if (ul) { LanguageSelect(ul); writeFile("utf8", "1"); } else if (vol != 0xffff) VFSFileDelete(vol, DIR "/utf8"); }
+  seenLoad();
+  prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  FrmGotoForm(MainForm);
+  for (;;) {
+    kGetEvent(&e, openSoon || hideSoon ? SysTicksPerSecond() / 4 : SysTicksPerSecond());
+    if (kMenuOpen() && kMenu(&e)) continue;
+    if (e.eType == appStopEvent) break;
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
+      PINSetInputAreaState(pinInputAreaClosed);
+      FrmSetActiveForm(frm);
+      continue;
+    }
+    if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) {
+      if (e.eType == frmOpenEvent) FrmDrawForm(FrmGetActiveForm());
+      if (first) { first = false; load(); if (!StrCompare(state, "setup") || !state[0]) { go(V_SETUP); continue; } if (!StrCompare(state, "pin")) { go(V_PIN); continue; } }
+      draw();
+      continue;
+    }
+    if (e.eType == penDownEvent) { armed = true; continue; }   // act when the pen lifts
+    if (e.eType == penUpEvent && armed) {
+      armed = false;
+      if (tap(e.screenX, e.screenY)) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
+      continue;
+    }
+    // design/LANGUAGE.md, keyboard: Return sends or connects, Tab leaves the field for the buttons
+    if (e.eType == keyDownEvent && !(e.data.keyDown.modifiers & commandKeyMask)) {
+      FormType *frm = FrmGetActiveForm();
+      WChar c = e.data.keyDown.chr;
+      Boolean inField = FrmGetFocus(frm) != noFocus;
+      if (inField && (c == '\n' || c == '\r')) { if (view == V_CHAT) send(); else if (view == V_SETUP) connect(); else if (view == V_PIN) pairNow(); continue; }
+      if (inField && c == '\t') { stopTyping(); draw(); kFocus = 2010; kFocusKey(&e); continue; }
+      if (!inField && (view == V_CHAT || view == V_SETUP || view == V_PIN) && ((c > ' ' && c < 0x100) || c == '\b')) { typing = true; FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField)); }
+    }
+    if (e.eType == nilEvent) {
+      static char st[200];
+      if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
+      if (hideSoon && !armed && !--hideSoon) { PINSetInputAreaState(pinInputAreaClosed); draw(); }
+      if (view != V_SETUP && !kMenuOpen()) {   // something new from meshd?
+        char *p;
+        readFile("status", st, sizeof(st));
+        p = st;
+        if (!StrNCompare(p, "rev ", 4) && (UInt32)StrAToI(p + 4) != rev) {
+          load();
+          if (!StrCompare(state, "pin") && view != V_PIN) { fieldSet(""); go(V_PIN); continue; }   // the node asks for its number
+          if (view == V_PIN && StrCompare(state, "pin") && StrCompare(state, "failed")) { go(!StrCompare(state, "on") ? V_LIST : V_SETUP); continue; }
+          draw();
+        }
+      } else if (view == V_SETUP) {
+        char was[sizeof(state) + sizeof(why)];
+        StrPrintF(was, "%s|%s", state, why);
+        load();
+        StrPrintF(st, "%s|%s", state, why);
+        if (useBle && scanning && TimGetTicks() - scanAt > 25 * SysTicksPerSecond()) { bleScan(true); scanAt = TimGetTicks(); }   // the scan lasts 30 s
+        if ((useBle && bleRead()) || StrCompare(st, was)) { if (!StrCompare(state, "pin")) { fieldSet(""); go(V_PIN); continue; } draw(); }
+      }
+      continue;
+    }
+    if (SysHandleEvent(&e)) continue;
+    if (kMenu(&e)) continue;
+    if (e.eType == menuEvent) {
+      if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
+      if (e.data.menu.itemID == setupCmd) { go(V_SETUP); continue; }
+      if (e.data.menu.itemID == clearChatCmd && view == V_CHAT && kAlert(ClearChatAlert) == 0) { static char c[24]; StrPrintF(c, "clear %s", cur); request(c); go(V_LIST); continue; }
+      if (e.data.menu.itemID == clearAllCmd && kAlert(ClearAllAlert) == 0) { request("clear all"); go(V_LIST); continue; }
+      if (e.data.menu.itemID == nodesCmd) { go(V_NODES); continue; }
+      draw();
+      continue;
+    }
+    { UInt16 before = view == V_CHAT ? StrLen(fieldText()) : 0;
+      FrmDispatchEvent(&e);
+      if (view == V_CHAT && StrLen(fieldText()) != before) {   // the count under the field
+        char t[24];
+        StrPrintF(t, "%u / %u", (UInt16)StrLen(fieldText()), maxText);
+        kFill(W / 2 - 60, H - 40, 120, 28, false);
+        kText(t, W / 2 - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
+      } }
+  }
+  if (scanning) bleScan(false);
+  if (vol != 0xffff) VFSFileDelete(vol, DIR "/active");
+  if (typing) PINSetInputAreaState(pinInputAreaClosed);
+  FrmCloseAllForms();
+  WinSetCoordinateSystem(prev);
+  MemPtrFree(nodes);
+  MemPtrFree(msgbuf);
+  return 0;
+}

@@ -1,0 +1,11 @@
+#define MainForm    1000
+#define AboutAlert  1000
+#define MainMenu    1000
+#define aboutCmd    1
+#define setupCmd    2
+#define nodesCmd    3
+#define clearChatCmd 4
+#define clearAllCmd  5
+#define ClearChatAlert 1001
+#define ClearAllAlert  1002
+#define QueryField  1200

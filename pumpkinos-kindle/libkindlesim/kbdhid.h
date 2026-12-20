@@ -2,6 +2,7 @@
 // Included by libkindle.c and libkindlesim.c. Characters are Windows-1252, the same codes the on-screen keyboard sends.
 // The layout follows PALM/keyboard (the on-screen keyboard's choice): 0 or no file = German, anything else = US.
 // An Apple keyboard (vendor 05ac) gets the Mac's Option combinations in German, others get AltGr as on a PC.
+#include <time.h>
 #include <errno.h>
 
 #define HID_MAX 4
@@ -12,12 +13,24 @@
 #define HID_CMD 0x200         // + letter: Ctrl or Cmd with it (shortcuts.patch)
 #define HID_PREV 0x280        // back to the app before (shortcuts.patch)
 #define HID_ESC 0x281         // closes an open menu, else Home (shortcuts.patch)
+#define HID_SHEET_ON 0x282    // Cmd or Windows held: the shortcuts sheet (keys.patch), and let go of
+#define HID_SHEET_OFF 0x283
+#define HID_HOLD_MS 900
 
 static int hid_fd[HID_MAX] = { -1, -1, -1, -1 };
 static int hid_node[HID_MAX];
 static int hid_apple[HID_MAX];
 static int hid_shift, hid_alt, hid_ctrl, hid_meta, hid_caps, hid_de = 1;
 static int hid_meta_used;   // another key came while Cmd or the Windows key was down: letting go is not Home
+static int hid_sheet;
+static long long hid_meta_at;
+static long long hid_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000; }
+// asked at every turn: a key held down may send nothing more
+static int hid_hold(void) {
+  if (!hid_meta || hid_meta_used || hid_sheet || hid_ms() - hid_meta_at < HID_HOLD_MS) return 0;
+  hid_sheet = hid_meta_used = 1;
+  return HID_SHEET_ON;
+}
 
 static int hid_bit(const unsigned long *bits, int n) {
   return (bits[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1;
@@ -184,7 +197,8 @@ static int hid_read(void) {
           int bit = ie.code == KEY_LEFTMETA ? 1 : 2, was = hid_meta;
           if (ie.value == 2) continue;
           hid_meta = down ? hid_meta | bit : hid_meta & ~bit;
-          if (down && !was) hid_meta_used = hid_ctrl || hid_alt || hid_shift;
+          if (down && !was) { hid_meta_used = hid_ctrl || hid_alt || hid_shift; hid_meta_at = hid_ms(); }
+          if (!down && was && !hid_meta && hid_sheet) { hid_sheet = 0; return HID_SHEET_OFF; }
           if (!down && was && !hid_meta && !hid_meta_used) return WINDOW_KEY_HOME;   // Cmd or Windows alone: Home
           continue;
         }

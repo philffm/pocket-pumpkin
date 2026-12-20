@@ -225,13 +225,23 @@ static void center(const char *s, FontID font, Coord w, Coord y) {
 // PALM/nightstand: "1" the Kindle turned to the left, "2" to the right (System > Settings, or Turn here). The
 // picture is made sideways in an offscreen window and turned pixel by pixel. Not with power saving (no clock).
 static UInt8 night;          // 0 upright
+static Boolean onSide;       // the whole picture is turned (Quick settings): no sideways screen of its own then
 static void readNight(void) {
   UInt16 vol;
   UInt32 it = vfsIteratorStart, got = 0;
   FileRef f;
   char c = 0;
   night = 0;
-  if (powerSave || VFSVolumeEnumerate(&vol, &it) != errNone || VFSFileOpen(vol, "/PALM/nightstand", vfsModeRead, &f) != errNone) return;
+  onSide = false;
+  if (powerSave || VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  if (VFSFileOpen(vol, "/PALM/rotate", vfsModeRead, &f) == errNone) {   // the whole picture lies on its side already
+    char t[4] = { 0 };
+    VFSFileRead(f, 3, t, &got);
+    VFSFileClose(f);
+    if (StrAToI(t) == 90 || StrAToI(t) == 270) { onSide = true; return; }
+    it = vfsIteratorStart;
+  }
+  if (VFSFileOpen(vol, "/PALM/nightstand", vfsModeRead, &f) != errNone) return;
   VFSFileRead(f, 1, &c, &got);
   VFSFileClose(f);
   night = c == '1' ? 1 : c == '2' ? 2 : 0;
@@ -343,10 +353,12 @@ static void lockFooter(Coord w, Coord h) {   // the bottom of the lock screen: t
     FntSetFont(largeBoldFont);
     WinDrawChars("Unlock", 6, (w - FntCharsWidth("Unlock", 6)) / 2, by + (bh - FntCharHeight()) / 2);
     if (emHas) emButton("SOS", 8, sy, 72, sh);
-    FntSetFont(boldFont);   // Turn: lay it on its side
-    RctSetRectangle(&b, w - 62, sy, 56, sh);
-    WinDrawRectangleFrame(roundFrame, &b);
-    WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, sy + sh / 2 - FntCharHeight() / 2);
+    if (!onSide) {
+      FntSetFont(boldFont);   // Turn: lay it on its side
+      RctSetRectangle(&b, w - 62, sy, 56, sh);
+      WinDrawRectangleFrame(roundFrame, &b);
+      WinDrawChars("Turn", 4, w - 34 - FntCharsWidth("Turn", 4) / 2, sy + sh / 2 - FntCharHeight() / 2);
+    }
   } else {
     center("Locked. Press the power button to wake.", stdFont, w, h - FntLineHeight() - 8);
   }
@@ -742,7 +754,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (!night && nowY >= 0 && e.screenX < 60 && e.screenY >= nowY / 2 - 2 && e.screenY < nowY / 2 + 21) {
           swallowPenUp(); toggleMusic(); nowSoon = true; swipeY = -1; lastTouch = TimGetSeconds(); continue;
         }
-        if (night || (!powerSave && e.screenY >= h - 40 && (e.screenX > w / 2 + 70 || sos))) {   // sideways buttons, Turn, or Emergency
+        if (night || (!powerSave && e.screenY >= h - 40 && ((e.screenX > w / 2 + 70 && !onSide) || sos))) {   // sideways buttons, Turn, or Emergency
           UInt16 hit = sos ? 3 : 2;
           swipeY = -1;
           if (night) {

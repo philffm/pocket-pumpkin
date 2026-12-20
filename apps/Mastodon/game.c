@@ -7,10 +7,33 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+// apps/Bluesky builds this file too, with BLUESKY set: the same timeline, its own helper and words; its account is added
+// in Accounts, so there is no sign-in here.
+#ifdef BLUESKY
+#define BASE "/PALM/Bluesky"
+#define APPNAME "Bluesky"
+#define LIMIT 300
+#define W_FAV "Like"
+#define W_UNFAV "Unlike"
+#define W_BOOST "Repost"
+#define W_UNBOOST "Undo"
+#define W_FAVN "like"
+#define W_BOOSTN "repost"
+#define W_BOOSTED "reposted"
+#else
 #include "qrcodegen.h"
 #include "qrcodegen.c"
-
 #define BASE "/PALM/Mastodon"
+#define APPNAME "Mastodon"
+#define LIMIT 500
+#define W_FAV "Fav"
+#define W_UNFAV "Unfav"
+#define W_BOOST "Boost"
+#define W_UNBOOST "Unboost"
+#define W_FAVN "fav"
+#define W_BOOSTN "boost"
+#define W_BOOSTED "boosted"
+#endif
 #define MAXP 40
 
 typedef struct { char id[24], acct[48], name[40], booster[32]; UInt32 created; UInt16 replies, boosts, favs; UInt8 fav, boosted; char *text; } Post;
@@ -104,6 +127,7 @@ static Boolean loadStatus(void) {   // true when something changed
 }
 
 // ------------------------------------------------------------------ text input (native forms)
+#ifndef BLUESKY
 static Boolean askText(const char *label, const char *init, char *out, UInt16 max) {
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
   FormType *frm = FrmInitForm(TextForm);
@@ -116,19 +140,26 @@ static Boolean askText(const char *label, const char *init, char *out, UInt16 ma
   FrmCopyLabel(frm, TextLabel, label);
   FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
   r = FrmDoDialog(frm);
-  if (r == TextOK) { const char *s = FldGetTextPtr(fld); StrNCopy(out, s ? s : "", max - 1); out[max - 1] = 0; }
+  if (r == TextOK) {   // a code or a server name: no spaces or line breaks in either
+    const char *s = FldGetTextPtr(fld);
+    UInt16 n = 0;
+    for (; s && *s && n < max - 1; s++) if ((UInt8)*s > ' ') out[n++] = *s;
+    out[n] = 0;
+  }
   FrmDeleteForm(frm);
   WinSetCoordinateSystem(prev);
   PINSetInputAreaState(area);
   return r == TextOK && out[0];
 }
 
+#endif
+
 static Boolean PostHandler(EventType *e) {   // the count of what is left
   if (e->eType == keyDownEvent || e->eType == fldChangedEvent || e->eType == frmOpenEvent) {
     FormType *frm = FrmGetActiveForm();
     FieldType *f = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, PostField));
     char t[16];
-    StrPrintF(t, "%d left", 500 - (Int16)FldGetTextLength(f) - (e->eType == keyDownEvent ? 1 : 0));
+    StrPrintF(t, "%d left", LIMIT - (Int16)FldGetTextLength(f) - (e->eType == keyDownEvent ? 1 : 0));
     FrmCopyLabel(frm, PostCount, t);
   }
   return false;
@@ -138,9 +169,13 @@ static void compose(const Post *replyTo) {
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
   FormType *frm = FrmInitForm(PostForm);
   FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, PostField));
-  MemHandle h = MemHandleNew(510);
+  MemHandle h = MemHandleNew(LIMIT + 10);
   char *t = MemHandleLock(h);
+#ifdef BLUESKY
+  t[0] = 0;   // a reply names nobody: the thread does
+#else
   if (replyTo) StrPrintF(t, "@%s ", replyTo->acct); else t[0] = 0;
+#endif
   MemHandleUnlock(h);
   FldSetTextHandle(fld, h);
   FldSetInsPtPosition(fld, FldGetTextLength(fld));
@@ -207,7 +242,7 @@ static UInt16 fitLines(const Post *p, Coord y) {
 static void meta(const Post *p, char *t) {
   char a[12];
   ago(p->created, a);
-  StrPrintF(t, "%s \x95 %u repl%s \x95 %u boost%s%s \x95 %u fav%s%s", a, p->replies, p->replies == 1 ? "y" : "ies",
+  StrPrintF(t, "%s \x95 %u repl%s \x95 %u " W_BOOSTN "%s%s \x95 %u " W_FAVN "%s%s", a, p->replies, p->replies == 1 ? "y" : "ies",
             p->boosts, p->boosts == 1 ? "" : "s", p->boosted ? " (you)" : "", p->favs, p->favs == 1 ? "" : "s", p->fav ? " (you)" : "");
 }
 
@@ -219,7 +254,7 @@ static void drawPost(const Post *p, Coord y, Boolean full, UInt16 maxl) {
   WinDrawRectangleFrame(roundFrame, &r);
   t[0] = p->name[0] ? p->name[0] : '?'; t[1] = 0;
   kText(t, 30 - kTextW(t, boldFont) / 2, y + 19, boldFont, false);
-  if (p->booster[0]) { StrPrintF(t, "%s boosted", p->booster); kText(t, x, yy, stdFont, false); yy += 20; }
+  if (p->booster[0]) { StrPrintF(t, "%s " W_BOOSTED, p->booster); kText(t, x, yy, stdFont, false); yy += 20; }
   kText(p->name, x, yy, boldFont, false);
   StrPrintF(t, "@%s", p->acct);
   FntSetFont(stdFont);
@@ -239,8 +274,8 @@ static void footer(void) {
     const Post *p = &posts[open];
     b = kAdd(10, "Back", 6, H - 40, 70, 34); kDrawButton(b, boldFont);
     b = kAdd(11, "Reply", 82, H - 40, 76, 34); kDrawButton(b, boldFont);
-    b = kAdd(12, p->boosted ? "Unboost" : "Boost", 164, H - 40, 96, 34); b->inv = p->boosted; kDrawButton(b, boldFont);
-    b = kAdd(13, p->fav ? "Unfav" : "Fav", 266, H - 40, 76, 34); b->inv = p->fav; kDrawButton(b, boldFont);
+    b = kAdd(12, p->boosted ? W_UNBOOST : W_BOOST, 164, H - 40, 96, 34); b->inv = p->boosted; kDrawButton(b, boldFont);
+    b = kAdd(13, p->fav ? W_UNFAV : W_FAV, 266, H - 40, 76, 34); b->inv = p->fav; kDrawButton(b, boldFont);
     return;
   }
   b = kAdd(1, "Write", 6, H - 40, 76, 34); kDrawButton(b, boldFont);
@@ -253,6 +288,23 @@ static void footer(void) {
   }
 }
 
+#ifdef BLUESKY
+static void openAccounts(void) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID db;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kacc', true, &card, &db) == errNone) SysUIAppSwitch(card, db, sysAppLaunchCmdNormalLaunch, NULL);
+}
+static void drawSetup(void) {
+  Coord y = KTITLE + 20;
+  KButton *b;
+  y += wrapText("Read your timeline, mentions and replies, like, repost and write short posts.", 14, y, W - 28, 0, true) * 22 + 12;
+  y += wrapText("Make an app password at bsky.app under Settings, Privacy and security. Then add Bluesky in Accounts with your handle and that password.", 14, y, W - 28, 0, true) * 22 + 12;
+  if (!StrNCompare(status, "error", 5)) y += wrapText(status, 14, y, W - 28, 0, true) * 22 + 8;
+  if (!StrNCompare(status, "busy", 4)) kText("Talking to Bluesky\x85", 14, y, boldFont, false);
+  b = kAdd(30, "Open Accounts", 14, H - 40, 170, 34); b->inv = true; kDrawButton(b, boldFont);
+}
+#else
 static Boolean byHand;   // the sign-in page that shows a code, for a phone that is not on this Wi-Fi
 static void drawSetup(void) {
   Coord y = KTITLE + 20;
@@ -295,6 +347,7 @@ static void drawSetup(void) {
   if (!StrNCompare(status, "busy", 4)) { kText("Talking to the server\x85", 14, y, boldFont, false); }
   b = kAdd(22, "Sign in\x85", 14, H - 40, 140, 34); b->inv = true; kDrawButton(b, boldFont);
 }
+#endif
 
 static void draw(void) {
   char t[40];
@@ -305,18 +358,18 @@ static void draw(void) {
   kClear();
   if (!StrCompare(status, "setup") || !StrCompare(status, "auth") || (!nposts && !StrNCompare(status, "error", 5) && !me[0]) ||
       (!StrNCompare(status, "busy", 4) && !me[0])) {
-    kTitle("Mastodon", NULL);
+    kTitle(APPNAME, NULL);
     drawSetup();
     return;
   }
   if (open != 0xffff && open < nposts) {
-    kTitle("Mastodon", "Post");
+    kTitle(APPNAME, "Post");
     drawPost(&posts[open], KTITLE + 4, true, 0);
     footer();
     return;
   }
   open = 0xffff;
-  kTitle("Mastodon", mentions ? "Mentions" : "Home");
+  kTitle(APPNAME, mentions ? "Mentions" : "Home");
   // pages: as many posts as fit
   npages = 0;
   for (i = 0, y = KTITLE + 4; i < nposts && npages < 64; i++) {
@@ -361,10 +414,14 @@ static void tap(Coord x, Coord y) {
       case 11: compose(&posts[open]); break;
       case 12: { Post *p = &posts[open]; act(p->boosted ? "unboost" : "boost", p); p->boosted = !p->boosted; p->boosts += p->boosted ? 1 : -1; break; }
       case 13: { Post *p = &posts[open]; act(p->fav ? "unfav" : "fav", p); p->fav = !p->fav; p->favs += p->fav ? 1 : -1; break; }
+#ifdef BLUESKY
+      case 30: openAccounts(); return;
+#else
       case 20: if (askText("The code from the server:", "", t, 100)) { StrPrintF(sig, "-"); StrCopy(status, "busy"); { char c[120]; StrPrintF(c, "code %s", t); request(c); } } break;
       case 21: byHand = false; request("signout"); break;
       case 23: byHand = true; break;
       case 22: if (askText("Your server, e.g. mastodon.social:", "", t, 100)) { char c[120]; StrPrintF(c, "setup %s", t); request(c); StrCopy(status, "busy"); } break;
+#endif
     }
     draw();
     return;
@@ -384,7 +441,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   firstLine(BASE "/me", me, sizeof(me));
   loadStatus();
+#ifdef BLUESKY
+  request("home");   // the account may have been added since the helper started
+#else
   if (!StrNCompare(status, "ok", 2)) request("home");
+#endif
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {

@@ -51,7 +51,8 @@ static int remote_touch(kfb_t *f, int *arg1, int *arg2) {
   char line[32], what;
   int px, py, down;
   while (remote_line("dmu", line, sizeof(line))) {
-    if (f->locked || sscanf(line, "%c %d %d", &what, &px, &py) != 3 || px < 0 || px >= f->sw || py < 0 || py >= f->sh) continue;
+    if (f->locked || sscanf(line, "%c %d %d", &what, &px, &py) != 3 || px < 0 || px >= f->hw_sw || py < 0 || py >= f->hw_sh) continue;
+    turn_touch(f, &px, &py);
     f->ppx = px; f->ppy = py;
     f->x = ((px - f->ox) * 1024) / f->scale; f->y = ((py - f->oy) * 1024) / f->scale;
     if (f->x < 0) f->x = 0; else if (f->x >= f->lw) f->x = f->lw - 1;
