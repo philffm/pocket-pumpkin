@@ -1,0 +1,138 @@
+--- a/src/libpumpkin/Event.c
++++ b/src/libpumpkin/Event.c
+@@ -365,6 +365,17 @@
+     case WINDOW_KEY_F9:
+       break;
+     default:
++      // Kindle, a real keyboard (kbdhid.h): 0x200 + letter is Ctrl or Cmd with it, 0x280 the app before
++      if (key >= 0x200 + 'a' && key <= 0x200 + 'z') {
++        event->data.keyDown.chr = key - 0x200;
++        event->data.keyDown.modifiers |= commandKeyMask;
++        break;
++      }
++      if (key == 0x280) {
++        event->data.keyDown.chr = 0x1F80;
++        event->data.keyDown.modifiers |= commandKeyMask;
++        break;
++      }
+       event->data.keyDown.chr = key;
+       // Kindle: virtual characters (vchrMenu, vchrFind, vchrKeyboard...) sent as keys need commandKeyMask
+       if (key > WINDOW_KEY_CUSTOM && key < 0x200) event->data.keyDown.modifiers |= commandKeyMask;
+--- a/src/libpumpkin/Field.c
++++ b/src/libpumpkin/Field.c
+@@ -640,6 +640,16 @@
+     debug(DEBUG_TRACE, PALMOS_MODULE, "FldHandleEvent %s", EvtGetEventName(eventP->eType));
+     switch (eventP->eType) {
+       case keyDownEvent:
++        // Kindle: Ctrl or Cmd with A, C, X, V on a real keyboard: select all, copy, cut, paste
++        if ((eventP->data.keyDown.modifiers & commandKeyMask) && fldP->attr.usable && fldP->attr.hasFocus) {
++          switch (eventP->data.keyDown.chr) {
++            case 'a': FldSetSelection(fldP, 0, FldGetTextLength(fldP)); handled = true; break;
++            case 'c': FldCopy(fldP); handled = true; break;
++            case 'x': FldCut(fldP); handled = true; break;
++            case 'v': if (fldP->attr.editable) { FldPaste(fldP); FldDrawField(fldP); } handled = true; break;
++          }
++          if (handled) break;
++        }
+         if (fldP->attr.usable && fldP->attr.editable && (fldP->attr.hasFocus || fldP->selFirstPos < fldP->selLastPos) &&
+             !(eventP->data.keyDown.modifiers & commandKeyMask)) {
+           switch (eventP->data.keyDown.chr) {
+--- a/src/libpumpkin/Menu.c
++++ b/src/libpumpkin/Menu.c
+@@ -432,6 +432,35 @@
+         }
+         break;
+       case keyDownEvent:
++        // Kindle: Ctrl or Cmd with a letter: the menu command with that shortcut; A, C, X, V are left to the field
++        if ((event->data.keyDown.modifiers & commandKeyMask) && event->data.keyDown.chr >= 'a' && event->data.keyDown.chr <= 'z') {
++          WChar c = event->data.keyDown.chr;
++          int i, k;
++          frm = FrmGetActiveForm();
++          // these four only edit: a menu may use them for something else (Home: X is Exit to Kindle)
++          if (c == 'a' || c == 'c' || c == 'x' || c == 'v') break;
++          if (menuP == NULL && frm && frm->menuRscId) {
++            menuP = frm->mbar ? frm->mbar : MenuInit(frm->menuRscId);
++            frm->mbar = menuP;
++            MenuSetActiveMenu(menuP);
++          }
++          if (menuP && !menuP->attr.visible) {
++            for (i = 0; i < menuP->numMenus && !handled; i++) {
++              for (k = 0; k < menuP->menus[i].numItems; k++) {
++                char s = menuP->menus[i].items[k].command;
++                if (s == (char)c || s == (char)(c - 'a' + 'A')) {
++                  MemSet(&ev, sizeof(EventType), 0);
++                  ev.eType = menuEvent;
++                  ev.data.menu.itemID = menuP->menus[i].items[k].id;
++                  EvtAddEventToQueue(&ev);
++                  handled = true;
++                  break;
++                }
++              }
++            }
++          }
++          break;
++        }
+         if (event->data.keyDown.chr == vchrMenu) {
+           debug(DEBUG_TRACE, "Menu", "MenuHandleEvent keyDown vchrMenu");
+           if (menuP && menuP->attr.visible) {
+--- a/src/libpumpkin/SystemMgr.c
++++ b/src/libpumpkin/SystemMgr.c
+@@ -115,6 +115,34 @@
+ 
+ static void buttonApp(UInt32 creator);
+ 
++static LocalID appNow, appBefore, appLauncher;   // Kindle: for the key that goes back to the app before
++
++static void appSeen(void) {
++  LocalID cur = 0;
++  UInt32 creator = 0;
++  SysCurAppDatabase(NULL, &cur);
++  if (!cur || cur == appNow) return;
++  if (DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &creator) != errNone || creator == 'Klck') return;
++  if (!hardNested) appLauncher = cur;
++  appBefore = appNow;
++  appNow = cur;
++}
++
++static void previousApp(void) {
++  UInt32 creator = 0;
++  if (!appBefore) return;
++  if (appBefore == appLauncher && hardNested > 0) {   // back to the launcher: as the Home key does
++    EventType stop;
++    if (hardPending) return;
++    MemSet(&stop, sizeof(EventType), 0);
++    stop.eType = appStopEvent;
++    stop.screenX = 0x4B48;
++    EvtAddEventToQueue(&stop);
++    return;
++  }
++  if (DmDatabaseInfo(0, appBefore, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &creator) == errNone) buttonApp(creator);
++}
++
+ static void hardButton(UInt16 n) {
+   static const UInt32 defaults[] = { 'date', 'addr', 'todo', 'memo' };
+   UInt32 creator = PrefGetPreference(prefHard1CharAppCreator + n);
+@@ -134,6 +162,8 @@
+   if (curCreator == creator) return;
+ 
+   if (pumpkin_get_mode() != 0 && hardNested > 0) {
++    // a switch already on its way only changes its goal: a second stop would be left over and close the next app, or Palm OS
++    if (hardPending) { hardPending = dbID; return; }
+     hardPending = dbID;
+     MemSet(&appStop, sizeof(EventType), 0);
+     appStop.eType = appStopEvent;
+@@ -215,9 +245,14 @@
+   Boolean handled = false;
+ 
+   pumpkin_yield();
++  appSeen();
+ 
+   switch (eventP->eType) {
+     case keyDownEvent:
++      if (eventP->data.keyDown.chr == 0x1F80 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        previousApp();
++        handled = true;
++      } else
+       if (eventP->data.keyDown.chr == vchrHard7 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
+         lockScreen();
+         handled = true;

@@ -902,6 +902,31 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   return ev;
 }
 
+// copy and paste: with len > 0 keep the text, with NULL give it back (Palm OS has no clipboard of its own here)
+static char *window_clipboard(window_t *window, char *text, int len) {
+  static char clip[4096];
+  if (text && len > 0) {
+    // libpumpkin hands the text over as UTF-8 but takes it back as Windows-1252: keep it as that
+    const unsigned char *s = (const unsigned char *)text;
+    int i, n = 0;
+    for (i = 0; i < len && n < (int)sizeof(clip) - 1; i++) {
+      if (s[i] == 0xC3 && i + 1 < len && s[i + 1] >= 0xC0) {   // as libpumpkin writes letters from 0xC0 on: C3, then the letter itself
+        clip[n++] = s[++i];
+      } else if ((s[i] == 0xC2 || s[i] == 0xC3) && i + 1 < len && (s[i + 1] & 0xC0) == 0x80) {
+        clip[n++] = ((s[i] & 3) << 6) | (s[i + 1] & 0x3F);
+        i++;
+      } else if (s[i] == 0xE2 && i + 2 < len && s[i + 1] == 0x82 && s[i + 2] == 0xAC) {   // euro sign
+        clip[n++] = 0x80;
+        i += 2;
+      } else {
+        clip[n++] = s[i];
+      }
+    }
+    clip[n] = 0;
+  }
+  return clip;
+}
+
 static void window_status(window_t *window, int *x, int *y, int *buttons) {
   kfb_t *f = (kfb_t *)window;
   *x = f->x;
@@ -953,6 +978,7 @@ int libkindlesim_init(int pe, script_ref_t obj) {
   wp.draw_texture_rect = window_draw_texture_rect;
   wp.event2 = window_event2;
   wp.status = window_status;
+  wp.clipboard = window_clipboard;
   wp.data = &k;
 
   script_set_pointer(pe, WINDOW_PROVIDER, &wp);

@@ -1,8 +1,9 @@
-version 0.103
+version 0.104
 file pumpkin-kindle-armhf.tar.gz
-size 3556177
-sha256 8a9d381aee99c37038e0f7865c90a4643e2f366aec0ce236e7d08870cc47aa58
-- Keyboard: type on a Bluetooth keyboard, paired under System > Bluetooth > Keyboard, with the PIN shown on screen where one is needed. It needs kindle-hid-passthrough installed separately (see docs/BLUETOOTH.md, have a way back before you install it)
-- Pressing Home several times while an app was busy could shut Palm OS down. Home now stays
-- After Palm OS closes, a line on the screen says the Kindle is starting. Wait for it instead of holding the power button
-- Crashes leave more behind: the launcher's messages are added to died-pumpkin.log, the crash before is kept as died-pumpkin-before.log, and the last run's kual.log as previous-kual.log
+size 3558865
+sha256 e007ee97788ec7c2f347c3dab1efa525ab09ecef954cdcdf021a7c6b7191c03e
+- Ctrl or Cmd work the same. Cmd or the Windows key alone goes Home
+- With A, C, X, V: select all, copy, cut and paste in a text field. With another letter: the menu command that has it
+- Copy and paste work at all: the screen driver had no clipboard, so they did nothing, by touch too
+- A held key repeats only for typing and moving, so a held Esc no longer sends Home over and over
+- To get Bluetooth sound back after using the keyboard, restart the Kindle; the keyboard page now says so

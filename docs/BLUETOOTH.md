@@ -84,8 +84,8 @@ Started: `btmusic` (`tools/btmic/btmusic.c`) plays 44.1 kHz audio to the headset
 
 Palm OS types with a Bluetooth keyboard when [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough) is installed on the Kindle. That program is made by others, is not part of this package, and does the Bluetooth work; read its advice on having a way back in before installing it.
 
-System > Bluetooth > Keyboard turns it on, searches, pairs (with the number to type on the keyboard) and forgets. `keyboard.sh` talks to the program's web interface on the Kindle itself, and libkindle reads the keyboard from `/dev/input`. While it is on, expect no sound over Bluetooth and more battery use. What Palm OS turned on is turned off again when Palm OS ends.
+System > Bluetooth > Keyboard turns it on, searches, pairs (with the number to type on the keyboard) and forgets. `keyboard.sh` talks to the program's web interface on the Kindle itself, and libkindle reads the keyboard from `/dev/input`. While it is on, expect no sound over Bluetooth and more battery use. The program stops some of the Kindle's Bluetooth services and does not start them again, so restart the Kindle to get Bluetooth sound back. What Palm OS turned on is turned off again when Palm OS ends.
 
-The layout follows the on-screen keyboard's setting: German, or English for every other choice. Ctrl and Cmd shortcuts do nothing yet, and the passphrase at startup still has to be typed on the screen.
+The layout follows the on-screen keyboard's setting: German, or English for every other choice. Ctrl and Cmd work the same: alone Cmd or the Windows key goes Home; with Space it opens Search, with Tab the app before, with M the menu, with L it locks, with 1 to 4 the four app buttons, with A, C, X, V select all, copy, cut and paste in a text field, and with another letter the menu command that has it (A, C, X and V only edit). There is no undo yet. The passphrase at startup still has to be typed on the screen.
 
 Tested only in the simulator, against a stand-in for the program and a virtual keyboard.

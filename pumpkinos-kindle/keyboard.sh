@@ -55,8 +55,8 @@ state() {
 
 mkdir -p "$D"
 rm -f "$D/request" "$D/active" "$D/state"
-# what was turned on from here ends with Palm OS, so that the Kindle's own Bluetooth works again; a program that
-# runs for something else (KOReader) is left alone
+# what was turned on from here ends with Palm OS; a program that runs for something else (KOReader) is left alone.
+# The program stops some of the Kindle's Bluetooth services and does not start them again: a restart does.
 trap '[ -n "$TURNED" ] && stop; rm -f "$T".*; exit 0' TERM INT HUP
 while :; do
   if [ -f "$D/request" ]; then

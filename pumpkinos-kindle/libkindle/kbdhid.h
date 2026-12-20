@@ -6,11 +6,17 @@
 
 #define HID_MAX 4
 #define HID_NODES 24
+// What shortcuts send, besides WINDOW_KEY_HOME and the Palm's hard keys
+#define HID_VCHR_MENU 0x105   // vchrMenu, vchrFind (Chars.h): libpumpkin marks these as commands
+#define HID_VCHR_FIND 0x10A
+#define HID_CMD 0x200         // + letter: Ctrl or Cmd with it (shortcuts.patch)
+#define HID_PREV 0x280        // back to the app before (shortcuts.patch)
 
 static int hid_fd[HID_MAX] = { -1, -1, -1, -1 };
 static int hid_node[HID_MAX];
 static int hid_apple[HID_MAX];
-static int hid_shift, hid_alt, hid_ctrl, hid_caps, hid_de = 1;
+static int hid_shift, hid_alt, hid_ctrl, hid_meta, hid_caps, hid_de = 1;
+static int hid_meta_used;   // another key came while Cmd or the Windows key was down: letting go is not Home
 
 static int hid_bit(const unsigned long *bits, int n) {
   return (bits[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1;
@@ -44,7 +50,7 @@ static void hid_scan(void) {
     hid_fd[s] = fd;
     hid_node[s] = i;
     hid_apple[s] = id.vendor == 0x05ac || id.vendor == 0x004c;   // USB and Bluetooth ids of Apple
-    hid_shift = hid_alt = hid_ctrl = 0;
+    hid_shift = hid_alt = hid_ctrl = hid_meta = 0;
     debug(DEBUG_INFO, "KINDLE", "keyboard %s on %s%s", name, dev, hid_apple[s] ? " (Apple)" : "");
   }
 }
@@ -109,6 +115,10 @@ static int hid_translate(int code, int apple) {
   const hid_key_t *k;
   int c, shift = hid_shift;
 
+  if (hid_ctrl || hid_meta) {
+    if (code == KEY_SPACE) return HID_VCHR_FIND;
+    if (code == KEY_TAB) return HID_PREV;
+  }
   switch (code) {
     case KEY_ENTER: case KEY_KPENTER: return '\n';
     case KEY_BACKSPACE: case KEY_DELETE: return 8;
@@ -120,7 +130,21 @@ static int hid_translate(int code, int apple) {
     case KEY_DOWN: case KEY_PAGEDOWN: return WINDOW_KEY_DOWN;
     case KEY_ESC: case KEY_HOMEPAGE: return WINDOW_KEY_HOME;
   }
-  if (hid_ctrl) return 0;   // Ctrl and Cmd shortcuts: not done
+  if (code == KEY_COMPOSE || code == KEY_MENU) return HID_VCHR_MENU;
+  if (hid_ctrl || hid_meta) {
+    switch (code) {
+      case KEY_M: return HID_VCHR_MENU;
+      case KEY_L: return WINDOW_KEY_F7;   // lock
+      case KEY_1: return WINDOW_KEY_F1;   // the Palm's four app buttons
+      case KEY_2: return WINDOW_KEY_F2;
+      case KEY_3: return WINDOW_KEY_F3;
+      case KEY_4: return WINDOW_KEY_F4;
+    }
+    // by the letter on the key, so Cmd+Z is Z on a German keyboard too
+    if (hid_de) for (k = hid_german; k->code; k++) if (k->code == code) return (k->n >= 'a' && k->n <= 'z') ? HID_CMD + k->n : 0;
+    for (k = hid_us; k->code; k++) if (k->code == code) return (k->n >= 'a' && k->n <= 'z') ? HID_CMD + k->n : 0;
+    return 0;
+  }
   if (hid_alt && hid_de) return hid_third(code, apple);
   if (hid_alt) return 0;
   if (hid_caps && ((code >= KEY_Q && code <= KEY_P) || (code >= KEY_A && code <= KEY_L) || (code >= KEY_Z && code <= KEY_M) ||
@@ -152,24 +176,36 @@ static int hid_read(void) {
         case KEY_RIGHTSHIFT: hid_shift = down ? hid_shift | 2 : hid_shift & ~2; continue;
         case KEY_LEFTALT: hid_alt = down ? hid_alt | 1 : hid_alt & ~1; continue;
         case KEY_RIGHTALT: hid_alt = down ? hid_alt | 2 : hid_alt & ~2; continue;
-        case KEY_LEFTCTRL: case KEY_LEFTMETA: hid_ctrl = down ? hid_ctrl | 1 : hid_ctrl & ~1; continue;
-        case KEY_RIGHTCTRL: case KEY_RIGHTMETA: hid_ctrl = down ? hid_ctrl | 2 : hid_ctrl & ~2; continue;
+        case KEY_LEFTCTRL: hid_ctrl = down ? hid_ctrl | 1 : hid_ctrl & ~1; if (down) hid_meta_used = 1; continue;
+        case KEY_RIGHTCTRL: hid_ctrl = down ? hid_ctrl | 2 : hid_ctrl & ~2; if (down) hid_meta_used = 1; continue;
+        case KEY_LEFTMETA: case KEY_RIGHTMETA: {
+          int bit = ie.code == KEY_LEFTMETA ? 1 : 2, was = hid_meta;
+          if (ie.value == 2) continue;
+          hid_meta = down ? hid_meta | bit : hid_meta & ~bit;
+          if (down && !was) hid_meta_used = hid_ctrl || hid_alt || hid_shift;
+          if (!down && was && !hid_meta && !hid_meta_used) return WINDOW_KEY_HOME;   // Cmd or Windows alone: Home
+          continue;
+        }
         case KEY_CAPSLOCK: if (ie.value == 1) hid_caps = !hid_caps; continue;
       }
       if (!down) continue;
+      hid_meta_used = 1;
       {
         FILE *lf = fopen("vfs/app_card/PALM/keyboard", "r");
         int l = lf ? fgetc(lf) : -1;
         if (lf) fclose(lf);
         hid_de = l < '1' || l > '9';
       }
-      if ((c = hid_translate(ie.code, hid_apple[s])) != 0) return c;
+      c = hid_translate(ie.code, hid_apple[s]);
+      // held down, only typing and moving repeat: a repeating Home or shortcut piles up while an app is busy
+      if (ie.value == 2 && !((c >= 32 && c < 256) || c == 8 || c == 0x1C || c == 0x1D || c == WINDOW_KEY_UP || c == WINDOW_KEY_DOWN)) continue;
+      if (c != 0) return c;
     }
     if (n < 0 && errno != EAGAIN && errno != EINTR) {
       debug(DEBUG_INFO, "KINDLE", "keyboard on event%d gone", hid_node[s]);
       close(hid_fd[s]);
       hid_fd[s] = -1;
-      hid_shift = hid_alt = hid_ctrl = 0;
+      hid_shift = hid_alt = hid_ctrl = hid_meta = 0;
     }
   }
   return 0;

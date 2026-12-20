@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.104: Shortcuts on a real keyboard; copy and paste work (not yet tried on a device)
+- **Ctrl or Cmd** work the same. Cmd or the Windows key alone goes Home. With Space: Search. With Tab: the app before. With M: the menu. With L: lock. With 1 to 4: the four app buttons
+- With A, C, X, V: select all, copy, cut and paste in a text field. With another letter: the menu command that has it. There is no undo yet
+- **Copy and paste work at all:** the screen driver had no clipboard, so they did nothing, by touch too
+- A held key repeats only for typing and moving, so a held Esc no longer sends Home over and over
+- To get Bluetooth sound back after using the keyboard, restart the Kindle; the keyboard page now says so
+
 ## 0.103: A real keyboard over Bluetooth; Palm OS no longer quits after several Home presses (not yet tried on a device)
 - **Keyboard:** type on a Bluetooth keyboard, paired under System > Bluetooth > Keyboard, with the PIN shown on screen where one is needed. It needs [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough) installed separately (see docs/BLUETOOTH.md, have a way back before you install it). Tried in the simulator only, with no real keyboard yet
 - Pressing Home several times while an app was busy could shut Palm OS down. Home now stays
