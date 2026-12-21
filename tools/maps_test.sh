@@ -1,0 +1,274 @@
+#!/bin/sh
+# maps.sh (pumpkinos-kindle): the map catalog, downloads, checks and removal for Offgrid, against tools/maps-mock/mock.py
+# (a local web server) and made-up packs. One turn per step (MAPS_ONCE), Wi-Fi faked with MAPS_WIFI.
+# Then maps built on the Kindle ("osm" lines, "build"): tools/mapbuild/test.osm served as an .osm.gz, built with
+# tools/mapbuild compiled for this computer (CC, default cc); room and memory faked with MAPS_FREEKB and MAPS_MEMKB.
+# Needs python3, curl, gzip and a C compiler. Run: sh tools/maps_test.sh   (SH="busybox sh" or SH=dash for the helper)
+H=$(cd "$(dirname "$0")/../pumpkinos-kindle" && pwd)
+TL=$(cd "$(dirname "$0")" && pwd)
+T=$(mktemp -d)
+PORT=${PORT:-$((20000 + $$ % 20000))}
+B=http://127.0.0.1:$PORT
+mkdir -p "$T/www" "$T/pk" "$T/P/Offgrid"
+python3 -I "$TL/maps-mock/mock.py" "$PORT" "$T/www" > "$T/mock.log" 2>&1 & MP=$!
+trap 'kill $MP 2>/dev/null; wait $MP 2>/dev/null; rm -rf "$T"' EXIT
+export MAPS_PALM=$T/P MAPS_URL=$B/maps.txt MAPS_WIFI=1 MAPS_ONCE=1 MAPS_LOG=$T/log PAUSESLEEP=1 TMPDIR=$T
+SH=${SH:-sh}
+O=$T/P/Offgrid MD=$T/P/Offgrid/maps
+fail=0 n=0
+chk() { n=$((n + 1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; fail=$((fail + 1)); fi; }
+has() { [ -e "$1" ] && echo y || echo n; }
+run() { for r in "$@"; do printf '%s\n' "$r" >> "$O/mapreq"; done; $SH "$H/maps.sh"; }
+st() { cat "$O/mapstatus"; }
+row() { grep "^$1|" "$O/maplist"; }
+left() { ls -a "$MD" 2>/dev/null | grep '^\.[a-z]' | tr '\n' ' '; }   # what a download leaves behind (it must not)
+
+# a small pack (random tiles: 60 KB, so a download takes a moment) and its tarball
+printf 'name Testland\nbbox 50 8 50.1 8.1\nlat0 50\nlevels 400 1600 6400\ngrid0 1 1\ndate 2026-12-21\n' > "$T/pk/info"
+head -c 60000 /dev/urandom > "$T/pk/l0.dat"; head -c 16 /dev/urandom > "$T/pk/l0.idx"
+LINE=$(python3 -I "$TL/osmpack/make_catalog.py" "$T/pk" small "$T/www/small.tar" "$B/small.tar")
+SUM=$(echo "$LINE" | cut -d'|' -f4) BYTES=$(echo "$LINE" | cut -d'|' -f3)
+chk "make_catalog: the line" "$(echo "$LINE" | cut -d'|' -f1,2,5,6)" "small|Testland|$B/small.tar|info,l0.dat,l0.idx"
+chk "make_catalog: the same tarball twice" "$(python3 -I "$TL/osmpack/make_catalog.py" "$T/pk" small "$T/b.tar" "$B/small.tar")" "$LINE"
+chk "make_catalog: no ._ files or folders inside" "$(tar -tf "$T/www/small.tar" | tr '\n' ' ')" "info l0.dat l0.idx "
+# a tarball with a name outside the folder, one with info as a link to /etc/passwd
+python3 -I -c "
+import io, tarfile, sys
+d = sys.argv[1]
+with tarfile.open(d + '/evil.tar', 'w', format=tarfile.USTAR_FORMAT) as t:
+    for n in ('info', '../evil'):
+        ti = tarfile.TarInfo(n); ti.size = 4; t.addfile(ti, io.BytesIO(b'evil'))
+with tarfile.open(d + '/link.tar', 'w', format=tarfile.USTAR_FORMAT) as t:
+    ti = tarfile.TarInfo('info'); ti.type = tarfile.SYMTYPE; ti.linkname = '/etc/passwd'; t.addfile(ti)
+" "$T/www"
+sz() { wc -c < "$1" | tr -d ' '; }
+sm() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+cat > "$T/www/maps.txt" <<EOF
+# a comment
+small|Testland|$BYTES|$SUM|$B/small.tar|info,l0.dat,l0.idx
+badsum|Wrong sum|$BYTES|$(echo "$SUM" | tr 'a-f0-9' 'b-f0-9a')|$B/small.tar|info,l0.dat,l0.idx
+half|Half way|$BYTES|$SUM|$B/half/small.tar|info,l0.dat,l0.idx
+slow|Stalls|$BYTES|$SUM|$B/slow/small.tar|info,l0.dat,l0.idx
+gone|Not there|$BYTES|$SUM|$B/nothing.tar|info,l0.dat,l0.idx
+small2|Wrong size|$((BYTES + 512))|$SUM|$B/small.tar|info,l0.dat,l0.idx
+evil|Evil|$(sz "$T/www/evil.tar")|$(sm "$T/www/evil.tar")|$B/evil.tar|info
+link|Link|$(sz "$T/www/link.tar")|$(sm "$T/www/link.tar")|$B/link.tar|info
+Bad Id|Bad|$BYTES|$SUM|$B/small.tar|info
+short|Short sum|$BYTES|abc|$B/small.tar|info
+dots|Dots|$BYTES|$SUM|$B/small.tar|info,../x
+ftp|Not http|$BYTES|$SUM|ftp://127.0.0.1/small.tar|info
+EOF
+
+# ---------------------------------------------------------------- the list
+MAPS_ONCE= $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!   # a first start: idle, nothing asked
+sleep 2; kill $BG; wait $BG 2>/dev/null
+chk "start: idle" "$(st)" "idle"
+(export MAPS_WIFI=0; run list)   # in a subshell: only for this step
+chk "list without Wi-Fi: refused" "$(st)" "error: No Wi-Fi. Maps and their list come only over Wi-Fi."
+chk "list without Wi-Fi: nothing asked" "$(has "$O/mapcat.txt")" n
+run list
+chk "list: status" "$(st)" "ok 8 maps in the list."
+chk "list: good lines only, in order" "$(cut -d'|' -f1 "$O/maplist" | tr '\n' ' ')" "small badsum half slow gone small2 evil link "
+chk "list: a row" "$(row small)" "small|Testland|$BYTES|new"
+chk "list: the catalog kept" "$(has "$O/mapcat.txt")" y
+(export MAPS_URL=$B/nothing.txt; run list)   # in a subshell: only for this step
+chk "list from a wrong address: error" "$(st)" "error: Could not fetch the list of maps (curl 22)."
+chk "list from a wrong address: the old list kept" "$(wc -l < "$O/maplist" | tr -d ' ')" 8
+
+# ---------------------------------------------------------------- downloads
+(export MAPS_WIFI=0; run "get small")   # in a subshell: only for this step
+chk "get without Wi-Fi: refused" "$(st)" "error: No Wi-Fi. Maps come only over Wi-Fi."
+chk "get without Wi-Fi: nothing there" "$(has "$MD/small")$(left)" n
+run "get small"
+chk "get: status" "$(st)" "ok Testland is installed."
+chk "get: the files" "$(ls "$MD/small" | tr '\n' ' ')" "info l0.dat l0.idx sha256 "
+chk "get: as they were" "$(cmp "$T/pk/l0.dat" "$MD/small/l0.dat" && echo same)" same
+chk "get: the tarball deleted" "$(left)" ""
+chk "get: the list says have" "$(row small | cut -d'|' -f4)" have
+run "get small"
+chk "get again: nothing fetched" "$(st)" "ok Testland is installed."
+run "get badsum"
+chk "wrong SHA-256: refused" "$(st)" "error: Wrong sum is not what the list says (SHA-256). Deleted."
+chk "wrong SHA-256: nothing installed, nothing left" "$(has "$MD/badsum")$(left)" n
+run "get half"
+chk "stops half way: error" "$(st)" "error: The download of Half way stopped (curl 18). Nothing was installed."
+chk "stops half way: nothing installed, nothing left" "$(has "$MD/half")$(left)" n
+(export MAPS_STALL=2; run "get slow")   # in a subshell: only for this step
+chk "stalls: error" "$(st)" "error: The download of Stalls stopped (curl 28). Nothing was installed."
+chk "stalls: nothing installed, nothing left" "$(has "$MD/slow")$(left)" n
+run "get gone"
+chk "not on the server: error" "$(st)" "error: The download of Not there stopped (curl 22). Nothing was installed."
+chk "not on the server: nothing left" "$(has "$MD/gone")$(left)" n
+run "get small2"
+chk "other size: refused" "$(st)" "error: Wrong size came in a different size than the list says. Deleted."
+chk "other size: nothing installed, nothing left" "$(has "$MD/small2")$(left)" n
+run "get evil"
+chk "a name outside the folder: refused" "$(st)" "error: Evil holds other files than the list says. Deleted."
+chk "a name outside the folder: nothing written" "$(has "$MD/evil")$(has "$O/evil")$(has "$T/P/evil")$(left)" nnn
+run "get link"
+chk "a link in place of a file: refused" "$(st)" "error: Link holds other files than the list says. Deleted."
+chk "a link: nothing installed, nothing left" "$(has "$MD/link")$(left)" n
+run "get Bad"
+chk "a bad id: refused" "$(st)" "error: No such map."
+run "get dots"
+chk "a bad line: not in the list" "$(st)" "error: dots is not in the list of maps."
+run "get ../small"
+chk "a path as id: refused" "$(st)" "error: No such map."
+chk "after all that: only small installed" "$(ls -a "$MD" | tr '\n' ' ')" ". .. small "
+
+# ---------------------------------------------------------------- update, packs copied by hand, remove
+sed "s/^small|Testland|$BYTES|$SUM|/small|Testland|$BYTES|$(echo "$SUM" | tr 'a-f0-9' 'b-f0-9a')|/" "$T/www/maps.txt" > "$T/www/m2" && mv "$T/www/m2" "$T/www/maps.txt"
+run list
+chk "a new version in the catalog: update" "$(row small | cut -d'|' -f4)" update
+mkdir -p "$MD/hand" "$MD/half"; cp "$T/pk/info" "$MD/hand/"; cp "$T/pk/info" "$MD/half/"
+run list
+chk "copied by hand, not in the catalog: local" "$(row hand | cut -d'|' -f2,4)" "Testland|local"
+chk "copied by hand, in the catalog: have" "$(row half | cut -d'|' -f4)" have
+run "remove hand"
+chk "remove: status" "$(st)" "ok Removed."
+chk "remove: gone, and from the list" "$(has "$MD/hand")$(row hand)" n
+run "remove ../Offgrid"
+chk "remove a path: refused" "$(st)$(has "$O")" "error: No such map on the Kindle.y"
+run "remove nothere"
+chk "remove what is not there: error" "$(st)" "error: No such map on the Kindle."
+# an update that fails keeps the installed pack
+run "get small"
+chk "a failed update: refused" "$(st)" "error: Testland is not what the list says (SHA-256). Deleted."
+chk "a failed update: the old pack kept" "$(ls "$MD/small" | tr '\n' ' ')" "info l0.dat l0.idx sha256 "
+
+# ---------------------------------------------------------------- the helper running: progress, stop, TERM
+rm -f "$O/mapreq" "$O/mapstatus"
+MAPS_ONCE= MAPS_STALL=60 $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
+sleep 1
+echo "get slow" >> "$O/mapreq"
+i=0; until grep -q '^busy get slow [1-9]' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+chk "running: progress in steps of 5 (half sent: 40 to 50, as curl writes)" "$(st | sed 's/ 4[05]$/ 50/')" "busy get slow 50"
+chk "running: a part on the card meanwhile" "$(left)" ".slow.part "
+echo stop >> "$O/mapreq"
+i=0; until grep -q '^ok' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+chk "stop: status" "$(st)" "ok Stopped."
+chk "stop: nothing left" "$(has "$MD/slow")$(left)" n
+echo "get slow" >> "$O/mapreq"
+i=0; until grep -q '^busy get slow' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+kill $BG
+i=0; while kill -0 $BG 2>/dev/null; do i=$((i + 1)); [ $i -gt 16 ] && break; sleep 0.25; done   # it ends after its 1 s wait
+chk "TERM during a download: the helper ends" "$(kill -0 $BG 2>/dev/null && echo runs || echo ended)" ended
+MAPS_ONCE=1 $SH "$H/maps.sh"
+chk "next start: what was cut short is gone" "$(has "$MD/slow")$(left)" n
+# ---------------------------------------------------------------- maps built on the Kindle from an OSM extract
+${CC:-cc} -O2 -ffp-contract=off -o "$T/mapbuild" "$TL/mapbuild/mapbuild.c" -lm || { echo "FAIL cannot compile mapbuild"; exit 1; }
+export MAPS_MAPBUILD=$T/mapbuild
+gzip -c < "$TL/mapbuild/test.osm" > "$T/www/fx.osm.gz"
+head -c 4000 "$TL/mapbuild/test.osm" | gzip -c > "$T/www/cut.osm.gz"   # gzip whole, the XML cut
+head -c 3000 /dev/urandom > "$T/www/bad.osm.gz"                         # no gzip at all
+{ cat "$T/www/fx.osm.gz"; head -c 60000 /dev/urandom; } > "$T/www/big.osm.gz"   # for the stalled one: bigger than curl's buffer
+# not sorted at the top, then 7 MB more (mapbuild reads 2 to 4 MB ahead): mapbuild stops early, gzip loses its reader (the reason must be mapbuild's)
+sed 's/<node id="2" /<node id="0" /' "$TL/mapbuild/test.osm" |
+  awk '/<way id="100"/ { for (i = 0; i < 60000; i++) printf "  <node id=\"%d\" lat=\"50.001\" lon=\"8.001\" user=\"padding padding padding padding\"/>\n", 100000 + i } { print }' |
+  gzip -c > "$T/www/unsorted.osm.gz"
+GZB=$(sz "$T/www/fx.osm.gz")
+cat > "$T/www/maps.txt" <<EOF
+fx|Fixland|$GZB|osm|$B/fx.osm.gz|50,8,50.02,8.03
+fxnull|Size asked|0|osm|$B/fx.osm.gz|
+fxhalf|Half way|$GZB|osm|$B/half/fx.osm.gz|
+fxslow|Stalls|$(sz "$T/www/big.osm.gz")|osm|$B/slow/big.osm.gz|
+fxcut|Cut XML|$(sz "$T/www/cut.osm.gz")|osm|$B/cut.osm.gz|
+fxbad|Not gzip|3000|osm|$B/bad.osm.gz|
+fxgone|Not there|0|osm|$B/nothing.osm.gz|
+fxuns|Unsorted|$(sz "$T/www/unsorted.osm.gz")|osm|$B/unsorted.osm.gz|
+small|Testland|$BYTES|$SUM|$B/small.tar|info,l0.dat,l0.idx
+notgz|Not an extract|100|osm|$B/small.tar|
+badbox|Bad bbox|100|osm|$B/fx.osm.gz|50;8
+EOF
+rm -rf "$MD"; mkdir -p "$MD"
+run list
+chk "osm lines: in the list" "$(st)" "ok 9 maps in the list."
+chk "osm lines: rows, bad ones left out" "$(cut -d'|' -f1 "$O/maplist" | tr '\n' ' ')" "fx fxnull fxhalf fxslow fxcut fxbad fxgone fxuns small "
+chk "osm line: a row" "$(row fx)" "fx|Fixland|$GZB|new"
+(export MAPS_WIFI=0; run "build fx")
+chk "build without Wi-Fi: refused" "$(st)" "error: No Wi-Fi. Maps come only over Wi-Fi."
+(export MAPS_MAPBUILD=$T/nothing; run "build fx")
+chk "build without the builder: refused" "$(st)" "error: The map builder is missing (bin/mapbuild). Install Palm OS again."
+(export MAPS_FREEKB=1000; run "build fx")
+chk "build without room: refused" "$(st)" "error: Not enough room on the Kindle to build Fixland ($(( (GZB / 1024 * 13 / 10 + 16384) / 1024 + 1 )) MB needed)."
+(export MAPS_MEMKB=1000; run "build fx")
+chk "build without memory: refused" "$(st)" "error: Not enough free memory to build Fixland ($(( (GZB / 1024 * 6 / 10 + 16384) / 1024 + 1 )) MB needed). Close other apps and try again."
+chk "refused: nothing fetched, nothing left" "$(has "$MD/fx")$(left)" n
+run "build small"
+chk "build a ready-made pack: refused" "$(st)" "error: Testland is a ready-made map: Get it."
+run "get fx"
+chk "get on an osm line: built" "$(st)" "ok Fixland is built and installed."
+chk "built: the files of a pack" "$(ls "$MD/fx" | tr '\n' ' ')" "graph info l0.dat l0.idx l1.dat l1.idx l2.dat l2.idx places "
+gzip -dc "$T/www/fx.osm.gz" | "$T/mapbuild" "$T/direct" "$T/dwork" --name Fixland --date "$(date +%Y-%m-%d)" --source "OpenStreetMap extract" 2>/dev/null
+chk "built: as mapbuild makes it" "$(for f in info l0.dat l1.dat l2.dat places graph; do cmp -s "$T/direct/$f" "$MD/fx/$f" || echo "$f "; done)" ""
+chk "built: the extract and the work files deleted" "$(left)" ""
+chk "built: the list says have" "$(row fx | cut -d'|' -f4)" have
+chk "built: ODbL credit in the pack" "$(LC_ALL=C grep -c 'OpenStreetMap contributors (ODbL)' "$MD/fx/info")" 1
+run "get fx"
+chk "get again: nothing fetched" "$(st)" "ok Fixland is installed."
+echo junk > "$MD/fx/old"
+run "build fx"
+chk "build again: made anew" "$(st)$(has "$MD/fx/old")" "ok Fixland is built and installed.n"
+run "build fxnull"
+chk "size 0: asked from the server, built" "$(st)" "ok Size asked is built and installed."
+run "build fxgone"
+chk "size 0, not on the server: error" "$(st)" "error: Could not find out how big the download for Not there is."
+run "build fxhalf"
+chk "download stops half way: error" "$(st)" "error: The download for Half way stopped (curl 18). Nothing was installed."
+chk "download stops half way: nothing installed, nothing left" "$(has "$MD/fxhalf")$(left)" n
+run "build fxcut"
+chk "XML cut short: error" "$(st)" "error: Could not build Cut XML: the input stopped before </osm> (a download cut short, or a broken gzip): no pack. Nothing was installed."
+chk "XML cut short: nothing installed, nothing left" "$(has "$MD/fxcut")$(left)" n
+run "build fxbad"
+chk "not gzip: error" "$(st)" "error: The download for Not gzip is damaged (gzip). Nothing was installed."
+chk "not gzip: nothing installed, nothing left" "$(has "$MD/fxbad")$(left)" n
+run "build fxuns"
+chk "mapbuild stops early: its reason, not gzip's" "$(st)" "error: Could not build Unsorted: the extract is not sorted by id (0 after 1): use one from osmium or BBBike. Nothing was installed."
+chk "mapbuild stops early: nothing installed, nothing left" "$(has "$MD/fxuns")$(left)" n
+echo 0000000000000000000000000000000000000000000000000000000000000000 > "$MD/fx/sha256"   # as a tarball's pack has
+run list
+chk "a pack with a tarball's sum, the line an osm one: have, not update" "$(row fx | cut -d'|' -f4)" have
+rm -f "$MD/fx/sha256"
+run "build ../fx"
+chk "build a path: refused" "$(st)" "error: No such map."
+run "build notgz"
+chk "build a bad line: not in the list" "$(st)" "error: notgz is not in the list of maps."
+
+# the helper running: progress, stop while downloading, stop while building (the old pack kept), TERM
+rm -f "$O/mapreq" "$O/mapstatus"
+MAPS_ONCE= MAPS_STALL=60 $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
+sleep 1
+echo "build fxslow" >> "$O/mapreq"
+i=0; until grep -q '^busy get fxslow' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+sleep 1.5
+chk "running: download progress, to 50 (half sent: 20 to 25)" "$(st | sed 's/ 20$/ 25/')" "busy get fxslow 25"
+echo stop >> "$O/mapreq"
+i=0; until grep -q '^ok' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+chk "stop while downloading: status" "$(st)" "ok Stopped."
+chk "stop while downloading: nothing left" "$(has "$MD/fxslow")$(left)" n
+kill $BG; wait $BG 2>/dev/null
+printf '#!/bin/sh\nsleep 6\nexec "%s" "$@"\n' "$T/mapbuild" > "$T/slowbuild"; chmod +x "$T/slowbuild"   # a build that takes a while
+rm -f "$O/mapreq" "$O/mapstatus"
+MAPS_ONCE= MAPS_MAPBUILD=$T/slowbuild $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
+sleep 1
+echo "build fx" >> "$O/mapreq"
+i=0; until grep -q '^busy get fx [0-9]* build' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+chk "running: the build's status" "$(st)" "busy get fx 50 build"
+chk "running: the extract and the new pack's folder meanwhile" "$(left | tr ' ' '\n' | grep -c '^\.fx\.\(part\|gzpid\)$')" 2
+echo stop >> "$O/mapreq"
+i=0; until grep -q '^ok' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+chk "stop while building: status" "$(st)" "ok Stopped."
+chk "stop while building: nothing left, the old pack kept" "$(left)$(ls "$MD/fx" | wc -l | tr -d ' ')" 9
+echo "build fx" >> "$O/mapreq"
+i=0; until grep -q '^busy get fx [0-9]* build' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+kill $BG
+i=0; while kill -0 $BG 2>/dev/null; do i=$((i + 1)); [ $i -gt 16 ] && break; sleep 0.25; done
+chk "TERM while building: the helper ends" "$(kill -0 $BG 2>/dev/null && echo runs || echo ended)" ended
+sleep 1
+MAPS_ONCE=1 $SH "$H/maps.sh"
+chk "next start: what was cut short is gone, the old pack kept" "$(left)$(ls "$MD/fx" | wc -l | tr -d ' ')" 9
+run "remove fx"
+chk "remove a built pack" "$(st)$(has "$MD/fx")" "ok Removed.n"
+grep -q '127.0.0.1\|http' "$T/log" && { echo "FAIL the log holds an address"; fail=$((fail + 1)); }
+echo "$((n - fail)) ok, $fail failed"
+[ $fail = 0 ]

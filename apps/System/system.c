@@ -1049,7 +1049,7 @@ static void drawBTone(void) {
       Kbd *d = &kbPaired[i];
       if (d->on != want) continue;
       if (!btRow(d->name, d->audio ? (want ? "Sound, connected" : "Sound") : (want ? "Keyboard, connected" : "Keyboard"), !d->audio, want)) break;
-      if (want && d->audio) { b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont); }
+      if (want) { b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont); }   // a keyboard too, to free the one keyboard slot
       else {
         if (!want) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
         b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);

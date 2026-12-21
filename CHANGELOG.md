@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2: Offgrid records tracks, shows places and routes, builds its maps on the Kindle (all tried only in the simulator and with test data)
+
+- **Record a track (Offgrid > Trip).** Record keeps going with the app closed and the screen off: a point after 25 m or 60 s, from your Mesh node's position, kept in `PALM/Offgrid/track.csv` (never a stale or jumping fix). Stop saves the track; the last ten are kept, shown on the map and exported as GPX with times and heights. Two modes: stay awake (the node stays connected) or Light (the Kindle sleeps as set, which may cut the link). It logs the battery every five minutes and shows about how many percent an hour it costs, so you can see what it really costs. Not tried with a real node.
+- **Places.** Huts, shelters, camp sites, drinking water, springs, toilets, viewpoints, peaks, shops, fuel, bike repair, pharmacies and hospitals as small symbols on the offline map, and a list of the nearest with filters (Map > Places). Tap one for distance, direction and Route here. Needs a pack made with this release.
+- **Bike route.** Tap the map or a place, then Route here: a line with length and time, by bike rules (one-way streets, no stairs or motorways). Not tried on a real graph on a Kindle.
+- **Maps are built on the Kindle.** Map > Region > Get maps lists regions; Get downloads the OpenStreetMap extract (BBBike, about 170 MB for Frankfurt) over Wi-Fi and makes the map, the route graph and the places itself, a few minutes (an estimate). Nothing is uploaded by us.
+- **Mesh shows a map** of the nodes that told their position, with your own node.
+- **Bluetooth:** a connected keyboard or device can be disconnected in System > Bluetooth; one keyboard no longer fights with another.
+- **Fixes:** the last data tile of every map level was never drawn. The Weather page needs a node with a pressure sensor (the Kindle has none).
+- Update Offgrid and Mesh in Shelf; the base package brings System and the helper scripts.
+
 ## 1.1: Offgrid, Listen, read later in Reader, widgets, keep sharing the screen (new apps tried only in the simulator)
 
 - **Offgrid (new, in Shelf).** For being on the road without a network: compass, points you save (GPX export and import), a trip log, weather from the barometer, and an offline map. It reads map packs made from OpenStreetMap data (© OpenStreetMap contributors); one for Frankfurt is included to try. Send a point over Mesh. A safety timer sends an alarm over your node if you don't stop it (the Kindle stays awake for it, which costs battery)

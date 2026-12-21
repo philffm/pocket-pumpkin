@@ -36,7 +36,7 @@
 enum { PSM_SDP = 0x01, PSM_RFCOMM = 0x03, PSM_AVCTP = 0x17, PSM_AVDTP = 0x19, PSM_HIDC = 0x11, PSM_HIDI = 0x13 };
 #define OUR_MTU 1017
 
-typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale; } dev_t_;   // kind: k keyboard, a audio
+typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away; } dev_t_;   // kind: k keyboard, a audio
 typedef struct { uint8_t addr[6], cod[3]; char name[48]; int named; } found_t;
 typedef struct {
   int used, up, outgoing, encrypted, authing, inflight, le;
@@ -887,7 +887,7 @@ static void connect_to(const uint8_t *a) {
 static void link_ready(link_t *l) {   // authenticated and encrypted
   dev_t_ *d = dev_find(l->addr);
   l->encrypted = 1;
-  if (d) d->stale = 0;
+  if (d) { d->stale = 0; d->away = 0; }
   for (int i = 0; i < 20; i++) if (chans[i].used && chans[i].l == l && chans[i].state == 1) { chans[i].state = 3; conn_rsp(&chans[i], 0); send_config(&chans[i]); }
   if (!d) return;
   if (is_pairing && !memcmp(l->addr, pairing, 6)) { is_pairing = 0; pin_shown[0] = 0; note("Paired"); keys_save(); }
@@ -1270,9 +1270,12 @@ static void command(char *line) {
     } else if (!strcmp(line, "connect")) {
       dev_t_ *d = dev_find(a);
       if (d && d->kind == 'a' && av.l && memcmp(av.l->addr, a, 6)) cmd_handle(0x0406, av.l->handle, 0x13);   // one speaker at a time
+      if (d && d->kind == 'k') { d->away = 0; if (kbd_link && kbd_link->up && memcmp(kbd_link->addr, a, 6)) { dev_t_ *o = dev_find(kbd_link->addr); if (o) o->away = 1; cmd_handle(0x0406, kbd_link->handle, 0x13); } }   // one keyboard at a time
       connect_to(a);
     } else if (!strcmp(line, "disconnect")) {
       link_t *l = link_by_addr(a);
+      dev_t_ *d = dev_find(a);
+      if (d && d->kind == 'k') d->away = 1;   // the owner let it go: it is not looked for again, until Connect or a key on it
       if (l && l->up) cmd_handle(0x0406, l->handle, 0x13);
     }
     else if (!strcmp(line, "remove")) {
@@ -1347,7 +1350,7 @@ static void keyboard_tick(void) {
   kbd_retry_at = now + 30000;
   for (int i = 0; i < 12; i++) {
     dev_t_ *d = &devs[i];
-    if (d->used && d->kind == 'k' && d->type >= 0 && !d->stale && !link_by_addr(d->addr)) { connect_to(d->addr); break; }
+    if (d->used && d->kind == 'k' && d->type >= 0 && !d->stale && !d->away && !link_by_addr(d->addr)) { connect_to(d->addr); break; }
   }
 }
 static void on_term(int s) { (void)s; stop = 1; }

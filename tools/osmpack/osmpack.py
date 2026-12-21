@@ -6,6 +6,10 @@
   python3 -I tools/osmpack/osmpack.py find     CACHE.pickle   "Hauptbahnhof"      (where a named feature is in the extract)
   python3 -I tools/osmpack/osmpack.py check    OUTDIR         "Hauptbahnhof"      (the same, read back from the pack)
   python3 -I tools/osmpack/osmpack.py at       OUTDIR         50.107 8.680        (what the finest level has at a place)
+  python3 -I tools/osmpack/osmpack.py places   REGION.osm.gz  OUTDIR              (only the places file, for a pack made before)
+  python3 -I tools/osmpack/osmpack.py places-list  OUTDIR [KIND]                  (the places file read back, one per line)
+  python3 -I tools/osmpack/osmpack.py places-standin  OUTDIR  OUT                 (TESTS ONLY: a stand-in places file from the
+                                                                                   pack's own tiles, see places_standin below)
 
 Only the Python standard library. The XML is read line by line (osmium and the usual exporters write one element per line);
 nothing from the input is ever run. Stage "extract" keeps only what the map shows, with coordinates, in a cache; "build"
@@ -24,6 +28,14 @@ The pack (all integers little-endian), in OUTDIR:
             Coordinates are tile-local, 0..4096 across the tile (x east, y south).
 The projection is the pack's own: metres east of the bbox's west edge (lon * 111195 * cos(lat0)) and south of its north
 edge (lat * 111195), the same sphere as the app's own distances. Good for a region a few hundred km across.
+
+  places    the places for being out (shelter, water, food, help), with their symbols in the app and its Places list:
+            "OGP1", u32 count, then count records sorted by latitude (then longitude):
+              u8 kind, zigzag varint dlat, zigzag varint dlon (1e-5 degrees, about a metre, from the record before; the
+              first from 0, 0), u8 length, name (Windows-1252, at most 40 bytes), u8 length, tags (at most 48 bytes)
+            kind: KINDS below. tags: a short text made here ("1850 m, 40 beds", "Mo-Sa 07:00-20:00", "not drinkable"):
+            only what is short and helps out there. Only places inside the bbox. The tiles keep their own place labels
+            (classes 45 and 50 to 65, as before: older apps and Mesh draw those); Offgrid draws this file in their place.
 """
 import array, bisect, gzip, html, math, pickle, re, sys, time
 
@@ -65,6 +77,110 @@ def poi_class(t):
         or (59 if t.get("railway") in ("station", "halt") else None) \
         or (45 if t.get("natural") == "peak" else None)
 
+# ----------------------------------------------------------------------------- the places file
+# kind: name (the app has the same list, apps/Offgrid/map.h: plKind). Groups in the app: Shelter 1-4, Water 5-7,
+# Food and shops 10-13, Help 14-16; viewpoint and peak only under All.
+KINDS = {1: "shelter", 2: "hut", 3: "alpine_hut", 4: "camp_site", 5: "drinking_water", 6: "spring", 7: "toilets",
+         8: "viewpoint", 9: "peak", 10: "supermarket", 11: "convenience", 12: "bakery", 13: "fuel", 14: "bike_repair",
+         15: "pharmacy", 16: "hospital"}
+NO_SHELTER = ("public_transport", "field_shelter", "parking")   # a bus stop's roof, a roof for cattle, for cars
+
+def places_kind(t):
+    """The kind of a place for the places file, or None. The first that fits, in this order."""
+    a, s, tr, n = t.get("amenity", ""), t.get("shop", ""), t.get("tourism", ""), t.get("natural", "")
+    if tr == "alpine_hut": return 3
+    if tr in ("wilderness_hut", "basic_hut") or (a == "shelter" and t.get("shelter_type") == "basic_hut"): return 2
+    if a == "shelter": return None if t.get("shelter_type") in NO_SHELTER or t.get("access") in ("private", "no") else 1
+    if tr == "camp_site": return None if t.get("access") in ("private", "no") else 4
+    if a in ("drinking_water", "water_point") or (t.get("man_made") == "water_tap" and t.get("drinking_water") == "yes"): return 5
+    if n == "spring": return 6
+    if a == "toilets": return None if t.get("access") in ("private", "no", "customers") else 7   # as the tiles (Velin)
+    if tr == "viewpoint": return 8
+    if n in ("peak", "volcano"): return 9 if t.get("name") or t.get("ele") else None   # a nameless bump without height: no
+    k = {"supermarket": 10, "convenience": 11, "bakery": 12, "bicycle": 14}.get(s)
+    if k: return k
+    return {"fuel": 13, "bicycle_repair_station": 14, "pharmacy": 15, "hospital": 16}.get(a)
+
+def cut_cp(s, n):
+    """s in Windows-1252, without control characters, at most n bytes (cut at a space when it can)."""
+    b = "".join(c if c >= " " else " " for c in s).strip().encode("cp1252", "replace")
+    if len(b) <= n: return b
+    b = b[:n]; sp = b.rfind(b" ")
+    return (b[:sp] if sp > n // 2 else b).rstrip(b" ,;")
+
+def places_tags(k, t):
+    """The short text of a place: height, beds, water, fee, hours; at most 48 bytes."""
+    out = []
+    ele = t.get("ele", "").replace(",", ".").split(" ")[0].rstrip("m")
+    if k in (2, 3, 6, 8, 9) and re.match(r"^-?\d{1,4}(\.\d+)?$", ele): out.append(f"{int(round(float(ele)))} m")
+    dw = t.get("drinking_water", "")
+    if k in (5, 6) and dw == "no": out.append("not drinkable")
+    elif k == 6 and dw == "yes": out.append("drinkable")
+    elif k in (1, 2, 3, 4) and dw == "yes": out.append("water")
+    cap = t.get("capacity", "")
+    if k in (1, 2, 3, 4) and cap.isdigit() and 0 < int(cap) < 10000: out.append(f"{int(cap)} beds" if k in (2, 3) else f"room for {int(cap)}")
+    if k == 1 and t.get("shelter_type") in ("lean_to", "picnic_shelter", "weather_shelter", "rock_shelter"):
+        out.append(t["shelter_type"].replace("_", " "))
+    if k == 14: out.append("shop" if t.get("shop") == "bicycle" else "stand" + (", pump" if t.get("service:bicycle:pump") == "yes" else ""))
+    if k == 16 and t.get("emergency") == "yes": out.append("emergency")
+    if t.get("fee") == "yes" and k in (2, 3, 4, 7): out.append("fee")
+    elif t.get("fee") == "no" and k in (2, 4, 7): out.append("free")
+    oh = t.get("opening_hours", "").strip()
+    if oh and len(oh) <= 32 and k not in (6, 8, 9): out.append(oh)   # longer hours are left out, not cut
+    b = b""
+    for part in out:   # whole parts only
+        p = cut_cp(part, 48)
+        if len(b) + len(p) + (2 if b else 0) > 48: break
+        b = b + b", " + p if b else p
+    return b
+
+def places_entry(t, la7, lo7):
+    """(kind, lat7, lon7, name bytes, tags bytes) or None."""
+    k = places_kind(t)
+    if not k: return None
+    return (k, la7, lo7, cut_cp(t.get("name", ""), 40), places_tags(k, t))
+
+PLACES_MAX, PLACES_BYTES = 40000, 3000000   # what the app reads at most (apps/Offgrid/map.h: PLMAX, PLFILE)
+
+def write_places(path, places, bounds=None):
+    """The places file (format at the top); only those inside bounds (minlat, minlon, maxlat, maxlon). Returns the count."""
+    rec = []
+    for k, la7, lo7, nm, tg in places:
+        la, lo = int(round(la7 / 100)), int(round(lo7 / 100))   # 1e-5 degrees
+        if bounds and not (bounds[0] <= la7 / 1e7 <= bounds[2] and bounds[1] <= lo7 / 1e7 <= bounds[3]): continue
+        rec.append((la, lo, k, nm, tg))
+    rec = sorted(set(rec))   # exactly the same record twice: once
+    size = 8 + sum(5 + len(nm) + len(tg) for _, _, _, nm, tg in rec)
+    if len(rec) > PLACES_MAX or size > PLACES_BYTES:   # the app would not read it: better none, and say so
+        print(f"places: {len(rec)} places, about {size // 1000} KB: more than the app reads ({PLACES_MAX} places, "
+              f"{PLACES_BYTES // 1000000} MB). No places file written; make the region smaller.", file=sys.stderr)
+        return -1
+    out = bytearray(b"OGP1") + len(rec).to_bytes(4, "little")
+    pla = plo = 0
+    for la, lo, k, nm, tg in rec:
+        out.append(k); varint(out, zz(la - pla)); varint(out, zz(lo - plo)); pla, plo = la, lo
+        out.append(len(nm)); out += nm; out.append(len(tg)); out += tg
+    with open(path, "wb") as f: f.write(out)
+    return len(rec)
+
+def read_places(path):
+    d = open(path, "rb").read()
+    if d[:4] != b"OGP1": raise SystemExit(f"{path}: not a places file")
+    n = int.from_bytes(d[4:8], "little"); pos = [8]; la = lo = 0; out = []
+    def rd():
+        v = s = 0
+        while True:
+            c = d[pos[0]]; pos[0] += 1; v |= (c & 0x7F) << s; s += 7
+            if not c & 0x80: return v
+    for _ in range(n):
+        k = d[pos[0]]; pos[0] += 1
+        a = rd(); la += (a >> 1) ^ -(a & 1); a = rd(); lo += (a >> 1) ^ -(a & 1)
+        ln = d[pos[0]]; nm = d[pos[0] + 1:pos[0] + 1 + ln].decode("cp1252"); pos[0] += 1 + ln
+        lt = d[pos[0]]; tg = d[pos[0] + 1:pos[0] + 1 + lt].decode("cp1252"); pos[0] += 1 + lt
+        out.append((k, la / 1e5, lo / 1e5, nm, tg))
+    if pos[0] != len(d): raise SystemExit(f"{path}: {len(d) - pos[0]} bytes too many")
+    return out
+
 def place_class(t):
     return {"city": 40, "town": 41, "suburb": 42, "borough": 42, "village": 43, "quarter": 44, "neighbourhood": 44,
             "hamlet": 44}.get(t.get("place", ""))
@@ -105,6 +221,7 @@ def extract(src, dst):
     sorted_ok = True
     wid, wstart, refs = array.array("q"), array.array("q"), array.array("q")   # every way, for relations
     feats = []      # (class, kind, [rings or one line as [(lat7, lon7), ...]], name)
+    places = []     # the places file's: (kind, lat7, lon7, name, tags), see places_entry
     bounds = None
     cur = None      # the element being read: [kind, id, tags, nds/members, lat, lon]
     def node_at(r):
@@ -117,11 +234,14 @@ def extract(src, dst):
             if c and (c < 50 and c != 45) and not tags.get("name"): return
             if c: feats.append((c, "P", [[(la, lo)]], tags.get("name", "")))
             if c == 53 and tags.get("service:bicycle:pump") == "yes": feats.append((54, "P", [[(la, lo)]], tags.get("name", "")))   # as Velin
+            pe = places_entry(tags, la, lo) if tags else None
+            if pe: places.append(pe)
         elif kind == "way":
             wid.append(eid); wstart.append(len(refs)); refs.extend(lst)   # buildings too: a river's bank can be a weir's outline
             wc = way_class(tags)
             pts = None
-            if wc or poi_class(tags):
+            pk = places_kind(tags) if tags else None
+            if wc or poi_class(tags) or pk:
                 pts = [p for p in (node_at(r) for r in lst) if p]
                 if len(pts) < 2: return
             if wc:
@@ -134,6 +254,9 @@ def extract(src, dst):
             if pc:   # a shop or camp site drawn as an area: its middle
                 la = sum(p[0] for p in pts) // len(pts); lo = sum(p[1] for p in pts) // len(pts)
                 feats.append((pc, "P", [[(la, lo)]], tags.get("name", "")))
+            if pk:   # a hut, camp site or shop drawn as an outline: its middle, as for the tiles
+                ring = pts[:-1] if lst[0] == lst[-1] and len(pts) > 2 else pts
+                places.append(places_entry(tags, sum(p[0] for p in ring) // len(ring), sum(p[1] for p in ring) // len(ring)))
         elif kind == "relation":
             if tags.get("type") != "multipolygon": return
             c = area_class(tags)
@@ -177,8 +300,8 @@ def extract(src, dst):
             if n % 20000000 == 0: print(f"  {n // 1000000} M lines, {len(nid)} nodes, {len(feats)} features, {time.time() - t0:.0f} s", file=sys.stderr)
     if not bounds:
         bounds = (min(nla) / 1e7, min(nlo) / 1e7, max(nla) / 1e7, max(nlo) / 1e7)
-    with open(dst, "wb") as f: pickle.dump({"bounds": bounds, "feats": feats}, f, protocol=pickle.HIGHEST_PROTOCOL)
-    print(f"extract: {len(nid)} nodes, {len(wid)} ways, {len(feats)} features, {time.time() - t0:.0f} s", file=sys.stderr)
+    with open(dst, "wb") as f: pickle.dump({"bounds": bounds, "feats": feats, "places": places}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    print(f"extract: {len(nid)} nodes, {len(wid)} ways, {len(feats)} features, {len(places)} places, {time.time() - t0:.0f} s", file=sys.stderr)
 
 def assemble(members, wid, wstart, refs, node_at):
     """Closed rings from a multipolygon's ways (outer and inner alike: drawn even-odd)."""
@@ -376,6 +499,13 @@ def build(cache, outdir, name, date, source):
              f"levels {' '.join(str(t) for t in LEVELS)}"] + info + [f"date {date}", f"source {source}",
              "attribution \u00a9 OpenStreetMap contributors (ODbL)", "licence Open Database License 1.0, openstreetmap.org/copyright"]
     with open(f"{outdir}/info", "wb") as f: f.write(("\n".join(lines) + "\n").encode("cp1252"))
+    if data.get("places") is not None:   # a cache made before the places file has none: the pack is made without
+        n = write_places(f"{outdir}/places", data["places"], data["bounds"])
+        if n >= 0:
+            sz = os.path.getsize(f"{outdir}/places"); total += sz
+            print(f"places: {n} in {sz / 1e3:.1f} KB", file=sys.stderr)
+        elif os.path.exists(f"{outdir}/places"): os.unlink(f"{outdir}/places")   # an older one would not match the pack
+    else: print("places: none in this cache (made before places): run extract again to have them", file=sys.stderr)
     print(f"pack: {total / 1e6:.1f} MB in {outdir}, {time.time() - t0:.0f} s", file=sys.stderr)
 
 def check(packdir, word):
@@ -450,6 +580,61 @@ def at(packdir, la, lo):
         else: pos[0] += 4; pos[0] += 1 + b[pos[0]]
     print(f"{la} {lo}: " + (", ".join(sorted(found)) or "nothing"))
 
+def places_only(src, packdir):
+    """The places file for a pack made before: the extract read again (all of it), only the places written."""
+    import os, tempfile
+    info = dict(l.split(" ", 1) for l in open(f"{packdir}/info", encoding="cp1252").read().splitlines() if " " in l)
+    bounds = tuple(map(float, info["bbox"].split()))
+    fd, tmp = tempfile.mkstemp(suffix=".pickle"); os.close(fd)
+    try:
+        extract(src, tmp)
+        with open(tmp, "rb") as f: data = pickle.load(f)
+    finally: os.unlink(tmp)
+    n = write_places(f"{packdir}/places", data["places"], bounds)
+    if n < 0: sys.exit(1)
+    print(f"places: {n} in {os.path.getsize(f'{packdir}/places') / 1e3:.1f} KB", file=sys.stderr)
+
+def places_list(packdir, kind=None):
+    for k, la, lo, nm, tg in read_places(f"{packdir}/places"):
+        if kind is None or KINDS[k] == kind: print(f"{KINDS[k]}|{la:.5f}|{lo:.5f}|{nm}|{tg}")
+
+STANDIN = {45: 9, 50: 5, 51: 7, 52: 1, 53: 14, 55: 14, 56: 10, 57: 12, 60: 13, 61: 15, 62: 16, 63: 8, 64: 4}
+def places_standin(packdir, out):
+    """FOR TESTS ONLY, when the extract is not at hand: a stand-in places file from the place labels in the pack's finest
+    tiles. It is not what "places" makes: no tags, no huts or springs, every amenity=shelter (bus stops too), supermarket
+    and convenience both as supermarket, positions rounded to the tile grid. Do not ship it."""
+    info = dict(l.split(" ", 1) for l in open(f"{packdir}/info", encoding="cp1252").read().splitlines() if " " in l)
+    minlat, minlon, maxlat, maxlon = map(float, info["bbox"].split()); lat0 = float(info["lat0"])
+    kx = 111195.0 * math.cos(math.radians(lat0)); T = int(info["levels"].split()[0])
+    idx = open(f"{packdir}/l0.idx", "rb").read(); dat = open(f"{packdir}/l0.dat", "rb").read()
+    nx, ny = int.from_bytes(idx[4:6], "little"), int.from_bytes(idx[6:8], "little")
+    off = [int.from_bytes(idx[8 + 4 * i:12 + 4 * i], "little") for i in range(nx * ny + 1)]
+    places = []
+    for t in range(nx * ny):
+        b = dat[off[t]:off[t + 1]]
+        if not b: continue
+        pos = [0]
+        def rd():
+            v = s = 0
+            while True:
+                c = b[pos[0]]; pos[0] += 1; v |= (c & 0x7F) << s; s += 7
+                if not c & 0x80: return v
+        for _ in range(rd()):
+            c = b[pos[0]]; pos[0] += 1; k = CLASSES[c][1]
+            if k == "L":
+                for _ in range(2 * rd()): rd()
+            elif k == "A":
+                for _ in range(rd()):
+                    for _ in range(2 * rd()): rd()
+            else:
+                x = b[pos[0]] | b[pos[0] + 1] << 8; y = b[pos[0] + 2] | b[pos[0] + 3] << 8; n = b[pos[0] + 4]
+                nm = b[pos[0] + 5:pos[0] + 5 + n]; pos[0] += 5 + n
+                if c in STANDIN:
+                    mx = ((t % nx) * 4096 + x) * T / 4096; my = ((t // nx) * 4096 + y) * T / 4096
+                    places.append((STANDIN[c], int((maxlat - my / 111195.0) * 1e7), int((minlon + mx / kx) * 1e7), nm, b""))
+    n = write_places(out, places)
+    print(f"places-standin: {n} (a STAND-IN from the tiles, for tests only) in {out}", file=sys.stderr)
+
 def find(cache, word):
     with open(cache, "rb") as f: data = pickle.load(f)
     for c, k, parts, nm in data["feats"]:
@@ -465,4 +650,7 @@ if __name__ == "__main__":
     elif len(a) >= 3 and a[0] == "find": find(a[1], a[2])
     elif len(a) >= 3 and a[0] == "check": check(a[1], a[2])
     elif len(a) >= 4 and a[0] == "at": at(a[1], float(a[2]), float(a[3]))
+    elif len(a) >= 3 and a[0] == "places": places_only(a[1], a[2])
+    elif len(a) >= 2 and a[0] == "places-list": places_list(a[1], a[2] if len(a) > 2 else None)
+    elif len(a) >= 3 and a[0] == "places-standin": places_standin(a[1], a[2])
     else: print(__doc__); sys.exit(2)

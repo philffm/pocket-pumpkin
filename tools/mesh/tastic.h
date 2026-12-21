@@ -70,6 +70,23 @@ static void tastic_metrics(node_t *n, const uint8_t *d, int len) {
   pbf_t f;
   while (pb_next(&b, &f)) if (f.num == 1 && f.wire == 0) n->batt = f.v > 100 ? 101 : f.v;
 }
+// Position: latitude_i 1, longitude_i 2 (sfixed32, 1e-7 degrees), altitude 3 (int32, metres), time 4 (fixed32, unix: the fix's).
+// got: when it came in a packet (0: from the node list, which may be old). Your own node's goes to DIR/fix as well.
+static void tastic_position(node_t *n, const uint8_t *d, int len, uint32_t got) {
+  pb_t b = { d, d + len };
+  pbf_t f;
+  int32_t la = 0, lo = 0, alt = 0;
+  int has_alt = 0;
+  uint32_t when = 0;
+  while (pb_next(&b, &f)) {
+    if (f.num == 1 && f.wire == 5) la = (int32_t)(uint32_t)f.v;
+    if (f.num == 2 && f.wire == 5) lo = (int32_t)(uint32_t)f.v;
+    if (f.num == 3 && f.wire == 0) { alt = (int32_t)(uint32_t)f.v; has_alt = 1; }
+    if (f.num == 4 && f.wire == 5) when = (uint32_t)f.v;
+  }
+  if (la || lo) pos_set(&n->lat, &n->lon, &n->has_pos, la, lo);   // a position without the two (kept private) is no news
+  if ((la || lo) && my_num && n->num == my_num && (when || got)) fix_write(when ? when : got, la, lo, has_alt, alt);
+}
 static void tastic_nodeinfo(const uint8_t *d, int len) {
   pb_t b = { d, d + len };
   pbf_t f, all[24];
@@ -81,6 +98,7 @@ static void tastic_nodeinfo(const uint8_t *d, int len) {
   n->hops = -1;
   for (int i = 0; i < k; i++) {
     if (all[i].num == 2 && all[i].wire == 2) tastic_user(n, all[i].d, all[i].n);
+    if (all[i].num == 3 && all[i].wire == 2) tastic_position(n, all[i].d, all[i].n, 0);
     if (all[i].num == 4 && all[i].wire == 5) { n->snr = pb_float(all[i].v); n->has_snr = 1; }
     if (all[i].num == 5 && all[i].wire == 5) n->heard = all[i].v;
     if (all[i].num == 6 && all[i].wire == 2) tastic_metrics(n, all[i].d, all[i].n);
@@ -122,7 +140,11 @@ static void tastic_packet(const uint8_t *d, int len) {
     }
     return;
   }
-  if (!from || from == my_num) return;
+  if (from && from == my_num) {   // your own node: only its position (what it sends out about itself), for DIR/fix
+    if (portnum == 3 && payload) tastic_position(tastic_node(from), payload, pn, rx_time ? rx_time : now_s());
+    return;
+  }
+  if (!from) return;
   node_t *n = tastic_node(from);
   n->heard = rx_time ? rx_time : now_s();
   if (has_snr) { n->snr = snr; n->has_snr = 1; }
@@ -130,6 +152,7 @@ static void tastic_packet(const uint8_t *d, int len) {
   dirty = 1;
   if (!payload) return;
   if (portnum == 4) tastic_user(n, payload, pn);
+  else if (portnum == 3) tastic_position(n, payload, pn, rx_time ? rx_time : now_s());
   else if (portnum == 67) {
     pb_t t = { payload, payload + pn };
     while (pb_next(&t, &f)) if (f.num == 2 && f.wire == 2) tastic_metrics(n, f.d, f.n);

@@ -12,6 +12,8 @@
 //     DIR/channels  "c<index>|name"
 //     DIR/nodes     "key|name|short|type|heard|hops|snr|battery"   (key: what a direct chat is called, d<hex>)
 //     DIR/msgs      "id|chat|from|state|time|text", oldest first; state: in, wait, sent, heard, delivered, failed
+//     DIR/positions "key|lat|lon" (degrees) for each node that has told its position; "me|lat|lon" for your own node
+//     DIR/fix       "when got lat lon alt": your own node's latest position report (see fix_write)
 // Text in these files is in Palm's character set (Windows-1252), or UTF-8 while the app has switched the Unicode plug-in on
 // (it writes DIR/utf8; then emoji and other scripts come through as they are). DIR/enc says which one the files hold.
 // Messages are never logged.
@@ -39,7 +41,7 @@
 #define IDLE_S 600
 
 enum { NET_NONE, NET_TASTIC, NET_CORE };
-typedef struct { int used; char key[16], name[40], shrt[8]; uint8_t pub[6]; uint32_t num, heard; int type, hops, batt; float snr; int has_snr; } node_t;
+typedef struct { int used; char key[16], name[40], shrt[8]; uint8_t pub[6]; uint32_t num, heard; int type, hops, batt; float snr; int has_snr; int32_t lat, lon; int has_pos; } node_t;
 typedef struct { int used, idx; char name[34]; } chan_t_;
 typedef struct { uint32_t id, time, net_id, ack; int timeout; uint32_t sent_at; char chat[16], from[40], state[10], text[260]; } msg_t;
 
@@ -48,6 +50,8 @@ static chan_t_ chans[MAXCHAN];
 static msg_t msgs[MAXMSG];
 static int nmsg, net, sock = -1, dirty = 1, dirty_msgs, max_text = 200;
 static uint32_t next_id = 1, rev, my_num;
+static int32_t my_lat, my_lon;   // your own node's position, 1e-7 degrees (MeshCore: its own advert or GPS)
+static int my_pos;
 static char dir[200], host[128], port[8], state[16] = "setup", why[96], my_name[40], bleaddr[20], bleatype, kbtdir[160] = "/var/local/kbt";
 static volatile sig_atomic_t stop, paused;   // paused: the app is in Set up, leave the node alone
 
@@ -157,6 +161,29 @@ static FILE *open_new(const char *name, char *path, char *tmp) {
   int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
   return fd < 0 ? NULL : fdopen(fd, "w");
 }
+// a position in 1e-7 degrees; 0/0 is "none"
+static void pos_set(int32_t *lat, int32_t *lon, int *has, int32_t la, int32_t lo) {
+  int h = la || lo;
+  if (h == *has && (!h || (la == *lat && lo == *lon))) return;
+  *lat = la; *lon = lo; *has = h;
+  dirty = 1;
+}
+static void deg(char *out, int32_t v) { snprintf(out, 16, "%s%d.%05d", v < 0 ? "-" : "", abs(v / 10000000), abs(v % 10000000) / 100); }
+// DIR/fix "WHEN GOT LAT LON ALT": your own node's position, written anew each time the node reports one (also the same one
+// again). WHEN: the fix's own time when the node gives it (Meshtastic), else GOT; GOT: when meshd got it (both unix UTC);
+// LAT LON in degrees, ALT whole metres or "-". Offgrid's track recording reads it (pumpkinos-kindle/offgrid.sh). Never logged.
+static void fix_write(uint32_t when, int32_t la, int32_t lo, int has_alt, int32_t alt) {
+  char p[256], t[260], al[16];
+  FILE *f;
+  if (!la && !lo) return;
+  snprintf(p, sizeof(p), "%s/fix", dir);
+  snprintf(t, sizeof(t), "%s.new", p);
+  if (has_alt) snprintf(al, sizeof(al), "%d", (int)alt); else snprintf(al, sizeof(al), "-");
+  if (!(f = fopen(t, "w"))) return;
+  fprintf(f, "%u %u %s%d.%06d %s%d.%06d %s\n", when, now_s(), la < 0 ? "-" : "", abs(la / 10000000), abs(la % 10000000) / 10,
+          lo < 0 ? "-" : "", abs(lo / 10000000), abs(lo % 10000000) / 10, al);
+  fclose(f); rename(t, p);
+}
 static void files_write(void) {
   char path[256], tmp[260];
   FILE *f;
@@ -180,6 +207,21 @@ static void files_write(void) {
       if (n->hops >= 0) snprintf(hops, sizeof(hops), "%d", n->hops);
       if (n->batt >= 0) snprintf(batt, sizeof(batt), "%d", n->batt);
       fprintf(f, "%s|%s|%s|%d|%u|%s|%s|%s\n", n->key, n->name, n->shrt, n->type, n->heard, hops, snr, batt);
+    }
+    fclose(f); rename(tmp, path);
+  }
+  if ((f = open_new("positions", path, tmp))) {
+    char a[16], b[16];
+    int32_t mla = my_lat, mlo = my_lon;
+    int mh = my_pos;
+    for (int i = 0; net == NET_TASTIC && my_num && i < MAXNODES; i++)   // Meshtastic: your node is one of the nodes
+      if (nodes[i].used && nodes[i].num == my_num) { mla = nodes[i].lat; mlo = nodes[i].lon; mh = nodes[i].has_pos; }
+    if (mh) { deg(a, mla); deg(b, mlo); fprintf(f, "me|%s|%s\n", a, b); }
+    for (int i = 0; i < MAXNODES; i++) {
+      node_t *n = &nodes[i];
+      if (!n->used || !n->has_pos || (net == NET_TASTIC && n->num == my_num)) continue;
+      deg(a, n->lat); deg(b, n->lon);
+      fprintf(f, "%s|%s|%s\n", n->key, a, b);
     }
     fclose(f); rename(tmp, path);
   }
@@ -316,7 +358,7 @@ static void account_load(void) {
     fclose(f);
   }
   int n = !strcmp(nw, "meshtastic") ? NET_TASTIC : !strcmp(nw, "meshcore") ? NET_CORE : NET_NONE;
-  if (n != net) { memset(nodes, 0, sizeof(nodes)); memset(chans, 0, sizeof(chans)); my_name[0] = 0; my_num = 0; }
+  if (n != net) { memset(nodes, 0, sizeof(nodes)); memset(chans, 0, sizeof(chans)); my_name[0] = 0; my_num = 0; my_pos = 0; }
   net = n;
   snprintf(bleaddr, sizeof(bleaddr), "%s", n == NET_CORE ? b : "");
   bleatype = bt == 0 ? 0 : 1;   // 0 public, 1 random: what the scan saw

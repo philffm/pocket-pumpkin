@@ -1,6 +1,7 @@
 // Mesh: messages over a LoRa mesh, through your own node: Meshtastic or MeshCore. The Kindle has no LoRa radio and
 // meshd (tools/mesh) talks to the node over the network. This app only reads and writes /PALM/Mesh:
-// account and request are written; status, channels, nodes and msgs are read (formats: tools/mesh/meshd.c).
+// account and request are written; status, channels, nodes, positions and msgs are read (formats: tools/mesh/meshd.c).
+// The Map view shows the nodes that told their position on Offgrid's map packs (../map.h, PALM/Offgrid/maps).
 // "active" exists while the app is open; "seen" keeps what was read in each chat.
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -17,10 +18,10 @@
 #define BUFSZ 66000
 
 typedef struct { char key[16], name[40]; UInt16 unread; UInt32 last; char line[60]; } Chat;
-typedef struct { char key[16], name[40]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr; } Node;
+typedef struct { char key[16], name[40], shrt[8]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr, hasPos; double lat, lon; } Node;
 typedef struct { UInt32 id, time; char *chat, *from, *state, *text; } Msg;
 
-enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN, V_SENSE };
+enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN, V_SENSE, V_MAP };
 static UInt8 view = V_LIST;
 static Chat chats[MAXCH + 32];
 static UInt16 nchats;
@@ -50,6 +51,10 @@ static UInt16 nq;
 // emoji when it sends, and incoming ones into these
 static const UInt8 EMOJI_PIC[16] = { 57, 58, 4, 11, 20, 46, 28, 61, 62, 64, 63, 82, 86, 96, 55, 159 };
 static char EMOJI[16][4];
+#include "../map.h"   // the offline map (Offgrid's packs); it needs vol
+static Boolean myHave;   // your own node's position (PALM/Mesh/positions, "me")
+static double myLat, myLon;
+static UInt32 posSum;    // what the positions file held: the map is redrawn only when it changes
 static void emojiInit(void) {
   UInt16 i;
   for (i = 0; i < 16; i++) { UInt16 c = 0xE000 + EMOJI_PIC[i]; EMOJI[i][0] = 0xE0 | (c >> 12); EMOJI[i][1] = 0x80 | ((c >> 6) & 0x3F); EMOJI[i][2] = 0x80 | (c & 0x3F); EMOJI[i][3] = 0; }
@@ -166,12 +171,25 @@ static void load(void) {
   readFile("nodes", buf, sizeof(buf));
   for (p = buf; nnodes < MAXND && fields(&p, f, 8);) {
     Node *n = &nodes[nnodes++];
-    copy(n->key, f[0], 16); copy(n->name, f[1], 40);
+    copy(n->key, f[0], 16); copy(n->name, f[1], 40); copy(n->shrt, f[2], sizeof(n->shrt));
+    n->hasPos = false;
     n->type = StrAToI(f[3]); n->heard = StrAToI(f[4]);
     n->hops = f[5][0] ? StrAToI(f[5]) : -1;
     n->hasSnr = f[6][0] != 0; n->snr = StrAToI(f[6]);
     n->batt = f[7][0] ? StrAToI(f[7]) : -1;
   }
+  { static char pb[8000];   // positions: "key|lat|lon", "me|lat|lon"
+    UInt32 h = 5381;
+    myHave = false;
+    readFile("positions", pb, sizeof(pb));
+    for (p = pb; *p; p++) h = h * 33 + (UInt8)*p;
+    posSum = h;
+    for (p = pb; fields(&p, f, 3);) {
+      double la = mapParseD(f[1]), lo = mapParseD(f[2]);
+      if (!f[1][0] || !f[2][0] || (la == 0 && lo == 0)) continue;
+      if (!StrCompare(f[0], "me")) { myHave = true; myLat = la; myLon = lo; continue; }
+      for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, f[0])) { nodes[i].hasPos = true; nodes[i].lat = la; nodes[i].lon = lo; break; }
+    } }
   nchats = 0;
   readFile("channels", buf, sizeof(buf));
   for (p = buf; nchats < MAXCH && fields(&p, f, 2);) chatGet(f[0], f[1]);
@@ -302,7 +320,10 @@ static UInt16 wrap(const char *s, Coord x, Coord y, Coord w, Boolean inv) {
   UInt16 n = 0;
   FontID old = FntSetFont(stdFont);
   while (*s && n < 8) {
-    UInt16 k = FntWordWrap(s, w), len;
+    UInt16 k, len;
+    if (n) while (*s == ' ') s++;   // no space at the start of a line
+    if (!*s) break;
+    k = FntWordWrap(s, w);
     if (!k) k = 1;
     len = k;
     while (len && (s[len - 1] == ' ' || s[len - 1] == '\n')) len--;
@@ -414,6 +435,7 @@ static void drawNodes(void) {
   }
   btn(2000, "Back", 8, 78, false);
   pager(nnodes, per);
+  btn(2006, "Map", W - 90, 82, false);
 }
 
 #define KBD "/PALM/Keyboard"
@@ -557,11 +579,251 @@ static void drawSense(void) {
   btn(2000, "Back", 8, 78, false);
   if (!StrCompare(netname, "meshcore")) btn(2060, gps == 1 ? "GPS off" : "GPS on", W - 130, 122, gps != 1);
 }
+static void draw(void);
+// ------------------------------------------------------------------ the map: where the nodes are
+// The nodes that told their position (PALM/Mesh/positions) on Offgrid's map packs. Nothing is kept: the pack is the one
+// that holds the nodes (else the first), centred on your node when it knows where it is, else on the middle of the nodes.
+#define MAPB (H - 70)   // the map's bottom: the credit, then the buttons
+typedef struct { Coord x, y; Int16 n; UInt8 lab; } Mark;   // n: the node, -1 your own; lab: its name 1 right, 2 left, 0 none
+static Mark marks[MAXND + 1];
+static UInt16 nmarks;
+static char mapSel[16];      // the key of the node tapped ("me": yours), "" none
+static Boolean mapAuto;      // the view as it opened: follows new positions until moved or zoomed
+static Coord downX, downY;   // where the pen went down, for a drag
+static const char *shortName(Node *n) {   // Meshtastic has a short name; MeshCore only the long one, cut
+  static char t[10];
+  if (n->shrt[0]) return n->shrt;
+  copy(t, n->name, 9);
+  return t;
+}
+static double sqrtD(double x) { double r = x > 1 ? x : 1; Int16 i; if (x <= 0) return 0; for (i = 0; i < 30; i++) r = (r + x / r) / 2; return r; }
+static void away(double la, double lo, double lb, double lob, char *out) {   // "1.2 km NE": from a to b, flat earth (as Offgrid)
+  double dy = (lb - la) * 111195.0, dx = (lob - lo) * 111195.0 * mapCosd((la + lb) / 2), m = sqrtD(dx * dx + dy * dy);
+  double ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+  const char *w = ax < ay * 0.4142 ? (dy > 0 ? "N" : "S") : ay < ax * 0.4142 ? (dx > 0 ? "E" : "W") : dy > 0 ? (dx > 0 ? "NE" : "NW") : (dx > 0 ? "SE" : "SW");
+  if (m < 1000) StrPrintF(out, "%ld m", (Int32)(m + 0.5));
+  else if (m < 10000) StrPrintF(out, "%ld.%ld km", (Int32)(m / 1000), (Int32)((m - (Int32)(m / 1000) * 1000) / 100));
+  else StrPrintF(out, "%ld km", (Int32)(m / 1000 + 0.5));
+  if (m >= 5) { StrCat(out, " "); StrCat(out, w); }
+}
+static void clockAt(UInt32 unix, char *out) {   // local hh:mm of a unix time (tz.h: the zone the Palm clock shows)
+  Int32 m = (Int32)(((UInt32)((Int32)unix + ktzOffset()) / 60) % 1440);
+  StrPrintF(out, "%02ld:%02ld", m / 60, m % 60);
+}
+static Boolean inPack(double la, double lo) {   // on the pack loaded
+  Int32 x, y;
+  toMap(la, lo, &x, &y);
+  return x >= 0 && y >= 0 && x <= (Int32)mapNx[0] * mapT[0] * 10 && y <= (Int32)mapNy[0] * mapT[0] * 10;
+}
+static UInt16 withPos(Boolean onMap) {   // the nodes with a position (on this pack only: onMap)
+  UInt16 i, k = 0;
+  for (i = 0; i < nnodes; i++) if (nodes[i].hasPos && (!onMap || inPack(nodes[i].lat, nodes[i].lon))) k++;
+  return k;
+}
+static Boolean nodesMiddle(double *la, double *lo) {   // the average of the positions of the nodes on this pack
+  double a = 0, b = 0;
+  UInt16 i, k = 0;
+  for (i = 0; i < nnodes; i++) if (nodes[i].hasPos && inPack(nodes[i].lat, nodes[i].lon)) { a += nodes[i].lat; b += nodes[i].lon; k++; }
+  if (!k) return false;
+  *la = a / k; *lo = b / k;
+  return true;
+}
+static Boolean fitsAt(UInt8 lvl) {   // everything with a position on this pack is in view at this level, around the centre
+  Int32 hw = (Int32)(W / 2 - 30) * mapT[lvl] * 10 / 256, hh = (Int32)((MAPB - KTITLE - 28) / 2 - 30) * mapT[lvl] * 10 / 256, x, y;
+  UInt16 i;
+  for (i = 0; i <= nnodes; i++) {
+    double a = i < nnodes ? nodes[i].lat : myLat, b = i < nnodes ? nodes[i].lon : myLon;
+    if (i < nnodes ? !nodes[i].hasPos : !myHave) continue;
+    if (!inPack(a, b)) continue;   // not on this map at all
+    toMap(a, b, &x, &y);
+    if (x - mapCx > hw || mapCx - x > hw || y - mapCy > hh || mapCy - y > hh) return false;
+  }
+  return true;
+}
+// the centre (your node, else the middle of the nodes, else the pack's) and the closest level at which all on the pack fit
+static void mapCentre(Boolean onMe) {
+  double la, lo;
+  UInt16 i, k;
+  UInt8 lvl;
+  if (!mapHave) return;
+  k = withPos(true) + (myHave && inPack(myLat, myLon) ? 1 : 0);
+  if ((onMe || !withPos(true)) && myHave) toMap(myLat, myLon, &mapCx, &mapCy);
+  else if (nodesMiddle(&la, &lo)) toMap(la, lo, &mapCx, &mapCy);
+  else { mapCx = (Int32)mapNx[0] * mapT[0] * 5; mapCy = (Int32)mapNy[0] * mapT[0] * 5; }
+  for (lvl = k > 1 ? 0 : 1; lvl < 2 && !fitsAt(lvl); lvl++);
+  mapLvl = lvl;
+  if (lvl == 2 && !fitsAt(2) && !((onMe || !withPos(true)) && myHave) && withPos(true) > 1) {   // too far apart for their average: the middle of their box
+    Int32 x0 = 0x7fffffffL, x1 = -0x7fffffffL, y0 = 0x7fffffffL, y1 = -0x7fffffffL, x, y;
+    for (i = 0; i < nnodes; i++) {
+      if (!nodes[i].hasPos || !inPack(nodes[i].lat, nodes[i].lon)) continue;
+      toMap(nodes[i].lat, nodes[i].lon, &x, &y);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    mapCx = x0 / 2 + x1 / 2; mapCy = y0 / 2 + y1 / 2 - 14L * mapT[2] * 10 / 256;   // a little up: the line on top covers 28
+  }
+}
+static void mapEnter(void) {   // the pack that holds your node, else the one with the most nodes on it
+  UInt16 i, best = 0, most = 0;
+  mapFind();
+  mapHave = false;
+  for (i = 0; i < npacks; i++) {
+    UInt16 k;
+    if (!mapLoad(packs[i])) continue;
+    if (myHave && inPack(myLat, myLon)) { best = i; break; }
+    k = withPos(true);
+    if (k > most) { most = k; best = i; }
+  }
+  if (npacks && (i == npacks || StrCompare(mapPack, packs[best]))) mapLoad(packs[best]);
+  mapSel[0] = 0; mapAuto = true;
+  mapCentre(true);
+}
+static void markDot(Coord x, Coord y, Boolean me) {
+  if (me) { disc_(x, y, 14, false); disc_(x, y, 11, true); disc_(x, y, 7, false); disc_(x, y, 3, true); }   // yours: a target
+  else { disc_(x, y, 9, false); disc_(x, y, 7, true); }                                                   // a node: a black dot
+}
+static void drawMapInfo(void) {   // the marker tapped, over the bottom of the map
+  char t[96], u[24], w[16];
+  Coord y = MAPB - 128;
+  Int16 i;
+  Node *n = NULL;
+  KButton *b;
+  for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, mapSel)) n = &nodes[i];
+  if (!n && StrCompare(mapSel, "me")) { mapSel[0] = 0; return; }
+  if (n && !n->hasPos) { mapSel[0] = 0; return; }
+  kFill(0, y - 4, W, 132, true); kFill(0, y - 2, W, 130, false);
+  if (!n) {   // your own node
+    StrPrintF(t, "Your node%s%s", me[0] ? ": " : "", me);
+    fit(t, 12, y + 2, W - 24, boldFont, false);
+    { char a[16], c[16]; Int32 v; 
+      v = (Int32)(myLat * 100000 + (myLat < 0 ? -0.5 : 0.5)); StrPrintF(a, "%s%ld.%05ld", v < 0 ? "-" : "", (v < 0 ? -v : v) / 100000, (v < 0 ? -v : v) % 100000);
+      v = (Int32)(myLon * 100000 + (myLon < 0 ? -0.5 : 0.5)); StrPrintF(c, "%s%ld.%05ld", v < 0 ? "-" : "", (v < 0 ? -v : v) / 100000, (v < 0 ? -v : v) % 100000);
+      StrPrintF(t, "%s, %s", a, c); }
+    kText(t, 12, y + 30, stdFont, false);
+    kText("The position your node reports.", 12, y + 52, stdFont, false);
+  } else {
+    fit(n->name, 12, y + 2, W - 24, boldFont, false);
+    if (myHave) { away(myLat, myLon, n->lat, n->lon, u); StrPrintF(t, "%s from you", u); }
+    else StrCopy(t, "Distance: your node's position is not known.");
+    fit(t, 12, y + 30, W - 24, stdFont, false);
+    ago(n->heard, u);
+    if (!n->heard) StrCopy(t, "Not heard yet.");
+    else {
+      clockAt(n->heard, w);
+      if (!StrCompare(u, "now")) StrPrintF(t, "Last heard just now, %s", w);
+      else if (ktzUtc() - n->heard < 86400) StrPrintF(t, "Last heard %s ago, %s", u, w);
+      else StrPrintF(t, "Last heard %s ago", u);
+    }
+    fit(t, 12, y + 52, W - 24, stdFont, false);
+    b = kAdd(2085, "Write", 12, y + 80, 140, 40); kDrawButton(b, boldFont);
+  }
+  b = kAdd(2086, "Close", W - 132, y + 80, 120, 40); kDrawButton(b, boldFont);
+}
+static void drawMap(void) {
+  char t[96];
+  RectangleType clip, old;
+  UInt16 i, k = withPos(false), shown = 0;
+  KButton *b;
+  mL = 0; mT = KTITLE; mR = W; mB = MAPB;
+  nmarks = 0;
+  if (!mapHave) {
+    Coord y = KTITLE + 30;
+    kText("No map yet.", 12, y, boldFont, false);
+    y += 34 + 22 * wrap("Mesh uses Offgrid's maps. Put a map pack into PALM/Offgrid/maps/<name>/ (tools/osmpack makes one from an OpenStreetMap extract).", 12, y + 34, W - 24, false);
+    StrPrintF(t, k == 1 ? "%u node has told its position." : "%u nodes have told their position.", k);
+    kText(t, 12, y + 16, stdFont, false);
+  } else {
+    UInt16 on = withPos(true);
+    mapBegin();
+    if (myHave) { Int32 x, y; toMap(myLat, myLon, &x, &y); marks[nmarks].x = mapSX(x); marks[nmarks].y = mapSY(y); marks[nmarks].n = -1; marks[nmarks].lab = 0; nmarks++; }
+    for (i = 0; i < nnodes; i++) {   // the nodes on screen
+      Int32 x, y;
+      Coord sx, sy;
+      if (!nodes[i].hasPos) continue;
+      toMap(nodes[i].lat, nodes[i].lon, &x, &y);
+      sx = mapSX(x); sy = mapSY(y);
+      if (sx < mL - 20 || sx > mR + 20 || sy < mT - 20 || sy > mB + 20) continue;
+      marks[nmarks].x = sx; marks[nmarks].y = sy; marks[nmarks].n = (Int16)i; marks[nmarks].lab = 0; nmarks++;
+      if (sx >= mL + 4 && sx < mR - 4 && sy >= mT + 32 && sy < mB - 4) shown++;   // in view, also under the line on top
+    }
+    t[0] = 0;   // the line on top, when something is worth saying
+    if (!k) StrCopy(t, myHave ? "No other node has told its position yet." : "No node has told its position yet.");
+    else if (!on) StrPrintF(t, "The nodes are outside this map (%s).", mapName);
+    else if (!shown) StrCopy(t, "No node in this part of the map: tap All.");
+    else if (!myHave) StrCopy(t, "Your node's position is not known.");
+    else if (shown < on) StrPrintF(t, "%u node%s not in view: tap All.", on - shown, on - shown == 1 ? " is" : "s are");
+    else if (on < k) StrPrintF(t, "%u node%s outside this map.", k - on, k - on == 1 ? " is" : "s are");
+    // boxes no place label may cover: the scale bar, the line on top, the markers and the names that fit
+    mapAvoid(W - 150, mB - 28, 150, 28);
+    if (t[0]) mapAvoid(0, mT, W, 28);
+    for (i = 0; i < nmarks && nmhit < MAXHIT - 16; i++) mapAvoid(marks[i].x - 14, marks[i].y - 14, 28, 28);
+    for (i = 0; i < nmarks && nmhit < MAXHIT - 16; i++) {
+      Coord w;
+      if (marks[i].n < 0) continue;
+      w = kTextW(shortName(&nodes[marks[i].n]), boldFont) + 6;
+      if (marks[i].x + 15 + w <= mR && boxFree(marks[i].x + 15, marks[i].y - 11, w, 22)) { marks[i].lab = 1; mapAvoid(marks[i].x + 15, marks[i].y - 11, w, 22); }
+      else if (marks[i].x - 15 - w >= mL && boxFree(marks[i].x - 15 - w, marks[i].y - 11, w, 22)) { marks[i].lab = 2; mapAvoid(marks[i].x - 15 - w, marks[i].y - 11, w, 22); }   // on the left
+    }
+    WinGetClip(&old);
+    RctSetRectangle(&clip, mL, mT, mR - mL, mB - mT);
+    WinSetClip(&clip);
+    mapDrawTiles();
+    for (i = nmarks; i-- > 0;) {   // the nodes, their names, yours on top
+      Mark *m = &marks[i];
+      Boolean sel = m->n < 0 ? !StrCompare(mapSel, "me") : !StrCompare(mapSel, nodes[m->n].key);
+      markDot(m->x, m->y, m->n < 0);
+      if (sel) kFrame(m->x - 17, m->y - 17, 34, 34, 3);
+      if (m->lab) {
+        const char *s = shortName(&nodes[m->n]);
+        Coord w = kTextW(s, boldFont) + 6, x = m->lab == 1 ? m->x + 15 : m->x - 15 - w;
+        kFill(x, m->y - 11, w, 22, false); kText(s, x + 3, m->y - 10, boldFont, false);
+      }
+    }
+    if (t[0]) {
+      kFill(mL, mT, mR - mL, 26, false); kFill(mL, mT + 26, mR - mL, 2, true);
+      fit(t, 8, mT + 3, W - 16, stdFont, false);
+    }
+    WinSetClip(&old);
+    scaleBar(H - 68);
+  }
+  btn(2000, "Back", 8, 78, false);
+  b = kAdd(2080, "-", 94, H - 46, 52, 40); b->off = !mapHave || mapLvl == 2; kDrawButton(b, boldFont);
+  b = kAdd(2081, "+", 152, H - 46, 52, 40); b->off = !mapHave || mapLvl == 0; kDrawButton(b, boldFont);
+  b = kAdd(2082, "Me", 210, H - 46, 70, 40); b->off = !mapHave || !myHave; kDrawButton(b, boldFont);
+  b = kAdd(2083, "All", W - 90, H - 46, 82, 40); b->off = !mapHave || !withPos(true); kDrawButton(b, boldFont);
+  if (mapHave && mapSel[0]) drawMapInfo();
+}
+static void mapTap(Coord x, Coord y) {   // the nearest marker within reach, else the selection goes
+  UInt16 i;
+  Int32 best = 24 * 24;
+  Int16 hit = -1;
+  if (!mapHave || y < mT || y >= mB) return;
+  if (mapSel[0] && y >= MAPB - 132) return;   // on the panel
+  for (i = 0; i < nmarks; i++) {
+    Int32 dx = x - marks[i].x, dy = y - marks[i].y;
+    if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; hit = (Int16)i; }
+  }
+  if (hit >= 0) copy(mapSel, marks[hit].n < 0 ? "me" : nodes[marks[hit].n].key, sizeof(mapSel));
+  else if (mapSel[0]) mapSel[0] = 0;
+  else return;
+  draw();
+}
+static Boolean mapDrag(Coord x, Coord y) {   // a drag on the map moves it
+  Int32 T = mapT[mapLvl];
+  if (!mapHave || downY < mT || downY >= mB || (downX - x) * (downX - x) + (downY - y) * (downY - y) <= 64) return false;
+  if (mapSel[0] && downY >= mB - 132) return false;   // on the panel
+  mapCx -= (Int32)(x - downX) * T * 10 / 256; mapCy -= (Int32)(y - downY) * T * 10 / 256;
+  mapAuto = false;
+  draw();
+  return true;
+}
 static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle(view == V_CHAT ? curName : view == V_SENSE ? "Sensors" : view == V_NODES ? "Nodes" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
+  kTitle(view == V_CHAT ? curName : view == V_SENSE ? "Sensors" : view == V_NODES ? "Nodes" : view == V_MAP ? "Map" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
   FrmHideObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
   if (view == V_CHAT || view == V_PIN || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
   if (view == V_LIST) drawList();
@@ -569,6 +831,7 @@ static void draw(void) {
   else if (view == V_NODES) drawNodes();
   else if (view == V_PIN) drawPin();
   else if (view == V_SENSE) drawSense();
+  else if (view == V_MAP) drawMap();
   else drawSetup();
 }
 
@@ -597,6 +860,7 @@ static void go(UInt8 v) {
     fieldSet(host);
   } else fieldSet("");
   load();
+  if (v == V_MAP) mapEnter();
   draw();
 }
 static void openChat(const char *key, const char *name) {
@@ -652,13 +916,20 @@ static void cancelPair(void) {   // let the node go and start over in Set up
 static Boolean tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   UInt16 id;
-  if (!b) return false;
+  if (!b) { if (view == V_MAP) mapTap(x, y); return false; }
   id = b->id;
   if (id == 2000 && view == V_PIN) cancelPair();
   else if (id == 2000) { if (view == V_LIST) return true; if (view == V_SETUP) request("reload"); go(V_LIST); }
   else if (id == 2001) { if (page) page--; draw(); }
   else if (id == 2002) { if (page + 1 < pages) page++; draw(); }
   else if (id == 2003) go(V_NODES);
+  else if (id == 2006) go(V_MAP);
+  else if (id == 2080 && view == V_MAP) { if (mapLvl < 2) mapLvl++; mapAuto = false; draw(); }
+  else if (id == 2081 && view == V_MAP) { if (mapLvl > 0) mapLvl--; mapAuto = false; draw(); }
+  else if (id == 2082 && view == V_MAP) { mapCentre(true); mapAuto = false; draw(); }
+  else if (id == 2083 && view == V_MAP) { mapCentre(false); mapAuto = false; draw(); }
+  else if (id == 2085 && view == V_MAP) { UInt16 i; for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, mapSel)) { openChat(nodes[i].key, nodes[i].name); break; } }
+  else if (id == 2086 && view == V_MAP) { mapSel[0] = 0; draw(); }
   else if (id == 2005) go(V_SENSE);
   else if (id == 2004) go(V_SETUP);
   else if (id == 2010) { quick = false; type(); draw(); }
@@ -711,9 +982,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       draw();
       continue;
     }
-    if (e.eType == penDownEvent) { armed = true; continue; }   // act when the pen lifts
+    if (e.eType == penDownEvent) { armed = true; downX = e.screenX; downY = e.screenY; continue; }   // act when the pen lifts
     if (e.eType == penUpEvent && armed) {
       armed = false;
+      if (view == V_MAP && !kHit(downX, downY) && mapDrag(e.screenX, e.screenY)) continue;
       if (tap(e.screenX, e.screenY)) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
       continue;
     }
@@ -740,9 +1012,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         readFile("status", st, sizeof(st));
         p = st;
         if (!StrNCompare(p, "rev ", 4) && (UInt32)StrAToI(p + 4) != rev) {
+          UInt32 was = posSum;
           load();
           if (!StrCompare(state, "pin") && view != V_PIN) { fieldSet(""); go(V_PIN); continue; }   // the node asks for its number
           if (view == V_PIN && StrCompare(state, "pin") && StrCompare(state, "failed")) { go(!StrCompare(state, "on") ? V_LIST : V_SETUP); continue; }
+          if (view == V_MAP) { if (posSum == was) continue; if (mapAuto) mapCentre(true); }   // e-ink: the map only for new positions
           draw();
         }
       } else if (view == V_SETUP) {
@@ -777,6 +1051,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       if (e.data.menu.itemID == sensorsCmd) { go(V_SENSE); continue; }
       if (e.data.menu.itemID == nodesCmd) { go(V_NODES); continue; }
+      if (e.data.menu.itemID == mapCmd) { go(V_MAP); continue; }
       draw();
       continue;
     }
@@ -792,6 +1067,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (scanning) bleScan(false);
   if (vol != 0xffff) VFSFileDelete(vol, DIR "/active");
   if (typing) PINSetInputAreaState(pinInputAreaClosed);
+  mapClose();
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   MemPtrFree(nodes);

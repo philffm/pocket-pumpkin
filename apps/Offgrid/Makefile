@@ -8,5 +8,5 @@ include ../common.mak
 include ../commonp.mak
 include ../app.mak
 
-# map.h is included by offgrid.c: a change there rebuilds it
-offgrid.o: map.h ../kui.h ../tz.h
+# map.h is included by offgrid.c, ../map.h (shared with Mesh) by map.h: a change there rebuilds it
+offgrid.o: map.h track.h ../map.h ../kui.h ../tz.h

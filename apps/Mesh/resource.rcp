@@ -5,6 +5,7 @@ BEGIN
   PULLDOWN "Mesh"
   BEGIN
     MENUITEM "Nodes" nodesCmd "N"
+    MENUITEM "Map" mapCmd "M"
     MENUITEM "Sensors" sensorsCmd
     MENUITEM "Set up" setupCmd "S"
     MENUITEM SEPARATOR

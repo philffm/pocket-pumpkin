@@ -1,5 +1,7 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+offgrid|1.2|New: record a track and export it as GPX, places (huts, water, shops), a bike route, and maps built on the Kindle.
+mesh|1.2|New: a map of the nodes that told their position.
 offgrid|1.1|New: compass, points, trip, offline map and a safety timer for the road.
 listen|1.1|New: library, radio, podcasts and speakers in one app, with tabs.
 reader|1.1|Refresh fetches saved articles from Wallabag or Kaivou.

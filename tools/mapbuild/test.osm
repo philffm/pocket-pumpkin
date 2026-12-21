@@ -1,0 +1,188 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm version="0.6" generator="made up for tools/mapbuild_test.sh">
+  <bounds minlat="50" minlon="8" maxlat="50.02" maxlon="8.03"/>
+  <node id="1" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.001" lon="8.001"/>
+  <node id="2" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.001" lon="8.01"/>
+  <node id="3" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.001" lon="8.02"/>
+  <node id="4" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.01" lon="8.001"/>
+  <node id="5" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.01" lon="8.01"/>
+  <node id="6" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.01" lon="8.02"/>
+  <node id="7" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.015" lon="8.01"/>
+  <node id="8" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.012" lon="8.002"/>
+  <node id="9" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.012" lon="8.008"/>
+  <node id="10" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.018" lon="8.008"/>
+  <node id="11" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.018" lon="8.002"/>
+  <node id="12" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.003" lon="8.022"/>
+  <node id="13" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.003" lon="8.028"/>
+  <node id="14" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.008" lon="8.028"/>
+  <node id="15" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.008" lon="8.022"/>
+  <node id="16" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0045" lon="8.024"/>
+  <node id="17" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0045" lon="8.026"/>
+  <node id="18" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0065" lon="8.025"/>
+  <node id="19" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0105" lon="8.015">
+    <tag k="place" v="city"/>
+    <tag k="name" v="Testheim &amp; Co"/>
+  </node>
+  <node id="20" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0011" lon="8.005">
+    <tag k="amenity" v="drinking_water"/>
+    <tag k="name" v="Brunnen"/>
+  </node>
+  <node id="21" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0098" lon="8.0102">
+    <tag k="amenity" v="shelter"/>
+    <tag k="shelter_type" v="public_transport"/>
+    <tag k="name" v="Halt"/>
+  </node>
+  <node id="22" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.019" lon="8.029">
+    <tag k="natural" v="peak"/>
+    <tag k="name" v="Kleiner Berg"/>
+    <tag k="ele" v="312,5 m"/>
+  </node>
+  <node id="23" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.009" lon="8.029">
+    <tag k="tourism" v="wilderness_hut"/>
+    <tag k="name" v="Hütte am See"/>
+    <tag k="capacity" v="12"/>
+    <tag k="fee" v="no"/>
+    <tag k="drinking_water" v="yes"/>
+    <tag k="ele" v="400"/>
+  </node>
+  <node id="24" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0011" lon="8.015">
+    <tag k="amenity" v="toilets"/>
+    <tag k="access" v="customers"/>
+  </node>
+  <node id="25" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0102" lon="8.0105">
+    <tag k="shop" v="bakery"/>
+    <tag k="name" v="B&#xE4;ckerei &quot;Korn&quot;&#xA;Filiale"/>
+    <tag k="opening_hours" v="Mo-Sa 06:00-18:00"/>
+  </node>
+  <node id="26" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.015" lon="8.02"/>
+  <node id="27" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.015" lon="8.025"/>
+  <node id="28" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.017" lon="8.025"/>
+  <node id="29" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.017" lon="8.02"/>
+  <node id="30" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0195" lon="7.999"/>
+  <node id="31" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.013" lon="8.015"/>
+  <node id="32" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.005" lon="8.031"/>
+  <node id="33" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0012" lon="8.0012">
+    <tag k="amenity" v="bicycle_repair_station"/>
+    <tag k="service:bicycle:pump" v="yes"/>
+    <tag k="name" v="Pumpe €5 🚲 sehr lange Bezeichnung für eine Pumpe am Weg"/>
+  </node>
+  <node id="34" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.011" lon="8.021"/>
+  <node id="35" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.0105" lon="8.0222"/>
+  <node id="36" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1" lat="50.014" lon="8.012">
+    <tag k="amenity" v="shelter"/>
+    <tag k="shelter_type" v="lean_to"/>
+    <tag k="name" v="Unterstand"/>
+    <tag k="capacity" v="0"/>
+  </node>
+  <way id="100" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="1"/>
+    <nd ref="33"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Teststraße"/>
+  </way>
+  <way id="101" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="4"/>
+    <nd ref="5"/>
+    <nd ref="6"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Nordweg"/>
+  </way>
+  <way id="102" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="2"/>
+    <nd ref="5"/>
+    <tag k="highway" v="cycleway"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="103" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="3"/>
+    <nd ref="6"/>
+    <tag k="highway" v="primary"/>
+    <tag k="cycleway" v="lane"/>
+    <tag k="surface" v="sett"/>
+  </way>
+  <way id="104" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="5"/>
+    <nd ref="7"/>
+    <tag k="highway" v="footway"/>
+    <tag k="bicycle" v="yes"/>
+  </way>
+  <way id="105" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="1"/>
+    <nd ref="4"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="106" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="8"/>
+    <nd ref="9"/>
+    <nd ref="10"/>
+    <nd ref="11"/>
+    <nd ref="8"/>
+    <tag k="landuse" v="forest"/>
+  </way>
+  <way id="107" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="12"/>
+    <nd ref="13"/>
+    <nd ref="14"/>
+  </way>
+  <way id="108" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="14"/>
+    <nd ref="15"/>
+    <nd ref="12"/>
+  </way>
+  <way id="109" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="16"/>
+    <nd ref="17"/>
+    <nd ref="18"/>
+    <nd ref="16"/>
+  </way>
+  <way id="110" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="30"/>
+    <nd ref="31"/>
+    <nd ref="32"/>
+    <tag k="waterway" v="river"/>
+    <tag k="name" v="Testbach"/>
+  </way>
+  <way id="111" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="26"/>
+    <nd ref="27"/>
+    <nd ref="28"/>
+    <nd ref="29"/>
+    <nd ref="26"/>
+    <tag k="tourism" v="camp_site"/>
+    <tag k="name" v="Zeltplatz"/>
+  </way>
+  <way id="112" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="7"/>
+    <nd ref="999"/>
+    <nd ref="6"/>
+    <tag k="highway" v="service"/>
+  </way>
+  <way id="113" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="4"/>
+    <nd ref="7"/>
+    <tag k="highway" v="track"/>
+    <tag k="tracktype" v="grade4"/>
+  </way>
+  <way id="114" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <nd ref="6"/>
+    <nd ref="34"/>
+    <nd ref="35"/>
+    <nd ref="6"/>
+    <tag k="highway" v="tertiary"/>
+    <tag k="junction" v="roundabout"/>
+  </way>
+  <relation id="200" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <member type="way" ref="107" role="outer"/>
+    <member type="way" ref="108" role="outer"/>
+    <member type="way" ref="109" role="inner"/>
+    <tag k="type" v="multipolygon"/>
+    <tag k="natural" v="water"/>
+  </relation>
+  <relation id="201" version="1" timestamp="2026-12-21T00:00:00Z" uid="1" user="test" changeset="1">
+    <member type="way" ref="1000" role="outer"/>
+    <tag k="type" v="multipolygon"/>
+    <tag k="landuse" v="forest"/>
+  </relation>
+</osm>

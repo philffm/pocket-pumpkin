@@ -1,6 +1,7 @@
 // Offgrid: what you need on the road without internet. Stage 1: compass to a point, the points you marked, a trip counter.
 // The position comes from your own node (Mesh app: PALM/Mesh/sensors, written by meshd while PALM/Mesh/use exists).
-// Files in /PALM/Offgrid: points (name|lat|lon|alt per line), target (index of the point you go to), trip (summary),
+// Files in /PALM/Offgrid: points (name|lat|lon|alt per line), target (index of the point you go to), track.csv and tracks/
+// (track recording, see track.h),
 // points.gpx (export, GPX 1.1 waypoints), *.gpx (import), last (last good fix "lat lon alt unix"),
 // timer (safety timer: "end len state sent tries" then the alarm text), sos (the alarm that went out: "at UNIX", "to c0", text).
 // Messages go out through Mesh: "send c0 TEXT" appended to PALM/Mesh/request (c0: the node's first channel).
@@ -16,7 +17,7 @@
 
 enum { V_COMPASS, V_MAP, V_POINTS, V_TRIP, V_WEATHER, V_SAFETY, V_N };
 static const char *viewName[V_N] = { "Compass", "Map", "Points", "Trip", "Weather", "Safety" };
-enum { B_TRIGGER = 50, B_ITEM = 70, B_MARK = 100, B_NEXT, B_GPS, B_TRIPGO, B_TRIPRESET, B_PUP, B_PDOWN, B_BARO,
+enum { B_TRIGGER = 50, B_ITEM = 70, B_MARK = 100, B_NEXT, B_GPS, B_PUP = 105, B_PDOWN, B_BARO,
        B_T1 = 110, B_TOK = 120, B_TSTOP, B_PGO = 200, B_PDEL = 300, B_PSEND = 400 };
 
 typedef struct { char name[24]; double lat, lon, alt; } Point;
@@ -44,11 +45,6 @@ static UInt32 sumSeen;
 // own heading from movement
 static double hlat, hlon;
 static Int16 heading = -1;
-// trip
-static Boolean tripOn;
-static double tripDist, tripUp, tlat, tlon, talt;
-static UInt32 tripStart, tripSecs;
-static Boolean tripHave;
 // pressure from the node, one sample every ten minutes while this app is open
 #define MAXS 48
 typedef struct { UInt32 t; Int16 p; } Sample;   // unix time, hPa x 10
@@ -219,15 +215,6 @@ static void savePoints(void) {
   writeAll(BASE "/points", out);
   { char t[8]; StrPrintF(t, "%d", target); writeAll(BASE "/target", t); }
 }
-static void saveTrip(void) {
-  char t[96];
-  StrPrintF(t, "%ld %ld %ld %d\n", (Int32)tripDist, (Int32)tripUp, (Int32)tripSecs, tripOn ? 1 : 0);
-  writeAll(BASE "/trip", t);
-}
-static void loadTrip(void) {
-  char *d = readAll(BASE "/trip");
-  if (d) { char *p = d; tripDist = StrAToI(p); while (*p && *p != ' ') p++; if (*p) p++; tripUp = StrAToI(p); while (*p && *p != ' ') p++; if (*p) p++; tripSecs = StrAToI(p); MemPtrFree(d); }
-}
 
 // ------------------------------------------------------------------ GPX
 // Palm text is Windows-1252; GPX is UTF-8. Out: Latin-1 and the euro sign as UTF-8, the rest as '?', XML-escaped.
@@ -388,6 +375,7 @@ static void importGpx(void) {
     while (it != vfsIteratorStop && nf < 8 && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
       UInt16 l = StrLen(fn);
       if (l < 5 || l >= 48 || StrCaselessCompare(fn + l - 4, ".gpx") || !StrCaselessCompare(fn, "points.gpx")) continue;   // not our own export
+      if (l > 6 && (fn[0] == 't' || fn[0] == 'T') && !StrNCaselessCompare(fn, "track-", 6)) continue;   // nor our tracks
       StrCopy(names[nf++], fn);
     }
     VFSFileClose(dir);
@@ -490,18 +478,25 @@ static Boolean readFix(void) {
     MemPtrFree(d);
   }
   if (fix && (lat == 0 && lon == 0)) fix = false;   // a node without a fix reports 0,0
-  if (fix) {   // heading from movement, trip from distance walked
+  if (!fix && (d = readMax(MESH "/fix", 200)) != NULL) {   // Meshtastic: no sensors report; meshd's DIR/fix "WHEN GOT LAT LON ALT"
+    char *q = d;
+    UInt32 w = (UInt32)StrAToI(q);
+    Int16 i;
+    for (i = 0; i < 2; i++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }   // past WHEN and GOT
+    lat = parseD(q);
+    for (i = 0; i < 1; i++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
+    lon = parseD(q);
+    for (i = 0; i < 1; i++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
+    alt = *q == '-' && (q[1] < '0' || q[1] > '9') ? 0 : parseD(q);
+    if (w && !(lat == 0 && lon == 0)) { fix = true; fixAt = w; haveFile = true; sum = sum * 33 + w; }
+    MemPtrFree(d);
+  }
+  if (fix) {   // heading from movement
     double dist; Int16 b2;
     keepLast();
     if (hlat == 0 && hlon == 0) { hlat = lat; hlon = lon; }
     leg(hlat, hlon, lat, lon, &dist, &b2);
     if (dist > 12) { heading = b2; hlat = lat; hlon = lon; }
-    if (tripOn) {
-      if (!tripHave) { tlat = lat; tlon = lon; talt = alt; tripHave = true; tripStart = nowS - tripSecs; }
-      leg(tlat, tlon, lat, lon, &dist, &b2);
-      if (dist > 10) { tripDist += dist; if (alt > talt + 3) tripUp += alt - talt; tlat = lat; tlon = lon; talt = alt; saveTrip(); }
-      tripSecs = nowS - tripStart;
-    }
   }
   (void)ola; (void)olo;
   pressNow = pr > 3000 && pr < 12000 ? pr : -1;   // 300 to 1200 hPa
@@ -830,22 +825,6 @@ static void drawSafety(void) {
   b = kAdd(B_TOK, "I'm OK", 12, y, W - 24, 70); kDrawButton(b, largeBoldFont); y += 82;
   wrap(tSent ? "I'm OK ends the alarm and tells the channel you are fine." : "I'm OK ends the alarm.", 12, y, W - 24, stdFont);
 }
-static void drawTrip(void) {
-  char t[64], u[24];
-  Coord y = KTITLE + 14;
-  KButton *b;
-  UInt32 s = tripSecs, hh = s / 3600, mm = (s / 60) % 60;
-  fmtDist(tripDist, u);
-  kText("Distance", 12, y, stdFont, false); kText(u, W - 12 - kTextW(u, largeBoldFont), y - 6, largeBoldFont, false); y += 44;
-  StrPrintF(t, "%lu:%02lu h", hh, mm);
-  kText("Time", 12, y, stdFont, false); kText(t, W - 12 - kTextW(t, largeBoldFont), y - 6, largeBoldFont, false); y += 44;
-  StrPrintF(t, "%ld m", (Int32)tripUp);
-  kText("Climb", 12, y, stdFont, false); kText(t, W - 12 - kTextW(t, largeBoldFont), y - 6, largeBoldFont, false); y += 44;
-  if (tripSecs > 60 && tripDist > 50) { Int32 kmh10 = (Int32)(tripDist / tripSecs * 36); StrPrintF(t, "%ld.%ld km/h", kmh10 / 10, kmh10 % 10); kText("Average", 12, y, stdFont, false); kText(t, W - 12 - kTextW(t, largeBoldFont), y - 6, largeBoldFont, false); y += 44; }
-  b = kAdd(B_TRIPGO, tripOn ? "Stop" : "Start", 12, y + 8, 120, 40); b->inv = tripOn; kDrawButton(b, boldFont);
-  b = kAdd(B_TRIPRESET, "Reset", 144, y + 8, 120, 40); kDrawButton(b, boldFont);
-  statusText(y + 62);
-}
 // sun and moon from the date and the position, nothing from the net (good to about a minute for the sun)
 static double jdNow(void) { return utcNow() / 86400.0 + 2440587.5; }
 static void hm(double hours, char *out) {   // UTC hours to local hh:mm
@@ -946,7 +925,10 @@ static void drawWeather(void) {
     b->inv = baroBg; kDrawButton(b, boldFont); }
 }
 static void draw(void);
+static void trDrawMap(void);   // track.h: the track on the map, and the flags kept free of labels
+static void trAvoid(void);
 #include "map.h"
+#include "track.h"
 static void draw(void) {
   KButton *b;
   kScreen();
@@ -964,7 +946,7 @@ static void draw(void) {
   else if (view == V_SAFETY) drawSafety();
   else if (view == V_MAP) drawMap();
   else drawTrip();
-  if (view != V_SAFETY && view != V_MAP) { b = kAdd(B_MARK, "Mark here", 12, H - 42, 150, 34); kDrawButton(b, boldFont); }
+  if (view != V_SAFETY && view != V_MAP && !(view == V_TRIP && tkSheet)) { b = kAdd(B_MARK, "Mark here", 12, H - 42, 150, 34); kDrawButton(b, boldFont); }
   if (view == V_COMPASS && npts > 1) { b = kAdd(B_NEXT, "Next target", W - 162, H - 42, 150, 34); kDrawButton(b, boldFont); }
   if (popup) { kClear(); drawPopup(); }   // only the list can be hit while it is open
 }
@@ -1002,6 +984,7 @@ static void tap(Coord x, Coord y) {
   if (!b) { if (view == V_MAP) mapPen(x, y); return; }
   if (b->id == B_TRIGGER) { popup = true; draw(); }
   else if (view == V_MAP && mapButton(b->id)) return;
+  else if (view == V_TRIP && trButton(b->id)) return;
   else if (b->id == B_MARK) { mark(); draw(); }
   else if (b->id == B_NEXT) { target = (Int16)((target + 1) % npts); savePoints(); draw(); }
   else if (b->id >= B_PGO && b->id < B_PGO + MAXP) { target = (Int16)(b->id - B_PGO); savePoints(); view = V_COMPASS; draw(); }
@@ -1012,12 +995,6 @@ static void tap(Coord x, Coord y) {
     if (target == at) target = -1; else if (target > at) target--;
     savePoints(); draw();
   }
-  else if (b->id == B_TRIPGO) {
-    tripOn = !tripOn;
-    if (tripOn) { tripHave = false; } else tripSecs = tripSecs;
-    saveTrip(); draw();
-  }
-  else if (b->id == B_TRIPRESET) { tripDist = 0; tripUp = 0; tripSecs = 0; tripHave = false; saveTrip(); draw(); }
   else if (b->id == B_PUP) { ptop -= perPage(); draw(); }
   else if (b->id == B_PDOWN) { ptop += perPage(); draw(); }
   else if (b->id >= B_PSEND && b->id < B_PSEND + MAXP) sendPoint((Int16)(b->id - B_PSEND));
@@ -1038,18 +1015,18 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, BASE);
-  loadPoints(); loadTrip(); loadBaro(); loadLast();
+  loadPoints(); loadBaro(); loadLast();
   { FileRef f; if (VFSFileOpen(vol, BASE "/barolog", vfsModeRead, &f) == errNone) { baroBg = true; VFSFileClose(f); } }
-  tripOn = false;   // a trip does not run while the app is closed
   useMesh(true); lastAsk = TimGetTicks();
   nowS = utcNow(); readFix(); loadTimer();
   mapInit();
+  trInit();
   if (tState != T_OFF) view = V_SAFETY;   // a timer runs, or ran out while the app was closed
   timerTick();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, 3 * SysTicksPerSecond());
+    kGetEvent(&e, rtAsked ? SysTicksPerSecond() / 2 : 3 * SysTicksPerSecond());   // a route asked for: look often
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -1067,6 +1044,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       { Boolean ch = readFix(), tc = timerTick();
         if (view == V_MAP && ch) ch = mapMoved();   // e-ink: the map only when the marker moved enough to see
+        if (view == V_MAP && mapSheet == 3 && mgPoll()) ch = true;   // Get maps: maps.sh's status and list
+        if (rtAsked && rtPoll() && view == V_MAP && !mapSheet) ch = true;   // route.sh has answered
+        if (trPoll() && view == V_TRIP) ch = true;   // the recording: new points, or its state
         if ((ch || tc) && !popup && !kMenuOpen()) draw(); }
       continue;
     }
@@ -1085,15 +1065,17 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         kCustomAlert(InfoAlert, msg, NULL, NULL);
       }
       if (e.data.menu.itemID == importCmd) importGpx();
+      if (e.data.menu.itemID == trackCmd) trExportMenu();
       draw();
       continue;
     }
     FrmDispatchEvent(&e);
   }
-  // with a timer or background logging the helper keeps the node (it lets go itself); without the helper, as before
-  if (!((tState != T_OFF || baroBg) && helperKnown())) useMesh(false);
-  if (tripOn) { tripOn = false; saveTrip(); }
+  // with a timer, background logging or a recording the helper keeps the node (it lets go itself); without the helper, as before
+  if (!((tState != T_OFF || baroBg || recState == R_ON) && helperKnown())) useMesh(false);
+  trFree(&trCur); trFree(&trOld);
   if (mapHave) mapState();
+  rtFree(); plFree();
   mapClose();
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);

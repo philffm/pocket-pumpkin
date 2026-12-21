@@ -7,6 +7,7 @@
 #define clearChatCmd 4
 #define clearAllCmd  5
 #define sensorsCmd   8
+#define mapCmd       9
 #define keepCmd      6
 #define soundCmd     7
 #define InfoAlert      1003

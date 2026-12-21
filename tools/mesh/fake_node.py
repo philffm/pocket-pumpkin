@@ -12,6 +12,8 @@ def fu(n, v): return vint(n << 3) + vint(v)
 def f32(n, v): return vint(n << 3 | 5) + struct.pack('<I', v)
 def ff(n, v): return vint(n << 3 | 5) + struct.pack('<f', v)
 def fb(n, d): return vint(n << 3 | 2) + vint(len(d)) + d
+def fi(n, v): return vint(n << 3 | 5) + struct.pack('<i', v)
+def pos(la, lo): return fi(1, round(la * 1e7)) + fi(2, round(lo * 1e7))   # Position: latitude_i, longitude_i
 def parse(d):
     out, i = {}, 0
     def rv():
@@ -28,7 +30,8 @@ def parse(d):
         else: break
     return out
 
-ME, KIM, ROOF = 0x11112222, 0xaabbccdd, 0x33334444
+ME, KIM, ROOF, QUIET = 0x11112222, 0xaabbccdd, 0x33334444, 0x55556666
+WHERE = {ME: (50.1109, 8.6821), KIM: (50.1155, 8.6842)}   # QUIET keeps its position to itself; ROOF sends one in a packet
 class Meshtastic:
     def __init__(self, sock): self.s, self.buf, self.got = sock, b'', []
     def put(self, m): self.s.sendall(b'\x94\xc3' + struct.pack('>H', len(m)) + m)
@@ -36,7 +39,7 @@ class Meshtastic:
         data = fu(1, port) + fb(2, payload) + extra
         self.put(fb(2, f32(1, frm) + f32(2, to) + (fu(3, channel) if channel else b'') + fb(4, data) + f32(6, pid or int(time.time() * 1000) & 0xffffff) + f32(7, int(time.time())) + ff(8, 6.5) + fu(9, 1) + fu(15, 3)))
     def node(self, num, long, short, batt):
-        self.put(fb(4, fu(1, num) + fb(2, fb(2, long.encode()) + fb(3, short.encode())) + f32(5, int(time.time()) - 60) + fb(6, fu(1, batt)) + (fu(9, 2) if num == KIM else b'')))
+        self.put(fb(4, fu(1, num) + fb(2, fb(2, long.encode()) + fb(3, short.encode())) + (fb(3, pos(*WHERE[num])) if num in WHERE else b'') + f32(5, int(time.time()) - 60) + fb(6, fu(1, batt)) + (fu(9, 2) if num == KIM else b'')))
     def feed(self, d):
         self.buf += d
         while len(self.buf) >= 4:
@@ -48,7 +51,7 @@ class Meshtastic:
         if 3 in m:
             self.s.sendall(b'debug text\r\n')
             self.put(fb(3, fu(1, ME)))
-            self.node(ME, 'Balcony', 'BALC', 96); self.node(KIM, 'Kim', 'KIM1', 71); self.node(ROOF, 'Relay Roof', 'ROOF', 82)
+            self.node(ME, 'Balcony', 'BALC', 96); self.node(KIM, 'Kim', 'KIM1', 71); self.node(ROOF, 'Relay Roof', 'ROOF', 82); self.node(QUIET, 'Quiet', 'QUIE', 50)
             self.put(fb(10, fb(2, b'') + fu(3, 1)))                        # the primary channel, no name
             self.put(fb(10, fu(1, 1) + fb(2, fb(3, b'Family')) + fu(3, 2)))
             self.put(fb(10, fu(1, 2)))                                       # a free slot
@@ -56,6 +59,8 @@ class Meshtastic:
             self.put(fu(7, m[3]))
             self.packet(KIM, 0xffffffff, 1, 'Anyone on the hill today? – Grüße 👋'.encode(), pid=501)
             self.packet(KIM, ME, 1, b'See you at the bridge', pid=502)
+            self.packet(ROOF, 0xffffffff, 3, pos(39.4699, -0.3763) + fu(3, 15), pid=503)   # a position packet, west of Greenwich
+            self.packet(ME, 0xffffffff, 3, pos(*WHERE[ME]) + fu(3, 230) + f32(4, int(time.time()) - 5), pid=504)   # your node's own, with height and time
         elif 1 in m:
             p = parse(m[1]); data = parse(p[4])
             self.got.append((p[2], p.get(3, 0), data[2]))
@@ -63,12 +68,14 @@ class Meshtastic:
             if p[2] != 0xffffffff: self.packet(p[2], ME, 5, b'', extra=f32(6, p[6]))   # delivered
 
 PUB = {'Kim': bytes(range(1, 33)), 'Hill': bytes(range(101, 133))}
+CWHERE = {'Kim': (50.1155, 8.6842)}   # Hill has no position (0, 0)
 class MeshCore:
     def __init__(self, sock): self.s, self.buf, self.got, self.queue = sock, b'', [], []
     def put(self, m): self.s.sendall(b'>' + struct.pack('<H', len(m)) + m)
     def contact(self, name, kind):
         t = int(time.time()) - 60
-        self.put(bytes([3]) + PUB[name] + bytes([kind, 0, 2]) + bytes(64) + name.encode().ljust(32, b'\0') + struct.pack('<IiiI', t, 0, 0, t))
+        la, lo = CWHERE.get(name, (0, 0))
+        self.put(bytes([3]) + PUB[name] + bytes([kind, 0, 2]) + bytes(64) + name.encode().ljust(32, b'\0') + struct.pack('<IiiI', t, round(la * 1e6), round(lo * 1e6), t))
     def feed(self, d):
         self.buf += d
         while len(self.buf) >= 3:
@@ -79,7 +86,7 @@ class MeshCore:
         now = int(time.time())
         if c[0] == 0x16: self.put(bytes([0x0d, 14, 50, 4]) + bytes(78))
         elif c[0] == 0x01:
-            self.put(bytes([5]) + bytes(57) + b'Balcony')
+            self.put(bytes([5]) + bytes(35) + struct.pack('<ii', 50110900, 8682100) + bytes(14) + b'Balcony')   # its own position at 36
             self.queue = [bytes([0x10, 26, 0, 0]) + PUB['Kim'][:6] + bytes([2, 0]) + struct.pack('<I', now - 30) + b'See you at the bridge',
                           bytes([0x11, 10, 0, 0, 0, 1, 0]) + struct.pack('<I', now - 20) + 'Sam: Wind is up – Grüße'.encode()]
         elif c[0] == 0x06: self.put(b'\0')
@@ -140,6 +147,15 @@ def test(binary):
         check(kind + ' node name', 'node Balcony' in read('status'), read('status'))
         check(kind + ' nodes', '|Kim|' in read('nodes'), read('nodes'))
         check(kind + ' messages in', until(lambda: read('msgs').count('|in|') == 2), read('msgs'))
+        kimkey, nonekey = ('daabbccdd', 'd55556666') if kind == 'meshtastic' else ('d010203040506', 'd65666768696a')
+        check(kind + ' position of a node', until(lambda: kimkey + '|50.11550|8.68420' in read('positions')), read('positions'))
+        check(kind + ' no position, no line', nonekey in read('nodes') and nonekey not in read('positions'), read('nodes') + read('positions'))
+        check(kind + ' own position', 'me|50.11090|8.68210\n' in read('positions') and read('positions').count('50.11090') == 1, read('positions'))
+        if kind == 'meshtastic': check(kind + ' position from a packet, west of Greenwich', until(lambda: 'd33334444|39.46990|-0.37630' in read('positions')), read('positions'))
+        if kind == 'meshtastic':   # DIR/fix: your node's own report, with the fix's time and height; another node's is not yours
+            until(lambda: len(read('fix').split()) == 5); fx = read('fix').split()
+            check(kind + ' fix from your node', len(fx) == 5 and fx[2:] == ['50.110900', '8.682100', '230'] and abs(int(fx[1]) - int(fx[0]) - 5) <= 3 and abs(int(fx[1]) - time.time()) < 30, read('fix'))
+        else: check(kind + ' no fix without a live report', read('fix') == '', read('fix'))
         check(kind + ' umlauts and dash', 'Grüße' in read('msgs') and ' - ' in read('msgs'), read('msgs'))
         kim = [l for l in read('msgs').split('\n') if 'bridge' in l][0].split('|')[1]
         add('request', 'send c1 Grüße to all\n')
@@ -241,6 +257,8 @@ def test(binary):
     check('sensors: connects', until(lambda: 'state on' in rd5('status')), rd5('status'))
     open(d5 + '/request', 'a').write('sense on\ngps on\n')
     check('sensors: position', until(lambda: 'g|50.1109|8.6821|112' in rd5('sensors')), rd5('sensors'))
+    fx = rd5('fix').split()
+    check('sensors: fix with its time', len(fx) == 5 and fx[2:] == ['50.110900', '8.682100', '112'] and fx[0] == fx[1] and abs(int(fx[0]) - time.time()) < 30, rd5('fix'))
     check('sensors: readings', 'm|1|temperature|21.5' in rd5('sensors') and 'm|1|voltage|3.95' in rd5('sensors') and 'm|2|humidity|45.0' in rd5('sensors'), rd5('sensors'))
     check('sensors: gps switched on', any(g[0] == 'var' and g[1] == b'gps:1' for n in seen5 for g in n.got) and until(lambda: 'v|gps|on' in rd5('sensors')), rd5('sensors'))
     open(d5 + '/request', 'a').write('sense off\n')

@@ -1,0 +1,14 @@
+# Offgrid map packs: id|Name|bytes|sha256|url|files   (Windows-1252, one pack per line, # lines are comments)
+# id: a-z 0-9 _ -, at most 31; the pack goes to PALM/Offgrid/maps/<id>/. bytes and sha256 are those of the tarball
+# (plain tar, no folder inside); files: what the tarball holds, nothing else is unpacked. Lines are made by
+# tools/osmpack/make_catalog.py. Map data (c) OpenStreetMap contributors, Open Database License 1.0
+# (openstreetmap.org/copyright). The Offgrid app reads this file through pumpkinos-kindle/maps.sh.
+# Second kind of line, an OpenStreetMap extract that the Kindle downloads and makes into a pack itself (tools/mapbuild,
+# pumpkinos-kindle/maps.sh "build"): id|Name|bytes|osm|url|bbox   bytes: about how big the .osm.gz is (0: ask the server),
+# url: an .osm.gz on a public OSM data server (BBBike: https://download.bbbike.org/osm/bbbike/<City>/<City>.osm.gz),
+# bbox: minlat,minlon,maxlat,maxlon or empty (only for the list; the pack takes the extract's own bounds). Nothing of
+# these is uploaded by us. Older helpers skip these lines. Of two lines with the same id the first counts.
+frankfurt|Frankfurt am Main|169163970|osm|https://download.bbbike.org/osm/bbbike/Frankfurt/Frankfurt.osm.gz|49.93,8.4399999,50.35,9.086
+# Examples of other BBBike cities (not tried: size and bounds are asked from the server and taken from the extract)
+berlin|Berlin|0|osm|https://download.bbbike.org/osm/bbbike/Berlin/Berlin.osm.gz|
+hamburg|Hamburg|0|osm|https://download.bbbike.org/osm/bbbike/Hamburg/Hamburg.osm.gz|

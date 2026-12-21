@@ -3,7 +3,10 @@
 #define AboutAlert 1000
 #define InfoAlert  1001
 #define SendAlert  1002
+#define AskAlert   1003
+#define DelTrackAlert 1004
 #define aboutCmd   1
 #define gpsCmd     2
 #define exportCmd  3
 #define importCmd  4
+#define trackCmd   5

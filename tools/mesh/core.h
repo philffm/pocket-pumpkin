@@ -77,7 +77,8 @@ static void sense_parse(const uint8_t *d, int n) {
       if (lat & 0x800000) lat -= 0x1000000;
       if (lon & 0x800000) lon -= 0x1000000;
       if (alt & 0x800000) alt -= 0x1000000;
-      if (lat || lon) o += snprintf(o, 80, "g|%.4f|%.4f|%.0f\n", lat / 10000.0, lon / 10000.0, alt / 100.0);
+      if (lat || lon) { o += snprintf(o, 80, "g|%.4f|%.4f|%.0f\n", lat / 10000.0, lon / 10000.0, alt / 100.0); pos_set(&my_lat, &my_lon, &my_pos, lat * 1000, lon * 1000);
+                      fix_write(now_s(), lat * 1000, lon * 1000, 1, alt / 100); }   // a live report: its time is now
     } else if (ty == 103) o += snprintf(o, 80, "m|%d|temperature|%.1f\n", ch, s16 / 10.0);
     else if (ty == 104) o += snprintf(o, 80, "m|%d|humidity|%.1f\n", ch, v[0] / 2.0);
     else if (ty == 115) o += snprintf(o, 80, "m|%d|pressure|%.1f\n", ch, (uint16_t)s16 / 10.0);
@@ -114,6 +115,7 @@ static void core_contact(const uint8_t *d, int n) {
   to_palm(c->name, sizeof(c->name), d + 100, 32);
   if (!c->name[0]) snprintf(c->name, sizeof(c->name), "%s", key + 1);
   c->heard = le32(d + 144);
+  pos_set(&c->lat, &c->lon, &c->has_pos, (int32_t)le32(d + 136) * 10, (int32_t)le32(d + 140) * 10);   // its advert: 1e-6 degrees
   dirty = 1;
 }
 static void core_message(const uint8_t *d, int n) {
@@ -173,7 +175,10 @@ static void core_frame(const uint8_t *d, int n) {
   if (code == 0x03) { core_contact(d, n); mc.busy_at = mono_ms(); return; }
   mc.busy = 0;
   if (code == 0x0d && n >= 4) mc.channels = d[3] > MAXCHAN ? MAXCHAN : d[3];
-  else if (code == 0x05 && n >= 58) { to_palm(my_name, sizeof(my_name), d + 58, n - 58); max_text = 160; dirty = 1; }
+  else if (code == 0x05 && n >= 58) {   // about itself: its position (1e-6 degrees) at 36, its name at 58
+    to_palm(my_name, sizeof(my_name), d + 58, n - 58); max_text = 160; dirty = 1;
+    pos_set(&my_lat, &my_lon, &my_pos, (int32_t)le32(d + 36) * 10, (int32_t)le32(d + 40) * 10);
+  }
   else if (code == 0x15) {   // custom variables: "gps:1,..."
     char v[160]; int k = n - 1 < 159 ? n - 1 : 159; memcpy(v, d + 1, k); v[k] = 0;
     char *g = strstr(v, "gps:");

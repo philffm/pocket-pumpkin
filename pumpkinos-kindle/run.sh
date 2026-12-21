@@ -25,8 +25,8 @@ echo $$ > "$RUNPID"
 # what an earlier run left behind when it ended badly: its background loops, its helpers, its event listener
 for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
 rm -f "$JOBS"
-for h in accounts alarm audio bluesky books btvoice claude create departures ha highlights mail listen mastodon mesh monitor mpd ncsync offgrid phone \
-         power quiet readlater ride rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
+for h in accounts alarm audio bluesky books btvoice claude create departures ha highlights mail listen maps mastodon mesh monitor mpd ncsync offgrid phone \
+         power quiet readlater ride route rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
 pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
 pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
 # guard end
@@ -410,6 +410,10 @@ while :; do
   ./mesh.sh &
   # Offgrid: the safety timer's alarm and the barometer log with the app closed or the screen locked (PALM/Offgrid)
   ./offgrid.sh &
+  # Offgrid's map packs: the catalog, downloads over Wi-Fi and removal, on request (PALM/Offgrid/mapreq)
+  ./maps.sh &
+  # Offgrid's bike routes: bin/route on a map pack's graph, on request (PALM/Offgrid/routereq)
+  ./route.sh &
   # Listen: radio search, podcasts and their Nextcloud sync, on request (PALM/Listen)
   ./listen.sh &
   # Mail: IMAP and SMTP through curl, waits for the app's requests (PALM/Mail); the account stays in /mnt/us/mail.conf and mail.netrc
@@ -501,6 +505,8 @@ while :; do
   pkill -f readlater.sh 2>/dev/null
   pkill -f kaivo.sh 2>/dev/null
   pkill -f offgrid.sh 2>/dev/null
+  pkill -f maps.sh 2>/dev/null
+  pkill -f route.sh 2>/dev/null
   pkill -f listen.sh 2>/dev/null
   pkill -f mail.sh 2>/dev/null
   pkill -f departures.sh 2>/dev/null
