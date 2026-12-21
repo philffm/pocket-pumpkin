@@ -90,6 +90,11 @@ class MeshCore:
             name = {0: b'Public', 1: b'Family'}.get(c[1], b'')
             self.put(bytes([0x12, c[1]]) + name.ljust(32, b'\0') + bytes(16))
         elif c[0] == 0x0a: self.put(self.queue.pop(0) if self.queue else b'\x0a')
+        elif c[0] == 0x27:   # the node's own sensors: GPS, temperature, battery on channel 1, humidity on channel 2
+            self.put(bytes([0x8b, 0]) + PUB['Kim'][:6] + bytes([1, 136]) + (501109).to_bytes(3, 'big') + (86821).to_bytes(3, 'big') + (11200).to_bytes(3, 'big')
+                     + bytes([1, 103]) + (215).to_bytes(2, 'big') + bytes([1, 116]) + (395).to_bytes(2, 'big') + bytes([2, 104, 90]))
+        elif c[0] == 0x28: self.put(bytes([0x15]) + b'gps:1')
+        elif c[0] == 0x29: self.got.append(('var', c[1:])); self.put(b'\0')
         elif c[0] == 0x02:
             self.got.append(('dm', c[7:13], c[13:]))
             self.put(bytes([6, 0]) + b'ACK1' + struct.pack('<I', 5000)); self.put(bytes([0x82]) + b'ACK1' + struct.pack('<I', 900))
@@ -217,6 +222,9 @@ def test(binary):
     open(d3 + '/request', 'a', encoding='utf-8').write('send c1 hi \U0001F642 and \U0001F680\n')
     check('emoji: they go out as they are', until(lambda: 'hi \U0001F642 and \U0001F680'.encode() in [g[2] for n in seen2 for g in n.got]), [g[2] for n in seen2 for g in n.got])
     check('emoji: and stay in the files', '\U0001F642 and \U0001F680' in rd('msgs'), rd('msgs'))
+    open(d3 + '/request', 'a', encoding='utf-8').write('send c1 pic \ue004 and \ue092\n')   # the picture code points the app inserts
+    check('emoji: pictures go out as the real emoji', until(lambda: 'pic \U0001F642 and \U0001F680'.encode() in [g[2] for n in seen2 for g in n.got]), [g[2] for n in seen2 for g in n.got])
+    check('emoji: and stay pictures in the files', 'pic \ue004 and \ue092' in rd('msgs'), rd('msgs'))
     os.remove(d3 + '/utf8')
     check('emoji: switching off turns them into ?', until(lambda: 'hi ? and ?' in rd('msgs', 'cp1252') and '1252' in rd('enc')), rd('msgs', 'cp1252'))
     open(d3 + '/request', 'a', encoding='cp1252').write('clear c1\n')
@@ -224,6 +232,36 @@ def test(binary):
     os.remove(d3 + '/active')
     try: p.wait(8)
     except subprocess.TimeoutExpired: p.kill()
+    # sensors: the node's own GPS and readings, asked for while the Sensors page is open
+    seen5 = []; serve('meshcore', 15005, seen5)
+    d5 = tempfile.mkdtemp()
+    rd5 = lambda n: open(os.path.join(d5, n)).read() if os.path.exists(os.path.join(d5, n)) else ''
+    open(d5 + '/account', 'w').write('net meshcore\nhost 127.0.0.1:15005\n'); open(d5 + '/active', 'w').write('')
+    p = subprocess.Popen(binary.split() + [d5], env=dict(os.environ, MESHD_IDLE='2'), stdout=subprocess.PIPE)
+    check('sensors: connects', until(lambda: 'state on' in rd5('status')), rd5('status'))
+    open(d5 + '/request', 'a').write('sense on\ngps on\n')
+    check('sensors: position', until(lambda: 'g|50.1109|8.6821|112' in rd5('sensors')), rd5('sensors'))
+    check('sensors: readings', 'm|1|temperature|21.5' in rd5('sensors') and 'm|1|voltage|3.95' in rd5('sensors') and 'm|2|humidity|45.0' in rd5('sensors'), rd5('sensors'))
+    check('sensors: gps switched on', any(g[0] == 'var' and g[1] == b'gps:1' for n in seen5 for g in n.got) and until(lambda: 'v|gps|on' in rd5('sensors')), rd5('sensors'))
+    open(d5 + '/request', 'a').write('sense off\n')
+    os.remove(d5 + '/active')
+    try: p.wait(8)
+    except subprocess.TimeoutExpired: p.kill()
+    # background: with DIR/keep meshd stays with the app closed, counts what arrives and asks for a sound; without it, it ends
+    seen3 = []; serve('meshcore', 15003, seen3)
+    d4 = tempfile.mkdtemp()
+    open(d4 + '/account', 'w').write('net meshcore\nhost 127.0.0.1:15003\n'); open(d4 + '/keep', 'w').write(''); open(d4 + '/sound', 'w').write('')
+    p = subprocess.Popen(binary.split() + [d4], env=dict(os.environ, MESHD_IDLE='1'), stdout=subprocess.PIPE)
+    check('background: new messages are counted', until(lambda: os.path.exists(d4 + '/unread') and int(open(d4 + '/unread').read() or 0) >= 1), os.listdir(d4))
+    check('background: a sound is asked for', os.path.exists(d4 + '/ping'), os.listdir(d4))
+    time.sleep(3)
+    check('background: still connected with the app closed', p.poll() is None, 'ended')
+    open(d4 + '/active', 'w').write('')
+    check('background: the app opening clears the count', until(lambda: not os.path.exists(d4 + '/unread')), os.listdir(d4))
+    os.remove(d4 + '/active'); os.remove(d4 + '/keep')
+    try: p.wait(8); ended = True
+    except subprocess.TimeoutExpired: p.kill(); ended = False
+    check('background: without keep it ends', ended, 'still running')
     print('%d of %d passed' % (sum(results), len(results)))
 
 if __name__ == '__main__':

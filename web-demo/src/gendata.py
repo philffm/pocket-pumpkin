@@ -3,7 +3,9 @@
 # src/emscripten/vfs/app_card/ before linking. The page (docs/demo/index.html) answers Shelf in shelf.sh's place.
 import os, shutil, sys
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-NOT_HERE = {'puzzles', 'vexed', 'unicode'}   # no source in apps/, and a plug-in the browser build has no loader for
+NOT_HERE = {'puzzles', 'vexed', 'unicode',   # no source in apps/, and a plug-in the browser build has no loader for
+            # not linked into the page: they need a node, a server, an AI or the Create runtime, which the browser lacks
+            'mesh', 'bluesky', 'listen', 'offgrid', 'create', 'coffee-tally'}
 shelf = os.path.join(sys.argv[1], 'PALM', 'Shelf')
 os.makedirs(os.path.join(shelf, 'store'), exist_ok=True)
 os.makedirs(os.path.join(sys.argv[1], 'PALM', 'System'), exist_ok=True)

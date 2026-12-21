@@ -5,6 +5,8 @@
 #
 # The apps write lines to PALM/Audio/request:
 #   radio <url> <name>         play an internet radio station (the name may have spaces)
+#   episode <seconds> <url> <title>|<podcast>   play a podcast episode from <seconds> on (Listen); it pauses and
+#                              resumes like a song, and ends without an error
 #   find <words>               look for stations on radio-browser.info -> PALM/Audio/found (url|name|info)
 #   open nc|local [<i>]        (songs are named by their tags: see "tags" below) list your Nextcloud music folders, or the offline copies, or open entry <i> of the list
 #   up                         one folder up
@@ -252,6 +254,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   DUR=0
   case $kind in
     radio) SRC=radio; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -i pipe:0 $dec";;
+    pod) SRC=podcast; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -ss $off -i pipe:0 $dec";;
     local) SRC=offline; f="$MUSIC/$ref"
            probe "$f" /tmp/audio-probe; DUR=$(probedur /tmp/audio-probe); [ -n "$(tagget "$ref")" ] || tagput "$ref" /tmp/audio-probe
            src="$ff -ss $off -i $(q "$f") $dec";;
@@ -262,7 +265,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
              [ -n "$(tagget "$ref")" ] || { headprobe "$ref" /tmp/audio-probe && tagput "$ref" /tmp/audio-probe; }; fi;;
   esac
   DUR=${DUR:-0}
-  if [ "$kind" != radio ]; then   # the song's own title and artist, when it has them
+  if [ "$kind" != radio ] && [ "$kind" != pod ]; then   # the song's own title and artist, when it has them
     tg=$(tagget "$ref")
     tt=$(printf %s "$tg" | cut -f2); ta=$(printf %s "$tg" | cut -f3); tal=$(printf %s "$tg" | cut -f4)   # (read would merge empty fields)
     [ -n "$tt" ] && TITLE=$(printf %s "$tt" | latin)
@@ -679,6 +682,9 @@ while :; do
     while read -r verb a b <&3; do   # on 3: nothing started here may read the request file
       case $verb in
         radio) printf 'radio|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
+        episode) case $a in *[!0-9]*|'') ;; *) u=${b%% *}; n=${b#* }; [ "$n" = "$b" ] && n="Episode|Podcast"
+                   case $n in *'|'*) ;; *) n="$n|Podcast";; esac
+                   printf 'pod|%s|%s\n' "$u" "$n" > "$D/.queue"; IDX=0; COUNT=1; start "$a";; esac;;
         find) findradio "$a" "$b";;
         open) case $a in nc|local) openlist "$a" "$b";; fav) favlist;; queue) queuelist;; esac;;
         fav) fav;;

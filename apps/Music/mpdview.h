@@ -25,6 +25,7 @@ static char *mReadAll(const char *path) {
   VFSFileClose(f);
   return p;
 }
+static Coord mOff = 0;   // an app with a tab row above (Listen) moves the view down
 static void mActive(Boolean on) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, MBASE);
@@ -121,7 +122,7 @@ static void centerText(const char *s, Coord y, FontID f) {
 }
 
 static void drawNow(void) {
-  Coord y = KTITLE + 20, x, bw;
+  Coord y = KTITLE + mOff + 20, x, bw;
   char a[16], b[16], line[100];
   KButton *k;
   // a record sleeve with a note
@@ -182,7 +183,7 @@ static void drawQueue(void) {
   UInt16 i, pp;
   Coord y;
   char t[12], line[100];
-  qTop = KTITLE + 10;
+  qTop = KTITLE + mOff + 10;
   pp = perPage();
   qpages = nq ? (nq + pp - 1) / pp : 1;
   if (qpage >= qpages) qpage = qpages - 1;

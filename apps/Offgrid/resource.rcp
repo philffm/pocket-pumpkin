@@ -1,0 +1,51 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Offgrid"
+  BEGIN
+    MENUITEM "GPS on in the node" gpsCmd
+    MENUITEM SEPARATOR
+    MENUITEM "Export points (GPX)" exportCmd "E"
+    MENUITEM "Import points (GPX)" importCmd "I"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Offgrid"
+  MESSAGE "Position from your own Meshtastic or MeshCore node (set up in Mesh): compass to a point, points you marked (GPX in PALM/Offgrid), a trip counter, weather from the air pressure, and a safety timer that sends your position to the mesh. Works without internet. Map: \251 OpenStreetMap contributors, Open Database License (openstreetmap.org/copyright); packs made with tools/osmpack."
+  BUTTONS "OK"
+END
+
+ALERT ID InfoAlert
+INFORMATION
+BEGIN
+  TITLE "Offgrid"
+  MESSAGE "^1"
+  BUTTONS "OK"
+END
+
+ALERT ID SendAlert
+CONFIRMATION
+BEGIN
+  TITLE "Send point"
+  MESSAGE "Send ^1 to everyone on the first channel of your mesh?\n\n^2"
+  BUTTONS "Send" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

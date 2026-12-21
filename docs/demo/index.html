@@ -210,10 +210,19 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
     return list;
   }
   function installedIds() { return text(SHELF + "/installed").split("\n").map(function (l) { return l.split(" ")[0]; }).filter(Boolean); }
+  // Store apps installed on a first visit, besides those the page comes with. A visitor from before a set was added gets
+  // that set once (the version is kept next to the list), so what they removed later stays removed.
+  var DEFAULTS = { 2: ["reader", "notepad", "graffiti", "expense", "travel", "knowledge", "wiki", "highlights",
+    "body", "2048", "freecell", "minehunt", "nonogram"] }, DEFAULTS_V = 2, KEPT_V = KEPT + ".defaults";
   function shelfStart() {   // before Palm OS boots: put back what was installed, take out what was removed
-    var list = shelfList(), mine = [], kept = null;
+    var list = shelfList(), mine = [], kept = null, seen = 1;
     Object.keys(list).forEach(function (id) { if (has("/vfs/app_install/" + list[id][0][0])) mine.push(id); });
-    try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch (e) {}
+    try { kept = JSON.parse(localStorage.getItem(KEPT)); seen = +localStorage.getItem(KEPT_V) || 1; } catch (e) {}
+    if (!Array.isArray(kept)) { kept = mine.slice(); seen = 1; }   // first visit: what the page comes with, then the defaults
+    if (seen < DEFAULTS_V) {
+      for (var v = seen + 1; v <= DEFAULTS_V; v++) (DEFAULTS[v] || []).forEach(function (id) { if (list[id] && kept.indexOf(id) < 0) kept.push(id); });
+      try { localStorage.setItem(KEPT, JSON.stringify(kept)); localStorage.setItem(KEPT_V, String(DEFAULTS_V)); } catch (e) {}
+    }
     if (Array.isArray(kept)) {
       Object.keys(list).forEach(function (id) {
         var want = kept.indexOf(id) >= 0;
@@ -239,15 +248,46 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
           FS.writeFile(SHELF + "/status", answer + "\n");
           FS.writeFile(SHELF + "/done", "1");
         }
+        try { readerAnswer(); } catch (e) {}
         var now = JSON.stringify(installedIds());
         if (now !== last) { if (last !== null) localStorage.setItem(KEPT, now); last = now; }
       } catch (e) {}
     }, 400);
   }
 
+  // ---- Reader: on the device books.sh converts the books; here the two made-up books come converted in
+  // PALM/Reader/demo/<key>/, and the page answers in its place. Read later has no account here.
+  var RD = "/vfs/app_card/PALM/Reader", RL = "/vfs/app_card/PALM/ReadLater";
+  function readerAnswer() {
+    if (has(RD + "/request")) {
+      var ask = text(RD + "/request").trim().split(/\s+/), d = RD + "/demo/" + ask[1], answer = "ok list";
+      FS.unlink(RD + "/request");
+      if (ask[0] === "open") {
+        if (has(d + "/book")) {
+          if (!has(RD + "/cache")) FS.mkdir(RD + "/cache");
+          FS.readdir(RD + "/cache").forEach(function (f) { if (f[0] !== ".") FS.unlink(RD + "/cache/" + f); });
+          FS.readdir(d).forEach(function (f) { if (f[0] !== "." && f !== "book") FS.writeFile(RD + "/cache/" + f, FS.readFile(d + "/" + f)); });
+          var book = text(d + "/book"), pos = has(RD + "/pos/" + ask[1]) ? text(RD + "/pos/" + ask[1]).split(" ")[0] : "";
+          if (/^\d+$/.test(pos)) book = book.replace(/^([^\t\n]*\t[^\t\n]*\t)\d+/, "$1" + pos);   // where it was left
+          FS.writeFile(RD + "/book", book);
+          FS.writeFile(RD + "/marks", "");
+          answer = "ok open";
+        } else answer = "error: not in the browser";
+      } else if (has(RD + "/books")) {   // list: the percent from where each book was left
+        FS.writeFile(RD + "/books", text(RD + "/books").split("\n").map(function (l) {
+          var f = l.split("|"), p = f[0] && has(RD + "/pos/" + f[0]) ? text(RD + "/pos/" + f[0]).split(" ") : [];
+          if (f.length > 4 && +p[1] > 0) { f[1] = String(Math.round(100 * +p[0] / +p[1])); f[4] = "1"; }
+          return f.join("|");
+        }).join("\n"));
+      }
+      FS.writeFile(RD + "/status", answer + "\n");
+    }
+    if (has(RL + "/request")) { FS.unlink(RL + "/request"); FS.writeFile(RL + "/status", "setup\n"); }
+  }
+
   var Module = {
     onRuntimeInitialized: function () { try { shelfStart(); } catch (e) {} },
-    locateFile: function (f) { return f + "?v=0.99d"; },   // script, program and data must be of one build: change with each
+    locateFile: function (f) { return f + "?v=1.0.1b"; },   // script, program and data must be of one build: change with each
     canvas: document.getElementById("canvas"),
     print: function (t) {
       if (t.indexOf("starting \"Home\"") >= 0 || t.indexOf("starting \"Launcher\"") >= 0) { started = true; setTimeout(finishBoot, 2200); }
@@ -262,6 +302,6 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
   setTimeout(function () { if (!bootDone) finishBoot(); }, 40000);
   </script>
   <script src="coi-serviceworker.js"></script>
-  <script src="pumpkin.js?v=0.99d"></script>
+  <script src="pumpkin.js?v=1.0.1b"></script>
 </body>
 </html>

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1: Offgrid, Listen, read later in Reader, widgets, keep sharing the screen (new apps tried only in the simulator)
+
+- **Offgrid (new, in Shelf).** For being on the road without a network: compass, points you save (GPX export and import), a trip log, weather from the barometer, and an offline map. It reads map packs made from OpenStreetMap data (© OpenStreetMap contributors); one for Frankfurt is included to try. Send a point over Mesh. A safety timer sends an alarm over your node if you don't stop it (the Kindle stays awake for it, which costs battery)
+- **Listen (new, in Shelf).** One app for what you hear: Library, Radio (search on radio-browser.info), Podcasts by feed address with where you stopped, and Speakers for MPD at home. The four views are tabs. Podcasts sync with a Nextcloud account that has GPodderSync (set Podcasts in Accounts and tap Check once)
+- **Read later in Reader.** Refresh in Reader fetches your saved articles from Wallabag or Kaivou (the Kaivou passphrase is asked in Accounts and kept only in the encrypted area). Not tried against a real Wallabag or Kaivou
+- **Widgets.** System > Look > Widgets chooses what the session screen shows (clock, battery, weather, transit, agenda, mesh, music, Claude, node, timer) and how often it is updated
+- **Screen in browser.** It starts sharing again by itself after Palm OS restarts ("Keep sharing after restart" in System), and System > Chromecast can hide the button bar on the TV. The settings buttons on the page are gone; only Sound stays
+- **Time zones.** Sunrise and sunset in Offgrid, "ago" in Mesh and the connected check in System used the wrong zone; they use the host's zone now
+- **Accounts.** Check works with the stored password; Wallabag and Kaivou accounts are checked for real; Nextcloud gets a Podcasts use
+- **Synergy** has LinkedIn-style meetings, mails and posts to write. **Home** shows new Mesh messages
+- Update the apps in Shelf: Accounts, Mesh, Music, Reader and Synergy; the base package brings Home, System and the helper scripts
+
 ## 1.0.1: Bluetooth works again with encryption on (patch, not yet tried on a device)
 
 - **Fix:** with encryption on, the new `bluetooth` folder was not linked into the running copy, so `kbt` never started and Bluetooth stayed on the old way (no speaker or keyboard connected, the Bluetooth list empty). It is linked now.

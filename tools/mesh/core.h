@@ -46,6 +46,56 @@ static void core_start(void) {
   mc.poll_at = mono_ms() + 30000; mc.contacts_at = mono_ms() + 300000;
   max_text = 160;
 }
+// ---- the node's own sensors: what a MeshCore node with GPS and sensors reports about itself (CayenneLPP in a telemetry push) ----
+// DIR/sensors: "t|unix", "g|lat|lon|alt" (when the node has a fix), "m|channel|name|value" for each reading, "v|gps|on" or "off".
+// Asked for by the app ("sense on" while its Sensors page is open), every 5 seconds; "gps on|off" switches the node's GPS.
+static struct { int on, gps; uint32_t at, vars_at; char buf[1400]; } sn = { .gps = -1 };
+static void sense_write(void) {
+  char p[256], t[260];
+  snprintf(p, sizeof(p), "%s/sensors", dir);
+  snprintf(t, sizeof(t), "%s.new", p);
+  FILE *f = fopen(t, "w");
+  if (!f) return;
+  fprintf(f, "t|%u\n%s", now_s(), sn.buf);
+  if (sn.gps >= 0) fprintf(f, "v|gps|%s\n", sn.gps ? "on" : "off");
+  fclose(f); rename(t, p);
+}
+static void sense_parse(const uint8_t *d, int n) {
+  static const char *names[] = { [2] = "analog", [101] = "light", [103] = "temperature", [104] = "humidity", [115] = "pressure", [116] = "voltage",
+    [117] = "current", [120] = "percent", [121] = "altitude", [125] = "concentration", [128] = "power", [132] = "direction" };
+  static const uint8_t size[] = { [0] = 1, [1] = 1, [2] = 2, [3] = 2, [100] = 4, [101] = 2, [102] = 1, [103] = 2, [104] = 1, [113] = 6, [115] = 2, [116] = 2, [117] = 2,
+    [118] = 4, [120] = 1, [121] = 2, [122] = 2, [125] = 2, [128] = 2, [130] = 4, [131] = 4, [132] = 2, [133] = 4, [134] = 6, [135] = 3, [136] = 9 };
+  char *o = sn.buf, *end = sn.buf + sizeof(sn.buf) - 80;
+  sn.buf[0] = 0;
+  for (int i = 0; i + 2 <= n && o < end;) {
+    int ch = d[i], ty = d[i + 1], sz = ty < (int)sizeof(size) ? size[ty] : 0;
+    if (!sz || i + 2 + sz > n) break;
+    const uint8_t *v = d + i + 2;
+    int s16 = (int16_t)(v[0] << 8 | v[1]);
+    if (ty == 136) {   // GPS: latitude, longitude (0.0001 degrees) and altitude (0.01 m), 3 bytes each, signed
+      int lat = v[0] << 16 | v[1] << 8 | v[2], lon = v[3] << 16 | v[4] << 8 | v[5], alt = v[6] << 16 | v[7] << 8 | v[8];
+      if (lat & 0x800000) lat -= 0x1000000;
+      if (lon & 0x800000) lon -= 0x1000000;
+      if (alt & 0x800000) alt -= 0x1000000;
+      if (lat || lon) o += snprintf(o, 80, "g|%.4f|%.4f|%.0f\n", lat / 10000.0, lon / 10000.0, alt / 100.0);
+    } else if (ty == 103) o += snprintf(o, 80, "m|%d|temperature|%.1f\n", ch, s16 / 10.0);
+    else if (ty == 104) o += snprintf(o, 80, "m|%d|humidity|%.1f\n", ch, v[0] / 2.0);
+    else if (ty == 115) o += snprintf(o, 80, "m|%d|pressure|%.1f\n", ch, (uint16_t)s16 / 10.0);
+    else if (ty == 116) o += snprintf(o, 80, "m|%d|voltage|%.2f\n", ch, (uint16_t)s16 / 100.0);
+    else if (ty == 117) o += snprintf(o, 80, "m|%d|current|%.3f\n", ch, s16 / 1000.0);
+    else if (ty == 121 || ty == 101 || ty == 125 || ty == 128 || ty == 132) o += snprintf(o, 80, "m|%d|%s|%d\n", ch, names[ty], (uint16_t)s16);
+    else if (ty == 120) o += snprintf(o, 80, "m|%d|percent|%d\n", ch, v[0]);
+    else if (ty == 2) o += snprintf(o, 80, "m|%d|analog|%.2f\n", ch, s16 / 100.0);
+    i += 2 + sz;
+  }
+  sense_write();
+}
+static void core_sense(int on) { sn.on = on; sn.at = mono_ms(); sn.vars_at = mono_ms(); }
+static void core_gps(int on) {
+  uint8_t c[8] = { 0x29, 'g', 'p', 's', ':', on ? '1' : '0' };
+  core_queue(c, 6, 0);
+  sn.vars_at = mono_ms() + 1500;
+}
 static msg_t *msg_by_id(uint32_t id) { for (int i = 0; i < nmsg; i++) if (msgs[i].id == id) return &msgs[i]; return NULL; }
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static void core_key(char *out, const uint8_t *pub) { snprintf(out, 16, "d%02x%02x%02x%02x%02x%02x", pub[0], pub[1], pub[2], pub[3], pub[4], pub[5]); }
@@ -88,7 +138,15 @@ static void core_message(const uint8_t *d, int n) {
     const char *name = core_name(who, 6);
     snprintf(from, sizeof(from), "%s", name ? name : chat + 1);
     node_t *c = node_by_key(chat);
-    if (c) { c->heard = now_s(); if (path != 0xff) c->hops = path & 0x3f; if (v3) { c->snr = snr; c->has_snr = 1; } dirty = 1; }
+    if (c) {   // a screen refresh is only worth it for what is shown: the age in minutes, the hops, the signal in whole dB
+      uint32_t now = now_s();
+      int hops = path != 0xff ? (path & 0x3f) : c->hops;
+      int seen = now - c->heard >= 60 || c->heard == 0 || hops != c->hops || (v3 && (!c->has_snr || (int)c->snr != (int)snr));
+      c->heard = seen ? now : c->heard;
+      c->hops = hops;
+      if (v3) { c->snr = snr; c->has_snr = 1; }
+      if (seen) dirty = 1;
+    }
     if (type == 2 && len >= 4) {   // a post in a room: who wrote it comes first
       const char *author = core_name(body, 4);
       if (author) snprintf(from, sizeof(from), "%s", author);
@@ -106,6 +164,7 @@ static void core_frame(const uint8_t *d, int n) {
     else if (code == 0x82 && n >= 5) {
       for (int i = 0; i < nmsg; i++) if (msgs[i].ack && msgs[i].ack == le32(d + 1)) msg_state(&msgs[i], "delivered");
     } else if (code == 0x8a) core_contact(d, n);
+    else if (code == 0x8b && n >= 8) { sense_parse(d + 8, n - 8); if (mc.cur == 0x27) mc.busy = 0; }
     else if (code == 0x80 || code == 0x81) { if ((int32_t)(mc.contacts_at - mono_ms()) > 3000) mc.contacts_at = mono_ms() + 3000; }
     return;
   }
@@ -115,7 +174,11 @@ static void core_frame(const uint8_t *d, int n) {
   mc.busy = 0;
   if (code == 0x0d && n >= 4) mc.channels = d[3] > MAXCHAN ? MAXCHAN : d[3];
   else if (code == 0x05 && n >= 58) { to_palm(my_name, sizeof(my_name), d + 58, n - 58); max_text = 160; dirty = 1; }
-  else if (code == 0x04) {
+  else if (code == 0x15) {   // custom variables: "gps:1,..."
+    char v[160]; int k = n - 1 < 159 ? n - 1 : 159; memcpy(v, d + 1, k); v[k] = 0;
+    char *g = strstr(v, "gps:");
+    if (g) { sn.gps = g[4] == '1'; if (sn.buf[0] || sn.on) sense_write(); }
+  } else if (code == 0x04) {
     if (n >= 5) mc.since = le32(d + 1);
     if (strcmp(state, "on")) {
       for (int i = 0; i < mc.channels; i++) { uint8_t q[2] = { 0x1f, i }; core_queue(q, 2, 0); }
@@ -173,5 +236,9 @@ static void core_tick(void) {
   }
   if ((int32_t)(now - mc.poll_at) >= 0 && !strcmp(state, "on")) { core_cmd(0x0a); mc.poll_at = now + 30000; }   // a push can get lost
   if ((int32_t)(now - mc.contacts_at) >= 0 && !strcmp(state, "on")) { core_contacts(); mc.contacts_at = now + 300000; }
+  if (sn.on && !strcmp(state, "on")) {
+    if ((int32_t)(now - sn.at) >= 0 && mc.q_n < 4) { uint8_t t[4] = { 0x27 }; core_queue(t, 4, 0); sn.at = now + 5000; }
+    if ((int32_t)(now - sn.vars_at) >= 0 && mc.q_n < 4) { core_cmd(0x28); sn.vars_at = now + 30000; }
+  }
   core_pump();
 }

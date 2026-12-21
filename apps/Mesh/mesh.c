@@ -6,6 +6,7 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+#include "../tz.h"
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define DIR "/PALM/Mesh"
@@ -19,7 +20,7 @@ typedef struct { char key[16], name[40]; UInt16 unread; UInt32 last; char line[6
 typedef struct { char key[16], name[40]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr; } Node;
 typedef struct { UInt32 id, time; char *chat, *from, *state, *text; } Msg;
 
-enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN };
+enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN, V_SENSE };
 static UInt8 view = V_LIST;
 static Chat chats[MAXCH + 32];
 static UInt16 nchats;
@@ -40,6 +41,19 @@ static UInt32 rev;
 static struct { char chat[16]; UInt32 id; } seen[64];
 static Boolean armed, first = true, typing;
 static UInt8 openSoon, hideSoon;
+static Boolean quick, u8;   // the quick panel (emoji and ready-made lines) over the messages; u8: the text is UTF-8, so emoji work
+#define NQ 10
+static char qline[NQ][44];
+static UInt16 nq;
+#define CNTX ((W + 106) / 2)   // the character count sits between Quick and Send
+// the emoji the Unicode plug-in has pictures for sit at U+E000 + picture number (emoji_pic.lua); meshd turns them into the real
+// emoji when it sends, and incoming ones into these
+static const UInt8 EMOJI_PIC[16] = { 57, 58, 4, 11, 20, 46, 28, 61, 62, 64, 63, 82, 86, 96, 55, 159 };
+static char EMOJI[16][4];
+static void emojiInit(void) {
+  UInt16 i;
+  for (i = 0; i < 16; i++) { UInt16 c = 0xE000 + EMOJI_PIC[i]; EMOJI[i][0] = 0xE0 | (c >> 12); EMOJI[i][1] = 0x80 | ((c >> 6) & 0x3F); EMOJI[i][2] = 0x80 | (c & 0x3F); EMOJI[i][3] = 0; }
+}
 
 // ------------------------------------------------------------------ files
 static UInt32 readFile(const char *name, char *buf, UInt32 room) {
@@ -216,7 +230,7 @@ static void fit(const char *s, Coord x, Coord y, Coord w, FontID font, Boolean i
   FntSetFont(old);
 }
 static void ago(UInt32 unixTime, char *out) {   // the files carry Unix time, Palm counts from 1904
-  Int32 d = TimGetSeconds() - 2082844800UL - unixTime;
+  Int32 d = (Int32)ktzUtc() - (Int32)unixTime;   // both UTC (tz.h)
   DateTimeType t;
   TimSecondsToDateTime(TimGetSeconds(), &t);
   if (!unixTime) out[0] = 0;
@@ -278,6 +292,7 @@ static void drawList(void) {
   if (!nchats && !StrCompare(state, "on")) kText("No channels yet.", 8, y + 6, stdFont, false);
   btn(2000, "Done", 8, 78, false);
   pager(nchats, per);
+  btn(2005, "Sensors", W - 290, 106, false);
   btn(2003, "Nodes", W - 180, 84, false);
   btn(2004, "Set up", W - 90, 84, false);
 }
@@ -297,6 +312,38 @@ static UInt16 wrap(const char *s, Coord x, Coord y, Coord w, Boolean inv) {
   FntSetFont(old);
   return n;
 }
+static void quickLoad(void) {   // PALM/Mesh/quick: one line each; without it the ready-made lines below
+  static char buf[500];
+  char *p = buf, *f[1];
+  static const char *const std[] = { "I'm here", "OK", "On my way", "Need help", "Thanks", "Where are you?", "Arrived safely", "Back soon" };
+  UInt16 i;
+  nq = 0;
+  if (readFile("quick", buf, sizeof(buf) - 1))
+    while (nq < NQ && fields(&p, f, 1)) { if (f[0][0]) copy(qline[nq++], f[0], sizeof(qline[0])); }
+  if (!nq) for (i = 0; i < 8; i++) copy(qline[nq++], std[i], sizeof(qline[0]));
+}
+// the panel: emoji in two rows, then the lines; a tap puts it into the field, the Send button sends
+static void drawQuick(Coord top, Coord bottom) {
+  Coord y = top, cw = (W - 16) / 8, rh = 52;
+  UInt16 i;
+  if (u8) {
+    FontID old = FntSetFont(largeFont);
+    for (i = 0; i < 16; i++) {
+      Coord x = 8 + (i % 8) * cw, yy = top + (i / 8) * rh;
+      kAdd(2050 + i, "", x, yy, cw, rh);
+      kFrame(x + 2, yy + 2, cw - 4, rh - 4, 1);
+      WinDrawChars(EMOJI[i], StrLen(EMOJI[i]), x + cw / 2 - FntCharsWidth(EMOJI[i], StrLen(EMOJI[i])) / 2, yy + 12);
+    }
+    FntSetFont(old);
+    y += 2 * rh + 6;
+  }
+  for (i = 0; i < nq && y + 44 <= bottom; i++, y += 44) {
+    kAdd(2070 + i, "", 0, y, W, 44);
+    fit(qline[i], 12, y + 10, W - 24, largeFont, false);
+    kFill(0, y + 43, W, 1, true);
+  }
+}
+
 static void drawChat(void) {
   char t[96], when[16];
   Int16 i;
@@ -305,7 +352,8 @@ static void drawChat(void) {
   if (StrCompare(state, "on")) connState(t);
   else StrCopy(t, cur[0] == 'c' ? "Everyone on this channel" : "Only the two of you");
   statusLine(t);
-  for (i = nmsg - 1; i >= 0; i--) {
+  if (quick) drawQuick(KTITLE + 38, bottom);
+  for (i = nmsg - 1; i >= 0 && !quick; i--) {
     Msg *m = &msgs[i];
     Boolean mine = !StrCompare(m->state, "wait") || !StrCompare(m->state, "sent") || !StrCompare(m->state, "heard") || !StrCompare(m->state, "delivered") || (!StrCompare(m->state, "failed") && !m->from[0]);
     Coord h, x;
@@ -333,8 +381,9 @@ static void drawChat(void) {
     FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
     FldDrawField(field()); }
   btn(2000, "Back", 8, 78, false);
+  btn(2012, "Quick", 96, 100, quick);
   StrPrintF(t, "%u / %u", (UInt16)StrLen(fieldText()), maxText);
-  kText(t, W / 2 - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
+  kText(t, CNTX - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
   btn(2011, "Send", W - 90, 82, true);
 }
 
@@ -465,17 +514,61 @@ static void drawSetup(void) {
   btn(2022, "Connect", W - 118, 110, true);
 }
 
+// the node's own GPS and sensors (MeshCore): meshd asks the node every 5 s while this page is open and writes PALM/Mesh/sensors
+static UInt32 senseSum;
+static UInt32 sumOf(const char *s) { UInt32 h = 5381; while (*s) h = h * 33 + (UInt8)*s++; return h; }
+static UInt32 senseOf(const char *s) {   // the time line changes every few seconds and is not shown
+  if (s[0] == 't' && s[1] == '|') { while (*s && *s != '\n') s++; }
+  return sumOf(s);
+}
+static void drawSense(void) {
+  static char buf[1400], copy1[1400];
+  char *p, *f[5], t[96];
+  Coord y = KTITLE + 44;
+  Boolean fix = false;
+  Int16 gps = -1;
+  statusLine(!StrCompare(netname, "meshcore") ? "What your own node reports" : "Sensors need a MeshCore node for now");
+  readFile("sensors", buf, sizeof(buf));
+  senseSum = senseOf(buf);
+  MemMove(copy1, buf, sizeof(buf));   // fields() cuts the lines in place: one pass for the position, one for the readings
+  for (p = copy1; fields(&p, f, 5);) {
+    if (!StrCompare(f[0], "v") && !StrCompare(f[1], "gps")) gps = !StrCompare(f[2], "on");
+    else if (!StrCompare(f[0], "g")) {
+      fix = true;
+      kText("Position", 8, y, boldFont, false); StrPrintF(t, "%s, %s", f[1], f[2]); fit(t, 176, y, W - 184, stdFont, false); y += 34;
+      kText("Height", 8, y, boldFont, false); StrPrintF(t, "%s m", f[3]); fit(t, 176, y, W - 184, stdFont, false); y += 34;
+    }
+  }
+  if (!fix) { kText("Position", 8, y, boldFont, false); fit(gps == 1 ? "waiting for a fix" : gps == 0 ? "GPS is off" : "no GPS reported", 176, y, W - 184, stdFont, false); y += 34; }
+  for (p = buf; fields(&p, f, 5);) {
+    const char *unit = "", *name = f[2];
+    if (StrCompare(f[0], "m")) continue;
+    if (!StrCompare(f[2], "temperature")) { unit = " C"; name = "Temperature"; }
+    else if (!StrCompare(f[2], "humidity")) { unit = " %"; name = "Humidity"; }
+    else if (!StrCompare(f[2], "pressure")) { unit = " hPa"; name = "Pressure"; }
+    else if (!StrCompare(f[2], "voltage")) { unit = " V"; name = "Voltage"; }
+    else if (!StrCompare(f[2], "current")) { unit = " A"; name = "Current"; }
+    else if (!StrCompare(f[2], "altitude")) { unit = " m"; name = "Altitude"; }
+    else if (!StrCompare(f[2], "light")) { unit = " lx"; name = "Light"; }
+    if (y + 34 > H - 60) break;
+    kText(name, 8, y, boldFont, false); StrPrintF(t, "%s%s", f[3], unit); fit(t, 176, y, W - 184, stdFont, false); y += 34;
+  }
+  if (!buf[0]) kText(!StrCompare(state, "on") ? "Asking the node..." : "Not connected.", 8, y, stdFont, false);
+  btn(2000, "Back", 8, 78, false);
+  if (!StrCompare(netname, "meshcore")) btn(2060, gps == 1 ? "GPS off" : "GPS on", W - 130, 122, gps != 1);
+}
 static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle(view == V_CHAT ? curName : view == V_NODES ? "Nodes" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
+  kTitle(view == V_CHAT ? curName : view == V_SENSE ? "Sensors" : view == V_NODES ? "Nodes" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
   FrmHideObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
   if (view == V_CHAT || view == V_PIN || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
   if (view == V_LIST) drawList();
   else if (view == V_CHAT) drawChat();
   else if (view == V_NODES) drawNodes();
   else if (view == V_PIN) drawPin();
+  else if (view == V_SENSE) drawSense();
   else drawSetup();
 }
 
@@ -484,7 +577,9 @@ static Boolean scanning;
 static UInt32 scanAt;
 static void go(UInt8 v) {
   if (typing) stopTyping();
-  view = v; page = 0; kFocus = 0;
+  if (view == V_SENSE && v != V_SENSE) request("sense off");
+  if (v == V_SENSE && view != V_SENSE) request("sense on");
+  view = v; page = 0; kFocus = 0; quick = false;
   if (scanning && v != V_SETUP) { bleScan(false); scanning = false; }
   if (v == V_SETUP) {
     static char buf[200];
@@ -518,6 +613,7 @@ static void send(void) {
   copy(line + StrLen(line), t, sizeof(line) - StrLen(line));
   request(line);
   fieldSet("");
+  quick = false;
   draw();
 }
 static void connect(void) {
@@ -563,8 +659,13 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2001) { if (page) page--; draw(); }
   else if (id == 2002) { if (page + 1 < pages) page++; draw(); }
   else if (id == 2003) go(V_NODES);
+  else if (id == 2005) go(V_SENSE);
   else if (id == 2004) go(V_SETUP);
-  else if (id == 2010) { type(); draw(); }
+  else if (id == 2010) { quick = false; type(); draw(); }
+  else if (id == 2060 && view == V_SENSE) { static char buf[200]; readFile("sensors", buf, sizeof(buf)); request(StrStr(buf, "v|gps|on") ? "gps off" : "gps on"); }
+  else if (id == 2012 && view == V_CHAT) { if (typing) stopTyping(); quick = !quick; draw(); }
+  else if (id >= 2050 && id < 2066 && view == V_CHAT) { FldInsert(field(), EMOJI[id - 2050], StrLen(EMOJI[id - 2050])); draw(); }
+  else if (id >= 2070 && id < 2070 + NQ && view == V_CHAT && id - 2070 < nq) { fieldSet(qline[id - 2070]); quick = false; draw(); }
   else if (id == 2011) send();
   else if (id == 2020 || id == 2021) { StrCopy(netSel, id == 2020 ? "meshtastic" : "meshcore"); if (id == 2020 && useBle) { useBle = false; if (scanning) { bleScan(false); scanning = false; } } draw(); }
   else if (id == 2022) connect();
@@ -587,8 +688,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (!nodes || !msgbuf) return 0;
   writeFile("active", "1");
   { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in the text is UTF-8 (emoji, other scripts); meshd follows PALM/Mesh/utf8
-    if (ul) { LanguageSelect(ul); writeFile("utf8", "1"); } else if (vol != 0xffff) VFSFileDelete(vol, DIR "/utf8"); }
+    if (ul) { LanguageSelect(ul); u8 = true; writeFile("utf8", "1"); } else if (vol != 0xffff) VFSFileDelete(vol, DIR "/utf8"); }
   seenLoad();
+  quickLoad();
+  emojiInit();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
@@ -627,6 +730,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       static char st[200];
       if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
       if (hideSoon && !armed && !--hideSoon) { PINSetInputAreaState(pinInputAreaClosed); draw(); }
+      if (view == V_SENSE && !kMenuOpen()) {   // the readings change every few seconds
+        static char sb[1400];
+        readFile("sensors", sb, sizeof(sb));
+        if (senseOf(sb) != senseSum) draw();
+      }
       if (view != V_SETUP && !kMenuOpen()) {   // something new from meshd?
         char *p;
         readFile("status", st, sizeof(st));
@@ -654,6 +762,20 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (e.data.menu.itemID == setupCmd) { go(V_SETUP); continue; }
       if (e.data.menu.itemID == clearChatCmd && view == V_CHAT && kAlert(ClearChatAlert) == 0) { static char c[24]; StrPrintF(c, "clear %s", cur); request(c); go(V_LIST); continue; }
       if (e.data.menu.itemID == clearAllCmd && kAlert(ClearAllAlert) == 0) { request("clear all"); go(V_LIST); continue; }
+      if (e.data.menu.itemID == keepCmd || e.data.menu.itemID == soundCmd) {   // two switches meshd and mesh.sh read: files in PALM/Mesh
+        Boolean isKeep = e.data.menu.itemID == keepCmd;
+        const char *name = isKeep ? "keep" : "sound";
+        static char path[24], msg[120];
+        Boolean on = readFile(name, msg, 4) == 0;   // a file that is not there: switch it on
+        StrPrintF(path, DIR "/%s", name);
+        if (on) writeFile(name, "1"); else if (vol != 0xffff) VFSFileDelete(vol, path);
+        if (isKeep) StrCopy(msg, on ? "On: the node stays connected after you leave Mesh, and new messages are counted on Home. This uses more battery." : "Off: the node is let go ten minutes after you leave Mesh.");
+        else StrCopy(msg, on ? "On: a chime plays for each new message while Mesh is closed. Needs Stay connected." : "Off: no chime.");
+        FrmCustomAlert(InfoAlert, msg, "", "");
+        draw();
+        continue;
+      }
+      if (e.data.menu.itemID == sensorsCmd) { go(V_SENSE); continue; }
       if (e.data.menu.itemID == nodesCmd) { go(V_NODES); continue; }
       draw();
       continue;
@@ -663,8 +785,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (view == V_CHAT && StrLen(fieldText()) != before) {   // the count under the field
         char t[24];
         StrPrintF(t, "%u / %u", (UInt16)StrLen(fieldText()), maxText);
-        kFill(W / 2 - 60, H - 40, 120, 28, false);
-        kText(t, W / 2 - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
+        kFill(CNTX - 50, H - 40, 100, 28, false);
+        kText(t, CNTX - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
       } }
   }
   if (scanning) bleScan(false);

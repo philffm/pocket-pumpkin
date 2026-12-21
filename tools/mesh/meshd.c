@@ -16,6 +16,7 @@
 // (it writes DIR/utf8; then emoji and other scripts come through as they are). DIR/enc says which one the files hold.
 // Messages are never logged.
 #include <ctype.h>
+#include "emo.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -67,6 +68,16 @@ static void set_state(const char *s, const char *w) {
 
 // ---- text: the network speaks UTF-8, Palm OS Windows-1252; '|' and line ends never reach the files ----
 static int u8mode;   // the files hold UTF-8: the Unicode plug-in is on in the app
+// emoji the plug-in has a picture for live in the files as U+E000 + picture number (the Unicode plug-in's emoji pages)
+static int emo_find(unsigned cp) {
+  int lo = 0, hi = NEMO - 1;
+  while (lo <= hi) { int mid = (lo + hi) / 2; if (emo_cp[mid] == cp) return emo_ix[mid]; if (emo_cp[mid] < cp) lo = mid + 1; else hi = mid - 1; }
+  return -1;
+}
+static unsigned emo_back(unsigned cp) {   // a picture code point to the emoji it stands for; others stay
+  if (cp >= 0xE000 && cp < 0xE000 + 1000) for (int i = 0; i < NEMO; i++) if (emo_ix[i] == cp - 0xE000) return emo_cp[i];
+  return cp;
+}
 static void to_palm(char *out, int room, const uint8_t *in, int n) {
   int k = 0;
   if (u8mode) {   // UTF-8 stays UTF-8: bad bytes, line ends, '|' and joiners go; everything else is kept
@@ -81,6 +92,7 @@ static void to_palm(char *out, int room, const uint8_t *in, int n) {
       }
       if (cp == 0xfe0f || cp == 0x200d || cp == 0x200b || cp == 0xfeff) continue;
       if (cp < 32 || cp == '|' || cp == 0x7f) { out[k++] = ' '; continue; }
+      { int ix = emo_find(cp); if (ix >= 0) cp = 0xE000 + ix; else if (cp >= 0xE000 && cp < 0xF900) cp = '?'; }   // pictures only from the table
       int len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
       if (k + len > room - 1) break;
       if (len == 1) out[k++] = (char)cp;
@@ -110,7 +122,18 @@ static void to_palm(char *out, int room, const uint8_t *in, int n) {
 }
 static int to_utf8(uint8_t *out, int room, const char *in) {
   int k = 0;
-  if (u8mode) { k = (int)strlen(in); if (k > room - 1) k = room - 1; memcpy(out, in, k); return k; }   // already UTF-8
+  if (u8mode) {   // already UTF-8; the picture code points go back to the emoji they stand for
+    while (*in && k < room - 5) {
+      unsigned c = (uint8_t)*in;
+      if (c == 0xee && (uint8_t)in[1] >= 0x80 && (uint8_t)in[1] < 0xc0 && (uint8_t)in[2] >= 0x80 && (uint8_t)in[2] < 0xc0) {
+        unsigned cp = emo_back(0xE000 + (((uint8_t)in[1] & 0x3f) << 6 | ((uint8_t)in[2] & 0x3f)));
+        in += 3;
+        if (cp >= 0x10000) { out[k++] = 0xf0 | cp >> 18; out[k++] = 0x80 | (cp >> 12 & 0x3f); out[k++] = 0x80 | (cp >> 6 & 0x3f); out[k++] = 0x80 | (cp & 0x3f); }
+        else { out[k++] = 0xe0 | cp >> 12; out[k++] = 0x80 | (cp >> 6 & 0x3f); out[k++] = 0x80 | (cp & 0x3f); }
+      } else { out[k++] = *in++; }
+    }
+    return k;
+  }
   for (; *in && k < room - 3; in++) {
     unsigned c = (uint8_t)*in;
     if (c < 0x80) out[k++] = c;
@@ -167,6 +190,19 @@ static void files_write(void) {
   }
   dirty = 0;
 }
+// New messages while the app is closed (stay connected in the background): DIR/unread holds how many, and DIR/ping appears when
+// DIR/sound is there, for mesh.sh to play a sound. The app being open clears the count. No text is ever put in either.
+static int loaded, unread;
+static void note_new(void) {
+  char p[256], t[260];
+  FILE *f;
+  unread++;
+  snprintf(p, sizeof(p), "%s/unread", dir);
+  snprintf(t, sizeof(t), "%s.new", p);
+  if ((f = fopen(t, "w"))) { fprintf(f, "%d\n", unread); fclose(f); rename(t, p); }
+  snprintf(p, sizeof(p), "%s/sound", dir);
+  if (!access(p, F_OK)) { snprintf(p, sizeof(p), "%s/ping", dir); if ((f = fopen(p, "w"))) fclose(f); }
+}
 static msg_t *msg_add(const char *chat, const char *from, const char *st, uint32_t when, const char *text) {
   if (nmsg == MAXMSG) { memmove(msgs, msgs + 1, (MAXMSG - 1) * sizeof(msg_t)); nmsg--; }
   msg_t *m = &msgs[nmsg++];
@@ -178,6 +214,7 @@ static msg_t *msg_add(const char *chat, const char *from, const char *st, uint32
   snprintf(m->state, sizeof(m->state), "%s", st);
   snprintf(m->text, sizeof(m->text), "%s", text);
   dirty_msgs = 1;
+  if (loaded && !strcmp(st, "in")) { char a[256]; snprintf(a, sizeof(a), "%s/active", dir); if (access(a, F_OK)) note_new(); }
   return m;
 }
 static void recode_all(int from_u8) {
@@ -376,6 +413,10 @@ static void requests(void) {
       sock = -1; retry_s = 5; retry_at = mono_ms();
       account_load();
       if (!net || !host[0]) set_state("setup", "");
+    } else if (!strncmp(line, "sense ", 6)) {   // the Sensors page is open (on) or gone (off): ask the node about itself
+      if (net == NET_CORE) core_sense(!strcmp(line + 6, "on"));
+    } else if (!strncmp(line, "gps ", 4)) {    // switch the node's own GPS
+      if (net == NET_CORE && sock >= 0) core_gps(!strcmp(line + 4, "on"));
     } else if (!strncmp(line, "clear ", 6)) {   // "clear all" or "clear CHAT": forget the messages kept here
       int keep = 0;
       for (int i = 0; i < nmsg; i++) if (strcmp(line + 6, "all") && strcmp(msgs[i].chat, line + 6)) msgs[keep++] = msgs[i];
@@ -410,6 +451,8 @@ int main(int argc, char **argv) {
   if (getenv("MESHD_KBT")) snprintf(kbtdir, sizeof(kbtdir), "%s", getenv("MESHD_KBT"));
   { char p[256], l[16] = ""; FILE *e; snprintf(p, sizeof(p), "%s/enc", dir); if ((e = fopen(p, "r"))) { if (fgets(l, sizeof(l), e)) u8mode = !strncmp(l, "utf8", 4); fclose(e); } }   // what the files hold now
   msgs_load();
+  loaded = 1;
+  { char p[256]; snprintf(p, sizeof(p), "%s/unread", dir); remove(p); }   // a count from before is old
   check_mode();   // and what the app wants
   account_load();
   if (!net || !host[0]) set_state("setup", ""); else retry_at = mono_ms();
@@ -430,8 +473,15 @@ int main(int argc, char **argv) {
     check_mode();
     requests();
     files_write();
-    if (!access(active, F_OK)) seen = mono_ms();
-    else if (mono_ms() - seen > (getenv("MESHD_IDLE") ? (uint32_t)atoi(getenv("MESHD_IDLE")) : IDLE_S) * 1000) break;
+    if (!access(active, F_OK)) {
+      seen = mono_ms();
+      if (unread) { char p[256]; snprintf(p, sizeof(p), "%s/unread", dir); remove(p); unread = 0; }   // the app is open: they are read
+    } else {
+      char keep[256], use[256]; snprintf(keep, sizeof(keep), "%s/keep", dir);   // DIR/keep: stay connected with the app closed
+      snprintf(use, sizeof(use), "%s/use", dir);   // DIR/use: the Offgrid app is open and wants the position
+      if (!access(keep, F_OK) || !access(use, F_OK)) seen = mono_ms();
+      else if (mono_ms() - seen > (getenv("MESHD_IDLE") ? (uint32_t)atoi(getenv("MESHD_IDLE")) : IDLE_S) * 1000) break;
+    }
   }
   if (bleaddr[0]) ble_ctl("ledisconnect");
   if (sock >= 0 && net == NET_TASTIC) tastic_stop();

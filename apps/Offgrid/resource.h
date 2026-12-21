@@ -1,0 +1,9 @@
+#define MainForm   1000
+#define MainMenu   1000
+#define AboutAlert 1000
+#define InfoAlert  1001
+#define SendAlert  1002
+#define aboutCmd   1
+#define gpsCmd     2
+#define exportCmd  3
+#define importCmd  4

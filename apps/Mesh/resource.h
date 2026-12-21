@@ -6,6 +6,10 @@
 #define nodesCmd    3
 #define clearChatCmd 4
 #define clearAllCmd  5
+#define sensorsCmd   8
+#define keepCmd      6
+#define soundCmd     7
+#define InfoAlert      1003
 #define ClearChatAlert 1001
 #define ClearAllAlert  1002
 #define QueryField  1200

@@ -34,7 +34,7 @@
 static int W, H, stride, control;
 static const uint8_t *screen;
 static const char *code, *pgm;
-static struct { volatile int wrong; volatile time_t used; } *shared;
+static struct { volatile int wrong; volatile time_t used, wrote; } *shared;   // wrote: when PALM/Screen/connected was last written
 
 static int open_screen(void) {
   if (pgm) {
@@ -60,10 +60,10 @@ static int open_screen(void) {
   return 1;
 }
 
-static uint32_t hash_screen(void) {
+static uint32_t hash_rows(int phase, int step) {   // every step-th row, from row 'phase'
   uint32_t h = 2166136261u;
   if (pgm) open_screen();
-  for (int y = 0; y < H; y++) {
+  for (int y = phase; y < H; y += step) {
     const uint8_t *p = screen + (size_t)y * stride;
     int x = 0;
     for (; x + 4 <= W; x += 4) { uint32_t w; memcpy(&w, p + x, 4); h = (h ^ w) * 16777619u; h ^= h >> 15; }
@@ -71,6 +71,7 @@ static uint32_t hash_screen(void) {
   }
   return h ? h : 1;
 }
+static uint32_t hash_screen(void) { return hash_rows(0, 1); }
 
 // ---------------------------------------------------------------- a small PNG writer: fixed Huffman codes, and only
 // two kinds of repeat (the byte before, the row above), which is what a page of text mostly is
@@ -158,20 +159,26 @@ static const char PAGE[] =
   "<style>body{margin:0;background:#222;display:flex;justify-content:center;align-items:center;height:100vh}"
   "img{max-width:100%;max-height:100vh;background:#fff}p{position:fixed;top:4px;left:8px;color:#ccc;font:14px sans-serif}</style>"
   "<img id=s alt=''><p id=m></p><canvas id=z style='display:none;position:fixed;top:0;left:0;width:100%;height:100%'></canvas>"
-  "<div style='position:fixed;bottom:8px;right:8px;opacity:.85'><button id=v style='font-size:16px'>Visuals</button> <button id=b style='font-size:16px'>Sound: off</button></div><script>"
-  "var q=location.search,h=0,u;function next(){var x=new XMLHttpRequest();x.open('GET','/f'+q+'&h='+h);x.responseType='blob';x.timeout=40000;"
-  "x.onload=function(){if(x.status==200){h=x.getResponseHeader('X-Hash');var n=URL.createObjectURL(x.response),i=document.getElementById('s');"
-  "i.onload=function(){if(u)URL.revokeObjectURL(u);u=n};i.src=n}document.getElementById('m').textContent='';"
-  "setTimeout(next,x.status==200||x.status==204?100:3000)};"
+  "<div id=p style='position:fixed;bottom:8px;right:8px;opacity:.85'><button id=d style='display:none'>Kindle display: on</button><button id=v style='display:none'>Visuals</button><button id=b style='font-size:16px'>Sound: off</button></div><script>"
+  "var q=location.search,h=0,u,R=0;function next(){var x=new XMLHttpRequest();x.open('GET','/f'+q+'&h='+h);x.responseType='blob';x.timeout=40000;"
+  "x.onload=function(){if(x.status==200){h=x.getResponseHeader('X-Hash');R=+x.getResponseHeader('X-Rot')||0;var n=URL.createObjectURL(x.response),i=document.getElementById('s');"
+  "i.onload=function(){if(u)URL.revokeObjectURL(u);u=n;lay()};i.src=n}document.getElementById('m').textContent='';"
+  "setTimeout(next,x.status==200||x.status==204?0:3000)};"
   "x.onerror=x.ontimeout=function(){document.getElementById('m').textContent='No answer from the Kindle';setTimeout(next,3000)};x.send()}next();"
   // control: the pointer and the keys, sent in order, one request at a time
   "var i=document.getElementById('s'),line=[],busy=0,down=0,moved=0;"
   "function flush(){if(busy||!line.length)return;busy=1;var x=new XMLHttpRequest();x.open('POST','/i'+q);x.timeout=5000;"
   "x.onloadend=function(){busy=0;flush()};x.send(line.splice(0,20).join('\\n')+'\\n')}"
   "function send(s){if(line.length<200)line.push(s);flush()}"
-  "function at(e){var r=i.getBoundingClientRect(),X=Math.floor((e.clientX-r.left)*i.naturalWidth/r.width),Y=Math.floor((e.clientY-r.top)*i.naturalHeight/r.height);"
-  "return Math.max(0,Math.min(i.naturalWidth-1,X))+' '+Math.max(0,Math.min(i.naturalHeight-1,Y))}"
-  "i.style.touchAction='none';i.draggable=false;"
+  // the picture is the panel as it lies in memory; when Palm OS is turned (R = 90, 180, 270 degrees) it is turned back here,
+  // and a click is turned the other way into the panel's own coordinates
+  "function fit(){var a=i.naturalWidth,b=i.naturalHeight,sd=R==90||R==270;return Math.min(innerWidth/(sd?b:a),innerHeight/(sd?a:b))}"
+  "function lay(){var a=i.naturalWidth,b=i.naturalHeight;if(!a)return;var s=fit();"
+  "i.style.cssText='touch-action:none;position:fixed;left:50%;top:50%;max-width:none;max-height:none;width:'+a*s+'px;height:'+b*s+'px;transform:translate(-50%,-50%) rotate('+(-R)+'deg)'}"
+  "onresize=lay;i.draggable=false;"
+  "function at(e){var a=i.naturalWidth,b=i.naturalHeight,s=fit(),dx=e.clientX-innerWidth/2,dy=e.clientY-innerHeight/2,"
+  "c=Math.round(Math.cos(R*Math.PI/180)),n=Math.round(Math.sin(R*Math.PI/180)),X=Math.floor(a/2+(dx*c-dy*n)/s),Y=Math.floor(b/2+(dx*n+dy*c)/s);"
+  "return Math.max(0,Math.min(a-1,X))+' '+Math.max(0,Math.min(b-1,Y))}"
   "i.onpointerdown=function(e){e.preventDefault();down=1;i.setPointerCapture(e.pointerId);send('d '+at(e))};"
   "i.onpointermove=function(e){if(down&&Date.now()-moved>80){moved=Date.now();send('m '+at(e))}};"
   "i.onpointerup=i.onpointercancel=function(e){if(down){down=0;send('u '+at(e))}};"
@@ -191,13 +198,16 @@ static const char PAGE[] =
   "return rd.read().then(step)})}).catch(function(){}).then(function(){if(ac===c)setTimeout(function(){if(ac===c)play(c)},2000)})}"
   "function toggle(){b.blur();if(ac){var c=ac;ac=null;stop();c.close();b.textContent='Sound: off'}else if(A){ac=new A();ac.an=ac.createAnalyser();ac.an.fftSize=4096;ac.an.smoothingTimeConstant=.7;ac.an.connect(ac.destination);var sp=ac.createChannelSplitter(2);ac.an.connect(sp);ac.al=ac.createAnalyser();ac.ar=ac.createAnalyser();sp.connect(ac.al,0);sp.connect(ac.ar,1);ac.resume();b.textContent='Sound: on';play(ac)}}"
   "b.onclick=toggle;"
+  "var DB=document.getElementById('d'),dn=1;DB.onclick=function(){DB.blur();var x=new XMLHttpRequest();x.open('POST','/d'+q);"
+  "x.onload=function(){if(x.status==204){dn=!dn;DB.textContent='Kindle display: '+(dn?'on':'off')}else DB.textContent='Kindle display: needs Control'};x.send(dn?'off':'on')};"
   // visuals: the sound that is playing, the song above it, in the colours of an old handheld. Three styles (vis 1..3): 64 bars,
   // an oscilloscope with the two channels against each other, and a waterfall of the frequencies over time
   "var z=document.getElementById('z'),g=z.getContext('2d'),V=document.getElementById('v'),vis=0,run=0,song='',by='',peaks=[],last=0;"
   "var SH=['#b9c4a4','#8c9679','#545e47','#1d2418'],wf=document.createElement('canvas'),w=wf.getContext('2d');wf.width=128;wf.height=96;"
   "var flag=0;function now(){fetch('/n'+q).then(function(r){return r.arrayBuffer()}).then(function(a){var t=new TextDecoder('windows-1252').decode(a);"
   "song=(t.match(/^title: (.*)$/m)||[0,''])[1];by=(t.match(/^artist: (.*)$/m)||[0,''])[1];"
-  "var f=+(t.match(/^visuals: ([1-3])$/m)||[0,0])[1];if(f!=flag){flag=f;show(f)}}).catch(function(){}).then(function(){setTimeout(now,2000)})}"
+  "var f=+(t.match(/^visuals: ([1-3])$/m)||[0,0])[1];if(f!=flag){flag=f;show(f)}"
+  "if(/CrKey/.test(navigator.userAgent))document.getElementById('p').style.display=/^tvpanel: 1$/m.test(t)?'block':'none'}).catch(function(){}).then(function(){setTimeout(now,2000)})}"
   "function put(t,y,px){g.font='bold '+px+'px monospace';g.textAlign='center';g.fillText(t,z.width/2,y,z.width*.9)}"
   // the level at bin x of the spectrum, between two bins where a bar is narrower than one
   "function level(d,lo,hi){var m=0,k,x=(lo+hi)/2,i=x|0;if(hi-lo<1)return(d[i]||0)*(1-x+i)+(d[i+1]||0)*(x-i);for(k=lo|0;k<hi&&k<d.length;k++)if(d[k]>m)m=d[k];return m}"
@@ -225,12 +235,40 @@ static const char PAGE[] =
   "if(el.requestFullscreen&&!/CrKey/.test(navigator.userAgent))el.requestFullscreen().catch(function(){})}}"
   "else if(document.fullscreenElement)document.exitFullscreen()}"
   "V.onclick=function(){V.blur();show((vis+1)%4)};z.onclick=function(){show(0)};"
-  "if(/CrKey/.test(navigator.userAgent))toggle();now()</script>";
+  "if(/CrKey/.test(navigator.userAgent)){document.getElementById('p').style.display='none';toggle()}now()</script>";
 
 static const char ASK[] =
-  "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Palm OS screen</title>"
-  "<body style='font:20px sans-serif;text-align:center;margin-top:20vh'><p>The code shown on the Kindle:</p>"
-  "<form><input name=c inputmode=numeric maxlength=6 autofocus style='font-size:32px;width:7em;text-align:center'> <button style='font-size:24px'>Show</button></form>";
+  "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Palm OS screen</title>\n"
+  "<style>\n"
+  "html,body{height:100%;margin:0}\n"
+  "body{background:#fff;display:flex;align-items:center;justify-content:center;font:bold 18px/1.3 'Courier New',ui-monospace,monospace;color:#000}\n"
+  "#lcd{background:#fff;width:min(92vw,340px);border:2px solid #000;border-radius:6px;overflow:hidden}\n"
+  "#bar{background:#000;color:#fff;padding:6px 12px;font-size:17px;letter-spacing:1px}\n"
+  "#in{padding:14px 16px 16px;text-align:center}\n"
+  "p{margin:0 0 12px;font-size:15px;font-weight:normal}\n"
+  "#d{display:flex;gap:6px;justify-content:center;margin-bottom:14px}\n"
+  "#d i{width:34px;height:44px;border:2px solid #000;border-radius:4px;font:bold 28px/44px 'Courier New',monospace;font-style:normal;background:#fff}\n"
+  "#d i.on{box-shadow:inset 0 -4px 0 #000}\n"
+  "#k{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n"
+  "#k button,#ok{font:bold 22px 'Courier New',monospace;color:#000;background:#fff;border:2px solid #000;border-radius:9px;padding:9px 0;cursor:pointer}\n"
+  "#k button:active,#ok:active{background:#000;color:#fff}\n"
+  "#ok{width:100%;margin-top:10px;font-size:20px}\n"
+  "#h{display:block;position:absolute;opacity:0;pointer-events:none}\n"
+  "</style>\n"
+  "<div id=lcd><div id=bar>Palm OS screen</div><div id=in>\n"
+  "<p>Type the code shown on the Kindle.</p>\n"
+  "<form id=f><input id=h name=c inputmode=numeric maxlength=6 autocomplete=off autofocus>\n"
+  "<div id=d></div><div id=k></div><button id=ok>OK</button></form></div></div>\n"
+  "<script>\n"
+  "var h=document.getElementById('h'),d=document.getElementById('d'),k=document.getElementById('k'),f=document.getElementById('f'),i;\n"
+  "for(i=0;i<6;i++)d.appendChild(document.createElement('i'));\n"
+  "function show(){var c=d.children,j;for(j=0;j<6;j++){c[j].textContent=h.value[j]?'\\u2022':'';c[j].className=j==h.value.length?'on':''}}\n"
+  "function add(t){if(t=='<')h.value=h.value.slice(0,-1);else if(h.value.length<6)h.value+=t;show();if(h.value.length==6)f.submit()}\n"
+  "'123456789<0>'.split('').forEach(function(t){var b=document.createElement('button');b.type='button';b.textContent=t=='<'?'\\u232b':t=='>'?'':t;if(t=='>')b.style.visibility='hidden';else b.onclick=function(){add(t)};k.appendChild(b)});\n"
+  "h.oninput=function(){h.value=h.value.replace(/\\D/g,'');show();if(h.value.length==6)f.submit()};\n"
+  "document.onkeydown=function(e){if(e.target!=h&&e.key>='0'&&e.key<='9')add(e.key);else if(e.target!=h&&e.key=='Backspace')add('<')};\n"
+  "show();\n"
+  "</script>\n";
 
 static void send_all(int fd, const void *p, size_t n) {
   const char *c = p;
@@ -347,9 +385,22 @@ static void serve(int fd) {
     return;
   }
   shared->used = time(NULL);
+  {   // tells the Kindle that a browser is in, so it can hide the code (every few seconds is enough)
+    if (shared->used - shared->wrote >= 5) {
+      FILE *cf = fopen("vfs/app_card/PALM/Screen/connected", "w");
+      shared->wrote = shared->used;
+      if (cf) { fprintf(cf, "%ld\n", (long)shared->used); fclose(cf); }
+    }
+  }
   if (post) {
-    if (strncmp(path, "/i?", 3) || !body) return;
+    if (!body || (strncmp(path, "/i?", 3) && strncmp(path, "/d?", 3))) return;
     if (!control) { reply(fd, "403 Forbidden", "text/plain", "", "", 0); return; }
+    if (!strncmp(path, "/d?", 3)) {   // the Kindle's own display off or on: libkindle leaves the panel alone while this file is there
+      if (!strncmp(body, "off", 3)) { FILE *h = fopen("vfs/app_card/PALM/Screen/headless", "w"); if (h) { fputs("1\n", h); fclose(h); } }
+      else remove("vfs/app_card/PALM/Screen/headless");
+      reply(fd, "204 No Content", "text/plain", "", "", 0);
+      return;
+    }
     input_lines(body);
     reply(fd, "204 No Content", "text/plain", "", "", 0);
     return;
@@ -365,23 +416,32 @@ static void serve(int fd) {
     int v = open("vfs/app_card/PALM/Audio/visuals", O_RDONLY);
     if (v >= 0) { if (read(v, &style, 1) != 1) style = 0; close(v); }
     if (style >= '1' && style <= '3') { memcpy(now + n, "\nvisuals: 1\n", 12); now[n + 10] = style; n += 12; }
+    if (access("vfs/app_card/PALM/Screen/tvpanel", F_OK) == 0) { memcpy(now + n, "\ntvpanel: 1\n", 12); n += 12; }   // the buttons at the bottom of the page, on a television
     reply(fd, "200 OK", "text/plain; charset=windows-1252", "", now, n > 0 ? n : 0);
     return;
   }
   if (strncmp(path, "/f?", 3)) { reply(fd, "200 OK", "text/html", "", PAGE, sizeof(PAGE) - 1); return; }
   char *hp = strstr(q, "&h=");
   uint32_t have = hp ? strtoul(hp + 3, NULL, 10) : 0, now = 0;
-  for (int i = 0; i < 200; i++) {   // up to 20 s for a change, looked for ten times a second
-    now = hash_screen();
-    if (now != have) break;
-    usleep(100000);
+  uint32_t base[4];
+  now = hash_screen();
+  if (now == have) {   // nothing new yet: look every 25 ms at a quarter of the rows (a different quarter each time), for up to 20 s
+    for (int k = 0; k < 4; k++) base[k] = hash_rows(k, 4);
+    for (int i = 0; i < 800; i++) {
+      usleep(25000);
+      if (hash_rows(i & 3, 4) != base[i & 3]) { now = 0; break; }
+    }
+    if (now) { reply(fd, "204 No Content", "text/plain", "", "", 0); return; }
   }
-  if (now == have) { reply(fd, "204 No Content", "text/plain", "", "", 0); return; }
-  usleep(60000);   // let a redraw that has just started finish
+  usleep(25000);   // let a redraw that has just started finish
   now = hash_screen();
   size_t n = png();
-  char extra[64];
-  snprintf(extra, sizeof(extra), "X-Hash: %u\r\n", now);
+  char extra[96];
+  int rot = 0;   // how Palm OS is turned (PALM/rotate): the page turns the picture back
+  FILE *rf = fopen("vfs/app_card/PALM/rotate", "r");
+  if (rf) { if (fscanf(rf, "%d", &rot) != 1) rot = 0; fclose(rf); }
+  if (rot != 90 && rot != 180 && rot != 270) rot = 0;
+  snprintf(extra, sizeof(extra), "X-Hash: %u\r\nX-Rot: %d\r\n", now, rot);
   if (n) reply(fd, "200 OK", "image/png", extra, out, n);
 }
 

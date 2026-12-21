@@ -44,9 +44,9 @@ static UInt32 waitSince;
 
 static const char *useLabel(const char *w) {
   static const char *t[][2] = { { "calendar", "Calendar" }, { "contacts", "Contacts" }, { "notes", "Notes" }, { "deck", "Deck" },
-                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" }, { "bluesky", "Bluesky" } };
+                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" }, { "bluesky", "Bluesky" }, { "podcasts", "Podcasts" } };
   UInt16 i;
-  for (i = 0; i < 8; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
+  for (i = 0; i < 9; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
   return w;
 }
 
@@ -138,8 +138,9 @@ static Boolean askText(const char *label, char *out, UInt16 max, const char *was
 static Boolean isKaivou(void) { return !StrCompare(kinds[kindIx][0], "kaivou"); }
 static Boolean isCloud(void) { return isKaivou() && place == P_CLOUD; }
 static Boolean isS3(void) { return !StrCompare(kinds[kindIx][0], "s3") || (isKaivou() && place == P_S3); }
+static Boolean isWallabag(void) { return !StrCompare(kinds[kindIx][0], "wallabag"); }   // BUCKET is the client id, REGION its secret
 static Boolean isAI(void) { return !StrCompare(kinds[kindIx][0], "ai"); }   // USER is the model, PASS the key
-static UInt16 nfields(void) { return isS3() ? 6 : isCloud() ? 3 : 4; }
+static UInt16 nfields(void) { return isS3() || isWallabag() ? 6 : isCloud() ? 3 : 4; }
 static UInt16 fieldIx(UInt16 i) { return isCloud() && i ? i + 1 : i; }   // the cloud has no server: name, e-mail (USER), code (PASS)
 static const char *fieldLabel(UInt16 i) {
   static const char *std[4] = { "Name", "Server", "User", "Password" };
@@ -147,6 +148,8 @@ static const char *fieldLabel(UInt16 i) {
   static const char *ai[4] = { "Name", "Server", "Model", "API key" };
   static const char *cl[3] = { "Name", "E-mail", "Code from the mail" };
   static const char *bs[4] = { "Name", "Server", "Handle", "App password" };
+  static const char *wb[6] = { "Name", "Server", "User", "Password", "Client id", "Client secret" };
+  if (isWallabag()) return wb[i];
   if (!StrCompare(kinds[kindIx][0], "bluesky")) return bs[i];
   return isS3() ? s3[i] : isAI() ? ai[i] : isCloud() ? cl[i] : std[i];
 }
@@ -160,9 +163,9 @@ static void resetFields(void) {
   if (!StrCompare(kinds[kindIx][0], "bluesky")) StrCopy(fld[1], "https://bsky.social");
 }
 static void sendNew(void) {   // the "new" file, then the check
-  char buf[560];
-  StrPrintF(buf, "KIND=%s\nNAME=%s\nURL=%s\nUSER=%s\nPASS=%s\nBUCKET=%s\nREGION=%s\nSTORE=%s\n", kinds[kindIx][0], fld[0], fld[1], fld[2], fld[3], fld[4], fld[5],
-            isKaivou() ? places[place][0] : "");
+  char buf[620];
+  StrPrintF(buf, "KIND=%s\nNAME=%s\nURL=%s\nUSER=%s\nPASS=%s\nBUCKET=%s\nREGION=%s\nSTORE=%s\nID=%s\n", kinds[kindIx][0], fld[0], fld[1], fld[2], fld[3], fld[4], fld[5],
+            isKaivou() ? places[place][0] : "", editId);
   writeAll(BASE "/new", buf);
 }
 
@@ -278,6 +281,7 @@ static void draw(void) {
     }
     if (!nuse) kText("Nothing to choose from here.", 12, y, stdFont, false);
     if (msg[0]) kText(msg, 12, H - 96, stdFont, false);
+    if (!StrCompare(kind, "kaivou")) { b = kAdd(9, "Library passphrase", 12, H - 136, W - 24, 38); kDrawButton(b, boldFont); }   // opens the library once: the key stays here, the phrase does not
     b = kAdd(5, "Sign in again", 12, H - 92, (W - 32) / 2, 38); kDrawButton(b, boldFont);
     b = kAdd(6, confirmDel ? "Sure?" : "Remove", W - 12 - (W - 32) / 2, H - 92, (W - 32) / 2, 38); b->inv = confirmDel; kDrawButton(b, boldFont);
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
@@ -325,6 +329,19 @@ static void tap(Coord x, Coord y) {
   if (b->id >= 500 && b->id < 503 && scr == S_SIGN) {   // another place: its fields start empty, the name stays
     char name[80];
     StrCopy(name, fld[0]); place = b->id - 500; resetFields(); StrCopy(fld[0], name); msg[0] = 0;
+    draw(); return;
+  }
+  if (b->id == 9 && scr == S_DETAIL) {   // the passphrase of the Kaivou library: the helper makes the key and deletes this file
+    char name[40], kind[14], *p = detail, pw[96];
+    p = field(p, name, sizeof(name)); p = field(p, kind, sizeof(kind));
+    pw[0] = 0;
+    if (!StrCompare(kind, "kaivou") && askText("Library passphrase", pw, sizeof(pw), "") && pw[0]) {
+      VFSDirCreate(vol, "/PALM/ReadLater");
+      kWriteFile("/PALM/ReadLater", "/PALM/ReadLater/pass", pw, StrLen(pw));
+      kWriteFile("/PALM/ReadLater", "/PALM/ReadLater/request", "sync", 4);
+      MemSet(pw, sizeof(pw), 0);
+      StrCopy(msg, "Sent. Open Reader and tap Refresh.");
+    }
     draw(); return;
   }
   if (b->id == 7) { msg[0] = 0; sendNew(); request("code\n", W_CODE); draw(); return; }

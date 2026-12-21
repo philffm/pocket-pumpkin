@@ -24,7 +24,17 @@ UA='Kindle Palm OS'
 
 # value of KEY in the "new" file (KEY=value, the value to the end of the line)
 nv() { sed -n "s/^$1=//p" "$D/new" | head -1; }
+# the password: as typed, or, left empty when an account is signed in again (ID=), the one that is saved
+nvpass() {
+  _p=$(nv PASS)
+  if [ -z "$_p" ]; then
+    _i=$(acc_id "$(nv ID)")
+    [ -n "$_i" ] && [ -f "$ACC_DIR/$_i.conf" ] && _p=$( SYNC_PASS=; . "$ACC_DIR/$_i.conf" 2>/dev/null; printf %s "$SYNC_PASS" )
+  fi
+  printf %s "$_p"
+}
 
+urlenc() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; }
 # curl without the password on the command line: a config file in /tmp, mode 600, removed after
 CC=/tmp/accounts-curl.$$
 authfile() { ( umask 077; printf 'user = "%s:%s"\n' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')" "$(printf %s "$2" | sed 's/[\\"]/\\&/g')" > "$CC" ); }
@@ -92,7 +102,7 @@ check_code() {   # turns a failed code into a sentence; 0 = fine to go on
 }
 
 probe() {
-  KIND=$(nv KIND); URL=$(nv URL); URL=${URL%/}; USER=$(nv USER); PASS=$(nv PASS)
+  KIND=$(nv KIND); URL=$(nv URL); URL=${URL%/}; USER=$(nv USER); PASS=$(nvpass)
   STORE=""
   if [ "$KIND" = kaivou ]; then
     STORE=$(nv STORE); case ${STORE:=webdav} in cloud) probe_cloud; return;; webdav|s3) ;; *) MSG="unknown place for the library"; return 1;; esac
@@ -106,6 +116,7 @@ probe() {
     nextcloud)
       c=$(code PROPFIND "$URL/remote.php/dav/files/$USER/" -H 'Depth: 0' -H 'Content-Type: application/xml' --data "$PF"); check_code "$c" || { [ "$c" = 404 ] && MSG="this does not look like a Nextcloud server"; return 1; }
       add files "Files (sketches, expenses)"
+      add podcasts "Podcasts"
       c=$(code PROPFIND "$URL/remote.php/dav/calendars/$USER/" -H 'Depth: 0' --data "$PF"); check_code "$c" && add calendar "Calendar"
       c=$(code PROPFIND "$URL/remote.php/dav/addressbooks/users/$USER/" -H 'Depth: 0' --data "$PF"); check_code "$c" && add contacts "Contacts"
       c=$(code GET "$URL/index.php/apps/notes/api/v1/notes?chunkSize=1" -H 'OCS-APIRequest: true'); check_code "$c" && add notes "Notes"
@@ -160,8 +171,19 @@ ACC_REGION=$(acc_q "$REGION")";;
       case $c in 400) c=401;; 429) MSG="too many sign-ins, please try later"; return 1;; esac
       check_code "$c" || { [ "$c" = 401 ] && MSG="Bluesky did not accept the handle or app password"; return 1; }
       add bluesky "Bluesky";;
-    wallabag)
-      add readlater "Read later"; NOTE="not checked yet: this service is saved, and used when its part is ready";;
+    wallabag)   # the API client (Wallabag > API clients management): its id is BUCKET, its secret REGION; then the user and password
+      BUCKET=$(nv BUCKET); REGION=$(nv REGION)
+      [ -n "$BUCKET" ] && [ -n "$REGION" ] || { MSG="the client id and client secret are missing (Wallabag > API clients management)"; return 1; }
+      [ -n "$PASS" ] || { MSG="the password is missing"; return 1; }
+      FORM=/tmp/accounts-form.$$
+      ( umask 077; printf 'grant_type=password&client_id=%s&client_secret=%s&username=%s&password=%s' "$(urlenc "$BUCKET")" "$(urlenc "$REGION")" "$(urlenc "$USER")" "$(urlenc "$PASS")" > "$FORM" )
+      c=$(curl -sS -m 30 -A "$UA" -o /tmp/accounts-body -w '%{http_code}' --data-binary "@$FORM" "$URL/oauth/v2/token" 2>/dev/null); rm -f "$FORM"
+      case $c in 000) MSG="no answer from the server (is Wi-Fi on, is the address right?)"; return 1;; 400|401) MSG="Wallabag did not accept the client or the user and password"; return 1;; 2*) ;; *) MSG="the server answered HTTP $c: is this a Wallabag address?"; return 1;; esac
+      grep -q access_token /tmp/accounts-body || { MSG="this does not look like a Wallabag address"; return 1; }
+      add readlater "Read later"
+      EXTRA="
+ACC_BUCKET=$(acc_q "$BUCKET")
+ACC_REGION=$(acc_q "$REGION")";;
     *) MSG="unknown service"; return 1;;
   esac
   if [ -n "$STORE" ]; then   # a Kaivou library: it is for reading later, wherever it lies
@@ -181,7 +203,7 @@ save_new() {   # save <id>: "new" + "uses"
   # the extra lines of a probe (ACC_*) are kept in "extra"
   set -- ; while IFS= read -r l; do [ -n "$l" ] && set -- "$@" "$l"; done < "$D/extra" 2>/dev/null
   KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai|bluesky) ;; *) MSG="unknown service"; return 1;; esac
-  url=$(nv URL); secret=$(nv PASS)
+  url=$(nv URL); secret=$(nvpass)
   if [ "$KIND" = kaivou ] && [ "$(nv STORE)" = cloud ]; then
     url=$KAIVOU_API; secret=$(cat "$D/token" 2>/dev/null)
     [ -n "$secret" ] || { MSG="not signed in: press Check again"; return 1; }
@@ -212,7 +234,7 @@ handle() {
     show)
       f="$ACC_DIR/$(acc_id "$arg").conf"
       if [ -f "$f" ]; then ( SYNC_NAME= SYNC_KIND= SYNC_URL= SYNC_USER= SYNC_USES= ACC_OFFERS= ACC_STORE=; . "$f" 2>/dev/null; echo "$SYNC_NAME|$SYNC_KIND|$SYNC_URL|$SYNC_USER|$SYNC_USES|$ACC_OFFERS|$ACC_STORE" ) > "$D/detail"; else : > "$D/detail"; fi;;
-    remove) acc_remove "$arg" && log "removed $arg";;
+    remove) acc_remove "$arg" && { log "removed $arg"; rm -f "$ACC_DIR/kaivo.key" "$ACC_DIR/kaivo.state"; };;   # the Kaivou key is as strong as the passphrase: it goes with the account
   esac
   acc_list > "$D/list.tmp" && mv "$D/list.tmp" "$D/list"
   if [ -n "$MSG" ]; then echo "error: $MSG" > "$D/status"; else status ok; fi

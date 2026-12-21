@@ -1,5 +1,12 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+offgrid|1.1|New: compass, points, trip, offline map and a safety timer for the road.
+listen|1.1|New: library, radio, podcasts and speakers in one app, with tabs.
+reader|1.1|Refresh fetches saved articles from Wallabag or Kaivou.
+accounts|1.1|Check works with the stored password; Wallabag, Kaivou and Podcasts uses.
+mesh|1.1|Message times use the right time zone; Home shows new messages.
+music|1.1|Speakers view can sit under a tab row (used by Listen).
+synergy|1.1|LinkedIn-style meetings, mails and posts to write.
 create|0.100|New: describe an app, an AI writes it, open it from Home.
 accounts|0.100|New kind "AI server" for Create: OpenRouter or any OpenAI-compatible server.
 reader|0.86|Pictures in EPUB books: made small and dithered to black and white on the Kindle (PALM/Reader/pictures: 1, 4 for 16 grays, 0 off)

@@ -25,8 +25,8 @@ echo $$ > "$RUNPID"
 # what an earlier run left behind when it ended badly: its background loops, its helpers, its event listener
 for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
 rm -f "$JOBS"
-for h in accounts alarm audio bluesky books btvoice claude create departures ha highlights mail mastodon mesh monitor mpd ncsync phone \
-         power quiet ride rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
+for h in accounts alarm audio bluesky books btvoice claude create departures ha highlights mail listen mastodon mesh monitor mpd ncsync offgrid phone \
+         power quiet readlater ride rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
 pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
 pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
 # guard end
@@ -329,7 +329,7 @@ while :; do
     while :; do
       if [ -e vfs/app_card/PALM/powersave ]; then
         # an alarm that is set keeps the Kindle awake: waking it from sleep for the alarm is not built yet
-        if [ -e vfs/app_card/PALM/asleep ] && [ ! -s vfs/app_card/PALM/Alarm/set ] && [ ! -e vfs/app_card/PALM/Alarm/ringing ]; then want=0; else want=1; fi
+        if [ -e vfs/app_card/PALM/asleep ] && [ ! -s vfs/app_card/PALM/Alarm/set ] && [ ! -e vfs/app_card/PALM/Alarm/ringing ] && [ ! -e vfs/app_card/PALM/Offgrid/awake ]; then want=0; else want=1; fi
         # only when it differs: every write starts powerd's sleep timer again, so it would never run out
         [ "$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null)" = "$want" ] ||
           lipc-set-prop com.lab126.powerd preventScreenSaver $want 2>/dev/null
@@ -404,8 +404,14 @@ while :; do
   MDPID=$!
   # Bluesky: waits for the app's requests; the account is one of the Accounts app
   ./bluesky.sh &
+  # Read later: Wallabag articles as files for Reader, on request (PALM/ReadLater)
+  ./readlater.sh &
   # Mesh: the link to a Meshtastic or MeshCore node, while that app is in use (PALM/Mesh)
   ./mesh.sh &
+  # Offgrid: the safety timer's alarm and the barometer log with the app closed or the screen locked (PALM/Offgrid)
+  ./offgrid.sh &
+  # Listen: radio search, podcasts and their Nextcloud sync, on request (PALM/Listen)
+  ./listen.sh &
   # Mail: IMAP and SMTP through curl, waits for the app's requests (PALM/Mail); the account stays in /mnt/us/mail.conf and mail.netrc
   ./mail.sh &
   MLPID=$!
@@ -492,6 +498,10 @@ while :; do
   pkill -f mpd.sh 2>/dev/null
   pkill -f mastodon.sh 2>/dev/null
   pkill -f bluesky.sh 2>/dev/null
+  pkill -f readlater.sh 2>/dev/null
+  pkill -f kaivo.sh 2>/dev/null
+  pkill -f offgrid.sh 2>/dev/null
+  pkill -f listen.sh 2>/dev/null
   pkill -f mail.sh 2>/dev/null
   pkill -f departures.sh 2>/dev/null
   pkill -f wiki.sh 2>/dev/null

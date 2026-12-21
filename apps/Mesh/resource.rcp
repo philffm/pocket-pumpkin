@@ -5,7 +5,11 @@ BEGIN
   PULLDOWN "Mesh"
   BEGIN
     MENUITEM "Nodes" nodesCmd "N"
+    MENUITEM "Sensors" sensorsCmd
     MENUITEM "Set up" setupCmd "S"
+    MENUITEM SEPARATOR
+    MENUITEM "Stay connected" keepCmd
+    MENUITEM "Sound for new messages" soundCmd
     MENUITEM SEPARATOR
     MENUITEM "Clear this chat" clearChatCmd
     MENUITEM "Clear all chats" clearAllCmd
@@ -27,6 +31,14 @@ INFORMATION
 BEGIN
   TITLE "About Mesh"
   MESSAGE "Messages over LoRa through your own Meshtastic or MeshCore node. The Kindle reaches the node over Wi-Fi, or MeshCore over Bluetooth. Not part of either project."
+  BUTTONS "OK"
+END
+
+ALERT ID InfoAlert
+INFORMATION
+BEGIN
+  TITLE "Mesh"
+  MESSAGE "^1"
   BUTTONS "OK"
 END
 

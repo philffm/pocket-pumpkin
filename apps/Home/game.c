@@ -266,9 +266,15 @@ static void launchCreator(UInt32 creator);
 // downloading or ready. PALM/Update/state: "available 0.29", "downloading 45", "ready 0.29", ...
 static char updState[32];
 static Coord cardY = -1;
+static char meshN[8];            // PALM/Mesh/unread: new messages while Mesh was closed (meshd, with "Stay connected")
+static Boolean cardIsMesh;
 static Boolean updCard(void) {
   if (!readLine("/PALM/Update/state", updState, sizeof(updState))) updState[0] = 0;
-  return !StrNCompare(updState, "available ", 10) || !StrNCompare(updState, "ready ", 6) || !StrNCompare(updState, "downloading ", 12);
+  cardIsMesh = false;
+  if (!StrNCompare(updState, "available ", 10) || !StrNCompare(updState, "ready ", 6) || !StrNCompare(updState, "downloading ", 12)) return true;
+  if (!readLine("/PALM/Mesh/unread", meshN, sizeof(meshN))) meshN[0] = 0;
+  cardIsMesh = meshN[0] && StrAToI(meshN) > 0;
+  return cardIsMesh;
 }
 // System's Restart or Exit to Kindle: it leaves PALM/Update/go and returns here; Home returning ends Palm OS
 static void updGo(void) {
@@ -280,6 +286,7 @@ static void updGo(void) {
   { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); }
 }
 static void updTap(void) {
+  if (cardIsMesh) { launchCreator('Kmsh'); return; }
   if (!StrNCompare(updState, "ready ", 6)) {
     if (FrmCustomAlert(UpdateAlert, updState + 6, "", "") == 0) {
       writeLine("/PALM/Kindle", "/PALM/Kindle/launch", "update");
@@ -295,14 +302,22 @@ static void updTap(void) {
 static void drawUpdCard(Coord y) {   // a rounded box: arrow, text, and a black button on the right
   RectangleType r;
   char t[48];
-  const char *btn = !StrNCompare(updState, "ready ", 6) ? "Restart" : !StrNCompare(updState, "available ", 10) ? "Details" : NULL;
+  const char *btn = cardIsMesh ? "Open" : !StrNCompare(updState, "ready ", 6) ? "Restart" : !StrNCompare(updState, "available ", 10) ? "Details" : NULL;
   Coord bw = btn ? G_TextW(btn, boldFont) + 12 : 0, x = 6;
   RctSetRectangle(&r, 2, y, gW - 4, 19);
   WinEraseRectangle(&r, 0);
   WinDrawRectangleFrame(roundFrame, &r);
+  if (cardIsMesh) {   // a speech bubble
+    RectangleType b;
+    RctSetRectangle(&b, x, y + 3, 10, 8);
+    WinDrawRectangleFrame(simpleFrame, &b);
+    WinDrawLine(x + 2, y + 11, x + 2, y + 14); WinDrawLine(x + 2, y + 14, x + 5, y + 11);
+  } else {
   WinDrawLine(x + 4, y + 4, x + 4, y + 12); WinDrawLine(x + 1, y + 9, x + 4, y + 12); WinDrawLine(x + 7, y + 9, x + 4, y + 12);
   WinDrawLine(x, y + 15, x + 8, y + 15);
-  if (!StrNCompare(updState, "available ", 10)) StrPrintF(t, "Update %s", updState + 10);
+  }
+  if (cardIsMesh) StrPrintF(t, "Mesh: %s new", meshN);
+  else if (!StrNCompare(updState, "available ", 10)) StrPrintF(t, "Update %s", updState + 10);
   else if (!StrNCompare(updState, "ready ", 6)) StrPrintF(t, "Update %s is ready", updState + 6);
   else StrPrintF(t, "Downloading update %s%%", updState + 12);
   G_Text(t, x + 14, y + 4, boldFont, false);
@@ -1241,8 +1256,8 @@ static Boolean MainHandler(EventType *e) {
       }
       if (netOpen) { if (TimGetTicks() - netRead >= SysTicksPerSecond()) { netRefresh(); drawNetIcon(); drawNetPanel(); } }
       else if (TimGetTicks() - netRead >= SysTicksPerSecond() * 15 && netRefresh()) drawNetIcon();
-      { Boolean was = cardY >= 0; char old[32]; StrCopy(old, updState);   // shelf.sh found an update, or got further
-        if (updCard() != was || StrCompare(old, updState)) draw(); }
+      { Boolean was = cardY >= 0; char old[32], oldN[8]; StrCopy(old, updState); StrCopy(oldN, meshN);   // shelf.sh found an update, or got further; Mesh counted new messages
+        if (updCard() != was || StrCompare(old, updState) || StrCompare(oldN, meshN)) draw(); }
       { static char shownDep[96]; char t[96];   // the next connection moved on
         if (!depLine(t)) t[0] = 0;
         if (StrCompare(t, shownDep)) { StrCopy(shownDep, t); draw(); } }

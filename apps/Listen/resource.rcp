@@ -1,0 +1,88 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Listen"
+  BEGIN
+    MENUITEM "Stop" stopCmd "S"
+    MENUITEM "Refresh podcasts" refreshCmd "R"
+    MENUITEM "Podcast sync..." syncCmd
+    MENUITEM "Unsubscribe from podcast" unsubCmd
+    MENUITEM "Sync offline music" syncMusicCmd
+    MENUITEM "Speakers: set up..." speakersCmd
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Listen"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 255 FONT 0
+  BUTTON "Search" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Listen"
+  MESSAGE "Your music, internet radio, podcasts and the speakers at home in one app, played over Bluetooth (pair in System > Bluetooth).\n\nStations from radio-browser.info (public domain data). Podcast sync with GPodderSync on your Nextcloud. Decoding with FFmpeg (LGPL). GPL-3.0."
+  BUTTONS "OK"
+END
+
+ALERT ID SetupAlert
+INFORMATION
+BEGIN
+  TITLE "Speakers"
+  MESSAGE "Speakers is a remote for an MPD player at home. Add it in Accounts (Music player), or as /mnt/us/mpd.conf over SSH:\n\nMPD_HOST=192.168.1.20\nMPD_PORT=6600"
+  BUTTONS "OK"
+END
+
+ALERT ID RemoveAlert
+CONFIRMATION
+BEGIN
+  TITLE "Your stations"
+  MESSAGE "Remove ^1 from your stations?"
+  BUTTONS "Remove" "Cancel"
+END
+
+ALERT ID UnsaveAlert
+CONFIRMATION
+BEGIN
+  TITLE "Kept offline"
+  MESSAGE "Remove the copy of ^1 from the Kindle? It stays in Nextcloud."
+  BUTTONS "Remove" "Cancel"
+END
+
+ALERT ID UnsubAlert
+CONFIRMATION
+BEGIN
+  TITLE "Podcasts"
+  MESSAGE "Unsubscribe from ^1? Where you stopped is forgotten."
+  BUTTONS "Unsubscribe" "Cancel"
+END
+
+ALERT ID InfoAlert
+INFORMATION
+BEGIN
+  TITLE "Listen"
+  MESSAGE "^1"
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

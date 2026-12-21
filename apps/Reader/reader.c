@@ -443,9 +443,33 @@ static void draw(void) {
 
 // ------------------------------------------------------------------ actions
 static void refresh(void) { request("list"); }
+// Read later: Refresh also asks readlater.sh (PALM/ReadLater) to fetch the saved articles of the Wallabag account; they come as files
+// in documents/ReadLater, so when it has new ones the list is read again.
+#define RLBASE "/PALM/ReadLater"
+static Boolean rlWait;
+static UInt32 rlSince;
+static void syncReadLater(void) {
+  VFSDirCreate(vol, RLBASE);
+  VFSFileDelete(vol, RLBASE "/status");
+  kWriteFile(RLBASE, RLBASE "/request", "sync", 4);
+  rlWait = true; rlSince = TimGetSeconds();
+}
+static void pollReadLater(void) {
+  char st[64], *nl;
+  if (!rlWait) return;
+  readFile(RLBASE "/status", st, sizeof(st));
+  if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
+  if (!StrNCompare(st, "ok ", 3)) { rlWait = false; if (StrAToI(st + 3) > 0) refresh(); }
+  else if (!StrCompare(st, "setup")) rlWait = false;
+  else if (!StrCompare(st, "needpass")) { rlWait = false; StrCopy(message, "Accounts > Kaivou > Library passphrase"); if (view == V_LIST) draw(); }
+  else if (!StrNCompare(st, "busy ", 5)) { StrNCopy(message, st + 5, sizeof(message) - 1); message[sizeof(message) - 1] = 0; if (view == V_LIST) draw(); }
+  else if (!StrNCompare(st, "error: ", 7)) { rlWait = false; StrNCopy(message, st + 7, sizeof(message) - 1); message[sizeof(message) - 1] = 0; if (view == V_LIST) draw(); }
+  else if (TimGetSeconds() - rlSince > 150) rlWait = false;
+}
 static void poll(void) {   // what has the helper answered?
   char st[64], *nl;
   FileRef f;
+  pollReadLater();
   if (!waiting) return;
   readFile(BASE "/status", st, sizeof(st));
   if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
@@ -476,7 +500,7 @@ static void tapped(KButton *b) {
     show = b->id - B_VIEWS; showOpen = false; listPage = 0;
     kWriteFile(BASE, BASE "/view", &v, 1);
   }
-  else if (b->id == B_REFRESH) refresh();
+  else if (b->id == B_REFRESH) { refresh(); syncReadLater(); }
   else if (b->id == B_BACK) {
     if (view == V_TOC) view = V_READ;
     else { view = V_LIST; reading(false); refresh(); }   // the order and the percent have changed

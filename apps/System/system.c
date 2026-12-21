@@ -8,6 +8,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "../dock.h"
+#include "../tz.h"
 #include "qrcodegen.h"
 
 #define MAXN 8
@@ -32,7 +33,8 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_CAST, B_CASTFIND, B_CASTTO = B_CASTFIND + 1 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
+#define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -175,6 +177,7 @@ static void drawWifi(void);
 static void drawNews(void);
 static void drawKbd(void);
 static void drawScreen(void);
+static void drawWidgets(void);
 static void drawCast(void);
 static Boolean scLoad(void);
 static Boolean scOn;
@@ -203,6 +206,7 @@ static void drawPage(void) {
   if (page == 17) { drawKbd(); return; }
   if (page == 18) { drawScreen(); return; }
   if (page == 19) { drawCast(); return; }
+  if (page == 20) { drawWidgets(); return; }
   kTitle("About this device", NULL);
   y = KTITLE + 4;
   head("SOFTWARE");
@@ -450,6 +454,7 @@ static void drawGroup(void) {
   item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
   itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]);
   itemMenu(B_START, "Home screen", startName[startScreen()]);
+  item(B_WIDGETS, "Widgets", ">");
   item(B_DOCK, "Dock buttons", ">");
   item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
   firstLine("/PALM/Weather/place", v, 20);
@@ -500,12 +505,16 @@ static void drawGroup(void) {
 }
 // the quick center: the things you reach for often, on one screen of their own (light, volume, six switches)
 // Screen in browser: screen.sh writes "off", or "on", the address and the code
-static Boolean scWait, scControl;
+static Boolean scWait, scControl, scConn;   // scConn: a browser has been at it in the last 45 s (the server writes its time to PALM/Screen/connected)
 static char scAddr[40], scCode[12], scSig[80];
 static Boolean scLoad(void) {   // true when it changed
-  char *p = readAll("/PALM/Screen/state"), *q, *f[4];
+  char *p = readAll("/PALM/Screen/state"), *q, *f[4], *cn = readAll("/PALM/Screen/connected");
   UInt16 i;
-  Boolean changed = !p ? scSig[0] != 0 : StrNCompare(p, scSig, sizeof(scSig) - 1) != 0;
+  Boolean changed = !p ? scSig[0] != 0 : StrNCompare(p, scSig, sizeof(scSig) - 1) != 0, was = scConn;
+  { Int32 now = (Int32)ktzUtc();   // the server writes UTC, and so does TimGetSeconds (tz.h)
+    scConn = cn && p && (now - (Int32)StrAToI(cn) < 45) && (now - (Int32)StrAToI(cn) > -45);
+    if (cn) MemPtrFree(cn); }
+  if (scConn != was) changed = true;
   scOn = false; scControl = false; scAddr[0] = 0; scCode[0] = 0; scSig[0] = 0;
   if (!p) return changed;
   StrNCopy(scSig, p, sizeof(scSig) - 1); scSig[sizeof(scSig) - 1] = 0;
@@ -519,6 +528,14 @@ static Boolean scLoad(void) {   // true when it changed
   MemPtrFree(p);
   if (changed) scWait = false;
   return changed;
+}
+static Boolean scDarkSoon;
+static UInt32 scSoonAt;   // asked for: the page is drawn as it will be, since the panel stops right after
+static Boolean scDark(void) {   // libkindle leaves the panel alone while PALM/Screen/headless is there
+  char *p = readAll("/PALM/Screen/headless");
+  Boolean d = p != NULL;
+  if (p) MemPtrFree(p);
+  return d;
 }
 static Int16 qvol = -1;
 static Boolean fromDock;   // opened by the adjust icon over another app: Done goes back there
@@ -1323,7 +1340,11 @@ static void drawScreen(void) {
   kText(scOn ? "On" : "Off", 14, y + 8, boldFont, false);
   b = kAdd(B_SCPOWER, scWait ? "\x85" : scOn ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !scOn; kDrawButton(b, boldFont);
   y += 44;
-  if (scOn && scAddr[0]) {
+  if (scOn && scConn) {   // nobody nearby gets to read the code once someone is in
+    kText("Browser connected", (W - kTextW("Browser connected", largeBoldFont)) / 2, y + 10, largeBoldFont, false); y += 60;
+    kText("The address and the code are hidden.", 14, y, stdFont, false); y += 24;
+    kText("Turn off and on for a new code.", 14, y, stdFont, false); y += 34;
+  } else if (scOn && scAddr[0]) {
     kText("Open in a browser on this network:", 14, y, stdFont, false); y += 24;
     kText(scAddr, (W - kTextW(scAddr, largeBoldFont)) / 2, y, largeBoldFont, false); y += 34;
     kText("and type this code:", 14, y, stdFont, false); y += 24;
@@ -1333,9 +1354,87 @@ static void drawScreen(void) {
     kText("Control from the browser", 14, y + 8, boldFont, false);
     b = kAdd(B_SCCONTROL, scControl ? "Turn off" : "Turn on", W - 120, y + 1, 108, 32); b->inv = !scControl; kDrawButton(b, boldFont);
     y += 42;
+    { Boolean dark = (scDarkSoon && TimGetTicks() - scSoonAt < 3 * SysTicksPerSecond()) || scDark();   // the Kindle's own screen: off while you work in the browser (needs the power button to come back)
+      kText("Kindle screen", 14, y + 8, boldFont, false);
+      b = kAdd(B_SCDISP, dark ? "Turn on" : "Turn off", W - 120, y + 1, 108, 32); b->inv = dark; kDrawButton(b, boldFont);
+      y += 34;
+      kText(dark ? "The screen is off. Press the power button." : "Off: it stops updating until you press power.", 14, y, stdFont, false); y += 28; }
   }
+  { Boolean keep = fileThere("/PALM/Screen/keep");   // after Palm OS restarts, the same code and the Chromecast again (control stays off)
+    kText("Keep sharing after restart", 14, y + 8, boldFont, false);
+    b = kAdd(B_SCKEEP, keep ? "On" : "Off", W - 120, y + 1, 108, 32); b->inv = keep; kDrawButton(b, boldFont);
+    y += 42; }
   kbText(scControl ? "Clicks and typing there work here. Not encrypted: who watches this network could take the code and use this Kindle. Locking ends it." : "Shows this screen on a computer, phone or TV. Not encrypted: others on the network could read along. It ends when you lock, with Palm OS, or after 30 minutes unused.");
   if (scOn && scAddr[0]) { b = kAdd(B_CAST, "Chromecast\x85", W - 160, H - 42, 148, 34); kDrawButton(b, boldFont); }
+  back();
+}
+
+// Widgets: which one-line facts the session screen (the panel while the Kindle screen is off) shows, in which order, and how
+// often it is brought up to date. PALM/Widgets/config, lines "<surface> <minutes> <id> <id> ...": libkindle (widgets.h) reads it.
+// Other surfaces' lines (lock, home) are kept as they are.
+#define WDN 10
+static const char *const wdId[WDN] = { "clock", "battery", "weather", "transit", "agenda", "mesh", "music", "claude", "node", "timer" };
+static const char *const wdName[WDN] = { "Clock and date", "Battery", "Weather", "Transit", "Next appointment", "Mesh messages", "Now playing", "Claude", "Node (pressure, temp)", "Session timer" };
+static UInt8 wdOrder[WDN];   // wdId index, in the order shown
+static Boolean wdOn[WDN];
+static Int16 wdEvery = 15;
+static char wdRest[400];   // the lines of the other surfaces
+static void wdLoad(void) {
+  char *p = readAll("/PALM/Widgets/config"), *q, tok[16];
+  UInt16 i, n = 0;
+  Boolean seen[WDN];
+  wdRest[0] = 0; wdEvery = 15;
+  for (i = 0; i < WDN; i++) { seen[i] = false; wdOn[i] = false; }
+  if (p) {
+    for (q = p; *q; ) {
+      char *e = StrChr(q, '\n');
+      UInt16 len = e ? (UInt16)(e - q) : StrLen(q);
+      if (len >= 8 && !StrNCompare(q, "session ", 8)) {
+        char *r = q + 8;
+        wdEvery = (Int16)StrAToI(r);
+        while (r < q + len && *r != ' ') r++;
+        while (r < q + len) {
+          UInt16 t = 0;
+          while (r < q + len && *r == ' ') r++;
+          while (r < q + len && *r != ' ' && t < 15) tok[t++] = *r++;
+          tok[t] = 0;
+          for (i = 0; i < WDN; i++) if (!seen[i] && !StrCompare(tok, wdId[i])) { seen[i] = true; wdOrder[n] = (UInt8)i; wdOn[n] = true; n++; break; }
+        }
+      } else if (len && StrLen(wdRest) + len + 2 < sizeof(wdRest)) { UInt16 at = StrLen(wdRest); MemMove(wdRest + at, q, len); wdRest[at + len] = '\n'; wdRest[at + len + 1] = 0; }
+      q += len; if (*q) q++;
+    }
+    MemPtrFree(p);
+  }
+  if (!n) { for (i = 0; i < WDN; i++) { wdOrder[n] = (UInt8)i; wdOn[n] = true; n++; seen[i] = true; } }   // no configuration: all of them
+  for (i = 0; i < WDN; i++) if (!seen[i]) { wdOrder[n] = (UInt8)i; wdOn[n] = false; n++; }
+}
+static void wdSave(void) {
+  char out[520], num[8];
+  UInt16 i;
+  StrCopy(out, wdRest);
+  StrCat(out, "session "); StrPrintF(num, "%d", wdEvery); StrCat(out, num);
+  for (i = 0; i < WDN; i++) if (wdOn[i]) { StrCat(out, " "); StrCat(out, wdId[wdOrder[i]]); }
+  StrCat(out, "\n");
+  writeText("/PALM/Widgets", "/PALM/Widgets/config", out);
+}
+static void drawWidgets(void) {
+  UInt16 i;
+  Coord ry = KTITLE + 4;
+  KButton *b;
+  char t[24];
+  kTitle("Widgets", "Session screen");
+  kText("Update every", 12, ry + 8, stdFont, false);
+  if (wdEvery == 0) StrCopy(t, "Never"); else StrPrintF(t, "%d min", wdEvery);
+  b = kAdd(B_WDEVERY, t, W - 120, ry, 108, 30); kDrawButton(b, boldFont);
+  ry += 36;
+  for (i = 0; i < WDN; i++, ry += 32) {
+    kFrame(12, ry + 5, 22, 22, 2);
+    if (wdOn[i]) kFill(17, ry + 10, 12, 12, true);
+    kAdd((UInt16)(B_WDON + i), "", 0, ry, W - 100, 32);
+    kText(wdName[wdOrder[i]], 46, ry + 8, stdFont, false);
+    b = kAdd((UInt16)(B_WDON + 100 + i), "^", W - 92, ry + 1, 38, 30); kDrawButton(b, boldFont);
+    b = kAdd((UInt16)(B_WDON + 200 + i), "v", W - 48, ry + 1, 38, 30); kDrawButton(b, boldFont);
+  }
   back();
 }
 
@@ -1380,6 +1479,10 @@ static void drawCast(void) {
     b = kAdd(B_CASTTO + i, castName[i], 12, y, W - 24, 32); kDrawButton(b, boldFont); y += 38;
   }
   y += 4;
+  { Boolean shown = fileThere("/PALM/Screen/tvpanel");   // the buttons at the bottom of the web page (display, visuals, sound), on a television
+    kText("Buttons on the TV", 14, y + 8, stdFont, false);
+    b = kAdd(B_TVPANEL, shown ? "Shown" : "Hidden", W - 120, y, 108, 32); b->inv = shown; kDrawButton(b, boldFont);
+    y += 40; }
   kbText("It is shown by DashCast, a receiver app made by others: it is told this Kindle's address and the code.");
   b = kAdd(B_CASTFIND, "Search again", W - 160, H - 42, 148, 34); kDrawButton(b, boldFont);
   back();
@@ -1474,6 +1577,15 @@ static void tap(Coord x, Coord yy) {
     draw(); return; }
   if (b->id >= 1100 && b->id < 1100 + MAXW) { wifiForget(wtop + b->id - 1100); draw(); return; }
   if (b->id >= 1000 && b->id < 1000 + MAXW) { wifiConnect(wtop + b->id - 1000); draw(); return; }
+  if (b->id >= B_WDON && b->id < B_WDON + 300 && page == 20) {   // a widget: switch, up, down
+    UInt16 i = (UInt16)(b->id % 100), k = (UInt16)((b->id - B_WDON) / 100);
+    if (i < WDN) {
+      if (k == 0) wdOn[i] = !wdOn[i];
+      else { UInt16 j = k == 1 ? i - 1 : i + 1; if ((k == 1 && i > 0) || (k == 2 && i + 1 < WDN)) { UInt8 t = wdOrder[i]; Boolean o = wdOn[i]; wdOrder[i] = wdOrder[j]; wdOn[i] = wdOn[j]; wdOrder[j] = t; wdOn[j] = o; } }
+      wdSave(); draw();
+    }
+    return;
+  }
   if (b->id >= B_CASTTO && b->id < B_CASTTO + NCAST) {   // a Chromecast: show this screen there
     if (b->id - B_CASTTO < ncast) { char line[32]; StrPrintF(line, "cast show %s", castAddr[b->id - B_CASTTO]); scSend(line); }
     return;
@@ -1497,6 +1609,7 @@ static void tap(Coord x, Coord yy) {
       else if (page == 17) openPage(1);
       else if (page == 18) openPage(13);
       else if (page == 19) openPage(18);
+      else if (page == 20) openPage(10);
       else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
       else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
       load(); draw(); break;
@@ -1506,10 +1619,15 @@ static void tap(Coord x, Coord yy) {
     case B_ADD: openPage(2); draw(); break;
     case B_KBPAGE: openPage(17); draw(); break;
     case B_SCREEN: openPage(18); draw(); break;
+    case B_WIDGETS: wdLoad(); openPage(20); draw(); break;
+    case B_WDEVERY: wdEvery = wdEvery == 0 ? 5 : wdEvery == 5 ? 15 : wdEvery == 15 ? 60 : 0; wdSave(); draw(); break;
     case B_CAST: scSend("cast find"); openPage(19); draw(); break;
     case B_CASTFIND: scSend("cast find"); break;
+    case B_SCKEEP: writeText("/PALM/Screen", "/PALM/Screen/request", fileThere("/PALM/Screen/keep") ? "keep off" : "keep on"); SysTaskDelay(SysTicksPerSecond()); draw(); break;
+    case B_TVPANEL: if (fileThere("/PALM/Screen/tvpanel")) VFSFileDelete(vol, "/PALM/Screen/tvpanel"); else writeText("/PALM/Screen", "/PALM/Screen/tvpanel", "1"); draw(); break;
     case B_SCPOWER: if (!scWait) { scWait = true; writeText("/PALM/Screen", "/PALM/Screen/request", scOn ? "off" : "on"); draw(); } break;
     case B_SCCONTROL: writeText("/PALM/Screen", "/PALM/Screen/request", scControl ? "control off" : "control on"); break;
+    case B_SCDISP: { Boolean dark = (scDarkSoon && TimGetTicks() - scSoonAt < 3 * SysTicksPerSecond()) || scDark(); scDarkSoon = !dark; scSoonAt = TimGetTicks(); writeText("/PALM/Screen", "/PALM/Screen/request", dark ? "display on" : "display off"); break; }
     case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
     case B_KBSCAN: kbSend("scan"); break;
     case B_SCANAGAIN: audio("bt scan"); break;

@@ -27,10 +27,15 @@ static const Meeting meetings[] = {
   { "1:1 with your manager", "Your manager", "\"So, how are we feeling?\"", 30 },
   { "Workshop: Post-its", "Agile Coach", "\"Everyone grab a Sharpie.\"", 60 },
   { "Budget call", "Controller", "\"Let's double-click on the numbers.\"", 45 },
-  { "Sync about the sync", "Program Manager", "\"Just a quick one.\"", 30 } };
+  { "Sync about the sync", "Program Manager", "\"Just a quick one.\"", 30 },
+  { "Webinar: Thought leadership", "Growth Hacker", "\"Let's disrupt disruption.\"", 60 },
+  { "Offsite: Culture of trust", "Chief Happiness Officer", "\"Fall backwards, we catch you.\"", 60 },
+  { "AMA with the founder", "Founder", "\"No question is too hard (submit in Slack).\"", 45 },
+  { "Kickoff: Project Phoenix", "Transformation Lead", "\"This time it is different.\"", 60 },
+  { "Quarterly all-hands", "Chief of Staff", "\"Great numbers! (Not shown.)\"", 45 } };
 #define NMEET (sizeof(meetings) / sizeof(meetings[0]))
 static const char *fillers[] = { "Deep work (ha)", "Inbox zero attempt", "Lunch at desk", "Expense report",
-  "Update the tracker", "Coffee machine chat" };
+  "Update the tracker", "Coffee machine chat", "Write a LinkedIn post", "Accept 40 connections" };
 #define NFILL (sizeof(fillers) / sizeof(fillers[0]))
 
 // ------------------------------------------------------------------ mails
@@ -55,7 +60,25 @@ static const Mail mails[] = {
   { "Calendar", "Updated: Sync about the sync", "\"Moved to 7:30 to fit all time zones.\"",
     { "Accept.", "Decline.", "Accept and never go." }, { -15, 0, 0 }, { 1, -1, -2 }, { 1, 0, 0 } },
   { "Intern", "Can you review my deck?", "\"It's only 84 slides. No rush (by noon).\"",
-    { "Review it all.", "Two quick comments.", "\"Looks great!\"" }, { -25, -8, 0 }, { 3, 1, -1 }, { 2, 1, 0 } } };
+    { "Review it all.", "Two quick comments.", "\"Looks great!\"" }, { -25, -8, 0 }, { 3, 1, -1 }, { 2, 1, 0 } },
+  { "LinkedIn", "Congrats on your work anniversary!", "\"Celebrate with a post. 214 people already liked 'Happy birthday'.\"",
+    { "Post a photo.", "Thank everyone.", "Mute the app." }, { -8, -5, 4 }, { 1, 2, 0 }, { 1, 1, -1 } },
+  { "LinkedIn", "You appeared in 3 searches", "\"Recruiters are looking at you! (One is a bot selling SEO.)\"",
+    { "Open to work!", "Update headline.", "Ignore." }, { -6, -8, 0 }, { 0, 0, 0 }, { -2, 2, 0 } },
+  { "Former colleague", "Quick favour?", "\"Could you endorse my skills? I did yours (Excel, Synergy).\"",
+    { "Endorse all 50.", "Endorse one.", "Endorse for 'Kayaking'." }, { -10, -3, -1 }, { 3, 1, 0 }, { 0, 0, 1 } },
+  { "Someone you met once", "Let's connect!", "\"I help leaders unlock their potential. Pitch attached.\"",
+    { "Accept.", "Accept, then mute.", "Report as spam." }, { -2, -2, -3 }, { 0, 0, -1 }, { 0, 0, 1 } },
+  { "Marketing", "Please repost the post", "\"The company post needs likes by 9:00. Bring your family.\"",
+    { "Like and share.", "Comment 'Great!'.", "Rate-limit yourself." }, { -4, -6, 0 }, { 1, 2, -1 }, { 1, 1, 0 } },
+  { "Your manager", "Thrilled to announce", "\"I am thrilled to announce that I'm... staying. Please congratulate me.\"",
+    { "Congratulations!", "Insightful.", "Never reply." }, { -3, -6, 0 }, { 2, 1, -3 }, { 1, 1, 0 } },
+  { "Agile Coach", "Retro action items", "\"We have 61 action items. Last time we had 61 too.\"",
+    { "Own three.", "Dot-vote.", "Hide the doc." }, { -15, -6, 2 }, { 2, 1, -2 }, { 2, 1, 0 } },
+  { "Growth Hacker", "Funnel, not a pipe", "\"Can we align on top-of-mind, mid-funnel learnings? 3 min.\"",
+    { "Book 3 min.", "Ask for a doc.", "Out of office." }, { -12, -4, 3 }, { 0, 1, 0 }, { 1, 1, -1 } },
+  { "Finance", "Reminder: expense report", "\"Your lunch with the client (kebab, 6.50) needs 3 approvals.\"",
+    { "Chase them.", "Pay it yourself.", "Eat cheaper." }, { -10, -2, 0 }, { 1, 0, 0 }, { 1, 0, -1 } } };
 #define NMAIL (sizeof(mails) / sizeof(mails[0]))
 
 // ------------------------------------------------------------------ state
@@ -349,6 +372,24 @@ static Boolean BattleHandler(EventType *e) {
   return false;
 }
 
+static void linkedinPost(void) {   // a filler slot: write a post, hope for likes
+  static const char *tone[3] = { "Humble-brag", "Hot take", "Gratitude" };
+  char t[200];
+  Int16 k = card("New post", "What do you post?\n\nA humble-brag, a hot take, or a story about gratitude (with a stock photo of a mountain).", tone[0], tone[1], tone[2]);
+  Int32 likes = rnd(3, 40), roll = (Int32)(SysRandom(0) % 100);
+  Int16 dk = 0, di = 0, de = -6;
+  if (k == 0) { if (roll < 55) { likes *= 12; di = 2; dk = 0; StrPrintF(t, "\"Humbled and honoured.\" %ld likes, 9 comments saying 'Congrats!'. Impact +2.", likes); }
+                else { dk = -1; StrPrintF(t, "%ld likes. A colleague comments: 'Wasn't that a team effort?' Karma -1.", likes); } }
+  else if (k == 1) { if (roll < 35) { likes *= 40; di = 4; dk = 1; StrPrintF(t, "It went viral: %ld likes. Recruiters are calling. Impact +4, Karma +1.", likes); }
+                else if (roll < 70) { dk = -3; de = -12; StrPrintF(t, "Backlash. 61 comments, 60 of them from strangers named Brad. Karma -3.", likes); }
+                else StrPrintF(t, "%ld likes, and one from your mother.", likes); }
+  else { likes *= 18; di = 1; dk = 2; de = 4; StrPrintF(t, "\"I lost everything. Then I found Excel.\" %ld likes, 3 tears. Karma +2, Impact +1.", likes); }
+  g.impact = (UInt8)clampI((Int16)g.impact + di, 0, 250);
+  g.karma = (Int8)clampI(g.karma + dk, -10, 10);
+  tire(-de);
+  card("Posted", t, "OK", NULL, NULL);
+}
+
 static void attend(void) {
   UInt8 a = g.agenda[g.slot];
   if (g.over) return;
@@ -360,6 +401,8 @@ static void attend(void) {
     return;
   }
   // a filler or a free slot: some work gets done
+  if (a == 106) { linkedinPost(); nextSlot(); drawPlanner(); return; }
+  if (a == 107) { tire(3); g.karma = (Int8)clampI(g.karma + 1, -10, 10); if (SysRandom(0) % 2) g.impact++; nextSlot(); drawPlanner(); return; }
   if (a == 102) { g.energy = (UInt8)clampI(g.energy + 15, 0, 100); }
   else { tire(6); if (SysRandom(0) % 2) g.impact++; }
   nextSlot();

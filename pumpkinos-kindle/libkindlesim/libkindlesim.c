@@ -307,8 +307,41 @@ static char dock_last[160];
 #include "turn.h"
 #include "osd.h"
 
+// "Display off" (System > Screen in browser, or the page): PALM/Screen/headless exists. The panel is left as it is, and only the
+// picture in memory (what the browser reads) is kept up to date. The power button brings the display back.
+static int headless;   // the panel is being left alone
+static int headless_flag(void) {   // the file is there (looked at now and then)
+  static int64_t looked;
+  static int on;
+  struct stat st;
+  if (now_ms() - looked >= 300) { looked = now_ms(); on = stat("vfs/app_card/PALM/Screen/headless", &st) == 0; }
+  return on;
+}
+#include "widgets.h"
+#include "term.h"
+
+static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg);
+static long headless_since;
+static int64_t term_at;
+static void headless_enter(kfb_t *f, int flash) {   // the terminal page to the panel, then the Palm picture back into memory
+  static uint8_t *save;
+  size_t n = (size_t)f->stride * f->sh;
+  if (f->bpp == 8 && f->fbp && (save || (save = xmalloc(n)))) {
+    FBInkConfig c = f->cfg;
+    xmemcpy(save, f->fbp, n);
+    term_draw(f, headless_since);
+    c.wfm_mode = WFM_GC16; c.is_flashing = flash;
+    refresh(f, 0, 0, 0, 0, &c);
+    fbink_wait_for_complete(f->fbfd, LAST_MARKER);
+    xmemcpy(f->fbp, save, n);
+  }
+  headless = 1;
+  term_at = now_ms();
+  refresh(f, 0, 0, 0, 0, &f->cfg);   // only copies the Palm picture back into the panel memory
+}
 static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
   int full = w == 0 && h == 0, x1 = full ? f->sw : x + w, y1 = full ? f->sh : y + h, x0 = full ? 0 : x, y0 = full ? 0 : y;
+  if (headless) { if (f->rot) turn_blit(f, x0, y0, x1, y1); lastAt = 0; return; }
   if (lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
     fbink_wait_for_complete(f->fbfd, LAST_MARKER);
   if (f->rot) {   // turned: the drawn part goes to its place in the panel's memory first
@@ -891,7 +924,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   }
   if (!c && !f->pend_key && f->pfd >= 0 && read(f->pfd, &c, 1) != 1) c = 0;
   // auto standby (System > Settings, "Lock after"): as if the power button were pressed
-  if (!c && !f->locked && !f->fast && !f->down && f->autolock > 0 && mono_ms() - f->used_at >= f->autolock * 60000LL) {
+  if (!c && !f->locked && !f->fast && !f->down && !headless && f->autolock > 0 && mono_ms() - f->used_at >= f->autolock * 60000LL) {
     struct stat st;
     f->used_at = mono_ms();   // once per period, whatever powerd makes of it
     if (stat("vfs/app_card/PALM/Alarm/ringing", &st) != 0) {
@@ -899,6 +932,19 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
       c = 'L';   // the Kindle's powerd answers with this
     }
   }
+  { static int64_t wd_at;   // the widget lines for the lock screen, Home and the session screen
+    if (now_ms() - wd_at >= 60000) { wd_at = now_ms(); wd_make(); } }
+  { int on = headless_flag();
+    if (on && !headless) { headless_since = (long)time(NULL); headless_enter(f, 1); }
+    else if (on && headless) {   // the widgets are brought up to date every few minutes (System > Widgets), a full flash now and then
+      static int updates;
+      char ids[WD_N + 2][16];
+      int every = 15;
+      wd_config("session", &every, ids, WD_N + 2);
+      if (every > 0 && now_ms() - term_at >= (int64_t)every * 60000) { headless_enter(f, ++updates % 4 == 0); }
+    }
+    else if (!on && headless) { FBInkConfig back = f->cfg; headless = 0; back.wfm_mode = WFM_GC16; back.is_flashing = 1; refresh(f, 0, 0, 0, 0, &back); f->acc = 0; } }   // the display comes back: one full refresh
+  if (c == 'P' && headless) { remove("vfs/app_card/PALM/Screen/headless"); f->used_at = mono_ms(); c = 0; }   // power: display on, no lock
   if (c == 'P' || c == 'L' || c == 'U') {
     f->used_at = mono_ms();
     int lock = c == 'P' ? !f->locked : c == 'L';

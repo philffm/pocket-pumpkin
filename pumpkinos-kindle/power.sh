@@ -13,7 +13,7 @@ while :; do
   mode=; [ -f "$PALM/powermode" ] && read -r mode < "$PALM/powermode" 2>/dev/null
   case $mode in saver|max) wait_s=0;; balanced) wait_s=120;; *) wait_s=;; esac
   want=0
-  if [ -n "$wait_s" ] && [ -e "$PALM/asleep" ] && [ ! -f "${QUIETMARK:-/tmp/quiet-wifi-off}" ]; then
+  if [ -n "$wait_s" ] && [ -e "$PALM/asleep" ] && [ ! -f "${QUIETMARK:-/tmp/quiet-wifi-off}" ] && [ ! -e "$PALM/Offgrid/awake" ]; then
     since=$(( $(date +%s) - $(${POWERMTIME:-stat -c %Y} "$PALM/asleep" 2>/dev/null || date +%s) ))
     playing=; [ -r "$PALM/Audio/now" ] && grep -q '^state: *play' "$PALM/Audio/now" 2>/dev/null && playing=1
     [ "$since" -ge "$wait_s" ] && [ -z "$playing" ] && want=1
