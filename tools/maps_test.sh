@@ -1,8 +1,9 @@
 #!/bin/sh
 # maps.sh (pumpkinos-kindle): the map catalog, downloads, checks and removal for Offgrid, against tools/maps-mock/mock.py
 # (a local web server) and made-up packs. One turn per step (MAPS_ONCE), Wi-Fi faked with MAPS_WIFI.
-# Then maps built on the Kindle ("osm" lines, "build"): tools/mapbuild/test.osm served as an .osm.gz, built with
-# tools/mapbuild compiled for this computer (CC, default cc); room and memory faked with MAPS_FREEKB and MAPS_MEMKB.
+# Then maps built on the Kindle ("osm" lines, "build"): tools/mapbuild/test.osm served as an .osm.gz and streamed
+# through gzip into tools/mapbuild compiled for this computer (CC, default cc), never saved; room and memory faked with
+# MAPS_FREEKB and MAPS_MEMKB (room also with a made-up df), Wi-Fi going away with MAPS_WIFI=@FILE.
 # Needs python3, curl, gzip and a C compiler. Run: sh tools/maps_test.sh   (SH="busybox sh" or SH=dash for the helper)
 H=$(cd "$(dirname "$0")/../pumpkinos-kindle" && pwd)
 TL=$(cd "$(dirname "$0")" && pwd)
@@ -161,17 +162,23 @@ export MAPS_MAPBUILD=$T/mapbuild
 gzip -c < "$TL/mapbuild/test.osm" > "$T/www/fx.osm.gz"
 head -c 4000 "$TL/mapbuild/test.osm" | gzip -c > "$T/www/cut.osm.gz"   # gzip whole, the XML cut
 head -c 3000 /dev/urandom > "$T/www/bad.osm.gz"                         # no gzip at all
-{ cat "$T/www/fx.osm.gz"; head -c 60000 /dev/urandom; } > "$T/www/big.osm.gz"   # for the stalled one: bigger than curl's buffer
+# a bigger one, whole and sorted (60 000 more nodes): cut half way it is still a good gzip, so mapbuild reads it as it comes
+awk '/<way id="100"/ { for (i = 0; i < 60000; i++) printf "  <node id=\"%d\" lat=\"50.001\" lon=\"8.001\" user=\"padding padding padding padding\"/>\n", 100000 + i } { print }' \
+  "$TL/mapbuild/test.osm" | gzip -c > "$T/www/big.osm.gz"
 # not sorted at the top, then 7 MB more (mapbuild reads 2 to 4 MB ahead): mapbuild stops early, gzip loses its reader (the reason must be mapbuild's)
 sed 's/<node id="2" /<node id="0" /' "$TL/mapbuild/test.osm" |
   awk '/<way id="100"/ { for (i = 0; i < 60000; i++) printf "  <node id=\"%d\" lat=\"50.001\" lon=\"8.001\" user=\"padding padding padding padding\"/>\n", 100000 + i } { print }' |
   gzip -c > "$T/www/unsorted.osm.gz"
-GZB=$(sz "$T/www/fx.osm.gz")
+GZB=$(sz "$T/www/fx.osm.gz") BIGB=$(sz "$T/www/big.osm.gz")
+HHB=231500000   # Hamburg's size: 1.2 asked 304 MB of room for it
 cat > "$T/www/maps.txt" <<EOF
 fx|Fixland|$GZB|osm|$B/fx.osm.gz|50,8,50.02,8.03
 fxnull|Size asked|0|osm|$B/fx.osm.gz|
 fxhalf|Half way|$GZB|osm|$B/half/fx.osm.gz|
-fxslow|Stalls|$(sz "$T/www/big.osm.gz")|osm|$B/slow/big.osm.gz|
+fxslow|Stalls|$BIGB|osm|$B/slow/big.osm.gz|
+fxbig|Big|$BIGB|osm|$B/drip/big.osm.gz|
+fxbhalf|Big half way|$BIGB|osm|$B/half/big.osm.gz|
+hh|Hamburg size|$HHB|osm|$B/fx.osm.gz|
 fxcut|Cut XML|$(sz "$T/www/cut.osm.gz")|osm|$B/cut.osm.gz|
 fxbad|Not gzip|3000|osm|$B/bad.osm.gz|
 fxgone|Not there|0|osm|$B/nothing.osm.gz|
@@ -182,17 +189,26 @@ badbox|Bad bbox|100|osm|$B/fx.osm.gz|50;8
 EOF
 rm -rf "$MD"; mkdir -p "$MD"
 run list
-chk "osm lines: in the list" "$(st)" "ok 9 maps in the list."
-chk "osm lines: rows, bad ones left out" "$(cut -d'|' -f1 "$O/maplist" | tr '\n' ' ')" "fx fxnull fxhalf fxslow fxcut fxbad fxgone fxuns small "
+chk "osm lines: in the list" "$(st)" "ok 12 maps in the list."
+chk "osm lines: rows, bad ones left out" "$(cut -d'|' -f1 "$O/maplist" | tr '\n' ' ')" "fx fxnull fxhalf fxslow fxbig fxbhalf hh fxcut fxbad fxgone fxuns small "
 chk "osm line: a row" "$(row fx)" "fx|Fixland|$GZB|new"
 (export MAPS_WIFI=0; run "build fx")
 chk "build without Wi-Fi: refused" "$(st)" "error: No Wi-Fi. Maps come only over Wi-Fi."
 (export MAPS_MAPBUILD=$T/nothing; run "build fx")
 chk "build without the builder: refused" "$(st)" "error: The map builder is missing (bin/mapbuild). Install Palm OS again."
 (export MAPS_FREEKB=1000; run "build fx")
-chk "build without room: refused" "$(st)" "error: Not enough room on the Kindle to build Fixland ($(( (GZB / 1024 * 13 / 10 + 16384) / 1024 + 1 )) MB needed)."
+chk "build without room: refused" "$(st)" "error: Not enough room on the Kindle to build Fixland ($(( (GZB / 1024 * 395 / 1000 + 24576) / 1024 + 1 )) MB needed)."
 (export MAPS_MEMKB=1000; run "build fx")
-chk "build without memory: refused" "$(st)" "error: Not enough free memory to build Fixland ($(( (GZB / 1024 * 6 / 10 + 16384) / 1024 + 1 )) MB needed). Close other apps and try again."
+chk "build without memory: refused" "$(st)" "error: Not enough free memory to build Fixland ($(( (GZB / 1024 * 6 / 10 + 20480) / 1024 + 1 )) MB needed). Close other apps and try again."
+# room as df tells it (a Kindle's df -Pk), not faked by MAPS_FREEKB
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/loop/0 3100000 3080000 20000 99%% /mnt/us"\n' > "$T/bin/df"; chmod +x "$T/bin/df"
+(PATH=$T/bin:$PATH; export PATH MAPS_MEMKB=400000; run "build hh")
+chk "room from df: a Hamburg-sized extract refused, the new need" "$(st)" "error: Not enough room on the Kindle to build Hamburg size (112 MB needed)."
+(export MAPS_FREEKB=150000 MAPS_MEMKB=400000; run "build hh")   # 1.2 asked 304 MB: the extract is not saved now
+chk "room for the work files and the pack, not the extract: built" "$(st)" "ok Hamburg size is built and installed."
+(export MAPS_MEMKB=150000; run "build hh")
+chk "memory for a Hamburg-sized extract: refused" "$(st)" "error: Not enough free memory to build Hamburg size (153 MB needed). Close other apps and try again."
+rm -rf "$MD/hh"
 chk "refused: nothing fetched, nothing left" "$(has "$MD/fx")$(left)" n
 run "build small"
 chk "build a ready-made pack: refused" "$(st)" "error: Testland is a ready-made map: Get it."
@@ -214,8 +230,15 @@ chk "size 0: asked from the server, built" "$(st)" "ok Size asked is built and i
 run "build fxgone"
 chk "size 0, not on the server: error" "$(st)" "error: Could not find out how big the download for Not there is."
 run "build fxhalf"
-chk "download stops half way: error" "$(st)" "error: The download for Half way stopped (curl 18). Nothing was installed."
+chk "download stops half way: error" "$(st)" "error: The download for Half way stopped (curl 18); nothing was changed. Try again."
 chk "download stops half way: nothing installed, nothing left" "$(has "$MD/fxhalf")$(left)" n
+run "build fxbhalf"
+chk "cut mid-stream, mapbuild reading: error" "$(st)" "error: The download for Big half way stopped (curl 18); nothing was changed. Try again."
+chk "cut mid-stream: nothing installed, nothing left" "$(has "$MD/fxbhalf")$(left)" n
+chk "cut mid-stream: the log says why" "$(grep -c 'build fxbhalf: curl 18,' "$T/log")" 1
+(export MAPS_STALL=2; run "build fxslow")
+chk "stalls mid-stream: error" "$(st)" "error: The download for Stalls stopped (curl 28); nothing was changed. Try again."
+chk "stalls mid-stream: nothing installed, nothing left" "$(has "$MD/fxslow")$(left)" n
 run "build fxcut"
 chk "XML cut short: error" "$(st)" "error: Could not build Cut XML: the input stopped before </osm> (a download cut short, or a broken gzip): no pack. Nothing was installed."
 chk "XML cut short: nothing installed, nothing left" "$(has "$MD/fxcut")$(left)" n
@@ -234,39 +257,87 @@ chk "build a path: refused" "$(st)" "error: No such map."
 run "build notgz"
 chk "build a bad line: not in the list" "$(st)" "error: notgz is not in the list of maps."
 
-# the helper running: progress, stop while downloading, stop while building (the old pack kept), TERM
+# the helper running: progress over the stream, stop while downloading, Wi-Fi going away, stop while building (the old
+# pack kept), TERM; no curl left running after any of them
+curls() { ps ax -o command= 2>/dev/null | grep -c "^curl .*127\.0\.0\.1:$PORT/"; }
+waitst() { i=0; until grep -q "$1" "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 60 ] && break; sleep 0.25; done; }
+echo 1 > "$T/wifi"
 rm -f "$O/mapreq" "$O/mapstatus"
-MAPS_ONCE= MAPS_STALL=60 $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
+MAPS_ONCE= MAPS_STALL=60 MAPS_WIFI=@$T/wifi $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
 sleep 1
+# streaming whole, a few seconds: the percent only goes up, no copy of the extract on the card at any time
+echo "build fxbig" >> "$O/mapreq"
+: > "$T/seen"
+i=0; until grep -q '^ok\|^error' "$O/mapstatus" 2>/dev/null; do
+  i=$((i + 1)); [ $i -gt 120 ] && break
+  { st; left; echo; } >> "$T/seen"; sleep 0.1
+done
+chk "streaming: built" "$(st)" "ok Big is built and installed."
+chk "streaming: the status as before, busy get <id> <percent> build" "$(grep -c '^busy get fxbig [0-9]* build$' "$T/seen" | sed 's/^[1-9][0-9]*$/some/')" some
+chk "streaming: the percent never goes back" "$(grep '^busy get fxbig' "$T/seen" | awk '{ if ($4 < m) print "back " m " " $4; m = $4 }')" ""
+chk "streaming: the percent moves while it downloads" "$(grep '^busy get fxbig' "$T/seen" | awk '$4 > 0 && $4 < 90' | sort -u | wc -l | tr -d ' ' | sed 's/^[2-9]$/some/;s/^[1-9][0-9]$/some/')" some
+chk "streaming: never a copy of the extract on the card" "$(grep -c 'part' "$T/seen")" 0
+chk "streaming: nothing left" "$(left)" ""
+chk "streaming: the pack" "$(ls "$MD/fxbig" | tr '\n' ' ')" "graph info l0.dat l0.idx l1.dat l1.idx l2.dat l2.idx places "
+rm -rf "$MD/fxbig"
+# stalled half way: the percent of what came, then Stop
 echo "build fxslow" >> "$O/mapreq"
-i=0; until grep -q '^busy get fxslow' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+waitst '^busy get fxslow [1-9]'
 sleep 1.5
-chk "running: download progress, to 50 (half sent: 20 to 25)" "$(st | sed 's/ 20$/ 25/')" "busy get fxslow 25"
+chk "running: download progress (half sent: 44 of 89, in steps of 5)" "$(st)" "busy get fxslow 40 build"
+chk "running: no extract on the card, mapbuild's work files" "$(left | tr ' ' '\n' | grep -c '^\.fxslow\.\(part\|work\|new\)$')" 2
 echo stop >> "$O/mapreq"
-i=0; until grep -q '^ok' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+waitst '^ok'
 chk "stop while downloading: status" "$(st)" "ok Stopped."
 chk "stop while downloading: nothing left" "$(has "$MD/fxslow")$(left)" n
-kill $BG; wait $BG 2>/dev/null
+chk "stop while downloading: curl ended" "$(curls)" 0
+# Wi-Fi goes away while it downloads
+echo "build fxslow" >> "$O/mapreq"
+waitst '^busy get fxslow [1-9]'
+echo 0 > "$T/wifi"
+waitst '^error'
+chk "Wi-Fi gone while downloading: error" "$(st)" "error: Wi-Fi went away while downloading Stalls. Nothing was changed. Try again."
+chk "Wi-Fi gone while downloading: nothing left" "$(has "$MD/fxslow")$(left)" n
+chk "Wi-Fi gone while downloading: curl ended" "$(curls)" 0
+echo 1 > "$T/wifi"
+# TERM while it downloads, then a new start cleans up
+echo "build fxslow" >> "$O/mapreq"
+waitst '^busy get fxslow [1-9]'
+kill $BG
+i=0; while kill -0 $BG 2>/dev/null; do i=$((i + 1)); [ $i -gt 16 ] && break; sleep 0.25; done
+chk "TERM while downloading: the helper ends" "$(kill -0 $BG 2>/dev/null && echo runs || echo ended)" ended
+sleep 1
+chk "TERM while downloading: curl ended" "$(curls)" 0
+MAPS_ONCE=1 $SH "$H/maps.sh"
+chk "next start: what was cut short is gone" "$(has "$MD/fxslow")$(left)" n
+# the build itself: offline, Wi-Fi may go; Stop keeps the old pack
 printf '#!/bin/sh\nsleep 6\nexec "%s" "$@"\n' "$T/mapbuild" > "$T/slowbuild"; chmod +x "$T/slowbuild"   # a build that takes a while
 rm -f "$O/mapreq" "$O/mapstatus"
-MAPS_ONCE= MAPS_MAPBUILD=$T/slowbuild $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
+MAPS_ONCE= MAPS_WIFI=@$T/wifi MAPS_MAPBUILD=$T/slowbuild $SH "$H/maps.sh" > /dev/null 2>&1 & BG=$!
 sleep 1
 echo "build fx" >> "$O/mapreq"
-i=0; until grep -q '^busy get fx [0-9]* build' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
-chk "running: the build's status" "$(st)" "busy get fx 50 build"
-chk "running: the extract and the new pack's folder meanwhile" "$(left | tr ' ' '\n' | grep -c '^\.fx\.\(part\|gzpid\)$')" 2
+waitst '^busy get fx 85 build'
+chk "running: downloaded, mapbuild not yet through" "$(st)" "busy get fx 85 build"
+echo 0 > "$T/wifi"
+waitst '^ok\|^error'
+chk "Wi-Fi gone after the download: built all the same" "$(st)" "ok Fixland is built and installed."
+chk "Wi-Fi gone after the download: nothing left" "$(left)" ""
+echo 1 > "$T/wifi"
+echo "build fx" >> "$O/mapreq"
+waitst '^busy get fx 85 build'
 echo stop >> "$O/mapreq"
-i=0; until grep -q '^ok' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+waitst '^ok'
 chk "stop while building: status" "$(st)" "ok Stopped."
 chk "stop while building: nothing left, the old pack kept" "$(left)$(ls "$MD/fx" | wc -l | tr -d ' ')" 9
 echo "build fx" >> "$O/mapreq"
-i=0; until grep -q '^busy get fx [0-9]* build' "$O/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+waitst '^busy get fx 85 build'
 kill $BG
 i=0; while kill -0 $BG 2>/dev/null; do i=$((i + 1)); [ $i -gt 16 ] && break; sleep 0.25; done
 chk "TERM while building: the helper ends" "$(kill -0 $BG 2>/dev/null && echo runs || echo ended)" ended
 sleep 1
 MAPS_ONCE=1 $SH "$H/maps.sh"
 chk "next start: what was cut short is gone, the old pack kept" "$(left)$(ls "$MD/fx" | wc -l | tr -d ' ')" 9
+sleep 5   # the stopped builds' sleep ends
 run "remove fx"
 chk "remove a built pack" "$(st)$(has "$MD/fx")" "ok Removed.n"
 grep -q '127.0.0.1\|http' "$T/log" && { echo "FAIL the log holds an address"; fail=$((fail + 1)); }

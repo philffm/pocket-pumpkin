@@ -9,6 +9,3 @@
 # bbox: minlat,minlon,maxlat,maxlon or empty (only for the list; the pack takes the extract's own bounds). Nothing of
 # these is uploaded by us. Older helpers skip these lines. Of two lines with the same id the first counts.
 frankfurt|Frankfurt am Main|169163970|osm|https://download.bbbike.org/osm/bbbike/Frankfurt/Frankfurt.osm.gz|49.93,8.4399999,50.35,9.086
-# Examples of other BBBike cities (not tried: size and bounds are asked from the server and taken from the extract)
-berlin|Berlin|0|osm|https://download.bbbike.org/osm/bbbike/Berlin/Berlin.osm.gz|
-hamburg|Hamburg|0|osm|https://download.bbbike.org/osm/bbbike/Hamburg/Hamburg.osm.gz|

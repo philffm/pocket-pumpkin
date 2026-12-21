@@ -665,7 +665,7 @@ static UInt16 mgRows(void) { return (UInt16)((H - 100 - (KTITLE + 88)) / 50); } 
 static const char *mgNameOf(const char *id) { UInt16 i; for (i = 0; i < ncat; i++) if (!StrCompare(mgId[i], id)) return mgName[i]; return id; }
 static void drawMapGet(void) {
   KButton *b;
-  Coord y = KTITLE + 10;
+  Coord y = KTITLE + 10, ey = 0;
   UInt16 i, rows = mgRows();
   Boolean busy = !StrNCompare(mgStatus, "busy", 4), getting = !StrNCompare(mgStatus, "busy get ", 9);
   char t[96];
@@ -693,9 +693,9 @@ static void drawMapGet(void) {
     else if (!StrNCompare(m, "busy check ", 11)) { StrPrintF(t, "Checking and unpacking %s ...", mgNameOf(m + 11)); m = t; }
     else if (!StrNCompare(m, "ok ", 3)) m += 3;
     else if (!StrNCompare(m, "error: ", 7)) m += 7;
-    wrap(m, 12, y, W - 24, stdFont);
+    ey = wrap(m, 12, y, W - 24, stdFont);
   }
-  y += 48;
+  y = ey > y + 48 ? ey + 8 : y + 48;
   if (!ncat) wrap("No list yet. Connect to Wi-Fi, then tap Refresh.", 12, y, W - 24, stdFont);
   for (i = mgTop; i < ncat && i < mgTop + rows; i++, y += 50) {
     Boolean have = mgState[i][0] == 'h' || mgState[i][0] == 'u' || mgState[i][0] == 'l';

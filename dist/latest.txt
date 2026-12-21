@@ -1,12 +1,5 @@
-version 1.2
+version 1.2.1
 file pumpkin-kindle-armhf.tar.gz
-size 4102703
-sha256 cbcfb5a6c8141413f4be95cce340c051160e9ebf45ab81c9a86bb27541d353eb
-- Record a track (Offgrid > Trip). Record keeps going with the app closed and the screen off: a point after 25 m or 60 s, from your Mesh node's position, kept in PALM/Offgrid/track.csv (never a stale or jumping fix)
-- Places. Huts, shelters, camp sites, drinking water, springs, toilets, viewpoints, peaks, shops, fuel, bike repair, pharmacies and hospitals as small symbols on the offline map, and a list of the nearest with filters (Map > Places)
-- Bike route. Tap the map or a place, then Route here: a line with length and time, by bike rules (one-way streets, no stairs or motorways)
-- Maps are built on the Kindle. Map > Region > Get maps lists regions; Get downloads the OpenStreetMap extract (BBBike, about 170 MB for Frankfurt) over Wi-Fi and makes the map, the route graph and the places itself, a few minutes (an estimate)
-- Mesh shows a map of the nodes that told their position, with your own node
-- Bluetooth: a connected keyboard or device can be disconnected in System > Bluetooth; one keyboard no longer fights with another
-- Fixes: the last data tile of every map level was never drawn. The Weather page needs a node with a pressure sensor (the Kindle has none)
-- Update Offgrid and Mesh in Shelf; the base package brings System and the helper scripts
+size 4103265
+sha256 11857abece89fd4203f344ce688d5f2e662da61c934e1057ad07a75e732b2bf1
+- Maps are built without saving the download. Get maps now streams the OpenStreetMap extract straight into the map builder, so the card needs room only for the builder's work files and the map: it asks for about 88 MB free for Frankfurt and 112 MB for Hamburg (1.2 asked 304 MB for Hamburg and refused)

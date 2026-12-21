@@ -3,6 +3,7 @@
   /<name>        the file
   /half/<name>   the file's full Content-Length, then only half of it, then the connection closes
   /slow/<name>   half of it, then nothing for a long while (a download that stalls)
+  /drip/<name>   all of it, in ten pieces 0.4 s apart (a download that takes a few seconds)
 HEAD gives the headers only (maps.sh asks the size of an extract that way).
 Run: python3 -I mock.py PORT DIR"""
 import http.server, os, sys, time
@@ -16,7 +17,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         mode, name = '', self.path.lstrip('/')
-        if name.startswith(('half/', 'slow/')):
+        if name.startswith(('half/', 'slow/', 'drip/')):
             mode, name = name.split('/', 1)
         p = os.path.join(ROOT, os.path.basename(name))
         if not os.path.isfile(p):
@@ -26,6 +27,11 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         if self.command == 'HEAD':
+            return
+        if mode == 'drip':
+            k = len(data) // 10 + 1
+            for i in range(0, len(data), k):
+                self.wfile.write(data[i:i + k]); self.wfile.flush(); time.sleep(0.4)
             return
         if mode:
             self.wfile.write(data[:len(data) // 2]); self.wfile.flush()

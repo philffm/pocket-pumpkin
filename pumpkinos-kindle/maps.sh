@@ -10,13 +10,14 @@
 #   list          fetch the catalog again (kept in PALM/Offgrid/mapcat.txt) and write maplist
 #   get <id>      download that pack, check its size and SHA-256, unpack it to PALM/Offgrid/maps/<id>/, delete the tarball;
 #                 for an "osm" line: build it (below), unless it is installed
-#   build <id>    for an "osm" line: download the extract (Wi-Fi only), check the room on the card and the free memory,
-#                 make the pack from it with bin/mapbuild (gzip -dc | mapbuild, a few minutes, offline) into
-#                 maps/.<id>.new, then move it in place; the extract and the work files are deleted, also when it fails
+#   build <id>    for an "osm" line: check the room on the card and the free memory, then stream the extract from the
+#                 server (Wi-Fi only) through gzip into bin/mapbuild (curl | gzip -dc | mapbuild, a few minutes): the
+#                 extract is never saved, only mapbuild's work files and the pack, made in maps/.<id>.new and moved in
+#                 place when it is whole; a download that breaks off gives no pack and nothing to resume (try again)
 #   remove <id>   delete PALM/Offgrid/maps/<id>/
 #   stop          stop a download or a build that runs (all it made is deleted)
 # and reads PALM/Offgrid/mapstatus, one line: "idle", "busy list", "busy get <id> <percent, in steps of 5>",
-# "busy get <id> <percent> build" (a build: the download is 0 to 50, making the pack 50 to 100),
+# "busy get <id> <percent> build" (a build: 0 to 89 while the extract streams in and is read, then the pack's stages),
 # "busy check <id>", "ok <text>", "error: <text>"; and PALM/Offgrid/maplist, "id|Name|bytes|state" per pack, state:
 # new (not on the Kindle), have (installed, this version or one copied by hand), update (installed, the catalog has
 # another), local (on the Kindle, not in the catalog; bytes: what it takes on the card).
@@ -25,7 +26,8 @@
 # installed and the part fetched is deleted. An installed pack is replaced only once the new one is unpacked and checked.
 # The catalog's address: PALM/Offgrid/mapsurl (one line) if it is there, else the repo's store/maps.txt on GitHub.
 # Only answers the app: holds while the screen is locked (PAUSE_LOCKED).
-# Tests: MAPS_PALM (the PALM folder), MAPS_URL (the catalog), MAPS_WIFI (1: there, 0: not), MAPS_ONCE=1 (one turn),
+# Tests: MAPS_PALM (the PALM folder), MAPS_URL (the catalog), MAPS_WIFI (1: there, 0: not, @FILE: as FILE says, 1 or 0,
+#        read anew each time), MAPS_ONCE=1 (one turn),
 #        MAPS_LOG, MAPS_STALL (seconds below 1 KB/s before a download counts as stopped, default 60),
 #        MAPS_MAPBUILD (the builder, default ./bin/mapbuild), MAPS_FREEKB / MAPS_MEMKB (room on the card, free memory).
 cd "$(dirname "$0")"
@@ -52,7 +54,7 @@ memkb() {   # free memory, KB: MemAvailable, or (older kernels) free + buffers +
   awk '/^MemAvailable:/ { a = $2 } /^(MemFree|Buffers|Cached):/ { f += $2 } END { if (a) print a; else if (f) print f }' /proc/meminfo 2>/dev/null
 }
 wifi() {
-  case ${MAPS_WIFI:-} in 1) return 0;; 0) return 1;; esac
+  case ${MAPS_WIFI:-} in 1) return 0;; 0) return 1;; @*) [ "$(cat "${MAPS_WIFI#@}" 2>/dev/null)" = 1 ]; return;; esac
   s=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   [ -n "$s" ] && { [ "$s" = CONNECTED ]; return; }
   [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] && ifconfig wlan0 2>/dev/null | grep -q 'inet addr'
@@ -203,19 +205,58 @@ get() {
 remote_size() {
   curl -fsSIL -m 30 -A "$UA" "$1" 2>>"$LOG" | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }'
 }
-# the percent of a build (50 to 100): reading the extract by how far gzip is in it (or by how much XML mapbuild has
-# read, about 9 times the .osm.gz), then mapbuild's own stages
+# the percent of a build (0 to 99): while the extract streams in, how much of it curl has received (its progress meter,
+# against the size; else how much XML mapbuild has read, about 9 times the .osm.gz), 0 to 89; then mapbuild's stages
 bpct() {
   s=$(sed -n 1p "$prog" 2>/dev/null)
   case $s in
     tiles*) echo 90;; places*) echo 92;; graph\ *) g=${s#graph }; num "$g" || g=0; echo $((93 + g * 6 / 100));; done*) echo 99;;
-    *) pos=; gp=$(cat "$gzp" 2>/dev/null)
-       num "$gp" && pos=$(sed -n 's/^pos:[[:space:]]*//p' "/proc/$gp/fdinfo/0" 2>/dev/null)
-       if num "$pos"; then p=$(( pos / 1024 * 40 / (gzb / 1024 + 1) ))
-       else mb=${s##* }; num "$mb" || mb=0; p=$(( mb * 40 / (gzb / 115000 + 1) )); fi
-       [ $p -gt 39 ] && p=39
-       echo $((50 + p));;
+    *) p=$(tail -c 400 "$meter" 2>/dev/null | tr '\r' '\n' | awk -v b="$gzb" '
+         NF >= 12 && $1 ~ /^[0-9]+$/ { v = $4; m = 1
+           if (v ~ /k$/) m = 1024; else if (v ~ /M$/) m = 1048576; else if (v ~ /G$/) m = 1073741824; else if (v ~ /T$/) m = 1099511627776
+           sub(/[kMGT]$/, "", v); r = v * m; got = 1 }
+         END { if (got) print int(r * 89 / b) }')
+       if ! num "$p"; then mb=${s##* }; num "$mb" || mb=0; p=$(( mb * 89 / (gzb / 115000 + 1) )); fi
+       [ $p -gt 89 ] && p=89
+       echo $p;;
   esac
+}
+# halt: end a stream that runs: curl (also one still connecting, which would never notice), then mapbuild (it deletes
+# its own files); gzip ends with them. Waits until the codes of curl and gzip are written, so nothing comes after clean.
+halt() {
+  i=0
+  while [ $i -lt 20 ]; do
+    c=$(cat "$cpid" 2>/dev/null); num "$c" && kill "$c" 2>/dev/null
+    [ -n "$bp" ] && kill $bp 2>/dev/null
+    [ -s "$cst" ] && [ -s "$gzs" ] && break
+    sleep 0.5 2>/dev/null || sleep 1; i=$((i + 1))
+  done
+  [ -n "$bp" ] && wait $bp 2>/dev/null; bp=
+}
+# stream [-k]: the extract from the server (curl, Wi-Fi only, stopped below 1 KB/s for STALL seconds) through gzip into
+# mapbuild; nothing of the download is kept on the card. The percent in the status, never going back. mapbuild's code
+# (curl's in $cst, gzip's in $gzs), or 100: stopped by the app, 101: Wi-Fi gone while downloading.
+stream() {
+  { curl -fSL $1 -A "$UA" --max-filesize "$((gzb + gzb / 2 + 1048576))" --speed-limit 1024 --speed-time "$STALL" -o - "$URL" 2>"$meter" &
+    echo $! > "$cpid"; wait $!; echo $? > "$cst"; } |
+    { gzip -dc; echo $? > "$gzs"; } 2>>"$LOG" |
+    "$MB" "$new" "$work" --name "$NAME" --date "$(date +%Y-%m-%d)" --source "$src" --progress "$prog" 2>"$err" & bp=$!
+  while kill -0 $bp 2>/dev/null; do
+    sleep 1
+    p=$(bpct); [ "$p" -lt "$pm" ] && p=$pm; pm=$p
+    status "busy get $ID $((p / 5 * 5)) build"
+    if [ -f "$REQ" ] && grep -q '^stop' "$REQ"; then
+      halt
+      grep -v '^stop' "$REQ" > "$REQ.tmp"; mv "$REQ.tmp" "$REQ"
+      return 100
+    fi
+    if [ ! -s "$cst" ] && ! wifi; then halt; return 101; fi   # only while it downloads: the build itself is offline
+  done
+  wait $bp; r=$?; bp=
+  if [ $r != 0 ]; then halt; else   # mapbuild gave up: the download need not go on
+    i=0; while { [ ! -s "$cst" ] || [ ! -s "$gzs" ]; } && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  fi
+  return $r
 }
 build() {
   okid "$1" || { status "error: No such map."; return; }
@@ -227,54 +268,46 @@ build() {
   gzb=$BYTES
   [ "$gzb" -gt 0 ] || gzb=$(remote_size "$URL")
   num "$gzb" && [ "$gzb" -gt 0 ] || { log "build $ID: size unknown"; status "error: Could not find out how big the download for $NAME is."; return; }
-  # room: the extract, the work files (about a fifth of it) and the pack; memory: Frankfurt's 169 MB took 90 MB
-  need=$(( gzb / 1024 * 13 / 10 + 16384 )) free=$(freekb)
+  # Room (KB): the extract is not saved, so mapbuild's work files (about a quarter of the .osm.gz: Frankfurt's 169 MB
+  # made 34 to 38 MB) and a third more, the pack (about 0.07 of it: 10 MB) and 24 MB: 0.395 x the download + 24 MB
+  # (Frankfurt 88 MB, a 231 MB extract such as Hamburg 112 MB).
+  # Memory: mapbuild keeps every node (about 10.5 bytes, in arrays that grow by half), so it grows in step with the
+  # extract: Frankfurt's 169 MB took at most 90 MB, 0.53 x; curl and gzip run next to it: 0.6 x the download + 20 MB.
+  gzk=$((gzb / 1024))
+  need=$(( gzk * 395 / 1000 + 24576 )) free=$(freekb)
   if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough room on the Kindle to build $NAME ($((need / 1024 + 1)) MB needed)."; return; fi
-  need=$(( gzb / 1024 * 6 / 10 + 16384 )) free=$(memkb)
+  need=$(( gzk * 6 / 10 + 20480 )) free=$(memkb)
   if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough free memory to build $NAME ($((need / 1024 + 1)) MB needed). Close other apps and try again."; return; fi
-  part=$MD/.$ID.part new=$MD/.$ID.new work=$MD/.$ID.work prog=$MD/.$ID.prog gzp=$MD/.$ID.gzpid gzs=$MD/.$ID.gzst err=$MD/.$ID.err
-  clean() { rm -rf "$part" "$new" "$work" "$prog" "$prog.tmp" "$gzp" "$gzs" "$err"; }
+  new=$MD/.$ID.new work=$MD/.$ID.work prog=$MD/.$ID.prog meter=$MD/.$ID.meter cpid=$MD/.$ID.cpid cst=$MD/.$ID.cst gzs=$MD/.$ID.gzst err=$MD/.$ID.err
+  clean() { rm -rf "$MD/.$ID.part" "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err"; }
   clean
   log "build $ID"
-  status "busy get $ID 0"
-  BYTES=$gzb DLMAX=$((gzb + gzb / 2 + 1048576)) DLSPAN=50
-  dl "$URL" "$part"; r=$?
-  if [ $r = 60 ] || [ $r = 77 ] || [ $r = 35 ]; then rm -f "$part"; dl "$URL" "$part" -k; r=$?; fi
-  DLMAX= DLSPAN=
-  case $r in
-    0) ;;
-    100) clean; log "build $ID: stopped"; status "ok Stopped."; return;;
-    101) clean; log "build $ID: Wi-Fi gone"; status "error: Wi-Fi went away. Nothing was installed."; return;;
-    *) clean; log "build $ID: curl $r"; status "error: The download for $NAME stopped (curl $r). Nothing was installed."; return;;
-  esac
-  gzb=$(size "$part")
-  status "busy get $ID 50 build"
+  status "busy get $ID 0 build"
   src="OpenStreetMap extract"
   case $URL in https://download.bbbike.org/*|http://download.bbbike.org/*) src="BBBike.org extract of OpenStreetMap";; esac
-  { gzip -dc < "$part" & echo $! > "$gzp"; wait $!; echo $? > "$gzs"; } 2>>"$LOG" |
-    "$MB" "$new" "$work" --name "$NAME" --date "$(date +%Y-%m-%d)" --source "$src" --progress "$prog" 2>"$err" & bp=$!
-  while kill -0 $bp 2>/dev/null; do
-    sleep 1
-    p=$(bpct); status "busy get $ID $((p / 5 * 5)) build"
-    if [ -f "$REQ" ] && grep -q '^stop' "$REQ"; then
-      kill $bp 2>/dev/null; gp=$(cat "$gzp" 2>/dev/null); num "$gp" && kill "$gp" 2>/dev/null
-      wait $bp 2>/dev/null; bp=
-      grep -v '^stop' "$REQ" > "$REQ.tmp"; mv "$REQ.tmp" "$REQ"
-      sleep 1; clean; rm -f "$part"; log "build $ID: stopped"; status "ok Stopped."; return
-    fi
+  pm=0 k=
+  while :; do
+    stream $k; r=$?
+    case $r in
+      100) clean; log "build $ID: stopped"; status "ok Stopped."; return;;
+      101) clean; log "build $ID: Wi-Fi gone"; status "error: Wi-Fi went away while downloading $NAME. Nothing was changed. Try again."; return;;
+    esac
+    c=$(cat "$cst" 2>/dev/null)
+    # as get: the Kindle's certificates are old, so once more without checking them (as before 1.2.1)
+    if [ -z "$k" ] && { [ "$c" = 60 ] || [ "$c" = 77 ] || [ "$c" = 35 ]; }; then log "build $ID: curl $c, again with -k"; clean; k=-k; continue; fi
+    break
   done
-  wait $bp; r=$?; bp=
-  i=0; while [ ! -s "$gzs" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
   g=$(cat "$gzs" 2>/dev/null)
+  tr '\r' '\n' < "$meter" 2>/dev/null | grep '^curl: ' >> "$LOG"
   cat "$err" >> "$LOG" 2>/dev/null
   why=$(grep '^mapbuild: ' "$err" 2>/dev/null | tail -n 1 | sed 's/^mapbuild: //' | cut -c1-100)
-  rm -f "$part"
-  if [ $r != 0 ] && [ -n "$why" ]; then   # mapbuild's own reason first (full, memory): gzip then only lost its reader
-    case $why in *'stopped before </osm>'*) ;; *) clean; log "build $ID: mapbuild $r, gzip ${g:-?}"; status "error: Could not build $NAME: $why. Nothing was installed."; return;; esac
+  if [ $r != 0 ] && [ -n "$why" ]; then   # mapbuild's own reason first (full, memory): gzip and curl then only lost their reader
+    case $why in *'stopped before </osm>'*) ;; *) clean; log "build $ID: mapbuild $r, gzip ${g:-?}, curl ${c:-?}"; status "error: Could not build $NAME: $why. Nothing was installed."; return;; esac
   fi
+  if [ "$c" != 0 ] && [ "$c" != 23 ]; then clean; log "build $ID: curl ${c:-?}, gzip ${g:-?}, mapbuild $r"; status "error: The download for $NAME stopped (curl ${c:-?}); nothing was changed. Try again."; return; fi
   if [ "$g" != 0 ]; then clean; log "build $ID: gzip ${g:-?}, mapbuild $r"; status "error: The download for $NAME is damaged (gzip). Nothing was installed."; return; fi
-  if [ $r != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/l0.idx" ]; then clean; log "build $ID: mapbuild $r"; status "error: Could not build $NAME${why:+: $why}. Nothing was installed."; return; fi
-  rm -rf "$work" "$prog" "$prog.tmp" "$gzp" "$gzs" "$err"
+  if [ $r != 0 ] || [ "$c" != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/l0.idx" ]; then clean; log "build $ID: mapbuild $r"; status "error: Could not build $NAME${why:+: $why}. Nothing was installed."; return; fi
+  rm -rf "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err"
   rm -rf "$MD/.$ID.old"
   [ -d "$MD/$ID" ] && mv "$MD/$ID" "$MD/.$ID.old"
   mv "$new" "$MD/$ID" && rm -rf "$MD/.$ID.old"
@@ -302,9 +335,9 @@ handle() {
 }
 
 mkdir -p "$O"
-rm -rf "$MD"/.*.part "$MD"/.*.new "$MD"/.*.work "$MD"/.*.prog "$MD"/.*.prog.tmp "$MD"/.*.gzpid "$MD"/.*.gzst "$MD"/.*.err "$O/.mapcat.new" 2>/dev/null   # what a download or build cut short left
-cp= bp= gzp=
-trap '[ -n "$cp" ] && kill $cp 2>/dev/null; [ -n "$bp" ] && kill $bp 2>/dev/null; [ -n "$gzp" ] && [ -f "$gzp" ] && kill "$(cat "$gzp")" 2>/dev/null; rm -f "$REQ.run"; exit 0' INT TERM HUP
+rm -rf "$MD"/.*.part "$MD"/.*.new "$MD"/.*.work "$MD"/.*.prog "$MD"/.*.prog.tmp "$MD"/.*.meter "$MD"/.*.cpid "$MD"/.*.cst "$MD"/.*.gzpid "$MD"/.*.gzst "$MD"/.*.err "$O/.mapcat.new" 2>/dev/null   # what a download or build cut short left (.part, .gzpid: also from 1.2)
+cp= bp= cpid=
+trap '[ -n "$cp" ] && kill $cp 2>/dev/null; [ -n "$cpid" ] && [ -f "$cpid" ] && kill "$(cat "$cpid")" 2>/dev/null; [ -n "$bp" ] && kill $bp 2>/dev/null; rm -f "$REQ.run"; exit 0' INT TERM HUP
 if [ -z "${MAPS_ONCE:-}" ]; then rm -f "$REQ"; status idle; fi   # what was asked before a restart is old
 views
 while :; do

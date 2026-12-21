@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1: Maps are built without saving the download (patch, not yet tried on a device)
+
+- **Maps are built without saving the download.** Get maps now streams the OpenStreetMap extract straight into the map builder, so the card needs room only for the builder's work files and the map: it asks for about 88 MB free for Frankfurt and 112 MB for Hamburg (1.2 asked 304 MB for Hamburg and refused). If the download breaks off, nothing is kept and nothing changes: try again.
+
 ## 1.2: Offgrid records tracks, shows places and routes, builds its maps on the Kindle (all tried only in the simulator and with test data)
 
 - **Record a track (Offgrid > Trip).** Record keeps going with the app closed and the screen off: a point after 25 m or 60 s, from your Mesh node's position, kept in `PALM/Offgrid/track.csv` (never a stale or jumping fix). Stop saves the track; the last ten are kept, shown on the map and exported as GPX with times and heights. Two modes: stay awake (the node stays connected) or Light (the Kindle sleeps as set, which may cut the link). It logs the battery every five minutes and shows about how many percent an hour it costs, so you can see what it really costs. Not tried with a real node.

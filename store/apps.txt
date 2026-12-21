@@ -45,6 +45,6 @@ crates|Crates|Games|Crates.prc|Kcrt|Push every crate onto a mark: endless levels
 mesh|Mesh|Cloud|Mesh.prc|Kmsh|Messages over LoRa through your own Meshtastic or MeshCore node, over Wi-Fi or (MeshCore) Bluetooth, with a map of the nodes (needs 1.2)
 bluesky|Bluesky|Cloud|Bluesky.prc|Kbsk|Your Bluesky timeline and mentions; sign in with an app password in Accounts (needs 1.0)
 listen|Listen|Cloud|Listen.prc|Klis|Library, radio (radio-browser.info), podcasts with Nextcloud sync, MPD speakers (needs 1.1)
-offgrid|Offgrid|Tools|Offgrid.prc|Kogr|On the road without a network: compass, points, track recording with GPX, offline map and places (OpenStreetMap), bike route, safety timer over Mesh (needs 1.2)
+offgrid|Offgrid|Tools|Offgrid.prc|Kogr|On the road without a network: compass, points, track recording with GPX, offline map and places (OpenStreetMap), bike route, safety timer over Mesh (needs 1.2.1)
 # community apps: written by community/build.py, do not edit below
 coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count your cups of coffee, with the last ones listed. By pocket-pumpkin (needs 0.100)
