@@ -1,7 +1,7 @@
 // Offgrid: what you need on the road without internet. Stage 1: compass to a point, the points you marked, a trip counter.
 // The position comes from your own node (Mesh app: PALM/Mesh/sensors, written by meshd while PALM/Mesh/use exists).
 // Files in /PALM/Offgrid: points (name|lat|lon|alt per line), target (index of the point you go to), track.csv and tracks/
-// (track recording, see track.h),
+// (track recording, see track.h), the Library (the Wiki app's kept articles and the survival pack, see library.h),
 // points.gpx (export, GPX 1.1 waypoints), *.gpx (import), last (last good fix "lat lon alt unix"),
 // timer (safety timer: "end len state sent tries" then the alarm text), sos (the alarm that went out: "at UNIX", "to c0", text).
 // Messages go out through Mesh: "send c0 TEXT" appended to PALM/Mesh/request (c0: the node's first channel).
@@ -15,8 +15,8 @@
 #define MESH "/PALM/Mesh"
 #define MAXP 24
 
-enum { V_COMPASS, V_MAP, V_POINTS, V_TRIP, V_WEATHER, V_SAFETY, V_N };
-static const char *viewName[V_N] = { "Compass", "Map", "Points", "Trip", "Weather", "Safety" };
+enum { V_COMPASS, V_MAP, V_POINTS, V_TRIP, V_WEATHER, V_SAFETY, V_LIBRARY, V_N };
+static const char *viewName[V_N] = { "Compass", "Map", "Points", "Trip", "Weather", "Safety", "Library" };
 enum { B_TRIGGER = 50, B_ITEM = 70, B_MARK = 100, B_NEXT, B_GPS, B_PUP = 105, B_PDOWN, B_BARO,
        B_T1 = 110, B_TOK = 120, B_TSTOP, B_PGO = 200, B_PDEL = 300, B_PSEND = 400 };
 
@@ -926,8 +926,13 @@ static void drawWeather(void) {
 static void draw(void);
 static void trDrawMap(void);   // track.h: the track on the map, and the flags kept free of labels
 static void trAvoid(void);
+static Int16 lbFor(UInt8 kind);   // library.h: the kept article for a place's kind (its row, -1: none), its title, open it
+static const char *lbTitleOf(Int16 i);
+static void lbOpenRow(Int16 i);
+static void lbStale(void);
 #include "map.h"
 #include "track.h"
+#include "library.h"
 static void draw(void) {
   KButton *b;
   kScreen();
@@ -944,8 +949,9 @@ static void draw(void) {
   else if (view == V_WEATHER) drawWeather();
   else if (view == V_SAFETY) drawSafety();
   else if (view == V_MAP) drawMap();
+  else if (view == V_LIBRARY) drawLib();
   else drawTrip();
-  if (view != V_SAFETY && view != V_MAP && !(view == V_TRIP && tkSheet)) { b = kAdd(B_MARK, "Mark here", 12, H - 42, 150, 34); kDrawButton(b, boldFont); }
+  if (view != V_SAFETY && view != V_MAP && view != V_LIBRARY && !(view == V_TRIP && tkSheet)) { b = kAdd(B_MARK, "Mark here", 12, H - 42, 150, 34); kDrawButton(b, boldFont); }
   if (view == V_COMPASS && npts > 1) { b = kAdd(B_NEXT, "Next target", W - 162, H - 42, 150, 34); kDrawButton(b, boldFont); }
   if (popup) { kClear(); drawPopup(); }   // only the list can be hit while it is open
 }
@@ -977,6 +983,7 @@ static void tap(Coord x, Coord y) {
   if (popup) {
     popup = false;
     if (b && b->id >= B_ITEM && b->id < B_ITEM + V_N) view = (UInt8)(b->id - B_ITEM);
+    if (view == V_LIBRARY) { lbLoaded = false; lbPoll(); }   // what Wiki kept since
     draw();
     return;
   }
@@ -984,6 +991,7 @@ static void tap(Coord x, Coord y) {
   if (b->id == B_TRIGGER) { popup = true; draw(); }
   else if (view == V_MAP && mapButton(b->id)) return;
   else if (view == V_TRIP && trButton(b->id)) return;
+  else if (view == V_LIBRARY && lbButton(b->id)) return;
   else if (b->id == B_MARK) { mark(); draw(); }
   else if (b->id == B_NEXT) { target = (Int16)((target + 1) % npts); savePoints(); draw(); }
   else if (b->id >= B_PGO && b->id < B_PGO + MAXP) { target = (Int16)(b->id - B_PGO); savePoints(); view = V_COMPASS; draw(); }
@@ -1020,6 +1028,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   nowS = utcNow(); readFix(); loadTimer();
   mapInit();
   trInit();
+  { char *bk = readMax(BASE "/back", 8);   // left for the Wiki app (Library, a place's article): back on that view
+    if (bk) { if (StrAToI(bk) < V_N) view = (UInt8)StrAToI(bk); MemPtrFree(bk); VFSFileDelete(vol, BASE "/back"); } }
   if (tState != T_OFF) view = V_SAFETY;   // a timer runs, or ran out while the app was closed
   timerTick();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
@@ -1046,6 +1056,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (view == V_MAP && mapSheet == 3 && mgPoll()) ch = true;   // Get maps: maps.sh's status and list
         if (rtAsked && rtPoll() && view == V_MAP && !mapSheet) ch = true;   // route.sh has answered
         if (trPoll() && view == V_TRIP) ch = true;   // the recording: new points, or its state
+        if (view == V_LIBRARY && lbPoll()) ch = true;   // wiki.sh: how far the survival pack is
         if ((ch || tc) && !popup && !kMenuOpen()) draw(); }
       continue;
     }

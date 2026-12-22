@@ -1,0 +1,64 @@
+# The survival pack (English Wikipedia) for Offgrid > Library > Get survival pack: wiki.sh keeps these articles
+# as if they had been read in the Wiki app. One title a line, as on en.wikipedia.org; lines starting with # are notes.
+# A title that is not there is skipped and listed, the rest still come.
+# First aid
+First aid
+Cardiopulmonary resuscitation
+Recovery position
+Shock (circulatory)
+Bone fracture
+Burn
+# Wounds and bleeding
+Bleeding
+Tourniquet
+Wound
+# Cold and heat
+Hypothermia
+Frostbite
+Heat stroke
+Dehydration
+# Water
+Drinking water
+Water purification
+# Fire
+Fire making
+# Shelter
+Bivouac shelter
+Campsite
+Survival skills
+# Knots
+Bowline
+Clove hitch
+Figure-eight knot
+# Finding your way
+Compass
+Topographic map
+Land navigation
+Polaris
+# Weather and clouds
+Cloud
+Thunderstorm
+Lightning
+# Signals
+Morse code
+SOS
+# Plants and mushrooms (basic: never eat what you are not sure of)
+Foraging
+Edible mushroom
+Mushroom poisoning
+Amanita phalloides
+Conium maculatum
+# Lost and search
+Search and rescue
+# Animals
+Snakebite
+Tick
+Bear attack
+# Crossing rivers
+Ford (crossing)
+# Mountains and avalanches
+Avalanche
+Altitude sickness
+# Bike repair
+Bicycle tire
+Bicycle chain

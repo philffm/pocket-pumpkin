@@ -49,7 +49,7 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 3. **Bottom bar** (new). Fixed at 56 u. Back or Done at the left, one filled primary. Lists end above it. Exit to Kindle is a bar button.
 4. **Buttons** (kept). Round frame, one filled primary per screen. Pressed = filled. Busy = the label shows progress. Unavailable = left out.
 5. **Checkbox row** (kept, placed anew). A setting that is on or off: a 48 u row, the label at the left, Palm's checkbox at the right, the whole row the target (`kCheckRow` in `kui.h`; the 1.1.0 names `kToggleRow`, `kToggleSet`, `kToggle` still work). One tap, one result: the box is drawn in its new state at once and nothing else redraws (`kCheckSet`). A checkbox row never also opens a page; a row with a chevron says its state in a word ("Off >").
-   - Look: Palm's own checkbox, a square 28 × 28 u with a 2 u frame and sharp corners (not the stepped corners of the buttons). **On**: a bold tick inside, 3 u strokes, drawn pixel for pixel with no smoothing. **Off**: the empty box. No words, no animation; dark mode is the system's inversion, nothing of its own.
+   - Look: Palm's own checkbox, a square 28 × 28 u with a 2 u frame and sharp corners (not the stepped corners of the buttons). **On**: a bold tick inside, 3 u strokes, drawn pixel for pixel with no smoothing. **Off**: the empty box. A settings row also names the state in bold ("On" / "Off") left of the box, ending at `kValueRight` (the right edge minus the box column and a gap); a drop-down row's value word ends at the same x and its sign is centred in the box's column, so "Off", "On" and "Normal" line up. No animation; dark mode is the system's inversion, nothing of its own.
    - Palm put the label right of the box; here the label is at the left and the box at the right edge, so the labels of a settings list line up with the other rows and the states form one column.
    - Unavailable = left out, as with buttons; no gray checkbox. While a helper has not answered yet, the row shows "…" in place of the box.
    - Lists where you pick items (which widgets, which sounds) use the same checkbox (`kCheck`), at the left of each item as in Palm's lists. Three or more choices are a drop-down. The Quick settings tiles stay tiles (filled = on).
@@ -74,7 +74,7 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 ### Screens built from the patterns
 
 - **Settings** (merged with System): six groups (Look, Battery and sleep, Privacy, Connections, Sound and typing, About this device), 48 u rows, a chevron where a row opens a page, bar *Done · Quick · Exit to Kindle*. An update card sits on top only when there is an update.
-- **Quick settings**: full screen so it refreshes cleanly. Light and Volume as steppers, six tiles (Wi-Fi, Bluetooth, Dark mode, Bold text, Power saving, Quiet hour).
+- **Quick settings**: full screen so it refreshes cleanly. Light and Volume as steppers, tiles in four rows of two (Wi-Fi, Bluetooth; Flight mode, Quiet hour; Dark mode, Bold text; Power saving, Sound output where our own Bluetooth stack is installed), 56 u high, 6 u apart, so they fit above the bar with the dock.
 - **Accessibility and typing** (drawn, not built): text size, bold, touch size 48 or 56, handedness, less flashing, long press, keyboard page.
 
 ## Keyboard and accessibility
@@ -102,7 +102,7 @@ Shortcuts show themselves only while a keyboard is connected: a key cap in the m
 | one ellipsis character | 1 px dots |
 | the shared fit for every cut | drop-down rows under 48 |
 | Back in the bar | "Server error" without the cause |
-| a checkbox for on or off, a drop-down for three or more | "On" / "Off" as a value word or a button label for a setting |
+| a checkbox for on or off, a drop-down for three or more | "On" / "Off" as a button label for a setting (beside a checkbox it is the state word, nothing else) |
 | | toasts or animation, key highlight by default |
 
 ## Open decisions (default in brackets)

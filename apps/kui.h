@@ -156,16 +156,28 @@ static void kCheck(Coord x, Coord y, Boolean on) {
   kCheckLeg(x, y, KT_CHECK_X1, KT_CHECK_Y1, KT_CHECK_X2, KT_CHECK_Y2);
 }
 // A row of 48 for a setting that is on or off: the label at the left, the checkbox at the right (right edge at W - 12),
-// the whole row the target; the state is kept in b->on. One line: the label in std; with sub: the label bold, sub in
+// the whole row the target, the state also in words ("On"/"Off") left of the box; the state is kept in b->on. One line: the label in std; with sub: the label bold, sub in
 // std under it. Returns the button: after the tap, kCheckSet(b, ...) redraws only the box.
+// The checkbox sits in a column KT_CHECK_BOX wide at the right edge; a dropdown's sign is centred in the same column,
+// so the value words of both ("On", "Off", "Normal") end at the same x: kValueRight.
+#define kValueRight (W - KT_CHECK_RIGHT - KT_CHECK_BOX - KT_GAP)
+static void kCheckWord(Coord y, Boolean on) {   // the state in words, in bold, ending at kValueRight
+  const char *w = on ? "On" : "Off";
+  FontID old = FntSetFont(boldFont);
+  Coord ww = FntCharsWidth("Off", 3);
+  kFill(kValueRight - ww, y + 12, ww, 24, false);
+  WinDrawChars(w, StrLen(w), kValueRight - FntCharsWidth(w, StrLen(w)), y + 15);
+  FntSetFont(old);
+}
 static KButton *kCheckRow(UInt16 id, const char *label, const char *sub, Coord y, Boolean on) {
   KButton *b = kAdd(id, "", 0, y, W, KT_ROW);
-  Coord room = W - KT_MARGIN - KT_CHECK_RIGHT - KT_CHECK_BOX - KT_GAP;
+  Coord room = kValueRight - FntCharsWidth("Off", 3) - KT_MARGIN - KT_GAP;
   FontID old = FntSetFont(sub ? boldFont : stdFont);
   WinDrawTruncChars(label, StrLen(label), KT_MARGIN, sub ? y + 4 : y + 15, room);
   if (sub) { FntSetFont(stdFont); WinDrawTruncChars(sub, StrLen(sub), KT_MARGIN, y + 24, room); }
   FntSetFont(old);
   b->on = on;
+  kCheckWord(y, on);
   kCheck(W - KT_CHECK_RIGHT - KT_CHECK_BOX, y + KT_CHECK_TOP, on);
   kDotRule(y + KT_ROW - KT_DOT);
   return b;
@@ -173,6 +185,7 @@ static KButton *kCheckRow(UInt16 id, const char *label, const char *sub, Coord y
 static void kCheckSet(KButton *b, Boolean on) {
   if (!b) return;
   b->on = on;
+  kCheckWord(b->r.topLeft.y, on);
   kCheck(b->r.topLeft.x + b->r.extent.x - KT_CHECK_RIGHT - KT_CHECK_BOX, b->r.topLeft.y + KT_CHECK_TOP, on);
 }
 // the names of language 1.1.0, when this was a switch; the apps still use them

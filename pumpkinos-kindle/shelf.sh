@@ -15,7 +15,7 @@
 #   request "check"    read dist/latest.txt (version, size, sha256, what's new) into PALM/Update/latest
 #   request "install"  download the package to /mnt/us/pumpkin-update.tgz, check its SHA-256, write
 #                      pumpkin-update.ok; run.sh unpacks it once Palm OS has closed (launch "update")
-#   request "info"     free storage and Wi-Fi state into PALM/System/info
+#   request "info"     free storage, Wi-Fi state and the radio (radio 0: flight mode) into PALM/System/info
 #   PALM/Update/state  "current 0.28" | "available 0.29" | "downloading 45" | "ready 0.29" | "error ..."
 #   PALM/Update/auto   "daily" (default), "weekly" or "off": how often to check on its own
 # Nothing is downloaded until "install". UPDATE_URL points at the dist folder (forks, test servers).
@@ -202,7 +202,8 @@ system_info() {
   mkdir -p ./vfs/app_card/PALM/System
   free=$(df -k "$HOME_P" 2>/dev/null | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
   wifi=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
-  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "ssh $(ssh_state)"; } > ./vfs/app_card/PALM/System/info
+  radio=$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)); case $radio in 0|1) ;; *) radio='?';; esac   # 0: flight mode
+  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"; } > ./vfs/app_card/PALM/System/info
 }
 
 # KOReader's SSH server (dropbear), from System: started the way it last ran, or the way KOReader starts it,

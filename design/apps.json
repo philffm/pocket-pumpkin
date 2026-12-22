@@ -136,6 +136,12 @@
       "deviates": "not checked against the whole language yet",
       "toggles": "1.2.0: 'Log with Offgrid closed' (Weather) is a checkbox row."
     },
+    "Dict": {
+      "size": "S",
+      "checked": "1.2.0",
+      "deviates": "list rows 46 u (headword bold, gloss right) as designed for the dictionary, not 48; the view drop-down is System's button with a triangle; the entry pages with < n/m > and a swipe",
+      "toggles": "1.2.0: 'Keep in my word list' is a checkbox row (kCheckRow)."
+    },
     "Mesh": {
       "size": "S",
       "checked": "",

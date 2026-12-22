@@ -1,0 +1,64 @@
+# Das Survival-Paket (deutsche Wikipedia) für Offgrid > Library > Get survival pack: wiki.sh behält diese Artikel,
+# als wären sie in der Wiki-App gelesen worden. Ein Titel pro Zeile, wie auf de.wikipedia.org; Zeilen mit # sind Notizen.
+# Ein Titel, den es nicht gibt, wird übersprungen und aufgelistet; die übrigen kommen trotzdem.
+# Erste Hilfe
+Erste Hilfe
+Herz-Lungen-Wiederbelebung
+Stabile Seitenlage
+Schock (Medizin)
+Knochenbruch
+Verbrennung (Medizin)
+# Wunden und Blutungen
+Blutung
+Tourniquet
+Wunde
+# Kälte und Hitze
+Unterkühlung
+Erfrierung
+Hitzschlag
+Dehydratation (Medizin)
+# Wasser
+Trinkwasser
+Wasseraufbereitung
+# Feuer
+Feuerstahl
+# Unterkunft
+Biwak
+Campingplatz
+Survival
+# Knoten
+Palstek
+Webeleinstek
+Achtknoten
+# Orientierung
+Kompass
+Topografische Karte
+Polarstern
+# Wetter und Wolken
+Wolke
+Gewitter
+Blitz
+# Notsignale
+Morsecode
+SOS
+Alpines Notsignal
+# Pflanzen und Pilze (Grundlagen: nichts essen, bei dem du nicht sicher bist)
+Speisepilz
+Pilzvergiftung
+Grüner Knollenblätterpilz
+Gefleckter Schierling
+# Verirrt und Suche
+Bergrettung
+# Tiere
+Schlangenbiss
+Zecken
+Frühsommer-Meningoenzephalitis
+Braunbär
+# Flüsse queren
+Furt
+# Berg und Lawinen
+Lawine
+Höhenkrankheit
+# Fahrrad reparieren
+Fahrradreifen
+Fahrradkette

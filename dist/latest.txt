@@ -1,6 +1,9 @@
-version 1.2.2
+version 1.3
 file pumpkin-kindle-armhf.tar.gz
-size 4103668
-sha256 85c59bb85501e8167e0115162a725a26e3ea44158a4f59fb9ed40523a439a424
-- Checkboxes
-- Update Listen, Mail, Highlights and Offgrid in Shelf; the base package brings System
+size 4167838
+sha256 ca23ba999a463b448664aeeaeb68a8e192b96e3872e57b478f2cbd1a71edb810
+- Dict, a new app. An offline dictionary
+- Library in Offgrid. A new view lists the articles kept in Wiki, with search, size and language, and opens them in Wiki
+- Flight mode and Wi-Fi that comes back. Quick settings has a Flight mode tile (Wi-Fi and Bluetooth off, kept across a restart; Bluetooth returns only if it was on)
+- Checkboxes name their state. A setting with a checkbox shows "On" or "Off" in bold left of the box, and the drop-down sign sits in the same column, so "On", "Off" and "Normal" end at the same place (design language 1.2.0)
+- Update Dict (new), Offgrid, Wiki, Listen and Mail in Shelf; the base package brings System, Home, dict.sh, bin/dictbuild, the survival lists and the power scripts

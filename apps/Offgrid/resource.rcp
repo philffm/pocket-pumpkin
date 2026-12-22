@@ -21,11 +21,22 @@ MENUID MainMenu
 BEGIN
 END
 
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Library"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 38 FONT 0
+  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
 ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Offgrid"
-  MESSAGE "Position from your own Meshtastic or MeshCore node (set up in Mesh): compass to a point, points you marked (GPX in PALM/Offgrid), track recording (GPX), weather from the air pressure, and a safety timer that sends your position to the mesh. Works without internet. Map: \251 OpenStreetMap contributors, Open Database License (openstreetmap.org/copyright); packs made with tools/osmpack."
+  MESSAGE "Position from your own Meshtastic or MeshCore node (set up in Mesh): compass to a point, points you marked (GPX in PALM/Offgrid), track recording (GPX), weather from the air pressure, a safety timer that sends your position to the mesh, and a library of Wikipedia articles kept by the Wiki app (texts: Wikipedia authors, CC BY-SA 4.0). Works without internet. Map: \251 OpenStreetMap contributors, Open Database License (openstreetmap.org/copyright); packs made with tools/osmpack."
   BUTTONS "OK"
 END
 

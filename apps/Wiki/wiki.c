@@ -1,7 +1,7 @@
 // Wiki: Wikipedia and the Wikivoyage travel guide (kindle-palmos). Search, read as pages, and everything read is
 // kept for later without a network. wiki.sh does the fetching: requests in PALM/Wiki/request; it writes found,
 // art/<n>.txt, list, latest and status. PALM/Wiki/open ("site<TAB>title") is what another app wants shown
-// (Travel). Text: the Wikipedia and Wikivoyage authors, CC BY-SA 4.0.
+// (Travel), or "art<TAB>n": the kept article n (Offgrid's Library). Text: the Wikipedia and Wikivoyage authors, CC BY-SA 4.0.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -11,7 +11,7 @@
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define BASE "/PALM/Wiki"
-#define MAXL 40
+#define MAXL 160   // the last 40 read, and the articles of a pack (Offgrid: the survival pack, two languages)
 #define MAXF 9
 #define MAXPG 300
 
@@ -41,7 +41,7 @@ static UInt16 nrel;
 static Boolean wantRel;              // waiting for the related list of the open article
 enum { V_HOME, V_FOUND, V_READ, V_REL };
 static UInt16 view;
-enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_REL, B_NOTE, B_SAVED = 100, B_FOUND = 200, B_ROW = 300 };
+enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_REL, B_NOTE, B_FOUND = 200, B_ROW = 300, B_SAVED = 400 };   // B_SAVED + up to MAXL
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   FileRef f;
@@ -62,7 +62,7 @@ static void request(const char *line) {   // appended: the helper takes the file
 }
 
 static void loadList(void) {
-  static char buf[4000];
+  static char buf[16000];
   char *p, *e;
   readFile(BASE "/list", buf, sizeof(buf));
   nsaved = 0;
@@ -392,7 +392,7 @@ static void tapped(KButton *b) {
     wantRel = true; wantList = false;
     message[0] = 0;
   }
-  else if (b->id >= B_ROW) {
+  else if (b->id >= B_ROW && b->id < B_SAVED) {
     char *t = StrChr(rel[b->id - B_ROW], '\t');
     UInt16 n;
     if (t) { *t = 0; n = StrAToI(rel[b->id - B_ROW]); *t = '\t'; if (!openArticle(n)) StrCopy(message, "Couldn't open it."); }
@@ -417,7 +417,7 @@ static void tapped(KButton *b) {
     for (i = 0; i < nsaved; i++) if (saved[i].n != artNo) saved[k++] = saved[i];   // gone at once
     nsaved = k; view = V_HOME;
   }
-  else if (b->id >= B_FOUND) {
+  else if (b->id >= B_FOUND && b->id < B_ROW) {
     char title[64], *tab;
     StrNCopy(title, found[b->id - B_FOUND], sizeof(title) - 1); title[sizeof(title) - 1] = 0;
     if ((tab = StrChr(title, '\t')) != NULL) *tab = 0;
@@ -436,6 +436,12 @@ static void wanted(void) {   // another app asked for an article
   if ((nl = StrChr(buf, '\n')) != NULL) *nl = 0;
   if (!(tab = StrChr(buf, '\t'))) return;
   *tab = 0;
+  if (!StrCompare(buf, "art")) {   // a kept article by its number, in its own language and site (Offgrid's Library)
+    UInt16 n = (UInt16)StrAToI(tab + 1);
+    for (i = 0; i < nsaved; i++) if (saved[i].n == n) { site = StrCompare(saved[i].site, "wikivoyage") ? 0 : 1; break; }
+    if (!n || !openArticle(n)) StrCopy(message, "That article is no longer kept.");
+    return;
+  }
   s = StrCompare(buf, "wikivoyage") ? 0 : 1;
   site = s;
   lang = 0;                           // the name sent is the English one (for this visit only)

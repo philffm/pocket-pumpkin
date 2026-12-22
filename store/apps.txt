@@ -48,3 +48,4 @@ listen|Listen|Cloud|Listen.prc|Klis|Library, radio (radio-browser.info), podcast
 offgrid|Offgrid|Tools|Offgrid.prc|Kogr|On the road without a network: compass, points, track recording with GPX, offline map and places (OpenStreetMap), bike route, safety timer over Mesh (needs 1.2.1)
 # community apps: written by community/build.py, do not edit below
 coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count your cups of coffee, with the last ones listed. By pocket-pumpkin (needs 0.100)
+dict|Dict|Tools|Dict.prc|Kdic|Offline dictionary: English-German from FreeDict, more to get over Wi-Fi; a history, a word list to keep, and other apps can open a word in it (needs 1.3)

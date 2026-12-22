@@ -17,7 +17,8 @@ static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[M
 static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
-static char ssh[40], btConn[40], btPin[12];
+static char ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
+static UInt8 qInfo;          // Quick settings: ask shelf.sh for the Wi-Fi state a few times more after a tap
 static Int16 btOn = -1;
 #define MAXD 8
 typedef struct { char mac[18], name[32]; } Dev;
@@ -97,6 +98,7 @@ static void keyValue(const char *data, const char *key, char *out, UInt16 max) {
   }
 }
 
+static Boolean fileThere(const char *path);
 static Boolean load(void) {   // true when something on the screen changed
   char *info = readAll("/PALM/System/info"), *latest = readAll("/PALM/Update/latest"), bat[16], s[200];
   firstLine("/PALM/Update/state", state, sizeof(state));
@@ -106,6 +108,7 @@ static Boolean load(void) {   // true when something on the screen changed
   keyValue(info, "storage", storage, sizeof(storage));
   keyValue(info, "wifi", wifi, sizeof(wifi));
   keyValue(info, "ssh", ssh, sizeof(ssh));
+  keyValue(info, "radio", radio, sizeof(radio));
   { char *bt = readAll("/PALM/Audio/bt"), *p, v[8];   // from audio.sh: "enabled 1", "connected NAME", "p|mac|name", "f|mac|name", "pairing N"
     keyValue(bt, "enabled", v, sizeof(v)); btOn = v[0] ? (Int16)StrAToI(v) : -1;
     keyValue(bt, "connected", btConn, sizeof(btConn));
@@ -143,7 +146,7 @@ static Boolean load(void) {   // true when something on the screen changed
     MemPtrFree(latest);
   }
   if (info) MemPtrFree(info);
-  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin);
+  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s|%s%d", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin, radio, fileThere("/PALM/flightmode"));
   if (!StrCompare(s, sig)) return false;
   StrCopy(sig, s);
   return true;
@@ -368,8 +371,8 @@ static void itemToggle(UInt16 id, const char *label, Boolean on) {
 static void itemMenu(UInt16 id, const char *label, const char *value) {   // like item, with the sign of a list
   kAdd(id, "", 0, y, W, 48);
   kText(label, 12, y + 15, stdFont, false);
-  kText(value, W - 34 - kTextW(value, boldFont), y + 15, boldFont, false);
-  triangle(W - 24, y + 22);
+  kText(value, kValueRight - kTextW(value, boldFont), y + 15, boldFont, false);
+  triangle(W - KT_CHECK_RIGHT - KT_CHECK_BOX / 2 - 4, y + 22);   // centred in the checkbox's column
   rule48(y + 46);
   y += 48;
 }
@@ -594,20 +597,21 @@ static void qText(const char *s, Coord x, Coord y, Coord width, FontID f, Boolea
   kText(t, x, y, f, on);
 }
 #define QGEAR 46   // the settings section at the right end of a tile
+#define QH 56      // a tile's height; QH + 6 from one row to the next (four rows fit above the bar with the dock)
 // gearId: the tile gets a small section of its own with the settings icon (three sliders), which opens that page
 static void qTile(UInt16 id, UInt16 gearId, Coord x, const char *name, const char *value, Boolean on) {
   Coord w = (W - 36) / 2, tw = gearId ? w - QGEAR : w;
-  kAdd(id, "", x, y, tw, 58);
-  if (on) kFill(x, y, w, 58, true);
-  kFrame(x, y, w, 58, 2);
-  qText(name, x + 10, y + 8, tw - 20, boldFont, on);
-  qText(value, x + 10, y + 32, tw - 20, stdFont, on);   // a speaker's name is often longer than the tile
+  kAdd(id, "", x, y, tw, QH);
+  if (on) kFill(x, y, w, QH, true);
+  kFrame(x, y, w, QH, 2);
+  qText(name, x + 10, y + 7, tw - 20, boldFont, on);
+  qText(value, x + 10, y + 31, tw - 20, stdFont, on);   // a speaker's name is often longer than the tile
   if (gearId) {
     Coord gx = x + tw, k;
-    kAdd(gearId, "", gx, y, QGEAR, 58);
-    kFill(gx, y + 8, 2, 42, !on);   // the dividing line
+    kAdd(gearId, "", gx, y, QGEAR, QH);
+    kFill(gx, y + 7, 2, 42, !on);   // the dividing line
     for (k = 0; k < 3; k++) {   // sliders: a line with a knob on it
-      Coord ly = y + 15 + k * 12;
+      Coord ly = y + 14 + k * 12;
       kFill(gx + 10, ly + 2, 26, 2, !on);
       kFill(gx + 12 + (k == 1 ? 12 : k == 2 ? 4 : 18), ly - 1, 6, 8, !on);
     }
@@ -631,24 +635,23 @@ static void drawQuick(void) {
   qStep("Light", lightNow(), 24, 12, 1210, 1214);
   qStep("Volume", qvol, 100, 10, 1212, 1215);
   y += 4;
-  qTile(1200, 1207, 12, "Wi-Fi", !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
+  // the radio off is the Kindle's flight mode: the Wi-Fi tile says so, chosen here or not (a tap leaves it)
+  qTile(1200, 1207, 12, "Wi-Fi", !StrCompare(radio, "0") ? "Flight mode" : !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
   qTile(1201, 1208, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
-  y += 66;
-  qTile(1202, 0, 12, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off", fileThere("/PALM/dark"));
-  qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
-  y += 66;
+  y += QH + 6;
+  // the radio row: Flight mode (power.sh: Wi-Fi and Bluetooth off until tapped again, also after a restart), Quiet hour
+  n = fileThere("/PALM/flightmode");
+  qTile(1209, 0, 12, "Flight mode", n ? "On" : "Off", n);
   { UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL; n = end > now;
     StrCopy(v, n ? "On" : "Off");
     qTile(1205, 0, 12 + w + 12, "Quiet hour", v, n); }
+  y += QH + 6;
+  qTile(1202, 0, 12, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off", fileThere("/PALM/dark"));
+  qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
+  y += QH + 6;
   qTile(1204, 0, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
-  y += 66;
-  if (fileThere("/PALM/Audio/ownstack")) {   // only where our own Bluetooth stack is installed
-    Boolean own = outputOwn();
-    kAdd(1206, "", 12, y, W - 24, 34);
-    kFrame(12, y, W - 24, 34, 2);
-    kText("Sound output", 22, y + 9, boldFont, false);
-    kText(own ? "Our own" : "Kindle", W - 22 - kTextW(own ? "Our own" : "Kindle", stdFont), y + 9, stdFont, false);
-  }
+  if (fileThere("/PALM/Audio/ownstack"))   // only where our own Bluetooth stack is installed: which one plays, never filled
+    qTile(1206, 0, 12 + w + 12, "Sound output", outputOwn() ? "Our own" : "Kindle", false);
   b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont);
   b = kAdd(B_BACK + 2000, "Settings", 96, H - 42, 110, 34); kDrawButton(b, boldFont);
   { static char label[12]; StrPrintF(label, "Turn %d\260", screenTurn()); b = kAdd(1216, label, W - 126, H - 42, 120, 34); kDrawButton(b, boldFont); }
@@ -1518,7 +1521,11 @@ static void quickTap(UInt16 id, Coord x) {
   char t[8];
   Int16 v;
   switch (id) {
-    case 1200: audio(!StrCompare(wifi, "CONNECTED") ? "wifi off" : "wifi on"); return;   // the radio; the gear opens the page
+    case 1200:   // the radio; the gear opens the page. In flight mode a tap leaves it (power.sh gives Bluetooth back if you chose it)
+      if (!StrCompare(radio, "0")) { VFSFileDelete(vol, "/PALM/flightmode"); audio("wifi on"); StrCopy(radio, "1"); }
+      else audio(!StrCompare(wifi, "CONNECTED") ? "wifi off" : "wifi on");
+      qInfo = 6; return;
+    case 1209: toggle("/PALM/flightmode", NULL); qInfo = 6; return;
     case 1207: ret = 16; openPage(7); return;
     case 1208: ret = 16; openPage(1); return;
     case 1201: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; return;
@@ -1715,6 +1722,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if ((page == 17 || page == 1) && kbLoad()) draw();
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
+      if (page == 16 && qInfo) { qInfo--; request("info"); }   // the radio after a tap on Wi-Fi or Flight mode
       if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once

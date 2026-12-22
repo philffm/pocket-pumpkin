@@ -25,7 +25,7 @@ echo $$ > "$RUNPID"
 # what an earlier run left behind when it ended badly: its background loops, its helpers, its event listener
 for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
 rm -f "$JOBS"
-for h in accounts alarm audio bluesky books btvoice claude create departures ha highlights mail listen maps mastodon mesh monitor mpd ncsync offgrid phone \
+for h in accounts alarm audio bluesky books btvoice claude create departures dict ha highlights mail listen maps mastodon mesh monitor mpd ncsync offgrid phone \
          power quiet readlater ride route rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
 pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
 pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
@@ -145,7 +145,7 @@ battery() {
 }
 
 # Network for Home's title bar and its connection panel: /PALM/net, "key value" lines (state online|wifi|off,
-# signal 0-100, ssid, ip, ping ms or -, rx/tx bytes, answer: ssh and phone listening). Every 20 s, every 2 s while
+# signal 0-100, ssid, ip, ping ms or -, rx/tx bytes, answer: ssh and phone listening, radio 0 in flight mode). Every 20 s, every 2 s while
 # the panel is open (Home leaves /PALM/netwatch); the internet is checked every minute, every 6 s with the panel.
 NETN=0
 network() {
@@ -159,6 +159,8 @@ network() {
     sig=$(awk '/wlan0:/ { l = $4 + 0; q = $3 + 0; if (l > 63) l -= 256; if (l < 0) s = (l + 90) * 2; else s = q * 100 / 70; if (s > 100) s = 100; if (s < 0) s = 0; printf "%d", s }' /proc/net/wireless 2>/dev/null)
     rx=$(cat /sys/class/net/wlan0/statistics/rx_bytes 2>/dev/null); tx=$(cat /sys/class/net/wlan0/statistics/tx_bytes 2>/dev/null)
   fi
+  radio=1   # 0: the Kindle's flight mode (wirelessEnable 0), for Home's panel; asked only while there is no Wi-Fi
+  [ $st = off ] && [ "$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null))" = 0 ] && radio=0
   if [ $st = off ]; then PING=- NETOK=0
   elif [ -e vfs/app_card/PALM/asleep ] && [ ! -e vfs/app_card/PALM/netwatch ] && [ "$NETST" = "$st" ]; then :   # locked: no ping, the last answer stands
   elif [ $((NETN % 3)) = 0 ] || [ "$NETST" != "$st" ]; then   # every third call (a minute; 6 s with the panel)
@@ -174,11 +176,11 @@ network() {
   pgrep dropbear >/dev/null 2>&1 && ans="ssh"
   grep -q '^ready' $n/Phone/status 2>/dev/null && ans="${ans:+$ans }phone"
   # the panel shows the byte counters, so while it is open every answer is written; otherwise only a change
-  key="$st|$sig|$ssid|$ip|${PING:--}|$ans"
+  key="$st|$sig|$ssid|$ip|${PING:--}|$ans|$radio"
   [ ! -e vfs/app_card/PALM/netwatch ] && [ "$key" = "$NETKEY" ] && [ -f $n/net ] && return 0
   NETKEY=$key
   { echo "state $st"; echo "signal ${sig:-0}"; echo "ssid $ssid"; echo "ip $ip"; echo "ping ${PING:--}"
-    echo "rx ${rx:-0}"; echo "tx ${tx:-0}"; echo "answer $ans"; } > $n/net.tmp && mv $n/net.tmp $n/net
+    echo "rx ${rx:-0}"; echo "tx ${tx:-0}"; echo "answer $ans"; echo "radio $radio"; } > $n/net.tmp && mv $n/net.tmp $n/net
 }
 
 # Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
@@ -197,8 +199,14 @@ stop_sound
 cleanup() {
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
   stop_sound
-  [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # Wi-Fi switched off by the power mode: back on
-  [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }   # a quiet hour: Wi-Fi back on
+  pkill -f quiet.sh 2>/dev/null; pkill -f power.sh 2>/dev/null
+  # Wi-Fi off by the power mode, a quiet hour or anything but your flight mode: back on. Only once Palm data was
+  # readable (encrypted: PALM/flightmode is not to be seen before the passphrase)
+  if [ -n "$HEALED" ]; then sh ./power.sh heal exit
+  else   # ended before that: what the helpers marked in /tmp (they drop their marks in flight mode) is safe to undo
+    [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }
+    [ -f /tmp/quiet-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/quiet-wifi-off; }
+  fi
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
   [ -s /tmp/bootui.pid ] && kill $(cat /tmp/bootui.pid) 2>/dev/null
@@ -294,6 +302,10 @@ while :; do
   if encrypted; then cd "$RUN"; unset NC_CONF SYNC_CONF; export ACC_DIR="$RUN/vfs/accounts" SYNC_OLD="$RUN/vfs/nextcloud.conf" SYNC_NEW="$RUN/vfs/sync.conf"; else cd "$P"; unset NC_CONF SYNC_CONF ACC_DIR SYNC_OLD SYNC_NEW; fi   # plain: the helpers find sync.conf (or the old nextcloud.conf) themselves
   mkdir -p vfs/app_card/PALM/Security
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
+  # the radio off (the Kindle's flight mode) though you did not choose flight mode: Palm OS or the Kindle ended while
+  # the power mode or a quiet hour had it off. Switched on before the helpers start (power.sh heal; see docs/POWER.md).
+  sh ./power.sh heal start
+  HEALED=1
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
   lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
   # Kindle programs for Home's "Kindle" category (Home writes PALM/Kindle/launch to open one after Palm OS closes)
@@ -412,6 +424,8 @@ while :; do
   ./offgrid.sh &
   # Offgrid's map packs: the catalog, downloads over Wi-Fi and removal, on request (PALM/Offgrid/mapreq)
   ./maps.sh &
+  # Dict's dictionaries: the catalog, downloads and building them (dict.sh)
+  ./dict.sh &
   # Offgrid's bike routes: bin/route on a map pack's graph, on request (PALM/Offgrid/routereq)
   ./route.sh &
   # Listen: radio search, podcasts and their Nextcloud sync, on request (PALM/Listen)
@@ -486,7 +500,7 @@ while :; do
   pkill -f alarm.sh 2>/dev/null
   pkill -f quiet.sh 2>/dev/null
   pkill -f power.sh 2>/dev/null
-  [ -f /tmp/power-wifi-off ] && { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; rm -f /tmp/power-wifi-off; }   # not left off when Palm OS ends
+  sh ./power.sh heal exit   # the Kindle is not left in flight mode when Palm OS ends, unless you chose flight mode
   pkill btmusic 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
@@ -506,6 +520,7 @@ while :; do
   pkill -f kaivo.sh 2>/dev/null
   pkill -f offgrid.sh 2>/dev/null
   pkill -f maps.sh 2>/dev/null
+  pkill -f dict.sh 2>/dev/null
   pkill -f route.sh 2>/dev/null
   pkill -f listen.sh 2>/dev/null
   pkill -f mail.sh 2>/dev/null

@@ -1,0 +1,139 @@
+00-database-info
+Test English - German, a made-up dictionary for the tests of tools/dictbuild
+
+Edition: 0.1-test
+
+Availability:
+
+    Copyright (C) the kindle-palmos tests, 2026.
+    This test dictionary is free software: you can redistribute it and/or modify
+  it under the terms of both the GNU General Public License, version 3
+  (GPLv3) and the GNU Affero General Public License, version 3 (AGPLv3).
+%%
+00-database-short
+Test English - German ver. 0.1-test
+%%
+00-database-url
+https://example.invalid/test
+%%
+shell /ʃˈɛl/
+Artilleriegeschoss <neut>, Granate <fem> [mil.]
+      "lead-coated shell"  - Bleimantelgranate
+      "time-shell"  - Granate mit Zeitzünder
+   Synonyms: {artillery shell}, {bombshell}
+
+ see: {shells}, {bombshells}, {mortar shell}
+%%
+shell /ʃˈɛl/
+Muschelschale <fem>, Muschel <fem> [zool.]  [leere]
+   Synonym: {seashell}
+
+ see: {sea shell}
+%%
+shell /ʃˈɛl/ <v>
+schälen, enthülsen <v, trans>
+         Note: Erbsen
+ see: {shelling}, {shelled}
+%%
+shells /ʃˈɛlz/
+Granaten <pl>, Muscheln <pl>
+%%
+shelf /ʃˈɛlf/
+Brett <neut>, Bord <neut>
+      "on the top shelf"  - im obersten Fach
+      "off the shelf"  - von der Stange
+      "shelf by shelf"  - Brett für Brett
+      "a fourth example"  - ein viertes Beispiel
+      "a fifth example"  - ein fünftes Beispiel
+%%
+shelter /ʃˈɛltə/
+Unterstand <masc>, Unterschlupf <masc>, Schutz <masc>
+      "take shelter"  - Schutz suchen
+   Synonyms: {refuge}, {cover}
+%%
+shelter /ʃˈɛltə/ <v>
+schützen, beherbergen <v, trans>
+%%
+sheltered /ʃˈɛltəd/
+geschützt <adj>
+%%
+run /ɹˈʌn/
+Lauf <masc>
+%%
+run /ɹˈʌn/ <v>
+laufen, rennen <v, intr>
+      "run fast"  - schnell laufen
+%%
+running /ɹˈʌnɪŋ/
+laufend <adj>
+%%
+water /wˈɔːtə/
+Wasser <neut>
+%%
+café /kˈafeɪ/
+Café <neut>, Kaffeehaus <neut>
+%%
+façade /fɐsˈɑːd/
+Fassade <fem>
+%%
+naïve /naɪˈiːv/
+naiv <adj>
+%%
+résumé /ɹˈɛzjuːmˌeɪ/
+Lebenslauf <masc> [Am.]
+%%
+Polish /pˈəʊlɪʃ/
+polnisch <adj>
+%%
+polish /pˈɒlɪʃ/ <v>
+polieren <v, trans>
+%%
+US /jˌuːˈɛs/
+USA <pl>
+%%
+us /ʌs/
+uns
+%%
+look up /lˈʊk ˈʌp/ <v>
+nachschlagen <v, trans>
+      "look up a word"  - ein Wort nachschlagen
+%%
+run out of /ɹˈʌn ˈaʊt ɒv/ <v>
+ausgehen <v, intr>
+%%
+… and Bob's your uncle! /and bˈɒb ˈɛs jɔːɹ ˈʌŋkəl/
+… und fertig ist die Laube!
+%%
+@keys 2l8
+too late /tˈuː lˈeɪt/ (2L8 /tˈuː ˈɛl ˈeɪt/)
+zu spät
+%%
+vis-à-vis /vˌiːzɑːvˈiː/
+gegenüber
+%%
+ŁÓDŹ /wˈʊdʒ/
+Lodz
+%%
+straße /stɹˈɑːsə/
+Straße <fem> [Ös.]
+%%
+city /sˈɪti/
+Stadt <fem>
+%%
+cities /sˈɪtiz/
+Städte <pl>
+%%
+stop /stˈɒp/ <v>
+anhalten <v, intr>
+%%
+box /bˈɒks/
+Kiste <fem>
+%%
+make /mˈeɪk/ <v>
+machen <v, trans>
+%%
+dog /dˈɒɡ/
+Hund <masc>
+%%
+hope /hˈəʊp/ <v>
+hoffen <v, intr>

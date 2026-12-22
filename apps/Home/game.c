@@ -391,11 +391,11 @@ static void drawBattery(void) {
 
 // ------------------------------------------------------------------ the connections: title bar icon, and a modem panel
 // run.sh writes /PALM/net: "state online|wifi|off", "signal 0-100", "ssid", "ip", "ping ms|-", "rx", "tx" (bytes),
-// "answer ssh phone" (what listens for calls in); audio.sh writes /PALM/Audio/bt: "enabled 0|1", "connected <name>",
+// "answer ssh phone" (what listens for calls in), "radio 0" in the Kindle's flight mode; audio.sh writes /PALM/Audio/bt: "enabled 0|1", "connected <name>",
 // "p|mac|name" per paired device. The icon shows Bluetooth and Wi-Fi together. Tap it for the panel: a small modem
 // with three lights and the rest in plain words; there Bluetooth is turned on and off. While it is open, Home
 // leaves /PALM/netwatch: run.sh then checks every 2 s.
-typedef struct { char state[8], ssid[34], ip[16], ping[8], answer[16]; Int16 sig; UInt32 rx, tx; } NetInfo;
+typedef struct { char state[8], ssid[34], ip[16], ping[8], answer[16]; Int16 sig; UInt32 rx, tx; Boolean flight; } NetInfo;
 static NetInfo net;
 static Boolean netSwallow = false, netOpen = false;
 static Coord netX0 = -1, netX1 = -1;
@@ -434,6 +434,7 @@ static Boolean readNet(NetInfo *n) {
     else if (!StrCompare(p, "signal")) n->sig = (Int16)numOf(v);
     else if (!StrCompare(p, "rx")) n->rx = numOf(v);
     else if (!StrCompare(p, "tx")) n->tx = numOf(v);
+    else if (!StrCompare(p, "radio")) n->flight = v[0] == '0';
   }
   return true;
 }
@@ -524,7 +525,7 @@ static void drawNetPanel(void) {
   RctSetRectangle(&r, x0, y0, w, 13);
   WinDrawRectangle(&r, 0);
   G_Text("Connections", x0 + 4, y0 + 1, boldFont, true);
-  G_TextC(online ? "You are online" : on ? (net.ssid[0] ? "Wi-Fi, but no internet" : "Looking for Wi-Fi...") : "Wi-Fi is off",
+  G_TextC(online ? "You are online" : on ? (net.ssid[0] ? "Wi-Fi, but no internet" : "Looking for Wi-Fi...") : net.flight ? "Flight mode" : "Wi-Fi is off",
           gW / 2, y0 + 23, largeBoldFont, false);
   // the modem: a flat case with a light for each thing that works
   y = y0 + 34;
@@ -538,7 +539,7 @@ static void drawNetPanel(void) {
     G_TextC(lbl[i], cx, y + 17, stdFont, false);
   }
   y += 32;
-  if (on && net.ssid[0]) StrPrintF(t, "%s, %d%%", net.ssid, net.sig); else StrCopy(t, on ? "searching" : "off");
+  if (on && net.ssid[0]) StrPrintF(t, "%s, %d%%", net.ssid, net.sig); else StrCopy(t, on ? "searching" : net.flight ? "off, flight mode" : "off");
   panelRow("Wi-Fi", t, y); y += 13;
   panelRow("Bluetooth", !bt.on ? "off" : bt.name[0] ? bt.name : "on, nothing connected", y); y += 13;
   bytesText(net.rx, a); bytesText(net.tx, b);
@@ -561,13 +562,13 @@ static void drawNetPanel(void) {
 // read /PALM/net again; true when what the title bar shows changed (RD/SD: the counters moved)
 static Boolean netRefresh(void) {
   Int16 bars = netBars(&net);
-  Boolean on = bt.on, has = bt.name[0] != 0;
+  Boolean on = bt.on, has = bt.name[0] != 0, flight = net.flight;
   char st[8];
   StrCopy(st, net.state);
   readNet(&net);
   readBt();
   netRead = TimGetTicks();
-  return bars != netBars(&net) || StrCompare(st, net.state) || on != bt.on || has != (bt.name[0] != 0);
+  return bars != netBars(&net) || StrCompare(st, net.state) || on != bt.on || has != (bt.name[0] != 0) || flight != net.flight;
 }
 static void netShow(Boolean open) {
   UInt16 vol = pinVol();
@@ -1210,6 +1211,7 @@ static Boolean MainHandler(EventType *e) {
         char line[40];
         if (RctPtInRectangle(e->screenX, e->screenY, &wfBtn)) {
           Boolean wOn = StrCompare(net.state, "off") != 0;
+          if (!wOn && pinVol() != 0xffff) VFSFileDelete(pinVol(), "/PALM/flightmode");   // Wi-Fi on also leaves flight mode (power.sh)
           writeLine("/PALM/Audio", "/PALM/Audio/request", wOn ? "wifi off" : "wifi on");
           wfAsked = TimGetTicks(); wfWas = wOn;
           drawNetPanel();

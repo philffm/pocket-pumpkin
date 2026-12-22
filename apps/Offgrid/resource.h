@@ -10,3 +10,8 @@
 #define exportCmd  3
 #define importCmd  4
 #define trackCmd   5
+#define TextForm   1100
+#define TextLabel  1101
+#define TextField  1102
+#define TextOK     1103
+#define TextCancel 1104

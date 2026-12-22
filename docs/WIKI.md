@@ -4,9 +4,10 @@ Wikipedia and the [Wikivoyage](https://en.wikivoyage.org) travel guide, on *Shel
 
 - **Search...**, tap a result, and read it as pages (**<** **>** or the page keys).
 - Switch between **Wikipedia** and **City guide** (Wikivoyage), and the language (en, de, es, fr).
-- Everything you read is **kept** (the last 40) and opens without a network. **Remove** forgets one.
+- Everything you read is **kept** (the last 40, plus the survival pack) and opens without a network. **Remove** forgets one.
 - **Links** (while reading) lists the kept articles that belong with this one: they share a category, or one links to the other. Each article keeps its categories and the articles it links to; the list is worked out on the Kindle from what you kept. Articles kept before this version have none: read them again.
 - From **Travel**, **Read more** and **Travel guide** open the English article about the country.
+- **The survival pack** (Offgrid ▸ Library ▸ *Get survival pack*): about 45 Wikipedia articles a language (English, German or both) kept the same way as the ones you read; they show in Wiki's list, do not count against the 40 and stay until you remove them. Offgrid's Library lists everything Wiki kept and opens an article here (`PALM/Wiki/open` with `art<TAB>n`). See [Offgrid](OFFGRID.md), Library. Not tried against Wikipedia or on a Kindle yet.
 
 Very long articles are cut at about 60,000 characters. Tables and pictures are left out.
 

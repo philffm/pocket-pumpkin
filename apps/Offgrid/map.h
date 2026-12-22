@@ -5,7 +5,7 @@
 #include "../map.h"
 
 enum { B_MZOUT = 500, B_MZIN, B_MME, B_MPLACES, B_MREGION, B_MSAVE, B_MCLOSE, B_MDONE, B_MGET, B_MGSTOP, B_MGREF, B_MGMORE,
-       B_MROUTE, B_MRCLEAR, B_MCAT = 520, B_MPACK = 560, B_MGROW = 580, B_MGDEL = 600 };
+       B_MROUTE, B_MRCLEAR, B_MART, B_MCAT = 520, B_MPACK = 560, B_MGROW = 580, B_MGDEL = 600 };
 
 static Boolean mapFollow = true;          // the centre follows your position
 static UInt8 mapSheet;                    // 0 the map, 1 the legend (what is shown), 2 the regions, 3 get maps, 4 the places list
@@ -311,6 +311,7 @@ static void plSelect(UInt32 i) {   // the place in the panel (Save as point, Rou
   mapSelHit.cls = (UInt8)(100 + plK[i]); mapSelHit.mx = plX[i]; mapSelHit.my = plY[i];
   plTags(i, plSelTag, sizeof(plSelTag));
   plSel = i; mapSel = 0;
+  lbStale();   // the Wiki app may have kept the place's article since
 }
 // on the map: the symbols, the most needed first; one that would cover another, a label or a mark of yours is left out.
 // plPlace runs before the tiles are drawn: each symbol (and a hut's or peak's name) is a box the tiles' labels keep off
@@ -718,7 +719,8 @@ static void drawMapGet(void) {
   else { b = kAdd(B_MGREF, "Refresh", W - 122, H - 42, 110, 34); b->off = busy; }
   kDrawButton(b, boldFont);
 }
-static Coord infoH(void) { return mapSelHit.cls > 100 && plSelTag[0] ? 130 : 108; }   // the panel, with a line for a place's tags
+static Int16 mapArt(void) { return mapSelHit.cls > 100 ? lbFor((UInt8)(mapSelHit.cls - 100)) : -1; }   // the kept article for the place
+static Coord infoH(void) { return (mapSelHit.cls > 100 && plSelTag[0] ? 130 : 108) + (mapArt() >= 0 ? 46 : 0); }   // the panel, with a line for a place's tags and one for its article
 static void drawMapInfo(void) {   // the place you tapped, over the bottom of the map
   char t[96];
   Coord y = mB - infoH() + 4;
@@ -737,6 +739,8 @@ static void drawMapInfo(void) {   // the place you tapped, over the bottom of th
   }
   kText(t, 12, y + 28, stdFont, false);
   if (place && plSelTag[0]) { kText(plSelTag, 12, y + 50, stdFont, false); y += 22; }
+  { Int16 a = mapArt();   // the survival pack's article about this kind of place, when it is kept: the Wiki app shows it
+    if (a >= 0) { static char at[72]; StrPrintF(at, "Article: %s", lbTitleOf(a)); b = kAdd(B_MART, at, 12, y + 56, W - 24, 40); kDrawButton(b, boldFont); y += 46; } }
   if (mapSelHit.cls != 0) { b = kAdd(B_MSAVE, "Save as point", 12, y + 56, 150, 40); kDrawButton(b, boldFont); }
   b = kAdd(B_MROUTE, "Route here", mapSelHit.cls != 0 ? 170 : 12, y + 56, 130, 40); b->off = rtAsked != 0; kDrawButton(b, boldFont);
   b = kAdd(B_MCLOSE, "Close", W - 98, y + 56, 86, 40); kDrawButton(b, boldFont);
@@ -855,6 +859,7 @@ static Boolean mapButton(UInt16 id) {
   else if (id == B_MCLOSE) mapSel = -1;
   else if (id == B_MROUTE) { if (!rtAsked) rtAsk(mapSelHit.mx, mapSelHit.my); mapSel = -1; }
   else if (id == B_MRCLEAR) rtClear();
+  else if (id == B_MART) { lbOpenRow(mapArt()); return true; }
   else if (id >= B_MCAT && id < B_MCAT + 16) mapHide ^= 1UL << (id - B_MCAT);
   else if (plButton(id)) { }
   else if (id >= B_MPACK && id < B_MPACK + MAXPACK) { if (mapLoad(packs[id - B_MPACK])) { mapCx = mapCy = -1; mapSheet = 0; if (rtN) rtLoad(); } }   // the route in this pack's numbers

@@ -1,0 +1,12 @@
+# Dict dictionaries: id|Name|bytes|dictd|url|licence|sha512   (Windows-1252, one dictionary per line, # lines are comments)
+# id: a-z 0-9 _ -, at most 31; the pack goes to PALM/Dict/<id>/. kind: dictd (FreeDict's .dictd.tar.xz, which the
+# Kindle downloads and makes into a pack itself with bin/dictbuild, pumpkinos-kindle/dict.sh). bytes and sha512: those
+# of the download as FreeDict's own database lists them (freedict.org/freedict-database.json); bytes 0: ask the server,
+# sha512 empty: not checked. licence: a few words for the list; the dictionary's own 00-database-info entry, kept with
+# the pack, is what counts. Nothing of these is uploaded by us. Of two lines with the same id the first counts.
+eng-deu|English -> German|19145688|dictd|https://download.freedict.org/dictionaries/eng-deu/1.9-fd1/freedict-eng-deu-1.9-fd1.dictd.tar.xz|GPLv3 and AGPLv3 (Ding, FreeDict)|5b410a616d902af7c8610940938461ee7397e14aae363037bd3df3658e0c1e151b26e6eb1a3e1bd9fb389bddc465c09bef81d67232668d7f6cc2b5e2707f58fe
+# not tried yet (listed only, never downloaded here): their licences are in their own info entries, shown once installed
+deu-eng|German -> English|20967808|dictd|https://download.freedict.org/dictionaries/deu-eng/1.9-fd1/freedict-deu-eng-1.9-fd1.dictd.tar.xz|not tried yet|0e6b2f64a3fe201fca6932a7e5c71c027566cb2f73010fbf54e40681720da733243813224e844dd22e503a47b45d651282fd1a2f12f118c6b5b35bfd9905eca9
+eng-fra|English -> French|203684|dictd|https://download.freedict.org/dictionaries/eng-fra/0.1.6/freedict-eng-fra-0.1.6.dictd.tar.xz|not tried yet|ae83b68b0bf64436eb3bff28293357e57e1caa196397327cf72fdc6f725c9ed68329b5ef32d50ff3a4ff99590791c8eee289f9d9f5f48cf247c9802a042cd43a
+eng-spa|English -> Spanish|3662544|dictd|https://download.freedict.org/dictionaries/eng-spa/2026.12.07/freedict-eng-spa-2026.12.07.dictd.tar.xz|not tried yet|190a1b29c71a1777eb6c5172011f566ca68575c2526e87ad5fe737b8c39674287a00ce62116acc41364277929a31a0d382b8090bc3348438c7b5b28dabe29cce
+fra-eng|French -> English|210100|dictd|https://download.freedict.org/dictionaries/fra-eng/0.4.1/freedict-fra-eng-0.4.1.dictd.tar.xz|not tried yet|bced60180ef936b54093d753250cb813038b3e0bee7757832130268548326660587e1cdd68d44a75730a0610f5654d1bc7061fed5c4744cb952586b62647cc24

@@ -17,6 +17,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 - **Travel** (*Shelf*): a country on one page, offline ([docs/TRAVEL.md](TRAVEL.md)).
 - **Highlights** (*Shelf*): what you marked in your Kindle books and the words you looked up ([docs/HIGHLIGHTS.md](HIGHLIGHTS.md)).
 - **Wiki** (*Shelf*): Wikipedia and the Wikivoyage travel guide, kept for reading without a network ([docs/WIKI.md](WIKI.md)).
+- **Dict** (*Shelf*): an offline dictionary, English-German from FreeDict to start; the list narrows with every letter, a word list to keep, and other apps can open a word in it ([docs/DICT.md](DICT.md)).
 - **Body** (*Shelf*): first aid cards with a CPR counter, and neck and back pain sorted by how urgent; not medical advice ([docs/BODY.md](BODY.md)).
 - **Knowledge** (*Shelf*): notes that link to each other with `[[Title]]`, with backlinks, search and a graph of the neighbours ([docs/KNOWLEDGE.md](KNOWLEDGE.md)).
 - **Wi-Fi sharing** (System ▸ Wi-Fi ▸ Share): start the kindle-repeater extension from Palm OS, with a QR code to join ([docs/SHARING.md](SHARING.md)).

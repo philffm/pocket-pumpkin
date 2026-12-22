@@ -1,0 +1,31 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Dict"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  FIELD ID QueryField AT (11 29 138 13) EDITABLE SINGLELINE MAXCHARS 60 FONT 1
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Dict"
+  MESSAGE "An offline dictionary. The Kindle downloads FreeDict's dictionaries over Wi-Fi and makes them into packs itself; looking up needs no network.\n\nEach dictionary keeps its own licence and copyright: Dictionaries, tap one. English-German: Ding/FreeDict, GPLv3 and AGPLv3.\n\nWritten for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END
