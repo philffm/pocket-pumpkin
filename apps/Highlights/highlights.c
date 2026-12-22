@@ -1,5 +1,6 @@
 // Highlights: what you marked in books on this Kindle, by book, and the words you looked up. highlights.sh turns
-// the Kindle's own files into PALM/Highlights/ (formats there); this app only reads them.
+// the Kindle's own files into PALM/Highlights/ (formats there); this app only reads them, and the words kept in Dict
+// (PALM/Dict/words).
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "../kui.h"
@@ -118,13 +119,48 @@ static void addPalm(void) {
     }
     MemPtrFree(at); MemPtrFree(copy); }
 }
+// The words kept in Dict (PALM/Dict/words, "word|source|sentence", appended: the last is the newest) go in front of
+// the Kindle's (newest first), newest first themselves. A word looked up in Dict itself has the source "Dict": it
+// shows as "Palm OS".
+static char *withDict(char *kindle) {
+  char *d = readAll("/PALM/Dict/words"), *out, *o, *e;
+  UInt32 dl, kl = kindle ? StrLen(kindle) : 0, lines = 0;
+  if (!d || !*d) { if (d) MemPtrFree(d); return kindle; }
+  dl = StrLen(d);
+  for (e = d; *e; e++) if (*e == '\n') lines++;
+  if ((out = MemPtrNew(dl + kl + 8 * (lines + 1) + 2)) == NULL) { MemPtrFree(d); return kindle; }
+  o = out;
+  for (e = d + dl; e > d; ) {   // from the end, a line at a time
+    char *s, *bar, *bar2;
+    UInt32 len;
+    while (e > d && (e[-1] == '\n' || e[-1] == '\r')) e--;
+    for (s = e; s > d && s[-1] != '\n'; s--) ;
+    len = e - s;
+    if (len) {
+      bar = StrChr(s, '|');
+      bar2 = bar && bar < e ? StrChr(bar + 1, '|') : NULL;
+      if (bar2 && bar2 < e && (bar2 - bar - 1 == 4 && !StrNCompare(bar + 1, "Dict", 4))) {
+        MemMove(o, s, bar + 1 - s); o += bar + 1 - s;
+        StrCopy(o, "Palm OS"); o += 7;
+        MemMove(o, bar2, e - bar2); o += e - bar2;
+      } else { MemMove(o, s, len); o += len; }
+      *o++ = '\n';
+    }
+    e = s;
+  }
+  if (kl) { MemMove(o, kindle, kl); o += kl; }
+  *o = 0;
+  MemPtrFree(d);
+  if (kindle) MemPtrFree(kindle);
+  return out;
+}
 static void load(void) {
   char *st = readAll(BASE "/status");
   MemSet(seenStatus, sizeof(seenStatus), 0);
   if (st) { StrNCopy(seenStatus, st, sizeof(seenStatus) - 1); MemPtrFree(st); }
   drop((void **)&bookAt); drop((void **)&wordAt); drop((void **)&books); drop((void **)&words);
   books = readAll(BASE "/books"); bookAt = split(books, &nbooks);
-  words = readAll(BASE "/words"); wordAt = split(words, &nwords);
+  words = withDict(readAll(BASE "/words")); wordAt = split(words, &nwords);
   addPalm();
   nunique = 0;
   if (uniq) MemPtrFree(uniq);
@@ -285,7 +321,7 @@ static void draw(void) {
   char t[120], a[104], b[40];
   kClear();
   kFill(0, 0, W, H, false);
-  if (noHelper && !nbooks) {   // highlights made in Palm OS show without the helper
+  if (noHelper && !nbooks && !nwords) {   // highlights made and words kept in Palm OS show without the helper
     kTitle("Highlights", NULL);
     kTextC("Needs the system update 0.38.8", W / 2, H / 2 - 20, boldFont);
     kTextC("System > Software", W / 2, H / 2 + 4, stdFont);
@@ -389,7 +425,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   kWriteFile(BASE, BASE "/request", "read\n", 5);   // the helper looks whether there is something new
   load();
   noHelper = false;
-  waiting = !seenStatus[0] && !nbooks;
+  waiting = !seenStatus[0] && !nbooks && !nwords;
   since = TimGetSeconds();
   FrmGotoForm(MainForm);
   do {

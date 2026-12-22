@@ -58,8 +58,15 @@ Write one line to `PALM/Dict/lookup` and launch Dict (creator `Kdic`, e.g. `SysU
 word|source|sentence
 ```
 
-`source` is a short name of the app (Reader, Highlights, ...), `sentence` the sentence the word came from (may be
-empty; `|`, tabs and line breaks are not allowed in the fields). Dict opens the entry (or its base form, or the
+`source` is a short name of the app (Reader, Highlights, ...) or the title of the text, `sentence` the sentence the
+word came from (may be empty; `|`, tabs and line breaks are not allowed in the fields). Dict keeps at most 23 bytes of
+the source and 199 of the sentence.
+
+Reader and Wiki do this from the menu at marked text (`apps/ksel.h`): **Look up** on one marked word writes the word
+without the punctuation around it (a possessive stays, Dict handles it), the book's or article's title as the source
+(cut to 23 bytes) and the sentence around the word (control characters and `|` as spaces, cut at a space before 190
+bytes), then starts Dict. Before it leaves, Reader writes `PALM/Reader/goto` (its place is in `pos/`) and Wiki
+`PALM/Wiki/open` (`art<TAB>n<TAB>offset`), so started again they open the same book or article at the same page. Without Dict installed the menu says "Install Dict in Shelf". Dict opens the entry (or its base form, or the
 list for it), adds the word to the history, and puts it in `words` **only** when the user ticks *Keep in my word
 list*; that line carries the given source and sentence. A word looked up in Dict itself has the source `Dict` and
 no sentence. In `words` the word is the headword shown.

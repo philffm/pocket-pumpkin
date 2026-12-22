@@ -70,6 +70,7 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 20. **Graph nodes** (new). Octagon = a note, rounded square = another source; typed shapes, never colour.
 21. **Text input** (new). (1) A short field writes at its end, no cursor moves. (2) A long text keeps a still, non-blinking caret. (3) Arrows jump by word. (4) Redraw pauses 300 ms after the last key. (5) One shared dialog, always pre-filled. Setting: Cursor blinks, off by default.
 22. **Global search** (adapted). The magnifier in the dock opens Search: grouped results (Apps, Settings, Memo Pad, Address Book, Date Book, Knowledge), at most six per group with "+N more", a tap opens the app. Inside an app its own results come first with a chip *Everywhere (N)*. Results come from apps that offer themselves as providers (`PALM/Search/request`, `found`).
+23. **Menu at the marked text** (new; `apps/ksel.h`). After marking text a small menu opens where the finger lifted: a white box with a 3 u frame rounded like the buttons, 6 u room inside, one row of buttons (the first filled: the likely action), a close cross at the end, a short tail pointing at the marking. Above the marking when there is room, else below; never over it, inside the margins, above the bar. It appears at the pen-up, not while the finger drags (no refresh per step). Its buttons are added first, so Tab reaches them first.
 
 ### Screens built from the patterns
 

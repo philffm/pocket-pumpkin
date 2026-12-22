@@ -1,9 +1,9 @@
-version 1.3
+version 1.3.1
 file pumpkin-kindle-armhf.tar.gz
-size 4167838
-sha256 ca23ba999a463b448664aeeaeb68a8e192b96e3872e57b478f2cbd1a71edb810
-- Dict, a new app. An offline dictionary
-- Library in Offgrid. A new view lists the articles kept in Wiki, with search, size and language, and opens them in Wiki
-- Flight mode and Wi-Fi that comes back. Quick settings has a Flight mode tile (Wi-Fi and Bluetooth off, kept across a restart; Bluetooth returns only if it was on)
-- Checkboxes name their state. A setting with a checkbox shows "On" or "Off" in bold left of the box, and the drop-down sign sits in the same column, so "On", "Off" and "Normal" end at the same place (design language 1.2.0)
-- Update Dict (new), Offgrid, Wiki, Listen and Mail in Shelf; the base package brings System, Home, dict.sh, bin/dictbuild, the survival lists and the power scripts
+size 4167836
+sha256 701afa6472b20b5a2fdb7ed1f76d1cda542fe8ae530cb22ca99e9df4d42032f4
+- A menu at the marked text in Reader and Wiki, as in KOReader: it opens above the marking (below when there is no room), with Look up first for a word, Highlight first for a sentence and Remove first on a kept highlight, then Copy and a close cross. The bottom bar keeps only Start, End and Cancel
+- Hold marks one word; hold again on the marking marks its sentence. Before, a hold marked the sentence at once
+- Look up opens Dict on the word and hands it the sentence and the book or article title; ticking Keep in Dict adds them to your word list. Without Dict the menu says "Install Dict in Shelf"
+- Highlights > Words lists the words kept in Dict first (source "Palm OS"), then the ones from the Kindle's own look-ups
+- Update Reader, Wiki and Highlights in Shelf

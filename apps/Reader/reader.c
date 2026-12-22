@@ -524,6 +524,12 @@ static void tapped(KButton *b) {
   draw();
 }
 
+// Look up leaves for Dict: started again, Reader opens this book where it was (as for Search, PALM/Reader/goto)
+static void backToBook(void) {
+  savePos();
+  kWriteFile(BASE, BASE "/goto", bookKey, StrLen(bookKey));
+}
+
 static Boolean handler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); kScreen(); draw(); return true;
@@ -554,6 +560,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
   rfLoad();
+  ksAway = backToBook;
   { // with the Unicode plug-in installed the books are UTF-8 (Asian scripts, Cyrillic, emoji); books.sh follows the file PALM/Reader/utf8
     language_t *ul = LanguageInit(langUTF8);
     if (ul) { LanguageSelect(ul); kWriteFile(BASE, BASE "/utf8", "1", 1); }

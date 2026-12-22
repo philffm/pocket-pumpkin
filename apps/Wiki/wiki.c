@@ -26,6 +26,7 @@ static char *art;                    // the open article: title, "site lang", te
 static const char *body, *artTitle;
 static char artSite[20];
 static UInt16 artNo, rpage, rpages, rstart[MAXPG];
+static UInt16 wantAt;   // back from Dict: the offset + 1 to keep on screen until the first tap, 0: none
 static UInt16 site, lang;            // 0 Wikipedia / Wikivoyage; 0 en / de / es / fr
 static const char *siteId[2] = { "wikipedia", "wikivoyage" };
 static const char *siteName[2] = { "Wikipedia", "City guide" };
@@ -438,8 +439,14 @@ static void wanted(void) {   // another app asked for an article
   *tab = 0;
   if (!StrCompare(buf, "art")) {   // a kept article by its number, in its own language and site (Offgrid's Library)
     UInt16 n = (UInt16)StrAToI(tab + 1);
+    char *pg = StrChr(tab + 1, '\t');   // "art<TAB>n<TAB>offset": back from Dict, on the page it was left
     for (i = 0; i < nsaved; i++) if (saved[i].n == n) { site = StrCompare(saved[i].site, "wikivoyage") ? 0 : 1; break; }
     if (!n || !openArticle(n)) StrCopy(message, "That article is no longer kept.");
+    else if (pg) {
+      UInt16 at = (UInt16)StrAToI(pg + 1);
+      for (rpage = 0; rpage + 1 < rpages && rstart[rpage + 1] <= at; rpage++) ;
+      wantAt = at + 1;   // the screen may still change size (the dock): paged again, the same place
+    }
     return;
   }
   s = StrCompare(buf, "wikivoyage") ? 0 : 1;
@@ -453,13 +460,27 @@ static void wanted(void) {   // another app asked for an article
   fetch("get", s, tab + 1);
 }
 
+// Look up leaves for Dict: started again, Wiki opens this article (PALM/Wiki/open, as Offgrid's Library does)
+static void backToArticle(void) {
+  char s[24];
+  StrPrintF(s, "art\t%u\t%u\n", artNo, rstart[rpage]);
+  kWriteFile(BASE, BASE "/open", s, StrLen(s));
+}
+
 static Boolean handler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); kScreen(); wanted(); draw(); return true;
-    case frmUpdateEvent: case winDisplayChangedEvent: if (view == V_READ) { kScreen(); paginate(); if (rpage >= rpages) rpage = rpages - 1; } draw(); return true;
+    case frmUpdateEvent: case winDisplayChangedEvent:
+      if (view == V_READ) {
+        kScreen(); paginate();
+        if (wantAt) for (rpage = 0; rpage + 1 < rpages && rstart[rpage + 1] < wantAt; rpage++) ;
+        if (rpage >= rpages) rpage = rpages - 1;
+      }
+      draw(); return true;
     case penDownEvent: {
       KButton *b = kHit(e->screenX, e->screenY);
-      if (b && b->id >= KS_ID) { ksButton(b->id); draw(); return true; }
+      wantAt = 0;
+      if (b && b->id >= KS_ID && b->id < KS_ID + KS_N) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
       if (view == V_READ && ksPen(e->screenX, e->screenY, draw)) {
         if (ksSwipe) { if (ksSwipe < 0) { if (rpage) rpage--; } else if (rpage + 1 < rpages) rpage++; ksSwipe = 0; }
@@ -480,6 +501,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
   rfLoad();
+  ksAway = backToArticle;
   { // with the Unicode plug-in installed the text is UTF-8 (Asian scripts, Cyrillic, emoji); wiki.sh follows the file PALM/Wiki/utf8
     language_t *ul = LanguageInit(langUTF8);
     if (ul) { LanguageSelect(ul); kWriteFile(BASE, BASE "/utf8", "1", 1); }
@@ -497,6 +519,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (kMenuOpen()) { if (SysHandleEvent(&e) || kMenu(&e)) continue; }
     else {
       if (e.eType == keyDownEvent && view == V_READ && (e.data.keyDown.chr == vchrPageUp || e.data.keyDown.chr == vchrPageDown)) {
+        wantAt = 0;
         if (e.data.keyDown.chr == vchrPageUp) { if (rpage) rpage--; } else if (rpage + 1 < rpages) rpage++;
         draw();
         continue;

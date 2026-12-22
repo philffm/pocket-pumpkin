@@ -1,5 +1,8 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+reader|1.3.1|A menu at the marked text; Look up opens Dict; hold marks one word.
+wiki|1.3.1|A menu at the marked text; Look up opens Dict; hold marks one word.
+highlights|1.3.1|Words kept in Dict are listed first.
 dict|1.3|New: an offline dictionary, English to German.
 offgrid|1.3|Library with a survival pack, articles on places, checkbox words.
 wiki|1.3|Keeps up to 160 articles; opens an article from Offgrid.

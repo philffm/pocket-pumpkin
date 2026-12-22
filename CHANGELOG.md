@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1: A menu at the marked text, Look up (patch, not yet tried on a device)
+
+- **A menu at the marked text** in Reader and Wiki, as in KOReader: it opens above the marking (below when there is no room), with Look up first for a word, Highlight first for a sentence and Remove first on a kept highlight, then Copy and a close cross. The bottom bar keeps only Start, End and Cancel.
+- **Hold marks one word; hold again on the marking marks its sentence.** Before, a hold marked the sentence at once. A hold on a kept highlight still marks it whole, and a hold-and-drag still marks exactly the words passed.
+- **Look up** opens Dict on the word and hands it the sentence and the book or article title; ticking Keep in Dict adds them to your word list. Without Dict the menu says "Install Dict in Shelf". When you open Reader or Wiki again it shows the same page.
+- **Highlights > Words** lists the words kept in Dict first (source "Palm OS"), then the ones from the Kindle's own look-ups.
+- Update Reader, Wiki and Highlights in Shelf.
+
 ## 1.3: Dict, the Offgrid library, flight mode, state words on checkboxes (not yet tried on a device)
 
 - **Dict, a new app.** An offline dictionary. English to German from FreeDict comes over Wi-Fi: the Kindle downloads the files itself and builds the dictionary (about 52 MB, an estimate of 30 seconds to 2 minutes after the download), nothing is hosted by us. Type and the list narrows; an entry shows translations, gender, examples and synonyms; a form like "emailing" shows "email". Keep a word in your word list, see the history. Other dictionaries are listed in the catalog and not yet tried. The data is GPL v3 and AGPL v3 (shown in the app). Another app can open a word in Dict by writing `PALM/Dict/lookup` (docs/DICT.md); Reader and Highlights do not do that yet.
