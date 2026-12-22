@@ -2,7 +2,7 @@
 // the Kindle's own files into PALM/Highlights/ (formats there); this app only reads them.
 #include <PalmOS.h>
 #include <VFSMgr.h>
-#include "kui.h"
+#include "../kui.h"
 #include "resource.h"
 
 #define BASE "/PALM/Highlights"

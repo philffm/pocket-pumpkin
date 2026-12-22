@@ -1,4 +1,4 @@
-// Generated from design/tokens.json (language 1.0.0). Do not edit; run: python3 design/check.py --write
+// Generated from design/tokens.json (language 1.2.0). Do not edit; run: python3 design/check.py --write
 #ifndef KTOKENS_H
 #define KTOKENS_H
 #define KT_TITLE_H 34
@@ -16,4 +16,15 @@
 #define KT_STROKE 2
 #define KT_DOT 2
 #define KT_DOT_EVERY 6
+#define KT_CHECK_BOX 28
+#define KT_CHECK_STROKE 2
+#define KT_CHECK_TICK 3
+#define KT_CHECK_X0 4
+#define KT_CHECK_Y0 13
+#define KT_CHECK_X1 10
+#define KT_CHECK_Y1 19
+#define KT_CHECK_X2 21
+#define KT_CHECK_Y2 8
+#define KT_CHECK_TOP 10
+#define KT_CHECK_RIGHT 12
 #endif

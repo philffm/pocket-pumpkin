@@ -1,6 +1,6 @@
 {
-  "language": "1.0.0",
-  "note": "Where each app stands against the language. size: S small, M medium, L large piece of work to bring it in line. checked: the language version it was last checked against ('' = not yet). Update this file whenever an app is changed to follow the language.",
+  "language": "1.2.0",
+  "note": "Where each app stands against the language. size: S small, M medium, L large piece of work to bring it in line. checked: the language version it was last checked against ('' = not yet). Update this file whenever an app is changed to follow the language. toggles: where the app stands on the checkbox row of pattern 5 (a switch in 1.1.0, Palm's checkbox since 1.2.0; the key keeps its name).",
   "apps": {
     "System": {
       "size": "M",
@@ -13,7 +13,8 @@
         5,
         6,
         8
-      ]
+      ],
+      "toggles": "1.2.0: the on/off rows of Settings (Dark mode, Bold text, Next train on Home, Power saving, Wake by swipe, SSH server, Key highlight), Quiet 22:00 to 7:00 in Sounds and Buttons on the TV are checkbox rows (kToggleRow = kCheckRow). Widgets and the five sounds (choosing items of a list) draw the same checkbox with kCheck, box at the left. Still to migrate: Screen in browser page, 'Control from the browser' and 'Keep sharing after restart' (button pairs in a page that needs 48 u rows first). Kept on purpose: Turn on/off of Bluetooth, keyboard, sharing and the Kindle screen are actions with a wait."
     },
     "Search": {
       "size": "S",
@@ -38,7 +39,8 @@
     "Mail": {
       "size": "S",
       "checked": "",
-      "deviates": "error line at H-66; view button 26 high; private text dialog"
+      "deviates": "error line at H-66; view button 26 high; private text dialog",
+      "toggles": "1.2.0: 'Done archives the mail' (Archive page) is a checkbox row."
     },
     "Reader": {
       "size": "S",
@@ -93,12 +95,14 @@
     "HomeCtl": {
       "size": "S",
       "checked": "",
-      "deviates": "titled 'Home'; 30 u chevrons"
+      "deviates": "titled 'Home'; 30 u chevrons",
+      "toggles": "kept on purpose (1.2.0): On/Off and Open/Closed buttons switch devices and wait for Home Assistant ('...'): actions, not settings."
     },
     "Highlights": {
       "size": "S",
       "checked": "",
-      "deviates": "'..' ellipsis; 40 x 34 pager"
+      "deviates": "'..' ellipsis; 40 x 34 pager",
+      "toggles": "none; now includes ../kui.h like the other apps."
     },
     "Sudoku": {
       "size": "M",
@@ -119,6 +123,30 @@
         2,
         3
       ]
+    },
+    "Listen": {
+      "size": "S",
+      "checked": "",
+      "deviates": "not checked against the whole language yet",
+      "toggles": "1.2.0: 'Sync with Nextcloud' is a checkbox row. Still its own: checkBox() (22 u box) in the episode list, to move to kCheck (28 u) when that list is next touched."
+    },
+    "Offgrid": {
+      "size": "S",
+      "checked": "",
+      "deviates": "not checked against the whole language yet",
+      "toggles": "1.2.0: 'Log with Offgrid closed' (Weather) is a checkbox row."
+    },
+    "Mesh": {
+      "size": "S",
+      "checked": "",
+      "deviates": "not checked against the whole language yet",
+      "toggles": "still to migrate (1.2.0): 'GPS on/off' on the sensors page is a button; the node answers later, so it needs a waiting state ('…' in place of the box) first."
+    },
+    "Calc": {
+      "size": "M",
+      "checked": "",
+      "deviates": "not checked against the whole language yet; the view name 'tape' at the top right is not a drop-down",
+      "planned": "Views in the drop-down (pattern 6), planned, nothing built: Tape (as built), Scientific, VAT and tip, Units, Date and time, Programmer; a currency view later and only with a rate you type in. Each view has its own key layout; the last view is remembered. Board 'Calc: more views in the drop-down' on the canvas page 'Palm OS, redirected'."
     }
   }
 }

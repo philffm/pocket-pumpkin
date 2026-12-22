@@ -482,14 +482,12 @@ static void drawPlayer(Coord y) {
 }
 
 static void drawSync(Coord y) {
-  KButton *k;
   char acct[80], name[40], *p, host[48], s[64], t[128], when[24];
   Boolean on;
   firstLine(LBASE "/sync", s, sizeof(s)); on = !StrCompare(s, "on");
   y += 10;
-  kText("Sync with Nextcloud", 12, y + 8, boldFont, false);
-  k = kAdd(B_BIG, on ? "On" : "Off", W - 96, y, 84, 36); k->inv = on; kDrawButton(k, boldFont);
-  y += 50;
+  kToggleRow(B_BIG, "Sync with Nextcloud", NULL, y, on);
+  y += 56;
   wrapText("The same subscriptions on every device, and every device continues where you stopped (GPodderSync on your Nextcloud, as AntennaPod uses it).", 12, y, W - 24);
   y += 92;
   firstLine(LBASE "/acct", acct, sizeof(acct));

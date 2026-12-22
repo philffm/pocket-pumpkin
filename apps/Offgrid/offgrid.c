@@ -921,8 +921,7 @@ static void drawWeather(void) {
     y += 24;
     StrPrintF(t, "Moon  %s, %d%% lit", moonPhase(&lit), lit); kText(t, 12, y, stdFont, false);
   } else kText("Sun and moon need a position.", 12, y, stdFont, false);
-  { KButton *b = kAdd(B_BARO, baroBg ? "Log with Offgrid closed: on" : "Log with Offgrid closed: off", 12, H - 92, W - 24, 40);
-    b->inv = baroBg; kDrawButton(b, boldFont); }
+  kToggleRow(B_BARO, "Log with Offgrid closed", NULL, H - 104, baroBg);
 }
 static void draw(void);
 static void trDrawMap(void);   // track.h: the track on the map, and the flags kept free of labels
@@ -1004,7 +1003,7 @@ static void tap(Coord x, Coord y) {
   else if (b->id == B_BARO) {
     baroBg = !baroBg;
     if (baroBg) kWriteFile(BASE, BASE "/barolog", "1\n", 2); else VFSFileDelete(vol, BASE "/barolog");
-    draw();
+    kToggleSet(b, baroBg);   // only the box
   }
 }
 

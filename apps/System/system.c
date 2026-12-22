@@ -360,6 +360,11 @@ static void item(UInt16 id, const char *label, const char *value) {
   rule48(y + 46);
   y += 48;
 }
+// a setting that is on or off: Palm's checkbox at the right (kui.h); the tap flips it and redraws only the box
+static void itemToggle(UInt16 id, const char *label, Boolean on) {
+  kToggleRow(id, label, NULL, y, on);
+  y += 48;
+}
 static void itemMenu(UInt16 id, const char *label, const char *value) {   // like item, with the sign of a list
   kAdd(id, "", 0, y, W, 48);
   kText(label, 12, y + 15, stdFont, false);
@@ -450,13 +455,13 @@ static void drawGroup(void) {
   kTitle(gname[page - 10], NULL);
   y = KTITLE + 4;
   if (page == 10) {   // Look
-  item(B_DARK, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off");
-  item(B_BOLD, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off");   // the system reads it when an app starts
+  itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark"));
+  itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext"));   // the system reads it when an app starts
   itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]);
   itemMenu(B_START, "Home screen", startName[startScreen()]);
   item(B_WIDGETS, "Widgets", ">");
   item(B_DOCK, "Dock buttons", ">");
-  item(B_DEP, "Next train on Home", fileThere("/PALM/Departures/quiet") ? "Off" : "On");
+  itemToggle(B_DEP, "Next train on Home", !fileThere("/PALM/Departures/quiet"));
   firstLine("/PALM/Weather/place", v, 20);
   if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
   item(B_WEATHER, "Weather", v);
@@ -464,8 +469,8 @@ static void drawGroup(void) {
   itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
   } else if (page == 11) {   // Battery and sleep
   itemMenu(B_PMODE, "Power mode", pmOpt[pmNow()]);
-  item(B_SAVE, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off");
-  item(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake") ? "On" : "Off");
+  itemToggle(B_SAVE, "Power saving", fileThere("/PALM/powersave"));
+  itemToggle(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake"));
   firstLine("/PALM/autolock", k, sizeof(k));
   if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
   itemMenu(B_IDLE, "Lock after", v);
@@ -485,14 +490,14 @@ static void drawGroup(void) {
   scLoad();
   item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >");
   if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
-    StrCopy(v, !StrNCompare(ssh, "on ", 3) ? "On" : ssh[0] ? "Off" : "...");
-    item(B_SSH, "SSH server", v);
+    if (ssh[0] && StrCompare(ssh, "...")) itemToggle(B_SSH, "SSH server", !StrNCompare(ssh, "on ", 3));
+    else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
   }
   } else if (page == 14) {   // Sound and typing
   item(B_SOUNDS, "Sounds", ">");
   firstLine("/PALM/keyboard", k, sizeof(k));
   itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  item(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx") ? "On" : "Off");   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
+  itemToggle(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx"));   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   } else {   // About this Kindle
   item(B_SYS, "Palm OS for Kindle", version[0] ? version : "...");
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
@@ -741,12 +746,25 @@ static void dockChoose(UInt32 creator) {
   kDockWrite(vol, c);
 }
 
+// after a tap: only the checkboxes that changed are drawn again (Power saving and Wake by swipe turn each other off)
+static void flag(UInt16 id, Boolean on) {
+  KButton *b = kFind(id);
+  if (b && b->on != on) kToggleSet(b, on);
+}
+static void flags(void) {
+  flag(B_DARK, fileThere("/PALM/dark"));
+  flag(B_BOLD, fileThere("/PALM/boldtext"));
+  flag(B_KEYFX, fileThere("/PALM/keyfx"));
+  flag(B_SAVE, fileThere("/PALM/powersave"));
+  flag(B_SWIPE, fileThere("/PALM/touchwake"));
+  flag(B_DEP, !fileThere("/PALM/Departures/quiet"));
+}
 static void setting(UInt16 id) {
   char k[8], n[2];
   switch (id) {
-    case B_DARK: toggle("/PALM/dark", NULL); break;
-    case B_BOLD: toggle("/PALM/boldtext", NULL); break;
-    case B_KEYFX: toggle("/PALM/keyfx", NULL); break;
+    case B_DARK: toggle("/PALM/dark", NULL); flags(); return;
+    case B_BOLD: toggle("/PALM/boldtext", NULL); flags(); return;
+    case B_KEYFX: toggle("/PALM/keyfx", NULL); flags(); return;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[(iconStyle() + 1) % 4]); break;
@@ -754,8 +772,8 @@ static void setting(UInt16 id) {
       firstLine("/PALM/nightstand", k, sizeof(k));
       if (k[0] == '2') VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", k[0] == '1' ? "2" : "1");
       break;
-    case B_SWIPE: toggle("/PALM/touchwake", "/PALM/powersave"); break;   // a sleeping Kindle feels no touch
-    case B_SAVE: toggle("/PALM/powersave", "/PALM/touchwake"); break;
+    case B_SWIPE: toggle("/PALM/touchwake", "/PALM/powersave"); flags(); return;   // a sleeping Kindle feels no touch
+    case B_SAVE: toggle("/PALM/powersave", "/PALM/touchwake"); flags(); return;
     case B_IDLE:   // minutes without a touch until the Kindle locks (libkindle); no file: never
       firstLine("/PALM/autolock", k, sizeof(k));
       if (!StrCompare(k, "30")) VFSFileDelete(vol, "/PALM/autolock");
@@ -772,7 +790,7 @@ static void setting(UInt16 id) {
       if (k[0] == 'd') VFSFileDelete(vol, "/PALM/lockart");
       else { n[0] = !k[0] ? '1' : artNo(k[0]) && artNo(k[0]) < 16 ? "123456789abcefgh"[artNo(k[0])] : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
       break;
-    case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); break;
+    case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); flags(); return;
     case B_KBD:
       firstLine("/PALM/keyboard", k, sizeof(k));
       if (k[0] < '0' || k[0] > '4') k[0] = '0';   // no file yet: the first layout
@@ -1115,19 +1133,15 @@ static void drawSounds(void) {
   y += 40; kFill(0, y - 4, W, 2, true);
   head("PLAY A SOUND FOR");
   for (i = 0; i < 5; i++) {
-    kFrame(14, y + 8, 20, 20, 2);
-    if (evOn[i]) { kFill(18, y + 12, 12, 12, true); }
-    kText(evName[i], 44, y + 8, stdFont, false);
+    kCheck(12, y + 4, evOn[i]);   // Palm's checkbox at the left: picking items of a list
+    kText(evName[i], 52, y + 8, stdFont, false);
     kAdd((UInt16)(700 + i), "", 0, y, W - 90, 36);
     b = kAdd((UInt16)(710 + i), "Play", W - 80, y + 2, 68, 30); kDrawButton(b, boldFont);
     { Coord x; for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 36); }
     y += 38;
   }
   y += 4;
-  kFrame(14, y + 8, 20, 20, 2);
-  if (quiet) kFill(18, y + 12, 12, 12, true);
-  kText("Quiet 22:00 to 7:00 (only alarms)", 44, y + 8, stdFont, false);
-  kAdd(B_QUIET, "", 0, y, W, 36);
+  kToggleRow(B_QUIET, "Quiet 22:00 to 7:00", "Only alarms sound then", y, quiet);
   back();
 }
 
@@ -1428,10 +1442,9 @@ static void drawWidgets(void) {
   b = kAdd(B_WDEVERY, t, W - 120, ry, 108, 30); kDrawButton(b, boldFont);
   ry += 36;
   for (i = 0; i < WDN; i++, ry += 32) {
-    kFrame(12, ry + 5, 22, 22, 2);
-    if (wdOn[i]) kFill(17, ry + 10, 12, 12, true);
+    kCheck(12, ry + 2, wdOn[i]);   // Palm's checkbox at the left: picking items of a list
     kAdd((UInt16)(B_WDON + i), "", 0, ry, W - 100, 32);
-    kText(wdName[wdOrder[i]], 46, ry + 8, stdFont, false);
+    kText(wdName[wdOrder[i]], 52, ry + 8, stdFont, false);
     b = kAdd((UInt16)(B_WDON + 100 + i), "^", W - 92, ry + 1, 38, 30); kDrawButton(b, boldFont);
     b = kAdd((UInt16)(B_WDON + 200 + i), "v", W - 48, ry + 1, 38, 30); kDrawButton(b, boldFont);
   }
@@ -1480,9 +1493,8 @@ static void drawCast(void) {
   }
   y += 4;
   { Boolean shown = fileThere("/PALM/Screen/tvpanel");   // the buttons at the bottom of the web page (display, visuals, sound), on a television
-    kText("Buttons on the TV", 14, y + 8, stdFont, false);
-    b = kAdd(B_TVPANEL, shown ? "Shown" : "Hidden", W - 120, y, 108, 32); b->inv = shown; kDrawButton(b, boldFont);
-    y += 40; }
+    kToggleRow(B_TVPANEL, "Buttons on the TV", NULL, y, shown);
+    y += 48; }
   kbText("It is shown by DashCast, a receiver app made by others: it is told this Kindle's address and the code.");
   b = kAdd(B_CASTFIND, "Search again", W - 160, H - 42, 148, 34); kDrawButton(b, boldFont);
   back();
@@ -1624,7 +1636,7 @@ static void tap(Coord x, Coord yy) {
     case B_CAST: scSend("cast find"); openPage(19); draw(); break;
     case B_CASTFIND: scSend("cast find"); break;
     case B_SCKEEP: writeText("/PALM/Screen", "/PALM/Screen/request", fileThere("/PALM/Screen/keep") ? "keep off" : "keep on"); SysTaskDelay(SysTicksPerSecond()); draw(); break;
-    case B_TVPANEL: if (fileThere("/PALM/Screen/tvpanel")) VFSFileDelete(vol, "/PALM/Screen/tvpanel"); else writeText("/PALM/Screen", "/PALM/Screen/tvpanel", "1"); draw(); break;
+    case B_TVPANEL: if (fileThere("/PALM/Screen/tvpanel")) VFSFileDelete(vol, "/PALM/Screen/tvpanel"); else writeText("/PALM/Screen", "/PALM/Screen/tvpanel", "1"); kToggleSet(b, fileThere("/PALM/Screen/tvpanel")); break;
     case B_SCPOWER: if (!scWait) { scWait = true; writeText("/PALM/Screen", "/PALM/Screen/request", scOn ? "off" : "on"); draw(); } break;
     case B_SCCONTROL: writeText("/PALM/Screen", "/PALM/Screen/request", scControl ? "control off" : "control on"); break;
     case B_SCDISP: { Boolean dark = (scDarkSoon && TimGetTicks() - scSoonAt < 3 * SysTicksPerSecond()) || scDark(); scDarkSoon = !dark; scSoonAt = TimGetTicks(); writeText("/PALM/Screen", "/PALM/Screen/request", dark ? "display on" : "display off"); break; }
@@ -1634,7 +1646,7 @@ static void tap(Coord x, Coord yy) {
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
     case B_PAIROK: audio("bt confirm"); btPin[0] = 0; openPage(1); draw(); break;
     case B_PAIRNO: audio("bt cancel"); btPin[0] = 0; draw(); break;
-    case B_QUIET: quiet = !quiet; saveSounds(); draw(); break;
+    case B_QUIET: quiet = !quiet; saveSounds(); kToggleSet(b, quiet); break;
     case B_SSH:
       if (!StrNCompare(ssh, "on ", 3)) { if (kAlert(SshOffAlert) == 0) { request("sshoff"); StrCopy(ssh, "..."); } }
       else { request("sshon"); StrCopy(ssh, "..."); }

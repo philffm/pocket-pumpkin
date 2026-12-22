@@ -1,5 +1,6 @@
-version 1.2.1
+version 1.2.2
 file pumpkin-kindle-armhf.tar.gz
-size 4103265
-sha256 11857abece89fd4203f344ce688d5f2e662da61c934e1057ad07a75e732b2bf1
-- Maps are built without saving the download. Get maps now streams the OpenStreetMap extract straight into the map builder, so the card needs room only for the builder's work files and the map: it asks for about 88 MB free for Frankfurt and 112 MB for Hamburg (1.2 asked 304 MB for Hamburg and refused)
+size 4103668
+sha256 85c59bb85501e8167e0115162a725a26e3ea44158a4f59fb9ed40523a439a424
+- Checkboxes
+- Update Listen, Mail, Highlights and Offgrid in Shelf; the base package brings System

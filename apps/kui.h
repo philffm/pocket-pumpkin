@@ -3,6 +3,7 @@
 // Buttons are drawn by the app and hit-tested here: the layout follows the screen, Graffiti open or not.
 #include <PalmOS.h>
 #include <VFSMgr.h>
+#include "ktokens.h"   // the numbers of design/tokens.json; keep it next to this file
 
 static Coord W, H;   // the screen in double coordinates (402 x 450 with Graffiti hidden)
 
@@ -135,6 +136,49 @@ static void kDrawButton(KButton *b, FontID f) {
   }
   if (b->off) { WinSetForeColorRGB(&fore, NULL); WinSetTextColorRGB(&text, NULL); }
 }
+// the dotted rule under a row: 2 x 2 dots, one every 6, inside the margins
+static void kDotRule(Coord y) {
+  Coord x;
+  for (x = KT_MARGIN; x < W - KT_MARGIN; x += KT_DOT_EVERY) kFill(x, y, KT_DOT, KT_DOT, true);
+}
+// A checkbox (design/LANGUAGE.md, pattern 5), Palm's own: a square frame with sharp corners, a bold tick when on, empty
+// when off. The tick is a square of KT_CHECK_TICK stamped every unit along two legs, pixel for pixel, no smoothing.
+// No animation: it is drawn in its new state. Dark mode is the system's inversion, nothing of its own.
+static void kCheckLeg(Coord x, Coord y, Coord x0, Coord y0, Coord x1, Coord y1) {
+  Coord n = x1 - x0, i, dy = y1 > y0 ? 1 : -1;
+  for (i = 0; i <= n; i++) kFill(x + x0 + i, y + y0 + i * dy, KT_CHECK_TICK, KT_CHECK_TICK, true);
+}
+static void kCheck(Coord x, Coord y, Boolean on) {
+  kFill(x, y, KT_CHECK_BOX, KT_CHECK_BOX, false);
+  kFrame(x, y, KT_CHECK_BOX, KT_CHECK_BOX, KT_CHECK_STROKE);
+  if (!on) return;
+  kCheckLeg(x, y, KT_CHECK_X0, KT_CHECK_Y0, KT_CHECK_X1, KT_CHECK_Y1);
+  kCheckLeg(x, y, KT_CHECK_X1, KT_CHECK_Y1, KT_CHECK_X2, KT_CHECK_Y2);
+}
+// A row of 48 for a setting that is on or off: the label at the left, the checkbox at the right (right edge at W - 12),
+// the whole row the target; the state is kept in b->on. One line: the label in std; with sub: the label bold, sub in
+// std under it. Returns the button: after the tap, kCheckSet(b, ...) redraws only the box.
+static KButton *kCheckRow(UInt16 id, const char *label, const char *sub, Coord y, Boolean on) {
+  KButton *b = kAdd(id, "", 0, y, W, KT_ROW);
+  Coord room = W - KT_MARGIN - KT_CHECK_RIGHT - KT_CHECK_BOX - KT_GAP;
+  FontID old = FntSetFont(sub ? boldFont : stdFont);
+  WinDrawTruncChars(label, StrLen(label), KT_MARGIN, sub ? y + 4 : y + 15, room);
+  if (sub) { FntSetFont(stdFont); WinDrawTruncChars(sub, StrLen(sub), KT_MARGIN, y + 24, room); }
+  FntSetFont(old);
+  b->on = on;
+  kCheck(W - KT_CHECK_RIGHT - KT_CHECK_BOX, y + KT_CHECK_TOP, on);
+  kDotRule(y + KT_ROW - KT_DOT);
+  return b;
+}
+static void kCheckSet(KButton *b, Boolean on) {
+  if (!b) return;
+  b->on = on;
+  kCheck(b->r.topLeft.x + b->r.extent.x - KT_CHECK_RIGHT - KT_CHECK_BOX, b->r.topLeft.y + KT_CHECK_TOP, on);
+}
+// the names of language 1.1.0, when this was a switch; the apps still use them
+#define kToggle kCheck
+#define kToggleRow kCheckRow
+#define kToggleSet kCheckSet
 static KButton *kHit(Coord x, Coord y) {
   UInt16 i;
   for (i = 0; i < nkb; i++) if (!kb[i].off && RctPtInRectangle(x, y, &kb[i].r)) return &kb[i];

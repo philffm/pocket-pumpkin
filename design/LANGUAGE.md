@@ -1,8 +1,8 @@
-# Palm OS, redirected: the design language (v1.0.0)
+# Palm OS, redirected: the design language (v1.2.0)
 
 **This folder is the single source of truth** for how every app of this port looks and behaves. `tokens.json` holds the numbers, this file the rules and patterns, `apps.json` where each app stands, `check.py` keeps code and tokens from drifting apart. `docs/DESIGN.md` keeps the background (Palm's own guidelines, light and dark, token layers); where the two differ, this folder wins.
 
-Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, screen 402 × 468 u, with the keyboard open 338 u). 1 u = 4/3 px of the panel. The design canvas shows the same screens in px.
+Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, screen 402 × 468 u, with the keyboard open 338 u). 1 u = 8/3 px of the 1072 × 1448 panel and 4/3 px of the design canvas, which shows the same screens in px.
 
 ## How to use it
 
@@ -37,6 +37,7 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 | bottom bar | 56 u, 2 u rule on top, buttons at +8 |
 | dotted rule | 2 × 2 dot every 6 u, from 12 to W-12 |
 | strokes | 2 u; title rule 4 u; selected = filled |
+| checkbox | Palm's square box 28 × 28 u, frame 2 u, sharp corners; tick of 3 u strokes, short leg (4,13)→(10,19), long leg →(21,8) inside the box; in a row: top at +10, right edge at W - 12 |
 | type | large bold title, bold labels and values, std secondary; std is the smallest |
 | grays | ink, paper, #E6E6E6 surface; #AAAAAA only for dimmed pager arrows; pictures 16 grays |
 | safe area | content from title + 4 to H - 56; the dock is outside H; dialogs inside 12 … W-12 |
@@ -47,7 +48,11 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 2. **List row** (adapted). 48 u, one or two lines (bold title, std subtitle); optional value at the right or a trailing action. The whole row is the target.
 3. **Bottom bar** (new). Fixed at 56 u. Back or Done at the left, one filled primary. Lists end above it. Exit to Kindle is a bar button.
 4. **Buttons** (kept). Round frame, one filled primary per screen. Pressed = filled. Busy = the label shows progress. Unavailable = left out.
-5. **Toggle row** (adapted). One tap, one result. A toggle never also opens a page.
+5. **Checkbox row** (kept, placed anew). A setting that is on or off: a 48 u row, the label at the left, Palm's checkbox at the right, the whole row the target (`kCheckRow` in `kui.h`; the 1.1.0 names `kToggleRow`, `kToggleSet`, `kToggle` still work). One tap, one result: the box is drawn in its new state at once and nothing else redraws (`kCheckSet`). A checkbox row never also opens a page; a row with a chevron says its state in a word ("Off >").
+   - Look: Palm's own checkbox, a square 28 × 28 u with a 2 u frame and sharp corners (not the stepped corners of the buttons). **On**: a bold tick inside, 3 u strokes, drawn pixel for pixel with no smoothing. **Off**: the empty box. No words, no animation; dark mode is the system's inversion, nothing of its own.
+   - Palm put the label right of the box; here the label is at the left and the box at the right edge, so the labels of a settings list line up with the other rows and the states form one column.
+   - Unavailable = left out, as with buttons; no gray checkbox. While a helper has not answered yet, the row shows "…" in place of the box.
+   - Lists where you pick items (which widgets, which sounds) use the same checkbox (`kCheck`), at the left of each item as in Palm's lists. Three or more choices are a drop-down. The Quick settings tiles stay tiles (filled = on).
 6. **Drop-down** (adapted). Full width inside the margins, 48 u rows, left-aligned text, the chosen row filled, six per page with `‹ n / m ›`.
 7. **Dialog** (kept). Palm's modal with a round frame; buttons inside it with 3 u room.
 8. **Status line** (new). One line above the bar. Fixed words: Loading…, Looking…, Sending…. An error names its cause.
@@ -97,6 +102,7 @@ Shortcuts show themselves only while a keyboard is connected: a key cap in the m
 | one ellipsis character | 1 px dots |
 | the shared fit for every cut | drop-down rows under 48 |
 | Back in the bar | "Server error" without the cause |
+| a checkbox for on or off, a drop-down for three or more | "On" / "Off" as a value word or a button label for a setting |
 | | toasts or animation, key highlight by default |
 
 ## Open decisions (default in brackets)

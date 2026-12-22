@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2: On/off settings are Palm checkboxes (patch, not yet tried on a device)
+
+- **Checkboxes.** Every plain on/off setting shows a Palm checkbox at the right of its row (a square with a tick when on, empty when off) instead of the word On or Off: Dark mode, Bold text, Next train on Home, Power saving, Wake by swipe, SSH server and Key highlight in System > Settings, Quiet hours in Sounds, Buttons on the TV, and one setting each in Listen (Sync with Nextcloud), Offgrid (Log with Offgrid closed) and Mail (Done archives the mail). The whole row is the target; a tap redraws only the box. The Widgets list and the five sounds use the same box. Rows with three or more choices stay drop-downs. The design language is 1.2.0 (`design/`).
+- Update Listen, Mail, Highlights and Offgrid in Shelf; the base package brings System.
+
 ## 1.2.1: Maps are built without saving the download (patch, not yet tried on a device)
 
 - **Maps are built without saving the download.** Get maps now streams the OpenStreetMap extract straight into the map builder, so the card needs room only for the builder's work files and the map: it asks for about 88 MB free for Frankfurt and 112 MB for Hamburg (1.2 asked 304 MB for Hamburg and refused). If the download breaks off, nothing is kept and nothing changes: try again.

@@ -15,13 +15,16 @@ def dig(path):
     return v
 
 def header():
-    s, z, c = tok['size'], tok['space'], tok['stroke']
+    s, z, c, k = tok['size'], tok['space'], tok['stroke'], tok['check']
     lines = ['// Generated from design/tokens.json (language %s). Do not edit; run: python3 design/check.py --write' % tok['version'],
              '#ifndef KTOKENS_H', '#define KTOKENS_H']
     for name, val in [('KT_TITLE_H', s['title_h']), ('KT_TITLE_RULE', s['title_rule']), ('KT_TARGET_MIN', s['target_min']), ('KT_BUTTON_H', s['button_h']),
                       ('KT_ROW', s['row']), ('KT_ROW_RICH', s['row_rich']), ('KT_SECTION_H', s['section_head']), ('KT_BAR_H', s['bar_h']), ('KT_BAR_RULE', s['bar_rule']),
                       ('KT_MARGIN', z['margin']), ('KT_GAP', z['gap']), ('KT_GAP_MIN', z['gap_min']), ('KT_STROKE', c['line']),
-                      ('KT_DOT', tok['dotted_rule']['dot']), ('KT_DOT_EVERY', tok['dotted_rule']['every'])]:
+                      ('KT_DOT', tok['dotted_rule']['dot']), ('KT_DOT_EVERY', tok['dotted_rule']['every']),
+                      ('KT_CHECK_BOX', k['box']), ('KT_CHECK_STROKE', k['stroke']), ('KT_CHECK_TICK', k['tick']),
+                      ('KT_CHECK_X0', k['tick_from'][0]), ('KT_CHECK_Y0', k['tick_from'][1]), ('KT_CHECK_X1', k['tick_turn'][0]), ('KT_CHECK_Y1', k['tick_turn'][1]),
+                      ('KT_CHECK_X2', k['tick_to'][0]), ('KT_CHECK_Y2', k['tick_to'][1]), ('KT_CHECK_TOP', k['top_in_row']), ('KT_CHECK_RIGHT', k['right'])]:
         lines.append('#define %s %d' % (name, val))
     lines.append('#endif')
     return '\n'.join(lines) + '\n'

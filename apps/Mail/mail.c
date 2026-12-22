@@ -808,8 +808,7 @@ static void archiveScreen(void) {
       firstLine(BASE "/archive", cur, sizeof(cur));
       loadBoxes();
       kScreen(); kFill(0, 0, W, H, false); kClear(); kTitle("Archive", NULL);
-      StrPrintF(t, "Done archives the mail: %s", archOn() ? "On" : "Off");
-      b = kAdd(1, t, 6, KTITLE + 6, W - 12, 36); b->inv = archOn(); kDrawButton(b, boldFont);
+      kToggleRow(1, "Done archives the mail", NULL, KTITLE + 2, archOn());
       FntSetFont(stdFont); StrPrintF(t, "Folder: %s", cur[0] ? cur : "automatic"); fit(t, 10, KTITLE + 52, W - 20, boldFont);
       b = kAdd(300, "Automatic (the server's archive)", 6, KTITLE + 80, W - 12, 34); b->inv = !cur[0]; kDrawButton(b, stdFont);
       for (i = 0; i < per && pg * per + i < nbox; i++) {
