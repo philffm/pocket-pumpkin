@@ -1,7 +1,8 @@
 // library.h: the Library view of Offgrid, included by offgrid.c. The articles are the Wiki app's: what you read there and
 // the survival pack, kept by wiki.sh (pumpkinos-kindle) in PALM/Wiki: list ("n<TAB>site<TAB>lang<TAB>title" a line, newest
 // first), art/<n>.txt and .meta, pack ("n<TAB>lang<TAB>title asked for": the articles of the pack). Nothing is copied:
-// Library lists them and the Wiki app shows one (PALM/Wiki/open "art<TAB>n", then the app is started).
+// Library lists them and the Wiki app shows one (PALM/Wiki/open "art<TAB>n", then the app is started). With encryption on
+// most texts are not in RAM (encrypted on the drive): their size is in sizes ("n<TAB>bytes of the text").
 // Get survival pack: "pack<TAB>survival<TAB>en|de|both" or "pack<TAB>stop" appended to PALM/Wiki/request; wiki.sh says how far
 // it is in packstatus (busy pack N/M, done pack M NEW HAD FAILED, stopped pack N/M NEW HAD FAILED, error: why), the
 // titles that did not come in packfail ("lang<TAB>title<TAB>why") and how many titles each list has in packinfo.
@@ -11,7 +12,7 @@
 #define LBMAX 160
 enum { B_LSEARCH = 800, B_LPACK, B_LUP, B_LDOWN, B_LSDONE, B_LSGO, B_LSSTOP, B_LSEN, B_LSDE, B_LROW = 820 };
 
-typedef struct { UInt16 n; char lang[4]; UInt8 voy, pack; UInt32 size; char title[56]; } LbArt;
+typedef struct { UInt16 n; char lang[4]; UInt8 voy, pack, out; UInt32 size; char title[56]; } LbArt;
 static LbArt lb[LBMAX];
 static UInt16 lbN, lbPackN, lbShow[LBMAX], lbM, lbTop;
 static char lbFilter[40];
@@ -97,13 +98,22 @@ static void lbLoad(void) {
     StrNCopy(a->title, f, sizeof(a->title) - 1); a->title[sizeof(a->title) - 1] = 0;
     if (!a->n || !a->title[0]) continue;
     a->voy = !StrCompare(site, "wikivoyage"); a->pack = 0;
-    StrPrintF(f, WIKI "/art/%u.txt", a->n); a->size = lbSize(f);
+    StrPrintF(f, WIKI "/art/%u.txt", a->n); a->size = lbSize(f); a->out = !a->size;
     StrPrintF(f, WIKI "/art/%u.meta", a->n); a->size += lbSize(f);
     for (k = 0; k < LBK && !a->voy; k++)   // kept by hand under the very title: it goes with the place too
       for (i = 0; i < 2; i++) if (!lbKindN[k][i] && !StrCompare(a->lang, i ? "de" : "en") && !StrCompare(a->title, lbKind[k].t[i])) lbKindN[k][i] = a->n;
     lbN++;
   }
   if (d) MemPtrFree(d);
+  if ((d = readMax(WIKI "/sizes", 8000UL)) != NULL) {   // the texts that are on the drive, encrypted
+    for (p = d; *p; p = lbEol(p)) {
+      UInt16 n;
+      p = lbField(p, f, sizeof(f)); n = (UInt16)StrAToI(f);
+      p = lbField(p, f, sizeof(f));
+      for (i = 0; i < lbN; i++) if (lb[i].n == n && lb[i].out) { lb[i].size += (UInt32)StrAToI(f); lb[i].out = 0; }
+    }
+    MemPtrFree(d);
+  }
   if ((d = readMax(WIKI "/pack", 60000UL)) != NULL) {
     for (p = d; *p; p = lbEol(p)) {
       char lg[4], t[64];

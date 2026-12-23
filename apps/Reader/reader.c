@@ -51,6 +51,7 @@ static UInt32 readFile(const char *path, char *buf, UInt32 max) {
   buf[got] = 0;
   return got;
 }
+static UInt32 slurpGot;   // how many bytes the last slurp read
 static char *slurp(const char *path, UInt32 max) {   // a whole file (at most max) in new memory, or NULL
   FileRef f;
   UInt32 size = 0, got = 0;
@@ -60,6 +61,7 @@ static char *slurp(const char *path, UInt32 max) {   // a whole file (at most ma
   if (size > max) size = max;
   if ((p = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, p, &got); p[got] = 0; }
   VFSFileClose(f);
+  slurpGot = p ? got : 0;
   return p;
 }
 static char *nextField(char **p, char sep) {   // cuts the next field off *p
@@ -164,6 +166,7 @@ static void drawPicture(const char *p, Coord y) {   // the picture on the line a
   if (!picInfo(p, id, sizeof(id), &pw, &ph)) return;
   StrPrintF(path, BASE "/cache/i%s", id);
   if ((d = slurp(path, 100000)) == NULL) return;
+  if (slurpGot < 10) { MemPtrFree(d); return; }   // a cut file (a cache that filled up): no header to read
   got = (UInt32)((UInt8)d[4] << 8 | (UInt8)d[5]);
   depth = (UInt8)d[8];
   if (got == (UInt32)pw && (UInt16)((UInt8)d[6] << 8 | (UInt8)d[7]) == ph && (depth == 1 || depth == 4) &&
@@ -172,9 +175,11 @@ static void drawPicture(const char *p, Coord y) {   // the picture on the line a
     if (bits) {
       UInt16 rowb = depth == 1 ? ((pw + 15) / 16) * 2 : ((pw + 3) / 4) * 2, rb2 = 0;
       BmpGetDimensions(bmp, NULL, NULL, &rb2);
-      if (rb2 == rowb) MemMove(bits, d + 10, (UInt32)rowb * ph);
-      else { UInt16 r; for (r = 0; r < ph; r++) MemMove(bits + (UInt32)r * rb2, d + 10 + (UInt32)r * rowb, rowb); }
-      WinDrawBitmap(bmp, (W - pw) / 2, y + PICGAP / 2);
+      if (rb2 >= rowb && slurpGot >= 10 + (UInt32)rowb * ph) {   // only all the rows: a cut file is not drawn
+        if (rb2 == rowb) MemMove(bits, d + 10, (UInt32)rowb * ph);
+        else { UInt16 r; for (r = 0; r < ph; r++) MemMove(bits + (UInt32)r * rb2, d + 10 + (UInt32)r * rowb, rowb); }
+        WinDrawBitmap(bmp, (W - pw) / 2, y + PICGAP / 2);
+      }
     }
     BmpDelete(bmp);
   }

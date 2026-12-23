@@ -1,5 +1,13 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+listen|1.4|Replaces Music: favorites, music folders, a Saving line, play per folder, Sound and pictures.
+wiki|1.4|With encryption on, kept articles are encrypted on the drive and opened on demand.
+offgrid|1.4|Library counts articles kept on the drive; fits the Sharp pixel style; a memory fix.
+dict|1.4|Long entries are cut instead of overflowing; with encryption on, dictionaries stay on the drive.
+mail|1.4|An invitation with a broken date no longer writes past its buffer.
+mesh|1.4|A memory fix for the list of read chats.
+reader|1.4|A cut picture file in the cache is no longer drawn past its end.
+clock|1.4|Fits the Sharp pixel style.
 reader|1.3.1|A menu at the marked text; Look up opens Dict; hold marks one word.
 wiki|1.3.1|A menu at the marked text; Look up opens Dict; hold marks one word.
 highlights|1.3.1|Words kept in Dict are listed first.

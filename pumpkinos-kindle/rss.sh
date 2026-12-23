@@ -180,7 +180,7 @@ refresh_manual() {
   else echo "ok $(date +%H:%M)" > "$D/status"; fi
 }
 
-# audio <id>: the episode of a podcast item, saved where the Music app finds it: Music > local > Podcasts > <feed>.
+# audio <id>: the episode of a podcast item, saved where Listen finds it: Library > Offline > Podcasts > <feed>.
 # It runs in the background (an episode can be 50 MB); audio.status says "<id> loading", "<id> saved" or "<id> error".
 MUSIC=${AUDIO_MUSIC:-/mnt/us/palm/Music}
 safe() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9 ._-' '_' | sed 's/^[ .]*//; s/[ .]*$//' | cut -c1-70; }

@@ -62,7 +62,7 @@ make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODU
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
     MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Graffiti Body \
-    Departures FreeCell Highlights HomeCtl Mahjong Mastodon Music News Nonogram Phone" \
+    Departures FreeCell Highlights HomeCtl Mahjong Mastodon Listen News Nonogram Phone" \
   EXTRA_MODULES="libkindle linux"
 ```
 
@@ -84,6 +84,8 @@ mkfifo /tmp/pp                                          # optional: power button
 KINDLE_POWER_FIFO=/tmp/pp SIM_TAPS=/tmp/taps.txt LD_LIBRARY_PATH=$PWD/bin TZ=Europe/Berlin \
   ./pumpkin -d 1 -f /tmp/sim.log -s libscriptlua ./script/pumpkin_sim.lua
 ```
+
+**Another panel size:** add `SIM_PANEL=1264x1680` (any `WIDTHxHEIGHT`) to that line; without it the panel is 1072×1448 as before. Taps stay in panel pixels of that size, frames come out at that size. What changes with the size, and what was seen at 1264×1680, 758×1024 and turned: [DEVICES.md, Other panel sizes](DEVICES.md#other-panel-sizes).
 
 ## Shelf (the app store)
 
@@ -143,6 +145,12 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 `pumpkinos-kindle/rotate.patch` goes on top of that: the picture can be turned while Palm OS runs (Quick settings > Turn, file `PALM/rotate`). `libkindle/turn.h` turns what is drawn into the panel's memory; Palm OS only changes its logical width. On its side the on-screen keys are split, a half at each edge: dia.c writes where each row is cut to `PALM/kbdsplit`, libkindle draws the halves. Not yet covered: the touches and picture of Screen in browser are untested when turned, and the start and passphrase screens stay upright.
 
 `pumpkinos-kindle/readbar.patch` (after keyfx.patch, with `dockgen/lean_img.h` next to `dia.c`) gives the input area the slim reading bar that replaces the dock while a book is open in Reader.
+
+`pumpkinos-kindle/pixelstyle.patch` goes on top of all of those: a taller screen than Palm's 480 + 64 for the pixel style Sharp ([SHARP.md](SHARP.md)). libos keeps a height other than 480 that the start script asks for, and the input area (dia.c) sits at the bottom of the window's full height. With Retro's 480 nothing changes.
+
+`pumpkinos-kindle/puzzles.patch` goes last, after all of those (it applies with or without pixelstyle.patch). It changes libpumpkin only, so a rebuilt `libpumpkin.so` is all that changes in the package. The fixes were found with Puzzles. The display window keeps its bounds in standard coordinates, so an app that sizes its form from it fits the screen. `PINSetInputAreaState(pinInputAreaUser)` leaves the input area as it is. `dock_press` copies no more rows than the strip has. Without the last two, leaving Puzzles and tapping the bottom bar overflowed the heap and ended in SIGABRT.
+
+The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles. Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):
 

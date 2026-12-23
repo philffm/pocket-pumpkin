@@ -1,5 +1,5 @@
 static void draw(void);
-// mpdview.h: the "Speakers" source of Music, the earlier remote for MPD (mpd.sh, PALM/Music). Included by music.c.
+// mpdview.h: the "Speakers" view, the remote for MPD (mpd.sh, PALM/Music: the folder keeps the old app Music's name).
 #define MBASE "/PALM/Music"
 #define MAXQ 100
 

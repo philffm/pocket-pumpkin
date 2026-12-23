@@ -1,6 +1,7 @@
 #!/bin/sh
-# mpd.sh: network side of Music, a remote for MPD (Music Player Daemon). Started by run.sh; works only while the
-# app is open (PALM/Music/active) and /mnt/us/mpd.conf exists:
+# mpd.sh: network side of Listen's Speakers view, a remote for MPD (Music Player Daemon). Started by run.sh; works
+# only while that view is open (PALM/Music/active: the folder keeps the name of the app Music, which Listen replaced)
+# and /mnt/us/mpd.conf exists:
 #   MPD_HOST=192.168.1.20      MPD_PORT=6600 (optional)      MPD_PASS=... (optional)
 # Every 3 seconds it writes PALM/Music/now ("key: value" lines from MPD's status and currentsong, Windows-1252)
 # and, when the queue changed, PALM/Music/queue ("pos|title|artist|seconds" lines).

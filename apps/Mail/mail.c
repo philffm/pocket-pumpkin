@@ -404,6 +404,8 @@ static UInt32 secsOf(const char *ts, Boolean *utc, DateTimeType *dt) {   // "YYY
   StrNCopy(b, ts + 8, 2); b[2] = 0; dt->hour = StrAToI(b);
   StrNCopy(b, ts + 10, 2); b[2] = 0; dt->minute = StrAToI(b);
   *utc = StrLen(ts) > 12 && ts[12] == 'Z';
+  if (dt->year < firstYear || dt->year > firstYear + 127 || dt->month < 1 || dt->month > 12 || dt->day < 1 || dt->day > DaysInMonth(dt->month, dt->year) ||
+      dt->hour > 23 || dt->minute > 59) { MemSet(dt, sizeof(DateTimeType), 0); *utc = false; return 0; }   // not a date (20251301): year 0, no card
   return TimDateTimeToSeconds(dt);
 }
 static void toLocal(const char *ts, DateTimeType *out) {
@@ -422,8 +424,9 @@ static void parseEvent(char *line) {   // line: "\2EVENT|start|end|allday|repeat
   field(&p, ev.title, sizeof(ev.title)); field(&p, ev.place, sizeof(ev.place)); field(&p, ev.org, sizeof(ev.org));
   if (StrLen(st) < 8) return;
   ev.allDay = ad[0] == '1';
-  if (ev.allDay) { StrCat(st, "0000"); StrCat(en, "0000"); }
+  if (ev.allDay) { st[8] = 0; if (StrLen(en) > 8) en[8] = 0; StrCat(st, "0000"); StrCat(en, "0000"); }   // a day: its 8 digits (room for the 0000 in [20])
   toLocal(st, &ev.s); toLocal(en, &ev.e);
+  if (ev.s.year == 0) return;   // the start is not a date: no card (ev.ok stays false)
   ev.rend = 0xffff;
   if (rp[0] > '0') {
     char *q = rp;
@@ -433,7 +436,10 @@ static void parseEvent(char *line) {   // line: "\2EVENT|start|end|allday|repeat
       char u[12]; UInt16 k = 0; q++;
       while (*q && *q != ',' && k < 11) u[k++] = *q++;
       u[k] = 0;
-      if (k == 8) { ev.rend = ((StrAToI(u) / 10000 - firstYear) << 9) | (((StrAToI(u) / 100) % 100) << 5) | (StrAToI(u) % 100); }
+      if (k == 8) {   // the last day, only when it is a date Date Book can hold (else no end)
+        Int32 uy = StrAToI(u) / 10000, um = (StrAToI(u) / 100) % 100, ud = StrAToI(u) % 100;
+        if (uy >= firstYear && uy <= firstYear + 127 && um >= 1 && um <= 12 && ud >= 1 && ud <= DaysInMonth(um, uy)) ev.rend = ((uy - firstYear) << 9) | (um << 5) | ud;
+      }
       q = StrChr(q, ',');
       if (q) ev.ron = StrAToI(q + 1);
     }
@@ -444,7 +450,8 @@ static void parseEvent(char *line) {   // line: "\2EVENT|start|end|allday|repeat
 static void dateLine(char *out) {
   static const char *dn[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
   static const char *mn[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-  UInt16 dow = DayOfWeek(ev.s.month, ev.s.day, ev.s.year);
+  UInt16 dow = ev.s.month >= 1 && ev.s.month <= 12 ? DayOfWeek(ev.s.month, ev.s.day, ev.s.year) : 7;
+  if (dow > 6) { StrCopy(out, "Date unknown"); return; }
   if (ev.allDay) StrPrintF(out, "%s %d %s, all day", dn[dow], ev.s.day, mn[ev.s.month - 1]);
   else StrPrintF(out, "%s %d %s, %02d:%02d-%02d:%02d", dn[dow], ev.s.day, mn[ev.s.month - 1], ev.s.hour, ev.s.minute, ev.e.hour, ev.e.minute);
 }
@@ -739,7 +746,7 @@ static void tap(Coord x, Coord y) {
   if (cur >= 0) {
     switch (b->id) {
       case 10: closeMsg(); break;
-      case 11: { char *q = NULL; if (text) { UInt16 i = 0, j = 0; q = MemPtrNew(StrLen(text) + 40); if (q) { char *p = StrStr(text, "\n\n"); StrCopy(q, "\n\n> "); j = 4; for (p = p ? p + 2 : text; *p && j < 900; p++) { q[j++] = *p; if (*p == '\n') { q[j++] = '>'; q[j++] = ' '; } } q[j] = 0; (void)i; } }
+      case 11: { char *q = NULL; if (text) { UInt16 i = 0, j = 0; q = MemPtrNew(900 + 8); /* j < 900 before each char, 3 bytes at most a char ("\n> "): 903 */ if (q) { char *p = StrStr(text, "\n\n"); StrCopy(q, "\n\n> "); j = 4; for (p = p ? p + 2 : text; *p && j < 900; p++) { q[j++] = *p; if (*p == '\n') { q[j++] = '>'; q[j++] = ' '; } } q[j] = 0; (void)i; } }
                  compose(&msgs[cur], q); if (q) MemPtrFree(q); break; }
       case 12: setTriage(msgs[cur].uid, 'D'); closeMsg(); break;
       case 13: StrPrintF(c, "trash %s %lu", box, msgs[cur].uid); request(c); { UInt16 i; for (i = cur; i + 1 < nmsgs; i++) msgs[i] = msgs[i + 1]; nmsgs--; } closeMsg(); break;

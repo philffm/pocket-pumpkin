@@ -318,25 +318,81 @@ static void checkNow(void) {
   }
 }
 
+// ------------------------------------------------------------------ left-over database folders
+// A database is the folder vfs/app_storage/<Name>_<HEX> (PumpkinOS StoEscapeName: each byte that isn't a letter or
+// digit becomes '_', then '_' and two hex digits for every byte). One left behind that Palm OS doesn't know any more
+// blocks creating the database again (mkdir: File exists). This app can't see app_storage (VFS is the card), so
+// shelf.sh moves such folders aside ("unstale", never deletes); only names DmFindDatabase doesn't find are sent.
+static void escName(const char *name, char *out) {   // out: at least 3 * dmDBNameLength + 2
+  UInt16 i, j = 0;
+  static const char hx[] = "0123456789ABCDEF";
+  for (i = 0; name[i] && i < dmDBNameLength - 1; i++) {
+    char c = name[i];
+    out[j++] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ? c : '_';
+  }
+  out[j++] = '_';
+  for (i = 0; name[i] && i < dmDBNameLength - 1; i++) { out[j++] = hx[((UInt8)name[i]) >> 4]; out[j++] = hx[((UInt8)name[i]) & 15]; }
+  out[j] = 0;
+}
+static Boolean addStale(char *list, UInt16 max, const char *name) {   // to a space-separated list, if Palm OS doesn't know it
+  char e[3 * dmDBNameLength + 2];
+  if (!name[0] || DmFindDatabase(0, name)) return false;
+  escName(name, e);
+  if (StrLen(list) + StrLen(e) + 2 >= max) return false;
+  if (list[0]) StrCat(list, " ");
+  StrCat(list, e);
+  return true;
+}
+static UInt16 unstale(const char *list) {   // how many folders shelf.sh moved aside (status "ok unstale N")
+  char req[320], *st;   // "unstale " and a list of at most 300
+  UInt16 n = 0;
+  if (!list[0] || dlPhase == 1 || StrLen(list) > 300) return 0;   // a "get" is pending: its request must not be overwritten
+  StrPrintF(req, "unstale %s\n", list);
+  if (!request(req, "Tidying up...")) return 0;   // status says why
+  if ((st = readAll(BASE "/status", NULL)) != NULL) {
+    if (!StrNCompare(st, "ok unstale ", 11)) n = (UInt16)StrAToI(st + 11);
+    MemPtrFree(st);
+  }
+  return n;
+}
+static void dbNameOf(const char *path, char *name) {   // the name in a .prc/.pdb header (its first 32 bytes)
+  FileRef f;
+  UInt32 got = 0;
+  name[0] = 0;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return;
+  VFSFileRead(f, dmDBNameLength, name, &got);
+  VFSFileClose(f);
+  name[got == dmDBNameLength ? dmDBNameLength - 1 : 0] = 0;
+}
+
 static void installFiles(App *a) {   // the files shelf.sh has loaded into dl/ become the app
-  char file[40], path[80], *p;
-  UInt16 i, n = 0, fails = 0, card;
+  char file[40], path[80], name[dmDBNameLength], list[120], *p;
+  UInt16 i, n = 0, fails = 0, moved = 0, card;
   LocalID db;
+  status[0] = 0;
   for (p = a->files; *p; ) {   // install each file of the app (an app may bring a database of levels)
     for (i = 0; *p && *p != ',' && i < sizeof(file) - 1; ) file[i++] = *p++;
     file[i] = 0;
     if (*p == ',') p++;
     StrPrintF(path, BASE "/dl/%s", file);
-    if (VFSImportDatabaseFromFile(vol, path, &card, &db) == errNone) n++; else fails++;
+    if (VFSImportDatabaseFromFile(vol, path, &card, &db) == errNone) n++;
+    else {   // a folder left over from before may be in the way: move it aside, then once more
+      UInt16 m;
+      dbNameOf(path, name);
+      list[0] = 0;
+      if (addStale(list, sizeof(list), name) && (m = unstale(list)) > 0 && VFSImportDatabaseFromFile(vol, path, &card, &db) == errNone) { n++; moved += m; }
+      else fails++;
+    }
     VFSFileDelete(vol, path);
   }
-  if (fails) StrPrintF(status, "%s: %u files could not be installed", a->name, fails);
+  if (fails) { if (!status[0]) StrPrintF(status, "%s: %u files could not be installed", a->name, fails); }
   else {
     Boolean was = nupd > 0;
-    StrPrintF(status, "%s is installed.", a->name);
+    if (moved) StrPrintF(status, "%s installed; old files in stale/", a->name);
+    else StrPrintF(status, "%s is installed.", a->name);
     rememberSha(a);
     findUpdates();
-    if (was && !nupd) StrCopy(status, "All apps are up to date.");
+    if (was && !nupd && !moved) StrCopy(status, "All apps are up to date.");
   }
 }
 
@@ -411,15 +467,26 @@ static void installUsb(void) {
 // like Palm's own Delete: the app and every database with its creator (its data, level packs)
 static void removeApp(App *a) {
   DmSearchStateType st;
-  UInt16 card;
+  UInt16 card, moved = 0;
   LocalID id;
   Boolean first = true;
+  char names[4][dmDBNameLength], list[300];
+  UInt16 k, nn = 0;
   while (DmGetNextDatabaseByTypeCreator(first, &st, 0, creatorOf(a), false, &card, &id) == errNone && id) {
-    DmDeleteDatabase(0, id);
+    if (nn < 4 && DmDatabaseInfo(card, id, names[nn], NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) == errNone) nn++;
+    if (DmDeleteDatabase(0, id) != errNone) break;   // open somewhere: don't loop on it
     first = true;   // start over: the list changed
   }
   { App c = *a; c.shas[0] = 0; rememberSha(&c); }   // forget its line
   StrPrintF(status, "%s was removed.", a->name);
+  // a folder that stayed although the database is gone blocks the next install: move it aside now
+  // (shelf.sh only moves what is still there; usually nothing is)
+  list[0] = 0;
+  for (k = 0; k < nn; k++) addStale(list, sizeof(list), names[k]);
+  if (!list[0] || dlPhase == 1) return;   // (an app is loading: its request must not be overwritten)
+  if ((moved = unstale(list)) > 0) StrPrintF(status, "%s removed; old files in stale/", a->name);
+  else if (!status[0]) StrPrintF(status, "%s was removed.", a->name);   // nothing was left behind
+  else StrPrintF(status, "%s was removed (see shelf.log).", a->name);  // shelf.sh couldn't tidy up
 }
 
 // ------------------------------------------------------------------ screen
@@ -544,6 +611,8 @@ static Coord wrapped(const char *s, UInt16 len, Coord y, FontID f) {
   FntSetFont(old);
   return y;
 }
+static const char kUnofficial[] = "Unofficial app: made independently, not affiliated with or endorsed by any company or service it works with. Names belong to their owners.";
+static const char kOthers[] = "Written by others and not reviewed here: use at your own risk.";
 static void drawDetail(void) {
   App *a = detail;
   State s = stateOf(a);
@@ -560,7 +629,9 @@ static void drawDetail(void) {
   if (a->source[0] && StrCompare(a->source, "kindle-palmos")) {   // not one of this repository's own
     StrPrintF(t, "From: %s", a->source);
     y = wrapped(t, StrLen(t), y + 6, stdFont);
+    y = wrapped(kOthers, StrLen(kOthers), y + 2, stdFont);
   }
+  y = wrapped(kUnofficial, StrLen(kUnofficial), y + 8, stdFont);   // every app: none of them is official
   if (needsSystem(a) && s != stOpen) {
     StrPrintF(t, "Needs the system update %s (System)", a->needs);
     y = wrapped(t, StrLen(t), y + 6, boldFont);

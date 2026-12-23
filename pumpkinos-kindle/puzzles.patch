@@ -1,0 +1,51 @@
+puzzles.patch: three fixes found with Puzzles (68k, creator SGTp). Goes on top of all the other patches (docs/BUILDING.md);
+apply from the PumpkinOS folder with patch -p1. It applies with or without pixelstyle.patch.
+1. Window.c: the display window kept native bounds after a display change (pumpkin.c resizes it under
+   kCoordinatesDouble), so an app sizing its form from the display window got twice the size: Puzzles' board
+   ran off the right and the bottom.
+2. PenInputMgr.c: PINSetInputAreaState(pinInputAreaUser) set the strip to state 2, which the Kindle strip doesn't
+   know: keyboard bar up, taps there still went to the dock.
+3. dia.c: dock_press copied the dock's 76 rows even when the strip was the 28-row keyboard bar: a heap overflow
+   (AddressSanitizer: heap-buffer-overflow in update_area from dock_press), then SIGABRT (corrupted size vs. prev_size).
+
+--- a/src/libpumpkin/Window.c
++++ b/src/libpumpkin/Window.c
+@@ -3472,7 +3472,10 @@
+ 
+           BmpSetDimensions(bmp, width, height);
+           BmpSetBitDepth(bmp, depth);
+-          pointFrom(module, module->density, &width, &height);
++          // kindle-palmos: window bounds are in standard coordinates whatever coordinate system the caller has
++          // active (pumpkin.c changes the display under kCoordinatesDouble, which gave the display window native
++          // bounds: apps that size their form from it, like Puzzles, drew twice too big)
++          if (module->density == kDensityDouble) { width >>= 1; height >>= 1; }
+           WinSetField(module->displayWindow, WindowFieldWindowBoundsW, width);
+           WinSetField(module->displayWindow, WindowFieldWindowBoundsH, height);
+           WinDirectAccessHack(module->displayWindow);
+--- a/src/libpumpkin/PenInputMgr.c
++++ b/src/libpumpkin/PenInputMgr.c
+@@ -49,9 +49,9 @@
+       break;
+     case pinInputAreaUser:
+       // lets the user decide whether the input area is open or closed, in response to the frmOpenEvent
+-      if (pumpkin_dia_set_state(2) == 0) {
+-        err = errNone;
+-      }
++      // kindle-palmos: the strip knows open and closed only; "the user decides" leaves it as it is (state 2 left
++      // the keyboard bar up while taps there still went to the dock: dock_press wrote past the strip)
++      err = errNone;
+       break;
+     default:
+       err = pinErrInvalidParam;
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -510,7 +510,8 @@
+   WinSetDrawWindow(old);
+   WinSetCoordinateSystem(prev);
+   RctSetRectangle(&rect, 0, dia->alpha_height, DOCK_W, DOCK_H);
+-  update_area(dia, &rect, dia->height - dia->graffiti_height);
++  if (rect.topLeft.y + rect.extent.y > dia->graffiti_height) rect.extent.y = dia->graffiti_height - rect.topLeft.y;   // the strip may be lower than the dock (keyboard bar)
++  if (rect.extent.y > 0) update_area(dia, &rect, dia->height - dia->graffiti_height);
+ }
+ 
+ // a released button is drawn afresh: inverting a second time doesn't bring the grays of the dock back

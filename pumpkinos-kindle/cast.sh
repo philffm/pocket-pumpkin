@@ -25,7 +25,7 @@ talk() {   # talk ADDRESS what [url]: openssl carries the bytes, cast.lua speaks
 
 case $1 in
   find)
-    ip=${CAST_NET:-$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9]*\.[0-9]*\.[0-9]*\)\..*/\1/p' | head -1)}
+    ip=${CAST_NET:-$(ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9]*\.[0-9]*\.[0-9]*\)\..*/\1/p' | head -1)}
     [ -n "$ip" ] || exit 1
     i=1
     while [ $i -le 254 ]; do

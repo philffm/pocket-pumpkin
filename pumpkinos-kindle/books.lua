@@ -203,21 +203,45 @@ local function load_meta(path)
   return ok and type(t) == "table" and t or nil
 end
 
-if mode == "meta" then
-  local t = load_meta(arg2)
-  if not t then os.exit(1) end
+local function meta(path, out)   -- false when the file is not a KOReader table we can read
+  local t = load_meta(path)
+  if not t then return false end
   local p = type(t.doc_props) == "table" and t.doc_props or {}
   local pct = tonumber(t.percent_finished)
-  io.write(pct and string.format("%.4f", math.max(0, math.min(1, pct))) or "-", "\t", field(p.title or ""):sub(1, 60), "\t",
+  out:write(pct and string.format("%.4f", math.max(0, math.min(1, pct))) or "-", "\t", field(p.title or ""):sub(1, 60), "\t",
     field((tostring(p.authors or ""):gsub("\n.*", ""))):sub(1, 40), "\n")
   local n = 0
   for _, a in ipairs(type(t.annotations) == "table" and t.annotations or {}) do
     if type(a) == "table" and a.drawer and type(a.text) == "string" and n < 200 then
       for part in a.text:gmatch("[^\n]+") do
         local m = field(part)
-        if #m > 3 then io.write("m\t", m:sub(1, 300), "\n"); n = n + 1 end
+        if #m > 3 then out:write("m\t", m:sub(1, 300), "\n"); n = n + 1 end
       end
     end
+  end
+  return true
+end
+
+if mode == "meta" then os.exit(meta(arg2, io.stdout) and 0 or 1) end
+if mode == "metas" then   -- stdin: "OUT<TAB>SIDECAR" lines; each OUT gets what "meta SIDECAR" prints, or is removed (one Lua for all)
+  for l in io.lines() do
+    local out, path = l:match("^([^\t]+)\t(.+)$")
+    if out then
+      local ok, f = false, io.open(out .. ".part", "wb")
+      if f then ok = meta(path, f); f:close() end
+      -- a note we can't read is remembered as such (OUT.bad), so it is not read again until it changes
+      if ok then os.rename(out .. ".part", out); os.remove(out .. ".bad")
+      else os.remove(out .. ".part"); os.remove(out); f = io.open(out .. ".bad", "w"); if f then f:close() end end
+    end
+  end
+  os.exit(0)
+end
+if mode == "names" then   -- stdin: book paths; stdout: for each, the title made from its file name, one a line
+  -- the same as  printf %s "$name" | tr '_|' '  ' | lua books.lua txt  for each one (txt looks at one name at a time)
+  for l in io.lines() do
+    local name = l:match("[^/]*$")
+    name = name:match("^(.*)%.[^.]*$") or name
+    io.write((txt((name:gsub("[_|]", " ")))):gsub("\n", " "), "\n")
   end
   os.exit(0)
 end

@@ -525,10 +525,13 @@ static Int16 wikiArticle(const char *w) {   // the number of a kept Wikipedia ar
   return n;
 }
 // the entry i, read and laid out: pieces in etext, wrapped into lines
+#define ERESERVE 480   // one '=' line adds at most 6 + 1 + 139 + 1 + 199 + 1 + 47 + 1 = 395, others a prefix of 10 + 1
 static void openEntry(UInt32 i, Boolean log) {
   UInt32 o, e, got = 0, len;
   char *raw, *p, *w, pron[48] = "", topPron[48] = "";
   UInt16 sense = 0, nsenses = 0;
+  UInt32 ecap;   // etext's size; ERESERVE: what one line can add at most ('=': number, 140, 200, pron, spaces; others: a prefix)
+  Boolean cut = false;
   Coord gapNext = 0;
   if (!open_ || i >= nIdx) return;
   o = recAt(i, NULL); e = recEnd(i);
@@ -539,7 +542,8 @@ static void openEntry(UInt32 i, Boolean log) {
   VFSFileRead(fEnt, len, raw, &got);
   raw[got] = 0;
   if (etext) MemPtrFree(etext);
-  etext = MemPtrNew(got * 2 + 400);   // pieces grow a little (numbers, "Note: ")
+  ecap = (UInt32)got * 2 + 400 + ERESERVE;   // pieces grow a little (numbers, "Note: "); the reserve keeps the last line's room
+  etext = MemPtrNew(ecap);
   if (!etext) { MemPtrFree(raw); return; }
   w = etext; nlines = 0; eAt = i; epage = 0; pendingNum = 0;
   p = raw + StrLen(raw) + 1;   // after the key's tail
@@ -551,6 +555,7 @@ static void openEntry(UInt32 i, Boolean log) {
   { const char *q2; for (q2 = p; *q2; q2 = nextLine(q2)) if (*q2 == '=') nsenses++; }
   while (*p) {
     char *nl = StrChr(p, '\n'), c = *p;
+    if (ecap - (UInt32)(w - etext) < ERESERVE) { cut = true; break; }   // no room for one more line: the rest is cut (each sense line repeats its pron)
     if (nl) *nl = 0;
     p++;
     if (c == '=') {   // headword<TAB>pron<TAB>rest
@@ -579,14 +584,20 @@ static void openEntry(UInt32 i, Boolean log) {
       else if (c == 'E') x += 14;
       else if (c == 'Y') { StrCopy(w, StrChr(p, ',') ? "Synonyms: " : "Synonym: "); w += StrLen(w); }
       else if (c == 'N') { StrCopy(w, "Note: "); w += StrLen(w); }
-      else if (c == 'M') { StrPrintF(w, "%s more senses are not kept in this pack.", p); w += StrLen(w); p += StrLen(p); x = KT_MARGIN; }
-      if (c != 'M') w += toShow(p, StrLen(p), w, (UInt16)(got * 2 + 400 - (w - etext) - 2));
+      else if (c == 'M') { StrPrintF(w, "%.12s more senses are not kept in this pack.", p); w += StrLen(w); p += StrLen(p); x = KT_MARGIN; }
+      if (c != 'M') {
+        UInt32 room = ecap - (UInt32)(w - etext) - ERESERVE / 2;   // >= ERESERVE / 2 - 10 here: the ellipsis keeps its room
+        UInt16 k = toShow(p, StrLen(p), w, (UInt16)(room > 60000 ? 60000 : room));
+        if (k + 8 >= room) cut = true;
+        w += k;
+      }
       *w = 0;
       if (w > start) { addPiece(start, font, x, gapNext ? gapNext : !nlines ? 0 : (c == 'T' ? 4 : 2)); w++; gapNext = 0; }
     }
     if (!nl) break;
     p = nl + 1;
   }
+  if (cut) { StrCopy(w, "..."); addPiece(w, 0, KT_MARGIN, 2); }   // a pack entry longer than etext holds: cut, not overrun
   MemPtrFree(raw);
   StrCopy(ePron, topPron);
   paginate();

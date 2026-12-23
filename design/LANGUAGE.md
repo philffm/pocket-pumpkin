@@ -71,6 +71,7 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
 21. **Text input** (new). (1) A short field writes at its end, no cursor moves. (2) A long text keeps a still, non-blinking caret. (3) Arrows jump by word. (4) Redraw pauses 300 ms after the last key. (5) One shared dialog, always pre-filled. Setting: Cursor blinks, off by default.
 22. **Global search** (adapted). The magnifier in the dock opens Search: grouped results (Apps, Settings, Memo Pad, Address Book, Date Book, Knowledge), at most six per group with "+N more", a tap opens the app. Inside an app its own results come first with a chip *Everywhere (N)*. Results come from apps that offer themselves as providers (`PALM/Search/request`, `found`).
 23. **Menu at the marked text** (new; `apps/ksel.h`). After marking text a small menu opens where the finger lifted: a white box with a 3 u frame rounded like the buttons, 6 u room inside, one row of buttons (the first filled: the likely action), a close cross at the end, a short tail pointing at the marking. Above the marking when there is room, else below; never over it, inside the margins, above the bar. It appears at the pen-up, not while the finger drags (no refresh per step). Its buttons are added first, so Tab reaches them first.
+24. **Trail** (new, proposed; first in Listen). In a list you go down into (folders, a podcast's episodes, a search under a list), Back leaves the bar and becomes a trail on the section head, 44 u high: the places above in std, each a target (at least 44 u wide) that goes straight there, `›` between, the place you are in in bold and not a target. Too long: the nearest places stay, `…` at the left is a target for the one before them. A Play for what the page shows may sit at the trail's right end. The bar then appears only when it holds something (actions, or the pager when there is more than one page), so the list gets its height. Screens without a way up keep their head as it was.
 
 ### Screens built from the patterns
 
@@ -98,11 +99,11 @@ Shortcuts show themselves only while a keyboard is connected: a key cap in the m
 | Do | Do not |
 |---|---|
 | 48 u rows, the whole row tappable | status words in the title |
-| one filled button per screen | Back or a pager at the top |
+| one filled button per screen | a Back button or a pager at the top (a trail, pattern 24, is not one) |
 | status above the bar | a typed ">" for a chevron |
 | one ellipsis character | 1 px dots |
 | the shared fit for every cut | drop-down rows under 48 |
-| Back in the bar | "Server error" without the cause |
+| Back in the bar, or a trail (pattern 24) where you go down into lists | "Server error" without the cause |
 | a checkbox for on or off, a drop-down for three or more | "On" / "Off" as a button label for a setting (beside a checkbox it is the state word, nothing else) |
 | | toasts or animation, key highlight by default |
 
@@ -117,6 +118,6 @@ Shortcuts show themselves only while a keyboard is connected: a key cap in the m
 
 1. Shared parts in `kui.h`: fit, text dialog, rule, bar, status line, 48 target.
 2. Small apps first (size S in `apps.json`): Shelf, Mail, Reader, Wiki, News, Mastodon, Phone, Highlights, HomeCtl, Knowledge, Departures.
-3. Then System (finish), Music and Ride (M).
+3. Then System (finish) and Ride (M). (Music was replaced by Listen.)
 4. Home moves from the old helpers to `kui.h` (L).
 5. Handedness, the accessibility group.

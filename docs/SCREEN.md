@@ -7,7 +7,7 @@ The Kindle's screen as a web page on your own network, so you can look at it on 
 1. Switch **Screen in browser** on. The Kindle shows an address (`192.168.x.x:8088`) and a six-digit code, new each time.
 2. Open the address in a browser on a device on the same Wi-Fi and type the code. The page shows the screen and updates when it changes.
 3. **Control from the browser** (a switch on the same page): clicks and typing on the page then work on the Kindle, including the keyboard. Switching it changes only that; the code stays.
-4. **Sound** (button on the page): while you listen, the Kindle's sound (music, radio, the alarm) is played on the page instead of the Kindle's speaker, 44.1 kHz stereo. A browser only starts sound after a click, so press the button. **Visuals** cycles Scope, Waterfall and Screen over the page (the song title above); Music > TV visuals picks the style (bars, scope, waterfall) that the page starts with.
+4. **Sound** (button on the page): while you listen, the Kindle's sound (music, radio, the alarm) is played on the page instead of the Kindle's speaker, 44.1 kHz stereo. A browser only starts sound after a click, so press the button. **Visuals** cycles Scope, Waterfall and Screen over the page (the song title above); Listen's **TV pictures** line (in the list at its top right) picks the style (bars, scope, waterfall) that the page starts with.
 5. **Chromecast…** (button, shown while it is on) looks for Chromecasts on your network and shows the page there: the TV displays the Kindle's screen, with the sound button as above if you have a browser to press it.
 
 ## Chromecast

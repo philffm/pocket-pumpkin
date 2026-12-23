@@ -6,6 +6,7 @@
 #define UnsaveAlert 1003
 #define UnsubAlert  1004
 #define InfoAlert   1005
+#define FolderAlert 1006
 #define TextForm    1100
 #define TextLabel   1101
 #define TextField   1102
@@ -18,3 +19,7 @@
 #define speakersCmd 5
 #define unsubCmd    6
 #define syncMusicCmd 7
+#define soundCmd    8
+#define pulseOnCmd  9
+#define pulseOffCmd 10
+#define foldersCmd  11

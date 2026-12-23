@@ -22,12 +22,12 @@ latin() {  # UTF-8 -> Latin-1 for the letters Palm fonts have, anything else "?"
 shown() { printf '%b\n' "$1" | latin; }
 
 state() {
-  now=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p')
-  ip=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+  now=$(wpa_cli -i "${DEV_WIFI_IF:-wlan0}" status 2>/dev/null | sed -n 's/^ssid=//p')
+  ip=$(ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
   sig=$(lipc-get-prop com.lab126.wifid signalStrength 2>/dev/null)
-  wpa_cli -i wlan0 list_networks 2>/dev/null | awk -F'\t' 'NR > 1 { s = $2; if (s ~ /^\[.*\]$/) s = substr(s, 2, length(s) - 2)   # the Kindle prints [name]
+  wpa_cli -i "${DEV_WIFI_IF:-wlan0}" list_networks 2>/dev/null | awk -F'\t' 'NR > 1 { s = $2; if (s ~ /^\[.*\]$/) s = substr(s, 2, length(s) - 2)   # the Kindle prints [name]
     if (s != "" && !seen[s]++) print s }' > $NAMES
-  wpa_cli -i wlan0 scan_results 2>/dev/null | awk -F'\t' 'NR > 1 && $5 != "" { print $5 }' > /tmp/wifi.seen
+  wpa_cli -i "${DEV_WIFI_IF:-wlan0}" scan_results 2>/dev/null | awk -F'\t' 'NR > 1 && $5 != "" { print $5 }' > /tmp/wifi.seen
   {
     echo "now|$([ -n "$now" ] && shown "$now")|$ip|${sig%%/*}"
     i=0
@@ -56,7 +56,7 @@ while :; do
     n=0
   fi
   if [ -f $D/active ]; then
-    [ $((n % 10)) = 0 ] && wpa_cli -i wlan0 scan >/dev/null 2>&1   # every 20 s: what is in range
+    [ $((n % 10)) = 0 ] && wpa_cli -i "${DEV_WIFI_IF:-wlan0}" scan >/dev/null 2>&1   # every 20 s: what is in range
     [ $((n % 2)) = 0 ] && state
     n=$((n + 1))
   else

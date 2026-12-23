@@ -10,7 +10,7 @@ log() { echo "$(date '+%F %T') watch: $*" >> "$LOG"; }
 here() { [ -r "$P/run.sh" ]; }
 plugged() {
   [ -n "$USBPLUG" ] && { [ -e "$USBPLUG" ]; return; }
-  for b in /sys/class/power_supply/*; do
+  for b in ${DEV_POWER_SUPPLY_DIR:-/sys/class/power_supply}/*; do
     case "$(cat "$b/type" 2>/dev/null)" in
       Battery) [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && return 0 ;;
       ?*) [ "$(cat "$b/online" 2>/dev/null)" = 1 ] && return 0 ;;

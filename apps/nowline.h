@@ -1,4 +1,4 @@
-// What Music plays, for Home and the lock screen. Reads PALM/Audio/now, which audio.sh keeps ("key: value").
+// What plays (audio.sh, started from Listen), for Home and the lock screen. Reads PALM/Audio/now, which audio.sh keeps ("key: value").
 // 0 nothing, 1 playing, 2 paused; out: "Title - Artist" (a station: its name), at least 64 long.
 static void nowField(const char *all, const char *key, char *out, UInt16 max) {
   const char *p = StrStr(all, key);

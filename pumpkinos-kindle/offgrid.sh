@@ -142,7 +142,7 @@ baro() {
 
 # ------------------------------------------------------------------ track recording
 TRMAX=${OGRECMAX:-20000} TRM=25 TRS=60 TRMOVE=12 TRSTALE=120 TRV=70 TRGAP=600
-SYS=${OGSYS:-/sys/class/power_supply/bd71827_bat}
+SYS=${OGSYS:-${DEV_BATTERY_DIR:-/sys/class/power_supply/bd71827_bat}}   # DEV_*: device.sh, through run.sh
 T=$O/track.csv
 tr_s= tr_n=0 tr_t=0 tr_ft=0 tr_la=- tr_lo=- tr_sl=0 tr_seen= tr_rej=0 c_t=0 c_la=- c_lo=- rbad= pwnext=0
 recfile() {   # PALM/Offgrid/record: R_S R_M R_ST; false when there is none or it makes no sense

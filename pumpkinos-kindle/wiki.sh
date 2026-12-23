@@ -20,13 +20,25 @@
 #                                            (they do not count against the 40 and stay until removed by hand);
 #                                            packinfo: "NAME lang count" of the lists there are.
 #   pack<TAB>stop                          -> the pack stops after the article it is fetching
+#   load<TAB>n                             -> art/<n>.txt is there (decrypted into RAM if it was out), its number in
+#                                            "latest", status "ok" (or "error: ..."): the Wiki app asks so for a kept
+#                                            article it cannot find
+# With encryption on (pumpkin/vault.enc) and a Wiki app that asks with "load" (it writes PALM/Wiki/ondemand), the texts of
+# the kept articles (art/<n>.txt) do not stay in the RAM copy: each is encrypted into pumpkin/private/wiki/<n>.a on the
+# drive (padded to 4 KiB, a random key of its own in PALM/Wiki/.key, so a new passphrase changes nothing), and only the
+# last WIKI_CACHE (4) opened stay decrypted in RAM ("load" brings one back). list, pack, sizes (n<TAB>bytes of the text,
+# for Offgrid's Library) and art/<n>.meta stay in the RAM copy (small; Knowledge and "related" read them). See
+# docs/ENCRYPTION.md. "sh wiki.sh restore VFS" (vault.sh, turning encryption off) decrypts them all back into VFS.
 # Tests: WIKI_PALM (the PALM folder), WIKI_API (a stand-in for https://LANG.SITE.org/w/api.php: WIKI_API/LANG.SITE/api.php),
 #        WIKI_WIFI (1, 0, or @FILE: as FILE says), WIKI_ONCE=1 (one turn), WIKI_LOG, WIKI_PACKS (where the lists are),
-#        WIKI_PACKPAUSE (seconds between two articles of a pack, default 1, plus the turn's 1).
+#        WIKI_PACKPAUSE (seconds between two articles of a pack, default 1, plus the turn's 1);
+#        encrypted: WIKI_VAULT (vault.enc), WIKI_STORE (pumpkin/private/wiki), WIKI_VB (bin/vault), WIKI_SEALED (the
+#        vault's "sealed" mark), WIKI_NOWAIT=1 (do not wait for the key to be saved), WIKI_CACHE.
 export LC_ALL=C   # titles are bytes (Windows-1252 or UTF-8), compared as bytes
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 P=$(cd "$(dirname "$0")" && pwd); cd "$P" || exit 1
+WH=$(dirname "$(readlink -f ./wiki.sh 2>/dev/null || echo "$P/wiki.sh")")   # pumpkin/ on the drive (from the RAM copy too)
 D=${WIKI_PALM:-./vfs/app_card/PALM}/Wiki
 T=${TMPDIR:-/tmp}/wiki.$$
 LOG=${WIKI_LOG:-./wiki.log}
@@ -45,7 +57,7 @@ wifi() {   # as maps.sh: the pack comes only over Wi-Fi
   case ${WIKI_WIFI:-} in 1) return 0;; 0) return 1;; @*) [ "$(cat "${WIKI_WIFI#@}" 2>/dev/null)" = 1 ]; return;; esac
   s=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   [ -n "$s" ] && { [ "$s" = CONNECTED ]; return; }
-  [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] && ifconfig wlan0 2>/dev/null | grep -q 'inet addr'
+  [ "$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/operstate 2>/dev/null)" = up ] && ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | grep -q 'inet addr'
 }
 utf8() { if [ "$WIKI_UTF8" = 1 ]; then printf '%s' "$1"; else printf '%s' "$1" | lua ./wiki.lua utf8; fi; }   # without the Unicode plug-in what Palm types is Windows-1252
 latin() { if [ "$WIKI_UTF8" = 1 ]; then printf '%s' "$1"; else printf '%s' "$1" | lua ./wiki.lua latin; fi; }   # UTF-8 (a pack's list) -> as the list is kept
@@ -54,16 +66,114 @@ setmode() {  # the app writes PALM/Wiki/utf8 when it shows UTF-8; kept texts fol
   old=$(cat "$D/.mode" 2>/dev/null); old=${old:-0}
   if [ "$old" != "$m" ]; then
     if [ $m = 1 ]; then c=utf8; else c=latin; fi
+    wk_restore || log "wiki store: a kept text could not be decrypted for the change of the mode"   # the texts on the drive too
     for f in "$D"/list "$D"/found "$D"/related "$D"/pack "$D"/packfail "$D"/art/*.txt "$D"/art/*.meta; do
       [ -f "$f" ] && lua ./wiki.lua $c < "$f" > "$f.tmp" 2>>"$LOG" && mv "$f.tmp" "$f"
     done
+    for e in "$WS"/*.a; do   # and encrypted again (a text that fails stays in RAM: the next sweep tries again)
+      [ -f "$e" ] || continue
+      k=${e##*/}; k=${k%.a}
+      [ -f "$D/art/$k.txt" ] && { wk_put "$k" || rm -f "$e"; }
+    done
     echo $m > "$D/.mode"
+    wk_evict
   fi
   WIKI_UTF8=$m; export WIKI_UTF8
 }
 drop() {  # drop N: forget one article (and that it was of a pack)
-  awk -F'\t' -v n="$1" '$1 != n' "$D/list" > "$D/.list" 2>/dev/null; mv "$D/.list" "$D/list"; rm -f "$D/art/$1.txt" "$D/art/$1.meta"
+  awk -F'\t' -v n="$1" '$1 != n' "$D/list" > "$D/.list" 2>/dev/null; mv "$D/.list" "$D/list"; rm -f "$D/art/$1.txt" "$D/art/$1.meta" "$WS/$1.a"
   if [ -f "$D/pack" ]; then awk -F'\t' -v n="$1" '$1 != n' "$D/pack" > "$D/.pack"; mv "$D/.pack" "$D/pack"; fi
+  if [ -f "$D/sizes" ]; then awk -F'\t' -v n="$1" '$1 != n' "$D/sizes" > "$D/.sizes"; mv "$D/.sizes" "$D/sizes"; fi
+  if [ -f "$D/.cache" ]; then grep -vx "$1" "$D/.cache" > "$D/.cache.t"; mv "$D/.cache.t" "$D/.cache"; fi
+}
+
+# ------------------------------------------------------------------ encrypted on the drive (encryption on)
+WV=${WIKI_VAULT:-$WH/vault.enc}
+WS=${WIKI_STORE:-$WH/private/wiki}
+WB=${WIKI_VB:-$WH/bin/vault}
+WSEALED=${WIKI_SEALED:-/tmp/palmvault/sealed}
+WCACHE=${WIKI_CACHE:-4}
+WPEND=
+enc_on() { [ -f "$WV" ] && [ -f "$D/ondemand" ]; }   # ondemand: the Wiki app asks with "load" for what is not in RAM
+# 0: the key exists and the vault was saved with it in. Only then may a text leave the RAM copy (as private.sh, pv_ready)
+wk_ready() {
+  if [ ! -s "$D/.key" ]; then
+    ls "$WS"/*.a >/dev/null 2>&1 && { log "wiki store: the key is missing although texts are stored: nothing is moved"; return 1; }
+    head -c 48 /dev/urandom | od -An -tx1 | tr -d ' \n' | "$WB" new "$D/.key" 2>>"$LOG" || return 1
+    log "wiki store: made the key"
+  fi
+  [ -n "${WIKI_NOWAIT:-}" ] && return 0
+  [ -f "$WSEALED" ] || return 1
+  made=$(date -r "$D/.key" +%s) saved=$(date -r "$WSEALED" +%s)
+  [ $((saved - made)) -ge 120 ] && return 0
+  [ $(($(date +%s) - made)) -ge 130 ] && touch "$D/.save-again"   # makes the vault's saver write it once more
+  return 1
+}
+# wk_put N: art/N.txt (RAM) -> WS/N.a on the drive, padded with zero bytes to a whole 4 KiB (the size tells less about
+# which article it is), then decrypted again and compared. 0 only when it comes back the same.
+wk_put() {
+  f=$D/art/$1.txt; s=$(wc -c < "$f" | tr -d ' ')
+  mkdir -p "$WS" || return 1
+  { cat "$f"; head -c $(( (4096 - s % 4096) % 4096 )) /dev/zero; } | "$WB" seal "$D/.key" "$WS/$1.a" 2>>"$LOG" || return 1
+  "$WB" dec "$D/.key" "$WS/$1.a" 2>>"$LOG" | tr -d '\000' | cmp -s - "$f" || { rm -f "$WS/$1.a"; return 1; }
+  { awk -F'\t' -v n="$1" '$1 != n' "$D/sizes" 2>/dev/null; printf '%s\t%s\n' "$1" "$s"; } > "$D/.sizes"; mv "$D/.sizes" "$D/sizes"
+}
+# wk_dec N: WS/N.a -> art/N.txt, in RAM, only when every tag checks out and all of it was written
+wk_dec() {
+  [ -s "$D/.key" ] && [ -f "$WS/$1.a" ] || return 1
+  mkdir -p "$D/art"
+  if "$WB" dec "$D/.key" "$WS/$1.a" > "$D/art/.$1.d" 2>>"$LOG" && tr -d '\000' < "$D/art/.$1.d" > "$D/art/.$1.t" && [ -s "$D/art/.$1.t" ]
+  then rm -f "$D/art/.$1.d"; mv "$D/art/.$1.t" "$D/art/$1.txt"
+  else rm -f "$D/art/.$1.d" "$D/art/.$1.t"; return 1; fi
+}
+wk_restore() {   # every text on the drive back into art/ (the drive's copies stay). 0: all of them are there
+  r=0
+  for e in "$WS"/*.a; do
+    [ -f "$e" ] || continue
+    k=${e##*/}; k=${k%.a}
+    [ -f "$D/art/$k.txt" ] || wk_dec "$k" || r=1
+  done
+  return $r
+}
+wk_touch() { { echo "$1"; grep -vx "$1" "$D/.cache" 2>/dev/null; } > "$D/.cache.t"; mv "$D/.cache.t" "$D/.cache"; }   # opened last
+wk_evict() {   # in RAM stay the last WCACHE opened and "latest"; a text goes from RAM only when it is on the drive
+  [ -d "$WS" ] || return 0
+  keep=" $(head -n "$WCACHE" "$D/.cache" 2>/dev/null | tr '\n' ' ')$(cat "$D/latest" 2>/dev/null) "
+  for f in "$D"/art/*.txt; do
+    k=${f##*/}; k=${k%.txt}
+    [ -f "$WS/$k.a" ] || continue
+    case $keep in *" $k "*) ;; *) rm -f "$f";; esac
+  done
+  [ -f "$D/.cache" ] && head -n "$WCACHE" "$D/.cache" > "$D/.cache.t" && mv "$D/.cache.t" "$D/.cache"
+  return 0
+}
+wk_sweep() {   # encryption on: texts only in RAM go to the drive (after keeping, after turning encryption on), then evict
+  enc_on || return 0
+  WPEND=; rd=
+  for f in "$D"/art/*.txt; do
+    [ -f "$f" ] || continue
+    k=${f##*/}; k=${k%.txt}
+    case $k in ''|*[!0-9]*) continue;; esac
+    [ -f "$WS/$k.a" ] && continue
+    [ -n "$rd" ] || { wk_ready || { WPEND=1; return 0; }; rd=1; }
+    if wk_put "$k"; then grep -qx "$k" "$D/.cache" 2>/dev/null || echo "$k" >> "$D/.cache"   # as the oldest opened
+    else WPEND=1; log "wiki store: a text could not be encrypted, it stays in RAM"; fi
+  done
+  wk_evict
+}
+wk_load() {   # load N: the Wiki app opens a kept article that is not in RAM
+  if [ -f "$D/art/$1.txt" ] || { grep -q "^$1$TAB" "$D/list" 2>/dev/null && wk_dec "$1"; }; then
+    wk_touch "$1"; echo "$1" > "$D/latest"; wk_evict; status "ok"
+  elif grep -q "^$1$TAB" "$D/list" 2>/dev/null; then status "error: could not decrypt it"
+  else status "error: not kept"; fi
+}
+wk_home() {   # encryption off: texts left on the drive (turned off half way) come back, then the store and its key go
+  [ -f "$WV" ] && return 0
+  if ls "$WS"/*.a >/dev/null 2>&1; then
+    wk_restore || { log "wiki store: kept texts on the drive could not be decrypted; they stay in $WS"; return 0; }
+    rm -rf "$WS"; log "wiki store: the texts are back in vfs"
+  fi
+  rm -f "$D/.key" "$D/.cache" "$D/.save-again"
 }
 # keep SITE LANG TITLE [PIN]: fetches one article and keeps it as art/<n>.txt and .meta, listed first in "list"; its
 # number in $n. PIN ("lang<TAB>title asked for") marks it as an article of a pack, written before the oldest go.
@@ -105,7 +215,7 @@ keep() {
 get() {  # get SITE LANG TITLE
   keep "$1" "$2" "$3"
   case $? in
-    0) echo $n > "$D/latest"; status "ok";;
+    0) wk_touch $n; echo $n > "$D/latest"; status "ok";;
     1) status "error: no such article";;
     *) status "error: no answer (network?)";;
   esac
@@ -234,17 +344,24 @@ serve() {
       get) status "fetching"; get "$a" "$b" "$(utf8 "$c")";;
       related) case $a in ''|*[!0-9]*) ;; *) status "working"; related "$a";; esac;;
       remove) case $a in ''|*[!0-9]*) ;; *) drop "$a";; esac;;
+      load) case $a in ''|*[!0-9]*) ;; *) wk_load "$a";; esac;;
       pack) if [ "$a" = stop ]; then [ -s "$D/packjob" ] && packend stopped; else packstart "$a" "$b"; fi;;
     esac
   done 3< "$D/request.run"
 }
 [ "$1" = test ] && return 0 2>/dev/null
+# vault.sh, turning encryption off: every text back into VFS (in RAM); 0 only when all came back. The drive's copies stay
+[ "$1" = restore ] && { D=$2/app_card/PALM/Wiki; wk_restore; exit $?; }
 mkdir -p "$D/art"
 packinfo
+wk_home
+wk_sweep
+wt=0
 while :; do
   setmode
-  if [ -s "$D/request" ]; then mv "$D/request" "$D/request.run"; serve; rm -f "$D/request.run" $T.json $T.txt $T.rel $T.q
-  elif [ -s "$D/packjob" ]; then packstep; rm -f $T.json $T.txt
+  if [ -s "$D/request" ]; then mv "$D/request" "$D/request.run"; serve; rm -f "$D/request.run" $T.json $T.txt $T.rel $T.q; wk_sweep
+  elif [ -s "$D/packjob" ]; then packstep; rm -f $T.json $T.txt; wk_sweep
+  elif [ -n "$WPEND" ]; then wt=$((wt + 1)); [ $((wt % 30)) = 0 ] && wk_sweep   # waiting for the key to be saved
   fi
   [ -n "$WIKI_ONCE" ] && break
   pause 1

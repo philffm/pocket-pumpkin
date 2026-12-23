@@ -7,6 +7,8 @@
 #   usb        your own Palm files: the .prc and .pdb in /mnt/us/palm (put there over USB) are copied into
 #              PALM/Shelf/dl/usb/ and listed in PALM/Shelf/usb.txt; Shelf installs them. The originals move to
 #              /mnt/us/palm/installed/, so the folder shows what is still to come.
+#   unstale F..  database folders in vfs/app_storage that Palm OS doesn't know (left over, they block a new
+#              install) are moved aside to pumpkin/stale/ (encrypted: PALM/Shelf/stale); see unstale() below.
 # Then writes PALM/Shelf/status ("ok ..." or "error ...") and PALM/Shelf/done.
 # SHELF_URL (environment or pumpkin/shelf.conf) points the main source elsewhere, e.g. a fork or a test server.
 # SHELF_SOURCES in shelf.conf adds sources of your own: name=url, separated by spaces.
@@ -28,8 +30,11 @@ VELIN_URL=${VELIN_URL:-https://raw.githubusercontent.com/philffm/velin-nav/main/
 [ -f ./shelf.conf ] && . ./shelf.conf
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./shelf.log; }
 status() { echo "$*" > "$D/status"; log "$*"; }
+# downloads always check the certificate (tlsget.sh; without it, plain curl, which checks too: never -k)
+[ -r ./tlsget.sh ] && . ./tlsget.sh || { vget() { vget_u=$1; vget_o=$2; shift 2; curl -fsS "$@" -o "$vget_o" "$vget_u"; }; tls_bad() { case $1 in 35|51|58|59|60|77|83|90|91) return 0;; esac; return 1; }; }
+TLSMSG="the server's certificate could not be verified"
 get() {  # slow Wi-Fi: up to 10 minutes and two retries for a big app (Puzzles is 700 KB); errors go to the log
-  curl -fsS -m 600 --retry 2 -o "$2" "$1" 2>>./shelf.log || curl -fsS -k -m 600 --retry 2 -o "$2" "$1" 2>>./shelf.log
+  vget "$1" "$2" -m 600 --retry 2 2>>./shelf.log   # curl's code: tls_bad tells a certificate failure
 }
 U=./vfs/app_card/PALM/Update
 UPDATE_URL=${UPDATE_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist}
@@ -75,17 +80,19 @@ merge() {  # merge INDEX NAME URL IDS
     }' "$1"
 }
 
-getlist() {  # a list is small: a source that stalls must not hold up everything else
-  curl -fsS -m 30 --retry 1 -o "$2" "$1" 2>>./shelf.log || curl -fsS -k -m 30 -o "$2" "$1" 2>>./shelf.log
+getlist() {  # a list is small: a source that stalls must not hold up everything else. It holds the apps' SHA-256s: checked too
+  vget "$1" "$2" -m 30 --retry 1 2>>./shelf.log
 }
 
 fetch_index() {
   mkdir -p "$D/src"
   : > "$D/index.new"; : > "$D/urls.new"
-  missing=; main=
+  missing=; main=; badcert=
   sources > "$D/sources.tmp"
   while IFS='|' read -r name url only; do
-    if getlist "$url/index.txt" "$D/src/$name.tmp" < /dev/null && grep -q '|' "$D/src/$name.tmp"; then
+    getlist "$url/index.txt" "$D/src/$name.tmp" < /dev/null; r=$?
+    tls_bad $r && { badcert=1; log "$name: $TLSMSG (curl $r), its list is not read"; }
+    if [ $r = 0 ] && grep -q '|' "$D/src/$name.tmp"; then
       mv "$D/src/$name.tmp" "$D/src/$name.txt"
       [ "$name" = kindle-palmos ] && main=1
     else   # not reachable: the list it gave last time, so that nothing looks like it has gone or changed back
@@ -99,7 +106,8 @@ fetch_index() {
   else
     rm -f "$D/index.new" "$D/urls.new"
   fi
-  if [ -z "$main" ] || [ ! -s "$D/index.txt" ]; then status "error: no answer from GitHub (Wi-Fi on?)"
+  if [ -z "$main" ] && [ -n "$badcert" ]; then status "error: $TLSMSG"
+  elif [ -z "$main" ] || [ ! -s "$D/index.txt" ]; then status "error: no answer from GitHub (Wi-Fi on?)"
   else
     [ -n "$missing" ] && log "sources not reachable:$missing"
     status "ok $(grep -c '|' "$D/index.txt") apps on the shelf"
@@ -121,7 +129,10 @@ fetch_app() {
     case $f in */*|..*) status "error: bad file name $f"; return;; esac
     url=$(awk -F'|' -v id="$1" -v f="$f" '$1 == id && $2 == f { print $3; exit }' "$D/urls.txt" 2>/dev/null)
     [ -n "$url" ] || url="$SHELF_URL/apps/$(echo "$f" | sed 's/ /%20/g')"   # a list from before this version
-    if ! get "$url" "$D/dl/$f.part"; then rm -f "$D/dl/$f.part"; status "error: download of $f failed"; return; fi
+    get "$url" "$D/dl/$f.part"; r=$?
+    if [ $r != 0 ]; then rm -f "$D/dl/$f.part"
+      if tls_bad $r; then status "error: certificate not verified, $f not installed"; else status "error: download of $f failed"; fi; return
+    fi
     if [ "$(sha "$D/dl/$f.part")" != "$want" ]; then rm -f "$D/dl/$f.part"; status "error: $f didn't match its checksum"; return; fi
     mv "$D/dl/$f.part" "$D/dl/$f"
   done
@@ -147,6 +158,56 @@ fetch_usb() {
   if [ $n = 0 ]; then status "error: no .prc or .pdb files in $src"; else status "ok usb $n"; fi
 }
 
+# ---- folders of databases that Palm OS no longer knows
+# A database is the folder vfs/app_storage/<Name>_<hex of the name's bytes> (PumpkinOS storage.c, StoEscapeName).
+# When such a folder is left behind (a remove whose rmdir failed, a header that doesn't load, a torn vault copy),
+# PumpkinOS can't create the database again: mkdir fails with "File exists" and the install fails.
+# "unstale F..." (from Shelf, only for names DmFindDatabase doesn't find) moves those folders aside, never deletes:
+# plain: pumpkin/stale/; encrypted (Palm OS runs from RAM): PALM/Shelf/stale in the card, which is sealed with the
+# vault, so nothing that was encrypted lands on the drive in the clear. A second one gets -1, -2... at the end.
+STO=${SHELF_STORAGE:-./vfs/app_storage}
+stale_dir() {
+  [ -n "$SHELF_STALE" ] && { echo "$SHELF_STALE"; return; }
+  if [ "$(cd "$HOME_P" 2>/dev/null && pwd -P)" = "$(pwd -P)" ]; then echo "$HOME_P/stale"; else echo "$D/stale"; fi
+}
+stale_ok() {  # a name StoEscapeName can make: [A-Za-z0-9_] for each byte, "_", then two hex digits for each byte
+  case $1 in ''|*[!A-Za-z0-9_]*) return 1;; esac
+  hex=${1##*_}; pre=${1%_*}
+  case $hex in ''|*[!0-9A-F]*) return 1;; esac
+  [ -n "$pre" ] && [ $((${#pre} * 2)) = ${#hex} ]
+}
+# Apps on the drive (encrypted, vault.sh vault_apps_link): the RAM copy links an app's folder to pumpkin/apps/<F>. PumpkinOS
+# empties it through the link when Shelf removes or updates the app, but the link stays (rmdir fails on a link) and
+# the new install fails (mkdir: File exists). Only such a link of our own goes: the link, then the folder on the drive
+# if it is empty, else it is moved to pumpkin/stale (it holds an app's public code). 0: dropped, so Shelf tries again.
+unstale_link() {
+  [ -L "$STO/$1" ] && [ "$(readlink "$STO/$1")" = "$HOME_P/apps/$1" ] || return 1
+  rm -f "$STO/$1" || return 1
+  t=$HOME_P/apps/$1
+  if [ -d "$t" ] && ! rmdir "$t" 2>/dev/null; then
+    mkdir -p "$HOME_P/stale"; to=$HOME_P/stale/$1; k=0
+    while [ -e "$to" ]; do k=$((k + 1)); to=$HOME_P/stale/$1-$k; done
+    mv "$t" "$to" 2>>./shelf.log
+  fi
+  log "unstale: $1 was a link to pumpkin/apps, dropped"
+  return 0
+}
+unstale() {
+  moved=0; bad=0; dir=$(stale_dir)
+  for f in "$@"; do
+    if ! stale_ok "$f"; then log "unstale: refused '$f'"; bad=$((bad + 1)); continue; fi
+    if unstale_link "$f"; then moved=$((moved + 1)); continue; fi
+    [ -d "$STO/$f" ] && [ ! -L "$STO/$f" ] || continue   # nothing left behind: the usual case
+    mkdir -p "$dir" || { bad=$((bad + 1)); continue; }
+    to=$dir/$f; k=0
+    while [ -e "$to" ]; do k=$((k + 1)); to=$dir/$f-$k; done
+    if mv "$STO/$f" "$to" 2>>./shelf.log && [ ! -e "$STO/$f" ] && [ -d "$to" ]; then
+      moved=$((moved + 1)); log "unstale: $f moved to $to"
+    else bad=$((bad + 1)); log "unstale: could not move $f"; fi
+  done
+  if [ $bad -gt 0 ]; then status "error: $bad old folders could not be moved aside"; else status "ok unstale $moved"; fi
+}
+
 # ---- software update
 current() { cat "$HOME_P/VERSION" 2>/dev/null || echo 0; }
 newer() {  # newer A B: A is a higher version than B (0.28 > 0.27.2)
@@ -157,13 +218,19 @@ ustate() { echo "$*" > "$U/state.tmp"; mv "$U/state.tmp" "$U/state"; log "update
 check_update() {
   mkdir -p "$U"
   date +%s > "$U/checked"
-  if ! get "$UPDATE_URL/latest.txt" "$U/latest.tmp" || ! grep -q '^version ' "$U/latest.tmp"; then
-    rm -f "$U/latest.tmp"; ustate "error: no answer from GitHub (Wi-Fi on?)"; return 1
+  get "$UPDATE_URL/latest.txt" "$U/latest.tmp"; r=$?
+  if [ $r != 0 ] || ! grep -q '^version ' "$U/latest.tmp" 2>/dev/null; then
+    rm -f "$U/latest.tmp"
+    if tls_bad $r; then log "Update server certificate could not be verified; not updating (curl $r)"; ustate "error: certificate not verified, no update"
+    else ustate "error: no answer from GitHub (Wi-Fi on?)"; fi
+    return 1
   fi
   mv "$U/latest.tmp" "$U/latest"
   settle
 }
 settle() {  # state from what is known, without the network
+  # run.sh could not unpack the last package (nothing was changed): say so once
+  [ -s "$PKG.failed" ] && { ustate "$(head -1 "$PKG.failed")"; rm -f "$PKG.failed"; return; }
   v=$(sed -n 's/^version //p' "$U/latest" 2>/dev/null | head -1)
   [ -n "$v" ] || { ustate "current $(current)"; return; }
   if [ -f "$PKG.ok" ] && [ "$(cat "$PKG.ok")" = "$(sed -n 's/^sha256 //p' "$U/latest")" ]; then ustate "ready $v"
@@ -187,7 +254,12 @@ install_update() {
     have=$(wc -c < "$PKG.part" 2>/dev/null || echo 0)
     [ "${size:-0}" -gt 0 ] && ustate "downloading $((have * 100 / size))"
   done
-  if ! wait $dl; then rm -f "$PKG.part"; ustate "error: download failed (see shelf.log)"; return; fi
+  wait $dl; r=$?   # curl's code (get is that one curl)
+  if [ $r != 0 ]; then rm -f "$PKG.part"
+    if tls_bad $r; then log "Update server certificate could not be verified; not updating (curl $r)"; ustate "error: certificate not verified, no update"
+    else ustate "error: download failed (see shelf.log)"; fi
+    return
+  fi
   if [ "$(sha "$PKG.part")" != "$want" ]; then rm -f "$PKG.part"; ustate "error: the download didn't match its checksum, try again"; return; fi
   mv "$PKG.part" "$PKG"; echo "$want" > "$PKG.ok"
   ustate "ready $v"
@@ -203,7 +275,11 @@ system_info() {
   free=$(df -k "$HOME_P" 2>/dev/null | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
   wifi=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   radio=$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)); case $radio in 0|1) ;; *) radio='?';; esac   # 0: flight mode
-  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"; } > ./vfs/app_card/PALM/System/info
+  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"
+    # the device (device.sh, through run.sh) and what it has (PALM/System/caps, "name 0|1" lines), when known
+    [ -n "$DEV_NAME" ] && echo "model $DEV_NAME"
+    [ -s ./vfs/app_card/PALM/System/caps ] && echo "caps $(awk '{ printf "%s%s=%s", (NR > 1 ? " " : ""), $1, $2 }' ./vfs/app_card/PALM/System/caps)"
+  } > ./vfs/app_card/PALM/System/info
 }
 
 # KOReader's SSH server (dropbear), from System: started the way it last ran, or the way KOReader starts it,
@@ -220,7 +296,7 @@ ssh_state() {  # "on PORT ADDRESS", "off PORT" or "none"
   c=$(ssh_cmd) || { echo none; return; }
   port=$(printf %s "$c" | sed -n 's/.* -p \([0-9]*\).*/\1/p'); port=${port:-2222}
   if pgrep dropbear >/dev/null 2>&1; then
-    ip=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+    ip=$(ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
     echo "on $port ${ip:-?}"
   else echo "off $port"; fi
 }
@@ -249,6 +325,7 @@ while :; do
       index) fetch_index;;
       get\ *) fetch_app "$(echo "${req#get }" | tr -cd 'A-Za-z0-9._-')";;
       usb) fetch_usb;;
+      unstale\ *) set -f; unstale ${req#unstale }; set +f;;   # names without spaces, no globbing (checked again in unstale)
       *) status "error: unknown request";;
     esac
     touch "$D/done"

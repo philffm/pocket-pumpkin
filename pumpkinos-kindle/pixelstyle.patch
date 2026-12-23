@@ -1,0 +1,54 @@
+Pixel style Sharp (docs/SHARP.md): a taller screen than Palm's 480 + 64. Goes on top of all other patches
+(patch -p1 from the PumpkinOS folder). libos keeps a height other than 480 that the start script asks for
+(script/pumpkin_kindle.lua: 660 on a 1072 x 1448 panel); the input area sits at the bottom of the window's full
+height instead of at 544. With Retro's 480 nothing changes.
+
+--- a/src/libos/libos.c
++++ b/src/libos/libos.c
+@@ -393,7 +393,9 @@
+       if (data->width < dw) {
+         data->width = dw;
+       }
+-      if (data->dia || data->height == 0) {
++      if (data->dia && data->height > 0 && data->height != (dw * 3) / 2) {
++        data->height += BUTTONS_HEIGHT;   // kindle-palmos: a taller app area (pixel style Sharp, script/pumpkin_kindle.lua)
++      } else if (data->dia || data->height == 0) {
+         data->height = data->dia ? (dw * 3 ) / 2 + BUTTONS_HEIGHT : data->width;
+       }
+     }
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -1715,6 +1715,13 @@
+   }
+ }
+ 
++void dia_set_height(dia_t *dia, int height) {   // kindle-palmos: a taller screen (pixel style Sharp); the input area stays at its bottom
++  if (dia && dia->dbl && height > dia->height) {
++    dia->height = height;
++    dia->ymin = height;
++  }
++}
++
+ void dia_set_screen_width(dia_t *dia, int screen_width) {
+   if (dia && screen_width > dia->width) {
+     dia->screen_width = screen_width;
+--- a/src/libpumpkin/dia.h
++++ b/src/libpumpkin/dia.h
+@@ -10,6 +10,7 @@
+ 
+ void dia_rotate(dia_t *dia, int screen_width);
+ void dia_set_screen_width(dia_t *dia, int screen_width);
++void dia_set_height(dia_t *dia, int height);
+ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl);
+ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds);
+ void dia_refresh(dia_t *dia);
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -1477,6 +1477,7 @@
+   if (dia) {
+     pumpkin_module.dia = dia_init(pumpkin_module.wp, pumpkin_module.w, pumpkin_module.encoding, depth, pumpkin_module.density == kDensityDouble);
+     dia_set_screen_width(pumpkin_module.dia, pumpkin_module.width);
++    dia_set_height(pumpkin_module.dia, pumpkin_module.full_height);   // kindle-palmos: the window's full height (taller with pixel style Sharp)
+   }
+ 
+   if (pumpkin_module.mode == 2) {

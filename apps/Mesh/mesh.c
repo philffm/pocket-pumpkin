@@ -114,14 +114,15 @@ static UInt32 seenOf(const char *chat) {
   for (i = 0; i < seenN; i++) if (!StrCompare(seen[i].chat, chat)) return seen[i].id;
   return 0;
 }
+#define SEENROOM (64 * (15 + 1 + 10 + 1) + 8)   // 64 lines "chat|id\n" at their longest
 static void seenLoad(void) {
-  static char buf[1600];
+  static char buf[SEENROOM];
   char *p = buf, *f[2];
   readFile("seen", buf, sizeof(buf));
   for (seenN = 0; seenN < 64 && fields(&p, f, 2); seenN++) { copy(seen[seenN].chat, f[0], 16); seen[seenN].id = StrAToI(f[1]); }
 }
 static void seenMark(const char *chat, UInt32 id) {
-  static char out[1600];
+  static char out[SEENROOM];
   UInt16 i, n = 0;
   if (id <= seenOf(chat)) return;
   for (i = 0; i < seenN && StrCompare(seen[i].chat, chat); i++);

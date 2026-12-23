@@ -1,6 +1,6 @@
 #!/bin/sh
 # ratetest.sh: plays 8 seconds of one of your songs twice, at 44.1 kHz and at 48 kHz, to hear which one sounds right.
-# Stop the music in Palm OS first (Music > Menu > Stop).
+# Stop the music in Palm OS first (Listen > Menu > Stop).
 cd /mnt/us/pumpkin
 S=$(find /mnt/us/palm/Music -name '*.mp3' | head -1)
 [ -n "$S" ] || { echo "no mp3 in /mnt/us/palm/Music"; exit 1; }

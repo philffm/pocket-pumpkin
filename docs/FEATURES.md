@@ -7,6 +7,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 - **Home**: a classic Palm launcher with the time, Bluetooth and Wi-Fi and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
 - **Other start screens** (System > Settings > Home screen): *Daily sheet* (date, weather, next events and To Dos, the book you are reading, apps by purpose and a register from A to Z), *Write* (write the first letters of an app, return opens it) and *Kiez* (a little town whose houses hold your apps; they can move, and new ones arrive with a removal van).
 - **Easier to read**: System > Settings > Bold text, and "Aa" in Reader and Wiki for three text sizes.
+- **Pixel style** (System > Settings > Look): *Retro*, the usual look, or *Sharp*: every Palm pixel is exactly 2 × 2 Kindle pixels, so lines and letters are even, controls 25 % smaller and more fits on a screen. From the next start; a screen turned at start uses Retro ([docs/SHARP.md](SHARP.md)).
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find, Keyboard, an adjust icon (three sliders) that opens light and sound, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Today** (*Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
@@ -29,7 +30,7 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 
 The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([docs/AUDIO.md](AUDIO.md)). Pair them in **System ▸ Bluetooth**.
 
-- **Music** (*Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), a remote for an MPD player at home, favorites and an "Up next" list ([docs/MUSIC.md](MUSIC.md)). It keeps playing while you use other apps.
+- **Listen** (*Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), podcasts with Nextcloud sync, a remote for an MPD player at home, favorites and an "Up next" list ([docs/LISTEN.md](LISTEN.md)). It keeps playing while you use other apps.
 - **System sounds**: short chimes, and a dial-up handshake in the Connection panel.
 
 ## Your services

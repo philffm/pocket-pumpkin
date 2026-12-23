@@ -168,6 +168,7 @@ static void fmtDegN(double d, char *out, Boolean fine) {   // 50.1109, or 50.110
   Int32 w, fr, scale = fine ? 100000 : 10000;
   Boolean neg = d < 0;
   if (neg) d = -d;
+  if (!(d < 1000.0)) d = 999.0;   // out holds 16: a bad fix from a file or the radio (also NaN, inf) stays "999.00000"
   w = (Int32)d; fr = (Int32)((d - w) * scale + 0.5);
   if (fr >= scale) { w++; fr -= scale; }
   if (neg && w == 0 && fr == 0) neg = false;
@@ -689,16 +690,21 @@ static void statusText(Coord y) {
 }
 static void drawCompass(void) {
   char t[48], u[24];
-  Coord cx = W / 2, cy = KTITLE + 130, y;
+  // the box is 224 across on Retro's 468 high screen; a taller one (pixel style Sharp, 648; more than Retro's 544 without a dock) gives it the extra height,
+  // as far as the width allows, and the lines under it move down by as much
+  Coord grow = H > 544 ? (H - 468) / 2 : 0, half, cx = W / 2, cy, y;
   double dist = 0;
   Int16 bear = 0, rel = 0;
   Boolean tgt = target >= 0 && target < npts;
   if (fix && tgt) { leg(lat, lon, pts[target].lat, pts[target].lon, &dist, &bear); rel = bear - (heading >= 0 ? heading : 0); if (rel < 0) rel += 360; }
   else rel = heading >= 0 ? (Int16)((360 - heading) % 360) : 0;   // no target: north
-  kFrame(cx - 112, cy - 112, 224, 224, 2);
-  arrow(cx, cy, 90, rel);
-  kText("N", cx - 6, cy - 110 + 2, boldFont, false);
-  y = KTITLE + 256;
+  if (grow > W / 2 - 16 - 112) grow = W / 2 - 16 - 112;
+  if (grow < 0) grow = 0;
+  half = 112 + grow; cy = KTITLE + 130 + grow;
+  kFrame(cx - half, cy - half, 2 * half, 2 * half, 2);
+  arrow(cx, cy, 90 * half / 112, rel);
+  kText("N", cx - 6, cy - half + 2 + 2, boldFont, false);
+  y = KTITLE + 256 + 2 * grow;
   if (tgt) {
     { char nm[24]; UInt16 l = StrLen(pts[target].name);   // cut to leave room for the distance
       Coord room = W - 24 - 16;

@@ -206,16 +206,28 @@ static void drawWorld(void) {
 
 // ------------------------------------------------------------------ screen
 static Coord clockY = 42, ruleY = 114, labelY = 122, timerY = 150, leftY = 258, barY = 286, chipY = 342;
+// On a taller screen (pixel style Sharp, 536 x 648) the blocks grow with it: kz for sizes, kh for where they sit.
+// On Retro's screen (468 high, 402 wide or more) both are 1024, and every number is the one above.
+static Int32 kz = 1024, kh = 1024;
+#define KZ(v) ((Coord)(((Int32)(v) * kz) / 1024))
+#define KY(v) ((Coord)(KTITLE + ((Int32)((v) - KTITLE) * kh) / 1024))
 
 static void layout(void) {
   static const UInt16 mins[] = { 5, 10, 25, 30, 45 };
   static const char *ml[] = { "5", "10", "25", "30", "45" };
   UInt16 i;
-  Coord cw = 64, gap = 10, x;
+  Coord cw, gap, x;
   kScreen();
   kClear();
+  kz = kh = 1024;
+  if (H > 544) {   // more than any Retro screen, also one without a dock
+    kh = (Int32)H * 1024 / 468;
+    kz = (Int32)W * 1024 / 402 < kh ? (Int32)W * 1024 / 402 : kh;
+  }
+  clockY = KY(42); ruleY = KY(114); labelY = KY(122); timerY = KY(150); leftY = KY(258); barY = KY(286); chipY = KY(342);
+  cw = KZ(64); gap = KZ(10);
   x = (W - (5 * cw + 4 * gap)) / 2;
-  for (i = 0; i < 5; i++) kAdd(mins[i], ml[i], x + i * (cw + gap), chipY, cw, 36);
+  for (i = 0; i < 5; i++) kAdd(mins[i], ml[i], x + i * (cw + gap), chipY, cw, KZ(36));
   {
     Coord bw = (W - 24 - 2 * 10) / 3, by = H - 46;
     if (s.running) {
@@ -236,7 +248,7 @@ static void drawClock(void) {
   TimSecondsToDateTime(now(), &d);
   StrPrintF(t, "%02d:%02d", d.hour, d.minute);
   kFill(0, clockY - 4, W, ruleY - clockY, false);
-  kDigits(t, W / 2, clockY, 38, 62, 10);
+  kDigits(t, W / 2, clockY, KZ(38), KZ(62), KZ(10));
 }
 
 static void drawTimer(void) {
@@ -257,7 +269,7 @@ static void drawTimer(void) {
   }
   if (!s.running) {
     kTextC("Timer", W / 2, labelY, boldFont);
-    kDigits("--", W / 2, timerY, 64, 104, 15);
+    kDigits("--", W / 2, timerY, KZ(64), KZ(104), KZ(15));
     kTextC("tap a time to start", W / 2, leftY, boldFont);
     return;
   }
@@ -266,8 +278,8 @@ static void drawTimer(void) {
   if (s.paused) StrPrintF(t, "Timer \xB7 paused");
   else StrPrintF(t, "Timer \xB7 ends %02d:%02d", de.hour, de.minute);
   kTextC(t, W / 2, labelY, boldFont);
-  if (left >= 60) { StrPrintF(t, "%ld", (long)((left + 59) / 60)); kDigits(t, W / 2, timerY, 64, 104, 15); kTextC("minutes left", W / 2, leftY, largeBoldFont); }
-  else { StrPrintF(t, "%ld", (long)(left > 0 ? left : 0)); kDigits(t, W / 2, timerY, 64, 104, 15); kTextC("seconds left", W / 2, leftY, largeBoldFont); }
+  if (left >= 60) { StrPrintF(t, "%ld", (long)((left + 59) / 60)); kDigits(t, W / 2, timerY, KZ(64), KZ(104), KZ(15)); kTextC("minutes left", W / 2, leftY, largeBoldFont); }
+  else { StrPrintF(t, "%ld", (long)(left > 0 ? left : 0)); kDigits(t, W / 2, timerY, KZ(64), KZ(104), KZ(15)); kTextC("seconds left", W / 2, leftY, largeBoldFont); }
   {   // how much of the time has gone: a bar from the start to the end
     UInt32 total = (s.paused ? (now() - s.start) + s.left : s.end - s.start);
     UInt32 gone = total > (UInt32)(left > 0 ? left : 0) ? total - (UInt32)(left > 0 ? left : 0) : 0;

@@ -340,6 +340,65 @@ chk "next start: what was cut short is gone, the old pack kept" "$(left)$(ls "$M
 sleep 5   # the stopped builds' sleep ends
 run "remove fx"
 chk "remove a built pack" "$(st)$(has "$MD/fx")" "ok Removed.n"
+
+# ---------------------------------------------------------------- encryption on: the packs on the drive, linked into RAM
+# PALM_PACKS is what run.sh sets with encryption on. The RAM disk ($T/ram) and the drive ($T/drive) are two folders; a
+# made-up df tells them apart: the RAM disk nearly full (FAKE_RAMKB, 1 MB), the drive with 5 GB (FAKE_DRIVEKB).
+E=$T/ram/P/Offgrid EM=$T/ram/P/Offgrid/maps K=$T/drive/packs/Offgrid/maps
+mkdir -p "$E" "$T/drive/packs" "$T/fbin"
+RAMR=$(cd "$T/ram" && pwd -P)
+cat > "$T/fbin/df" <<EOF
+#!/bin/sh
+for a; do p=\$a; done
+r=\$(cd "\$p" 2>/dev/null && pwd -P)
+case \$r in "$RAMR"|"$RAMR"/*) f=\${FAKE_RAMKB:-1000};; *) f=\${FAKE_DRIVEKB:-5000000};; esac
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/x 9999999 1 \$f 1% /x"
+EOF
+chmod +x "$T/fbin/df"
+cp "$O/mapcat.txt" "$E/"; echo 'my points' > "$E/points"
+erun() { (unset MAPS_FREEKB; export MAPS_PALM=$T/ram/P PALM_PACKS=$T/drive/packs PATH=$T/fbin:$PATH MAPS_MEMKB=400000 MAPS_WIFI=1
+          for r in "$@"; do printf '%s\n' "$r" >> "$E/mapreq"; done; $SH "$H/maps.sh"); }
+est() { cat "$E/mapstatus"; }
+eleft() { ls -a "$EM" "$K" 2>/dev/null | grep '^\.[a-z]' | tr '\n' ' '; }
+kind() { if [ -h "$1" ]; then echo link; elif [ -d "$1" ]; then echo dir; elif [ -e "$1" ]; then echo file; else echo none; fi; }
+(unset MAPS_FREEKB; export MAPS_PALM=$T/ram/P PATH=$T/fbin:$PATH MAPS_WIFI=1; echo "get small" >> "$E/mapreq"; $SH "$H/maps.sh")
+chk "encrypted, without PALM_PACKS: the RAM disk is measured and refuses (as 1.3.1 did)" "$(est)|$(kind "$EM/small")" "error: Not enough room on the Kindle for Testland (1 MB needed).|none"
+erun "get small"
+chk "encrypted, get: the drive is measured, installed" "$(est)" "ok Testland is installed."
+chk "encrypted, get: maps/small links to the pack on the drive" "$(kind "$EM/small")|$(readlink "$EM/small")|$(kind "$K/small")" "link|$K/small|dir"
+chk "encrypted, get: read through the link" "$(cmp "$T/pk/l0.dat" "$EM/small/l0.dat" && echo same)" same
+chk "encrypted, get: no tarball or work files in RAM or on the drive" "$(eleft)" ""
+erun "build fx"
+chk "encrypted, build: the drive is measured, built" "$(est)" "ok Fixland is built and installed."
+chk "encrypted, build: linked, the pack on the drive" "$(kind "$EM/fx")$(ls "$K/fx" | tr '\n' ' ')" "linkgraph info l0.dat l0.idx l1.dat l1.idx l2.dat l2.idx places "
+chk "encrypted, build: nothing left" "$(eleft)" ""
+chk "encrypted: the list from the packs through the links" "$(grep -c '|have$' "$E/maplist")" 2
+chk "encrypted: Offgrid's own files stay in RAM" "$(kind "$E/points")" file
+(export FAKE_DRIVEKB=1000; erun "build fxnull")
+chk "encrypted, the drive full: refused, nothing made" "$(est | cut -c1-58)|$(kind "$EM/fxnull")$(kind "$K/fxnull")$(eleft)" "error: Not enough room on the Kindle to build Size asked (|nonenone"
+# a pack from the vault (made before this version), then a new version of it: made on the drive, the RAM copy goes
+rm -f "$EM/small"; rm -rf "$K/small"; mkdir -p "$EM/small"; cp "$T/pk/"* "$EM/small/"; echo 0000 > "$EM/small/sha256"
+erun list
+chk "encrypted, a pack from the vault: update offered" "$(grep '^small|' "$E/maplist" | cut -d'|' -f4)" update
+erun "get small"
+chk "encrypted, its update: on the drive, linked, the RAM copy gone" "$(est)|$(kind "$EM/small")$(kind "$K/small")$(cat "$EM/small/sha256")" "ok Testland is installed.|linkdir$SUM"
+erun "remove fx"
+chk "encrypted, remove: the link and the pack on the drive gone" "$(est)|$(kind "$EM/fx")$(kind "$K/fx")$(eleft)" "ok Removed.|nonenone"
+chk "encrypted, remove: the others stay" "$(kind "$EM/small")$(kind "$K/small")" linkdir
+mkdir -p "$EM/old"; cp "$T/pk/info" "$EM/old/"
+erun "remove old"
+chk "encrypted, remove a pack from the vault" "$(est)|$(kind "$EM/old")" "ok Removed.|none"
+# while it builds, the work files are on the drive, never in RAM
+rm -f "$E/mapreq" "$E/mapstatus"
+(unset MAPS_FREEKB; export MAPS_PALM=$T/ram/P PALM_PACKS=$T/drive/packs PATH=$T/fbin:$PATH MAPS_MEMKB=400000 MAPS_WIFI=1 MAPS_ONCE= MAPS_STALL=60; exec $SH "$H/maps.sh") > /dev/null 2>&1 & BG=$!
+sleep 1; echo "build fxslow" >> "$E/mapreq"
+i=0; until grep -q '^busy get fxslow [1-9]' "$E/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 60 ] && break; sleep 0.25; done
+chk "encrypted, running: mapbuild's work files on the drive, none in RAM" "$(ls -a "$K" | grep -c '^\.fxslow\.\(work\|new\)$')|$(ls -a "$EM" | grep -c '^\.fxslow')" "2|0"
+echo stop >> "$E/mapreq"
+i=0; until grep -q '^ok' "$E/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
+chk "encrypted, stop: nothing left on the drive" "$(est)|$(kind "$K/fxslow")$(eleft)" "ok Stopped.|none"
+kill $BG 2>/dev/null; wait $BG 2>/dev/null
 grep -q '127.0.0.1\|http' "$T/log" && { echo "FAIL the log holds an address"; fail=$((fail + 1)); }
 echo "$((n - fail)) ok, $fail failed"
 [ $fail = 0 ]

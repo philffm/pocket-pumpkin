@@ -36,11 +36,11 @@ save() {
 }
 jget() { sed -n "s/.*\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -1; }   # a string field of a small JSON answer
 # ------------------------------------------------------------------ the phone brings the code back by itself
-myip() { [ -n "${MASTO_IP:-}" ] && { echo "$MASTO_IP"; return; }; ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -1; }
+myip() { [ -n "${MASTO_IP:-}" ] && { echo "$MASTO_IP"; return; }; ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -1; }
 door() {  # door open|shut: the firewall drops incoming connections
   command -v iptables > /dev/null || return 0
-  while iptables -D INPUT -i wlan0 -p tcp --dport $PORT -j ACCEPT 2>/dev/null; do :; done
-  [ "$1" = open ] && iptables -I INPUT -i wlan0 -p tcp --dport $PORT -j ACCEPT 2>/dev/null
+  while iptables -D INPUT -i "${DEV_WIFI_IF:-wlan0}" -p tcp --dport $PORT -j ACCEPT 2>/dev/null; do :; done
+  [ "$1" = open ] && iptables -I INPUT -i "${DEV_WIFI_IF:-wlan0}" -p tcp --dport $PORT -j ACCEPT 2>/dev/null
 }
 deaf() {  # stop listening
   for f in "$LISTENER" "$NCPID"; do [ -f "$f" ] && { kill "$(cat "$f")" 2>/dev/null; rm -f "$f"; }; done

@@ -137,7 +137,7 @@ UPDATE_URL=https://example.com/your-fork/dist
 
 ## Test without risking the device
 
-The [simulator](BUILDING.md#simulator) runs the same code on a Linux computer with a fake FBInk. To try another screen size, build `libkindlesim` with the size added to the compiler, for example `CC="gcc -DSIM_W=600 -DSIM_H=800"` (`bootui.c` and `vaultui.c` have their own size for `make sim`). It won't show waveform, touch-axis or sleep problems.
+The [simulator](BUILDING.md#simulator) runs the same code on a Linux computer with a fake FBInk. To try another screen size, start it with `SIM_PANEL=600x800` (or build `libkindlesim` with the size added to the compiler, for example `CC="gcc -DSIM_W=600 -DSIM_H=800"`; `bootui.c` and `vaultui.c` have their own size for `make sim`). What is known per device, and what the simulator showed at other sizes, is in [DEVICES.md](DEVICES.md). It won't show waveform, touch-axis or sleep problems.
 
 ## Adding a model
 

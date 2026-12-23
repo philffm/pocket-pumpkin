@@ -1,7 +1,9 @@
 // Wiki: Wikipedia and the Wikivoyage travel guide (kindle-palmos). Search, read as pages, and everything read is
 // kept for later without a network. wiki.sh does the fetching: requests in PALM/Wiki/request; it writes found,
 // art/<n>.txt, list, latest and status. PALM/Wiki/open ("site<TAB>title") is what another app wants shown
-// (Travel), or "art<TAB>n": the kept article n (Offgrid's Library). Text: the Wikipedia and Wikivoyage authors, CC BY-SA 4.0.
+// (Travel), or "art<TAB>n": the kept article n (Offgrid's Library). With encryption on, only the last few opened are in
+// RAM (the rest is encrypted on the drive): a kept one that is not there is asked for with "load<TAB>n" (PALM/Wiki/ondemand
+// tells wiki.sh that this app asks so). Text: the Wikipedia and Wikivoyage authors, CC BY-SA 4.0.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -40,6 +42,8 @@ static char relText[1800];           // related: "#n<TAB>title", then "n<TAB>tit
 static char *rel[9];
 static UInt16 nrel;
 static Boolean wantRel;              // waiting for the related list of the open article
+static Boolean loading;              // waiting for wiki.sh to bring a kept article back into RAM ("load")
+static UInt16 loadAt;                // then: the offset + 1 to show (back from Dict), 0: the start
 enum { V_HOME, V_FOUND, V_READ, V_REL };
 static UInt16 view;
 enum { B_SEARCH = 1, B_SITE, B_LANG, B_BACK, B_PREV, B_NEXT, B_DEL, B_LPREV, B_LNEXT, B_SIZE, B_REL, B_NOTE, B_FOUND = 200, B_ROW = 300, B_SAVED = 400 };   // B_SAVED + up to MAXL
@@ -156,6 +160,23 @@ static Boolean openArticle(UInt16 n) {
   paginate();
   return true;
 }
+// a kept article: 1 open, 2 asked for (not in RAM: wiki.sh decrypts it, poll() opens it), 0 not there
+static UInt16 openKept(UInt16 n, UInt16 at) {
+  char cmd[24];
+  if (openArticle(n)) return 1;
+  if (!n) return 0;
+  StrPrintF(cmd, "load\t%u", n);
+  VFSFileDelete(vol, BASE "/status");
+  request(cmd);
+  waiting = TimGetSeconds();
+  wantList = false; wantRel = false; loading = true; loadAt = at;
+  message[0] = 0;
+  return 2;
+}
+static void goTo(UInt16 at) {   // the page with offset at - 1, kept on screen until the first tap
+  for (rpage = 0; rpage + 1 < rpages && rstart[rpage + 1] <= at - 1; rpage++) ;
+  wantAt = at;
+}
 
 // ------------------------------------------------------------------ drawing
 static void rule(Coord y) { Coord x; for (x = 8; x < W - 8; x += 4) WinDrawPixel(x, y); }
@@ -179,7 +200,7 @@ static void drawHome(void) {
   Coord y = KTITLE + 8;
   UInt16 i, per;
   char s[24];
-  kTitle("Wiki", waiting ? "fetching..." : "");
+  kTitle("Wiki", waiting ? (loading ? "opening..." : "fetching...") : "");
   button(B_SEARCH, "Search...", 8, y, W - 16, true);
   y += 42;
   button(B_SITE, siteName[site], 8, y, W / 2 - 12, false);
@@ -291,7 +312,7 @@ static void fetch(const char *verb, UInt16 s, const char *title) {
   request(cmd);
   waiting = TimGetSeconds();
   wantList = verb[0] == 'f';
-  wantRel = false;
+  wantRel = false; loading = false;
   message[0] = 0;
 }
 static void poll(void) {   // what has the helper answered?
@@ -311,11 +332,13 @@ static void poll(void) {   // what has the helper answered?
     readFile(BASE "/latest", n, sizeof(n));
     loadList();
     if (!openArticle(StrAToI(n))) StrCopy(message, "Couldn't open it.");
+    else if (loading && loadAt) goTo(loadAt);
+    loading = false; loadAt = 0;
     draw();
     return;
   }
   if (!StrNCompare(st, "error", 5) || TimGetSeconds() - waiting > 90) {
-    waiting = 0;
+    waiting = 0; loading = false; loadAt = 0;
     StrNCopy(message, st[0] ? st : "error: no answer", sizeof(message) - 1);
     view = V_HOME;
     draw();
@@ -396,7 +419,7 @@ static void tapped(KButton *b) {
   else if (b->id >= B_ROW && b->id < B_SAVED) {
     char *t = StrChr(rel[b->id - B_ROW], '\t');
     UInt16 n;
-    if (t) { *t = 0; n = StrAToI(rel[b->id - B_ROW]); *t = '\t'; if (!openArticle(n)) StrCopy(message, "Couldn't open it."); }
+    if (t) { *t = 0; n = StrAToI(rel[b->id - B_ROW]); *t = '\t'; if (!openKept(n, 0)) StrCopy(message, "Couldn't open it."); }
   }
   else if (b->id == B_NOTE) makeNote();
   else if (b->id == B_SIZE) {   // the same place in the article, in the new size
@@ -425,7 +448,7 @@ static void tapped(KButton *b) {
     view = V_HOME;
     fetch("get", site, title);
   }
-  else if (b->id >= B_SAVED) { if (!openArticle(saved[b->id - B_SAVED].n)) StrCopy(message, "Couldn't open it."); }
+  else if (b->id >= B_SAVED) { if (!openKept(saved[b->id - B_SAVED].n, 0)) StrCopy(message, "Couldn't open it."); }
   draw();
 }
 
@@ -438,15 +461,13 @@ static void wanted(void) {   // another app asked for an article
   if (!(tab = StrChr(buf, '\t'))) return;
   *tab = 0;
   if (!StrCompare(buf, "art")) {   // a kept article by its number, in its own language and site (Offgrid's Library)
-    UInt16 n = (UInt16)StrAToI(tab + 1);
+    UInt16 n = (UInt16)StrAToI(tab + 1), at, r;
     char *pg = StrChr(tab + 1, '\t');   // "art<TAB>n<TAB>offset": back from Dict, on the page it was left
     for (i = 0; i < nsaved; i++) if (saved[i].n == n) { site = StrCompare(saved[i].site, "wikivoyage") ? 0 : 1; break; }
-    if (!n || !openArticle(n)) StrCopy(message, "That article is no longer kept.");
-    else if (pg) {
-      UInt16 at = (UInt16)StrAToI(pg + 1);
-      for (rpage = 0; rpage + 1 < rpages && rstart[rpage + 1] <= at; rpage++) ;
-      wantAt = at + 1;   // the screen may still change size (the dock): paged again, the same place
-    }
+    at = pg ? (UInt16)StrAToI(pg + 1) + 1 : 0;
+    r = openKept(n, at);
+    if (!r) StrCopy(message, "That article is no longer kept.");
+    else if (r == 1 && at) goTo(at);   // the screen may still change size (the dock): paged again, the same place
     return;
   }
   s = StrCompare(buf, "wikivoyage") ? 0 : 1;
@@ -454,7 +475,7 @@ static void wanted(void) {   // another app asked for an article
   lang = 0;                           // the name sent is the English one (for this visit only)
   for (i = 0; i < nsaved; i++)   // kept already: no need for the network
     if (!StrCompare(saved[i].site, siteId[s]) && !StrCompare(saved[i].lang, langId[lang]) && !StrCompare(saved[i].title, tab + 1)) {
-      openArticle(saved[i].n);
+      openKept(saved[i].n, 0);
       return;
     }
   fetch("get", s, tab + 1);
@@ -510,7 +531,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   readFile(BASE "/lang", l, sizeof(l));
   lang = 0;
   for (i = 0; i < 4; i++) if (!StrNCompare(l, langId[i], 2)) lang = i;
-  view = V_HOME; waiting = 0; message[0] = 0; site = 0; listPage = 0; art = NULL;
+  view = V_HOME; waiting = 0; message[0] = 0; site = 0; listPage = 0; art = NULL; loading = false; loadAt = 0;
+  kWriteFile(BASE, BASE "/ondemand", "1", 1);   // wiki.sh: this app asks for a kept article that is not in RAM
   loadList();
   FrmGotoForm(MainForm);
   do {

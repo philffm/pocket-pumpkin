@@ -23,12 +23,17 @@
 # Tests: DICT_PALM (the PALM folder), DICT_URL (the catalog), DICT_WIFI (1: there, 0: not, @FILE: as FILE says),
 #        DICT_ONCE=1 (one turn), DICT_LOG, DICT_STALL (seconds below 1 KB/s before a download counts as stopped,
 #        default 60), DICT_BUILD (the builder, default ./bin/dictbuild), DICT_FREEKB / DICT_MEMKB (room, free memory).
+# Encryption on (docs/ENCRYPTION.md): run.sh sets PALM_PACKS, a folder on the drive outside the vault. The packs, and the
+# work files while one is made, are then in PALM_PACKS/Dict/<id>, and PALM/Dict/<id> (in RAM) is a link to it; the room
+# is measured there. Unset (encryption off, tests): everything in PALM/Dict, as before.
 cd "$(dirname "$0")"
 export LC_ALL=C
 PAUSE_LOCKED=1
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
 P=${DICT_PALM:-./vfs/app_card/PALM}
 D=$P/Dict
+K=$D   # where packs and work files are
+if [ -n "${PALM_PACKS:-}" ]; then K=$PALM_PACKS/Dict; case $K in /*) ;; *) K=$(pwd)/$K;; esac; fi
 REQ=$D/req ST=$D/status LIST=$D/dictlist CAT=$D/dicts.txt
 LOG=${DICT_LOG:-./dict.log}
 UA='pocket-pumpkin-Dict/1.0'
@@ -39,7 +44,7 @@ status() { [ "$*" = "$cur" ] && return 0; cur=$*; echo "$*" > "$ST.tmp" && mv "$
 cur=
 num() { case $1 in ''|*[!0-9]*) return 1;; esac; return 0; }
 okid() { case $1 in ''|*[!a-z0-9_-]*) return 1;; esac; [ ${#1} -le 31 ]; }
-freekb() { if [ -n "${DICT_FREEKB:-}" ]; then echo "$DICT_FREEKB"; else df -Pk "$D" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi; }
+freekb() { if [ -n "${DICT_FREEKB:-}" ]; then echo "$DICT_FREEKB"; else df -Pk "$K" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi; }
 memkb() {   # free memory, KB: MemAvailable, or (older kernels) free + buffers + cache; nothing when unknown
   if [ -n "${DICT_MEMKB:-}" ]; then echo "$DICT_MEMKB"; return; fi
   awk '/^MemAvailable:/ { a = $2 } /^(MemFree|Buffers|Cached):/ { f += $2 } END { if (a) print a; else if (f) print f }' /proc/meminfo 2>/dev/null
@@ -48,7 +53,7 @@ wifi() {
   case ${DICT_WIFI:-} in 1) return 0;; 0) return 1;; @*) [ "$(cat "${DICT_WIFI#@}" 2>/dev/null)" = 1 ]; return;; esac
   s=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   [ -n "$s" ] && { [ "$s" = CONNECTED ]; return; }
-  [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] && ifconfig wlan0 2>/dev/null | grep -q 'inet addr'
+  [ "$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/operstate 2>/dev/null)" = up ] && ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | grep -q 'inet addr'
 }
 caturl() {
   u=${DICT_URL:-}
@@ -76,6 +81,13 @@ find_id() {   # find_id ID: its catalog line parsed
   while IFS= read -r l; do parse "$l" && [ "$ID" = "$1" ] && return 0; done < "$CAT"
   return 1
 }
+# linkpack ID: (encryption on) PALM/Dict/<id> made a link to the pack on the drive; a folder of that name in RAM is an older
+# copy that was not whole (whole ones are never replaced here) and goes
+linkpack() {
+  [ "$K" = "$D" ] && return 0
+  if [ -h "$D/$1" ]; then rm -f "$D/$1"; elif [ -e "$D/$1" ]; then rm -rf "$D/$1"; fi
+  ln -s "$K/$1" "$D/$1"
+}
 infoval() { sed -n "s/^$2 //p" "$1/info" 2>/dev/null | head -n 1 | tr -d '\r|'; }
 
 # PALM/Dict/dictlist from the catalog kept and the packs on the card
@@ -88,7 +100,7 @@ views() {
       case $seen in *" $ID "*) continue;; esac
       seen="$seen$ID "
       if [ -f "$D/$ID/info" ]; then
-        kb=$(du -sk "$D/$ID" 2>/dev/null | cut -f1); lic=$(infoval "$D/$ID" licence)
+        kb=$(du -sk "$D/$ID/" 2>/dev/null | cut -f1); lic=$(infoval "$D/$ID" licence)
         echo "$ID|$NAME|$(( ${kb:-0} * 1024 ))|have|${lic:-$LIC}" >> "$LIST.tmp"
       else
         echo "$ID|$NAME|$BYTES|new|$LIC" >> "$LIST.tmp"
@@ -99,7 +111,7 @@ views() {
     [ -f "$d/info" ] || continue
     id=${d##*/}; okid "$id" || continue
     case $seen in *" $id "*) continue;; esac
-    nm=$(infoval "$d" name); kb=$(du -sk "$d" 2>/dev/null | cut -f1)
+    nm=$(infoval "$d" name); kb=$(du -sk "$d/" 2>/dev/null | cut -f1)
     echo "$id|${nm:-$id}|$(( ${kb:-0} * 1024 ))|local|$(infoval "$d" licence)" >> "$LIST.tmp"
   done
   mv "$LIST.tmp" "$LIST"
@@ -187,6 +199,7 @@ get() {
   okid "$1" || { status "error: No such dictionary."; return; }
   find_id "$1" || { status "error: $1 is not in the list of dictionaries."; return; }
   if [ -f "$D/$ID/info" ]; then status "ok $NAME is installed."; views; return; fi
+  if [ "$K" != "$D" ] && [ -f "$K/$ID/info" ] && linkpack "$ID"; then status "ok $NAME is installed."; views; return; fi   # there, not linked yet
   wifi || { status "error: No Wi-Fi. Dictionaries come only over Wi-Fi."; return; }
   [ -x "$DB" ] || { log "get $ID: no dictbuild"; status "error: The dictionary builder is missing (bin/dictbuild). Install Palm OS again."; return; }
   xzb=$BYTES
@@ -198,11 +211,12 @@ get() {
   # Memory: dictbuild keeps 25 bytes a headword and the keys (about 1.3 x the download, measured 30 MB for
   # English-German under an ARM emulator); curl next to it: 1.5 x the download + 16 MB.
   xzk=$((xzb / 1024))
+  mkdir -p "$K"   # (the room is measured where the pack is made)
   need=$(( xzk * 6 + 16384 )) free=$(freekb)
   if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough room on the Kindle for $NAME ($((need / 1024 + 1)) MB needed)."; return; fi
   need=$(( xzk * 3 / 2 + 16384 )) free=$(memkb)
   if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough free memory for $NAME ($((need / 1024 + 1)) MB needed). Close other apps and try again."; return; fi
-  new=$D/.$ID.new work=$D/.$ID.work prog=$D/.$ID.prog meter=$D/.$ID.meter cpid=$D/.$ID.cpid cst=$D/.$ID.cst err=$D/.$ID.err
+  new=$K/.$ID.new work=$K/.$ID.work prog=$K/.$ID.prog meter=$K/.$ID.meter cpid=$K/.$ID.cpid cst=$K/.$ID.cst err=$K/.$ID.err
   clean() { rm -rf "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$err"; }
   clean
   log "get $ID"
@@ -231,17 +245,21 @@ get() {
   why=$(grep '^dictbuild: ' "$err" 2>/dev/null | grep -v 'unpacked\|headwords' | tail -n 1 | sed 's/^dictbuild: //' | cut -c1-100)
   if [ $r != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/index" ] || [ ! -f "$new/entries" ]; then clean; log "get $ID: build $r"; status "error: Could not build $NAME${why:+: $why}. Nothing was installed."; return; fi
   rm -rf "$work" "$prog" "$prog.tmp" "$err"
-  rm -rf "$D/.$ID.old"
-  [ -d "$D/$ID" ] && mv "$D/$ID" "$D/.$ID.old"
-  mv "$new" "$D/$ID" && rm -rf "$D/.$ID.old"
+  rm -rf "$K/.$ID.old"
+  [ -d "$K/$ID" ] && mv "$K/$ID" "$K/.$ID.old"
+  mv "$new" "$K/$ID" && rm -rf "$K/.$ID.old"
+  if ! linkpack "$ID"; then log "get $ID: no link"; status "error: $NAME was made but cannot be opened yet. Start Palm OS again."; return; fi
   log "get $ID: installed"
   status "ok $NAME is installed."
   views
 }
 
 remove() {
-  okid "$1" && [ -d "$D/$1" ] || { status "error: No such dictionary on the Kindle."; views; return; }
-  rm -rf "$D/$1"
+  okid "$1" && { [ -d "$D/$1" ] || [ -d "$K/$1" ]; } || { status "error: No such dictionary on the Kindle."; views; return; }
+  # on the drive (encryption on): out of the way at once, then the link, then the files
+  if [ "$K" != "$D" ] && [ -d "$K/$1" ]; then rm -rf "$K/.$1.old"; mv "$K/$1" "$K/.$1.old"; fi
+  if [ -h "$D/$1" ]; then rm -f "$D/$1"; else rm -rf "$D/$1"; fi
+  [ "$K" != "$D" ] && rm -rf "$K/.$1.old"
   log "removed $1"
   views
   status "ok Removed."
@@ -257,7 +275,10 @@ handle() {
 }
 
 mkdir -p "$D"
-rm -rf "$D"/.*.new "$D"/.*.work "$D"/.*.prog "$D"/.*.prog.tmp "$D"/.*.meter "$D"/.*.cpid "$D"/.*.cst "$D"/.*.err "$D"/.*.old "$D/.dicts.new" 2>/dev/null   # what a download or build cut short left
+for w in "$D" "$K"; do   # what a download or build cut short left
+  rm -rf "$w"/.*.new "$w"/.*.work "$w"/.*.prog "$w"/.*.prog.tmp "$w"/.*.meter "$w"/.*.cpid "$w"/.*.cst "$w"/.*.err "$w"/.*.old 2>/dev/null
+done
+rm -f "$D/.dicts.new"
 bp= cpid=
 trap '[ -n "$cpid" ] && [ -f "$cpid" ] && kill "$(cat "$cpid")" 2>/dev/null; [ -n "$bp" ] && kill $bp 2>/dev/null; rm -f "$REQ.run"; exit 0' INT TERM HUP
 if [ -z "${DICT_ONCE:-}" ]; then rm -f "$REQ"; status idle; fi   # what was asked before a restart is old

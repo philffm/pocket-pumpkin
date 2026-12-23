@@ -10,7 +10,7 @@ One look for everything drawn on the Kindle: PumpkinOS's own apps, the apps writ
 2. **Palm first.** Where Palm OS has a control (round-frame button, push button, check box, popup trigger, title tab), use it or draw it the way Palm does. New controls only where Palm has none (dock, keyboard, chips).
 3. **Round means "tap me".** Every tappable thing has a rounded outline; plain text and square boxes are never buttons.
 4. **Pressed = filled.** A pressed or selected control is the same shape filled black with white content. Never invert a square around a round shape.
-5. **E-ink calm.** No animation, no hover; change only what changed; full redraws only when a screen changes. The one exception is Music's *now playing* pictures: something may move there, a small patch every few seconds at most.
+5. **E-ink calm.** No animation, no hover; change only what changed; full redraws only when a screen changes. The one exception is Listen's *now playing* pictures: something may move there, a small patch every few seconds at most.
 
 6. **Palm's own rules come first.** The Palm OS guidelines below are the base; the points above only add what e-ink and a 6-inch touch screen need.
 
@@ -72,7 +72,7 @@ Dark mode is one switch for the whole system (Home ▸ Menu ▸ Dark mode): libk
 - **One light gray only, for surfaces.** It becomes a near-black surface in dark mode, which still reads as "a different layer".
 - **Strokes of 2 points or more.** On e-ink, thin white lines on black look thinner than black lines on white; hairlines vanish in dark mode.
 - **Few large black areas.** In light mode they ghost when they go away; in dark mode the large area is the background, which is why the panel cleans itself more often there. Title tabs, filled buttons and seven-segment digits are fine; whole-screen black panels are not.
-- **Pictures are inverted too.** Line icons and pixel art are made to work both ways. Photos, album art and maps would show as negatives, so apps don't show photos; weather icons are drawn as lines. A picture that has a light and a dark side (Music's record and night) checks for `PALM/dark` and draws itself inverted, so it comes out right. So does a QR code: scanners expect dark on light, so an app that shows one checks for `PALM/dark` and draws it inverted, with its white quiet zone, so it comes out right in both modes (Mastodon's sign-in does this).
+- **Pictures are inverted too.** Line icons and pixel art are made to work both ways. Photos, album art and maps would show as negatives, so apps don't show photos; weather icons are drawn as lines. A picture that has a light and a dark side (Listen's record and night) checks for `PALM/dark` and draws itself inverted, so it comes out right. So does a QR code: scanners expect dark on light, so an app that shows one checks for `PALM/dark` and draws it inverted, with its white quiet zone, so it comes out right in both modes (Mastodon's sign-in does this).
 - **Check both.** The design canvas shows light; every new screen is also checked once in the simulator with `vfs/app_card/PALM/dark` present.
 
 ## Token layers
@@ -137,7 +137,7 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 | Big numbers | seven-segment digits (`kDigits`) | clock, calculator, temperature |
 | Icons | line icons, round caps and joins, stroke 2 on a 24 grid, black; weather icons anti-aliased (`wx_icons.h`) | |
 | Margins | 12–16 at the screen edge, 8 between buttons | |
-| Touch targets | at least 34 × 34 (≈ 8 mm) | |
+| Touch targets | at least 34 × 34 (≈ 8 mm) | the optional pixel style Sharp makes every unit 25 % smaller, so 34 is 5.8 mm there: accepted for that mode only, and the setting says so ([SHARP.md](SHARP.md)) |
 
 ## Layout
 

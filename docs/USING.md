@@ -24,6 +24,7 @@
 - **Quick settings**: tap the adjust icon (three sliders) in the dock. A full page opens over the app you are in: front light, volume, tiles for Wi-Fi, Bluetooth, flight mode, quiet hour, dark mode, bold text, power saving, and where Bluetooth sound goes (our own stack or the Kindle's). **Done** or the icon again takes you back. Home also has the light: tap the battery in the title bar, or Home menu ▸ **Brightness...**.
 
   ![Quick settings behind the adjust icon](quick-settings.png)
+- **Pixel style**: **Settings ▸ Look ▸ Pixel style**. *Retro* is the usual look. *Sharp* draws every Palm pixel as exactly 2 × 2 Kindle pixels: even lines and letters, but buttons and text 25 % smaller (a 34 button is 5.8 mm), and more on each screen. It applies at the next start of Palm OS (the row says "next start" until then). A screen that is turned when Palm OS starts uses Retro. See [docs/SHARP.md](SHARP.md).
 - **Dark mode**: **Settings ▸ Dark mode**. It applies everywhere, including the lock screen. E-ink ghosts more in dark mode, so the screen does a full refresh more often (every 10 updates instead of 30).
 
   ![dark mode](dark-mode.png)

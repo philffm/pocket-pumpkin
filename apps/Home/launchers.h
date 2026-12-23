@@ -287,7 +287,7 @@ static const UInt32 lives[NHOUSE][10] = {
   { 'Kclk', 'date', 'Ktdy' },
   { 'Ksys', 'Kbtm', 'pref', 'Khct' },
   { 'KClu', 'Kmst', 'Kphn', 'FfmW', 'NCsy' },
-  { 'Kmpd', 'NCdk' },
+  { 'Klis', 'NCdk' },
   { 0 },   // the workshop takes everyone without a house
   { 'addr', 'todo', 'memo', 'Kbdy', 'Kint', 'Kemg' },
   { 'F4Rw', 'LtOt', 'T48k', 'mine', 'SGTp', 'Vexd', 'SnrG', 'KfcL', 'KmjH', 'KngR' },

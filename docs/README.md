@@ -7,6 +7,8 @@
 - [docs/NEXTCLOUD.md](NEXTCLOUD.md): how the sync works, what maps to what, limits.
 - [docs/BUILDING.md](BUILDING.md): toolchain, cross-build, simulator, packaging.
 - [docs/PORTING.md](PORTING.md): other Kindle models and other e-readers (untested).
+- [docs/DEVICES.md](DEVICES.md): the device layer, `devices/*.conf` and `device.sh`; other panel sizes. [docs/PAPERWHITE-2024.md](PAPERWHITE-2024.md): the Kindle Paperwhite 2024, what is known (nothing tried).
+- [docs/SHARP.md](SHARP.md): the pixel styles Retro and Sharp.
 - [docs/DESIGN.md](DESIGN.md): the design system: background. The versioned source is [design/](../design/README.md) (language, tokens, which app complies, a check script).
 - [docs/NEW-APP.md](NEW-APP.md): a new app, step by step.
 - [docs/ARCHITECTURE.md](ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
@@ -19,9 +21,10 @@
 - [docs/MAHJONG.md](MAHJONG.md): Mahjong, Hong Kong rules, the coach.
 - [docs/AUDIO.md](AUDIO.md): sound over Bluetooth: radio, Nextcloud music offline, system sounds, pairing.
 - [docs/BLUETOOTH.md](BLUETOOTH.md): the Bluetooth headset microphone (experimental), how it works, which Kindles.
-- [docs/MUSIC.md](MUSIC.md): Music, a remote for MPD.
+- [docs/LISTEN.md](LISTEN.md): Listen, music, radio, podcasts and the MPD remote (Speakers).
 - [docs/EMERGENCY.md](EMERGENCY.md): the emergency pass. [docs/TRAVEL.md](TRAVEL.md): Travel.
 - [docs/WIKI.md](WIKI.md): Wiki; text licence.
+- [docs/READER.md](READER.md): Reader, the list of Kindle books and its cache.
 - [docs/BODY.md](BODY.md): Body; where its facts come from.
 - [docs/DEPARTURES.md](DEPARTURES.md): Departures, trains and buses; data sources.
 - [docs/UPDATES.md](UPDATES.md): software updates from the Kindle (System app).

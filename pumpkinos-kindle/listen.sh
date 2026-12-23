@@ -2,11 +2,11 @@
 # listen.sh: the network side of the Listen app (Library, Radio, Podcasts, Speakers). Started by run.sh.
 # Sound itself is audio.sh's: this helper only appends lines to PALM/Audio/request ("radio <url> <name>", or
 # "episode <seconds> <url> <title>|<podcast>" once audio.sh knows that line, see canresume below) and reads PALM/Audio/now.
-# Library and Speakers need nothing here: the app talks to audio.sh and mpd.sh the way Music does.
+# Library and Speakers need nothing here: the app talks to audio.sh and mpd.sh directly.
 #
 # The app writes lines to PALM/Listen/request:
 #   find name|country|language|tag <words>   radio-browser.info -> found ("url|name|info|uuid"), found.q (what was asked)
-#   rplay found|fav <i>        play station <i> of found, or of your stations (PALM/Audio/stations, shared with Music);
+#   rplay found|fav <i>        play station <i> of found, or of your stations (PALM/Audio/stations);
 #                              radio-browser.info counts the click (/json/url/<uuid>), as its rules ask
 #   add <feed address>         subscribe to a podcast
 #   search <words>             find podcasts (gpodder.net directory; only while PALM/Listen/dirsearch exists) -> podfound

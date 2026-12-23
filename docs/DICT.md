@@ -39,7 +39,7 @@ names it only once one has been tried.
 
 | File | Who writes it | What |
 | --- | --- | --- |
-| `<id>/` | dict.sh | a pack (below), only when it is whole |
+| `<id>/` | dict.sh | a pack (below), only when it is whole; with encryption on a link to `pumpkin/packs/Dict/<id>/` |
 | `current` | Dict | the id of the dictionary in use |
 | `history` | Dict | `id\|word` per line, newest first, at most 50 |
 | `words` | Dict | your word list: `word\|source\|sentence` per line |
@@ -97,6 +97,14 @@ for the list. Only English -> German has been tried; the others say "not tried y
 4. `mv .<id>.new <id>`. The work files are deleted, also when something fails or Stop is tapped, and when dict.sh
    starts again.
 
+**With encryption on** ([Encryption](ENCRYPTION.md)) the packs are not encrypted and stay out of RAM: steps 2 to 4
+happen in `pumpkin/packs/Dict/` on the drive (`PALM_PACKS`, set by run.sh), the room in step 1 is measured there,
+and `PALM/Dict/<id>` in the unlocked RAM copy is a link to `pumpkin/packs/Dict/<id>`; Dict reads it through the link
+as before. `remove` deletes the link and the pack on the drive. The history and the word list stay in the encrypted
+data. Before this (1.3.1 and earlier) the room was measured on the RAM disk, so a dictionary could be refused with
+"Not enough room on the Kindle" though the drive had gigabytes free. A dictionary got with encryption on before then
+lies inside the vault: it keeps working; remove it and get it again to move it to the drive.
+
 Measured for English -> German (19,145,688 bytes download):
 
 | | |
@@ -145,7 +153,9 @@ Windows-1252 (letters it has not become `?`).
 the unpack filter, the pack against `tools/dictbuild/verify.py` (a second, independent implementation of the
 rules) on the made-up fixture in `tools/dictbuild/test/`, and dict.sh against a local mock server: list, get,
 wrong sum, cut and stalled downloads, no room, no memory, no Wi-Fi, Wi-Fi gone while downloading, Stop, TERM,
-remove. With `DICT_REAL=<folder with eng-deu.index and eng-deu.dict.dz>` it also builds the real pack and checks 20
+remove; and the same with encryption on (`PALM_PACKS`, a folder for the RAM disk and one for the drive, a made-up `df`
+for their room): the room measured on the drive, the work files and the pack there, the link, remove, a pack from the
+vault left alone. Moving packs when encryption is turned on or off: `sh tools/vault_packs_test.sh`. With `DICT_REAL=<folder with eng-deu.index and eng-deu.dict.dz>` it also builds the real pack and checks 20
 entries (shelter, shell, shelf, spring, water, run, set, ...) against the source.
 
 Build dictbuild for the Kindle with `sh tools/dictbuild/build.sh` (zig, static armv7); it goes to `bin/dictbuild`

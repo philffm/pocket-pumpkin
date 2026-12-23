@@ -133,7 +133,7 @@ battery() {
   chg=$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null)
   # plugged in also counts when powerd doesn't say so (Kindle UI paused, or full): any external supply online,
   # a battery reporting Charging, or powerd's status text
-  for b in /sys/class/power_supply/*; do
+  for b in ${DEV_POWER_SUPPLY_DIR:-/sys/class/power_supply}/*; do
     case "$(cat "$b/type" 2>/dev/null)" in
       Battery) [ -z "$lvl" ] && [ -r "$b/capacity" ] && lvl=$(cat "$b/capacity")
                [ "$(cat "$b/status" 2>/dev/null)" = Charging ] && chg=1;;
@@ -150,14 +150,14 @@ battery() {
 NETN=0
 network() {
   n=vfs/app_card/PALM; st=off sig=0 ssid= ip= rx=0 tx=0
-  if [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] || ifconfig wlan0 2>/dev/null | grep -q 'inet addr'; then
+  if [ "$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/operstate 2>/dev/null)" = up ] || ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | grep -q 'inet addr'; then
     st=wifi
-    ip=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
-    ssid=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p')
+    ip=$(ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+    ssid=$(wpa_cli -i "${DEV_WIFI_IF:-wlan0}" status 2>/dev/null | sed -n 's/^ssid=//p')
     [ -n "$ssid" ] || ssid=$(lipc-get-prop com.lab126.wifid currentEssid 2>/dev/null)
     # /proc/net/wireless: "wlan0: status link level noise ...": level in dBm (-90 poor .. -40 great), else link of 70
-    sig=$(awk '/wlan0:/ { l = $4 + 0; q = $3 + 0; if (l > 63) l -= 256; if (l < 0) s = (l + 90) * 2; else s = q * 100 / 70; if (s > 100) s = 100; if (s < 0) s = 0; printf "%d", s }' /proc/net/wireless 2>/dev/null)
-    rx=$(cat /sys/class/net/wlan0/statistics/rx_bytes 2>/dev/null); tx=$(cat /sys/class/net/wlan0/statistics/tx_bytes 2>/dev/null)
+    sig=$(awk -v w="${DEV_WIFI_IF:-wlan0}:" 'index($0, w) { l = $4 + 0; q = $3 + 0; if (l > 63) l -= 256; if (l < 0) s = (l + 90) * 2; else s = q * 100 / 70; if (s > 100) s = 100; if (s < 0) s = 0; printf "%d", s }' /proc/net/wireless 2>/dev/null)
+    rx=$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/statistics/rx_bytes 2>/dev/null); tx=$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/statistics/tx_bytes 2>/dev/null)
   fi
   radio=1   # 0: the Kindle's flight mode (wirelessEnable 0), for Home's panel; asked only while there is no Wi-Fi
   [ $st = off ] && [ "$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null))" = 0 ] && radio=0
@@ -268,6 +268,15 @@ do_update() {
   if [ "$sum" != "$(cat "$UPD.ok")" ]; then
     echo "$(date '+%F %T') update: checksum changed, not installed" >> "$P/shelf.log"; rm -f "$UPD" "$UPD.ok"; return 1
   fi
+  # the whole list readable (a cut-off package fails here), with run.sh and VERSION, and nothing outside
+  # pumpkin/ and extensions/ (no /, no ..): else back to Palm OS, nothing changed, and System says so
+  if ! tar tzf "$UPD" > /tmp/pumpkin-update.list 2>/dev/null || ! grep -qx 'pumpkin/run.sh' /tmp/pumpkin-update.list \
+     || ! grep -qx 'pumpkin/VERSION' /tmp/pumpkin-update.list || grep -Ev '^(pumpkin|extensions)(/|$)' /tmp/pumpkin-update.list | grep -q . \
+     || grep -Eq '(^|/)\.\.(/|$)' /tmp/pumpkin-update.list; then
+    echo "$(date '+%F %T') update: the package is damaged or not ours, not installed" >> "$P/shelf.log"
+    echo "error: update package damaged, not installed" > "$UPD.failed"   # shelf.sh shows it when it starts again
+    rm -f "$UPD" "$UPD.ok" /tmp/pumpkin-update.list; return 1
+  fi
   kill $PWPID 2>/dev/null
   pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
   rm -f "$FIFO"
@@ -281,10 +290,29 @@ do_update() {
     echo "if tar xzf '$UPD' -O pumpkin/bin/bootui > /tmp/bootui-update 2>/dev/null && [ -s /tmp/bootui-update ]; then"
     echo "  chmod +x /tmp/bootui-update; /tmp/bootui-update \$D -u \"\$(tar xzf '$UPD' -O pumpkin/VERSION 2>/dev/null)\" /tmp/pumpkin-update.pct & UI=\$!"
     echo "fi"
-    echo "total=\$(tar tzf '$UPD' | wc -l)"
-    echo "if tar xzvf '$UPD' | awk -v t=\"\$total\" '{ if (++n % 20 == 0 && t > 0) { print int(n * 99 / t) > \"/tmp/pumpkin-update.pct\"; close(\"/tmp/pumpkin-update.pct\") } }'; then"
-    echo "  echo \"\$(date '+%F %T') update: installed \$(cat '$P/VERSION')\" >> '$P/shelf.log'"
-    echo "else echo \"\$(date '+%F %T') update: unpacking failed\" >> '$P/shelf.log'; fi"
+    echo "UPD='$UPD' P='$P'"
+    # Unpacked beside pumpkin/ first (same drive); only a package that unpacked whole (tar's own status) is moved
+    # into place, file by file: pumpkin/ holds your data and extensions/ other KUAL extensions, so they are
+    # merged, never replaced. run.sh and VERSION go last: when anything fails, the old run.sh starts again with
+    # the old number, and System offers the update again.
+    cat <<'EOF'
+R=$(dirname "$P"); N=$R/pumpkin-update.new; L=/tmp/pumpkin-update.list; ok=
+log() { echo "$(date '+%F %T') update: $*" >> "$P/shelf.log"; }
+rm -rf "$N" /tmp/pumpkin-update.rc
+if mkdir -p "$N"; then
+  { tar xzvf "$UPD" -C "$N"; echo $? > /tmp/pumpkin-update.rc; } | awk -v t="$(wc -l < "$L")" '{ if (++n % 20 == 0 && t > 0) { print int(n * 99 / t) > "/tmp/pumpkin-update.pct"; close("/tmp/pumpkin-update.pct") } }'
+  [ "$(cat /tmp/pumpkin-update.rc 2>/dev/null)" = 0 ] && [ -s "$N/pumpkin/run.sh" ] && [ -s "$N/pumpkin/VERSION" ] && ok=1
+fi
+[ -n "$ok" ] || log "unpacking failed (tar $(cat /tmp/pumpkin-update.rc 2>/dev/null)), nothing changed"
+if [ -n "$ok" ]; then
+  (cd "$N" && find . -type d) | while IFS= read -r d; do mkdir -p "$R/$d"; done
+  { (cd "$N" && find . ! -type d) | grep -vx -e ./pumpkin/run.sh -e ./pumpkin/VERSION; echo ./pumpkin/run.sh; echo ./pumpkin/VERSION; } > "$L.files"
+  while IFS= read -r f; do mv -f "$N/$f" "$R/$f" || { log "could not move $f into place, the old run.sh and VERSION stay"; ok=; break; }; done < "$L.files"
+fi
+if [ -n "$ok" ]; then log "installed $(cat "$P/VERSION")"
+else echo "error: update could not be unpacked" > "$UPD.failed"; fi
+rm -rf "$N" "$L" "$L.files" /tmp/pumpkin-update.rc
+EOF
     echo "echo 100 > /tmp/pumpkin-update.pct; [ -n \"\$UI\" ] && wait \$UI"
     echo "rm -f '$UPD' '$UPD.ok' /tmp/bootui-update /tmp/pumpkin-update.pct"
     echo "PUMPKIN_UPDATED=1 exec sh '$P/run.sh'"
@@ -299,13 +327,23 @@ if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
 while :; do
   # where Palm OS runs: pumpkin/ itself, or the unlocked copy in RAM
   encrypted && vault_rundir   # also after an update in place, which brings new helpers the RAM folder lacks
+  encrypted || vault_packs_home   # dictionary and map packs left in pumpkin/packs (encryption turned off or not turned on): back into vfs
   if encrypted; then cd "$RUN"; unset NC_CONF SYNC_CONF; export ACC_DIR="$RUN/vfs/accounts" SYNC_OLD="$RUN/vfs/nextcloud.conf" SYNC_NEW="$RUN/vfs/sync.conf"; else cd "$P"; unset NC_CONF SYNC_CONF ACC_DIR SYNC_OLD SYNC_NEW; fi   # plain: the helpers find sync.conf (or the old nextcloud.conf) themselves
+  # encrypted: dict.sh and maps.sh make and keep their packs on the drive, outside the vault (vault.sh, vault_packs_link)
+  if encrypted; then export PALM_PACKS="$P/packs"; else unset PALM_PACKS; fi
   mkdir -p vfs/app_card/PALM/Security
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
   # the radio off (the Kindle's flight mode) though you did not choose flight mode: Palm OS or the Kindle ended while
   # the power mode or a quiet hour had it off. Switched on before the helpers start (power.sh heal; see docs/POWER.md).
   sh ./power.sh heal start
   HEALED=1
+  # the device (device.sh, docs/DEVICES.md): DEV_* for the helpers, PALM/System/caps for System. Read line by line,
+  # never run as code: whatever device.sh does, each helper keeps its old value when a DEV_ value is missing
+  while IFS='=' read -r k v; do case $k in DEV_*[!A-Z0-9_]*) ;; DEV_?*) export "$k=$v" ;; esac; done <<DEVEOF
+$( [ -r ./device.sh ] && sh ./device.sh env 2>/dev/null )
+DEVEOF
+  # once: what the hardware is, for adding a device (in the background; it waits at most 10 s for lipc)
+  [ -r ./device.sh ] && [ ! -s vfs/app_card/PALM/System/hardware ] && { sh ./device.sh report </dev/null >/dev/null 2>&1 & }
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
   lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
   # Kindle programs for Home's "Kindle" category (Home writes PALM/Kindle/launch to open one after Palm OS closes)
@@ -323,6 +361,8 @@ while :; do
     if grep -qxF "$b" "$P/bundled.done" 2>/dev/null; then rm -f "$P/vfs/app_install/$b"
     else cp "$f" "$P/vfs/app_install/$b" && echo "$b" >> "$P/bundled.done"; fi
   done
+  # apps kept on the drive with encryption (vault.sh, docs/ENCRYPTION.md): now that app_install is filled, before Palm OS installs from it
+  if encrypted; then vault_apps_link; else vault_apps_home; fi
   mkdir -p vfs/app_card/PALM/Kindle
   rm -f vfs/app_card/PALM/Kindle/launch
   rm -f vfs/app_card/PALM/Update/go   # a "close Palm OS" note nobody acted on would close this run later
@@ -457,6 +497,7 @@ while :; do
   nice -n 19 ./booktext.sh &
   BXPID=$!
   # Monitor: writes down how busy the Kindle is, for that app (pumpkin/monitor.log)
+  PLOG=$(vault_plog); export MONLOG="$PLOG"   # pumpkin.log: in the RAM disk with encryption on (vault.sh vault_plog), for monitor.sh too
   ./monitor.sh &
   MNPID=$!
   # a cable goes in: ask whether to mount the drive
@@ -492,7 +533,7 @@ while :; do
   [ -e "$P/.touchtested" ] || BOOTARGS=-t
   [ -e vfs/app_card/PALM/dark ] && BOOTARGS="$BOOTARGS -d"
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
-  run_pumpkin "$P/pumpkin.log" -d 1 -f "$P/pumpkin.log" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+  run_pumpkin "$PLOG" -d 1 -f "$PLOG" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null

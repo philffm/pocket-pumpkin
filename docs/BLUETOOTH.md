@@ -22,7 +22,7 @@ Tried on one device: **Kindle 11th generation basic, firmware 5.17.1.0.3, kernel
 
 What it does, on one radio, at the same time:
 
-- **Sound**: A2DP (SBC) to a speaker or headphones, fed by `audio.sh` through a pipe; the speaker's own volume (absolute volume), and its play, pause and skip keys reach the Music app (AVRCP). Apple-style media keys F7 to F12 on a keyboard do the same.
+- **Sound**: A2DP (SBC) to a speaker or headphones, fed by `audio.sh` through a pipe; the speaker's own volume (absolute volume), and its play, pause and skip keys reach Listen (AVRCP). Apple-style media keys F7 to F12 on a keyboard do the same.
 - **Keyboard**: a classic (HID) keyboard, turned into a Linux input device (`/dev/uhid`) that libkindle reads. It is paired with the number to type on the keyboard; the keys are imported from kindle-hid-passthrough's pairing store when that is installed. The layout follows the on-screen keyboard (German, or English for every other choice).
 - **Calls and voice input** (`tools/kbt/hfp.h`): the headset that plays the music stays connected; kbt is the hands-free audio gateway itself (its own RFCOMM, service discovery and AT answers; the voice goes through `btcvsd_raw` as described below). Tones are mixed into the call and the music pauses.
 - **Low Energy**: an active scan (`lescan`, 30 seconds a time) whose list the Monitor app shows with name, signal, maker, whether a serial service (Nordic UART) is offered and whether the device can be connected. **One** Low Energy link: connect, pair with a typed number (legacy pairing, key kept in `/var/local/kbt/lekeys`, readable by root only, never logged), find the serial service and carry one frame per write or notification through the local socket `/var/local/kbt/mesh.sock`. Only the Mesh app uses it. See [MESH.md](MESH.md).
@@ -52,7 +52,7 @@ What is specific to the test device, all near the top or bottom of `kbt.c` and `
 | Keyboard into the system | `/dev/uhid` | the same, if the kernel has it |
 | Low Energy buffers | the chip's own (`0x2002`), packet flag as above | read them the same way; some chips share the classic ones |
 
-kbt is built with its own SBC encoder, CVSD, HFP and AES (for the Low Energy pairing); nothing of BTstack is in it, which is why it can ship in the package. The static build links musl ([THIRD_PARTY.txt](../pumpkinos-kindle/licenses)).
+kbt is built with its own SBC encoder, CVSD, HFP and AES (for the Low Energy pairing); nothing of BTstack is in it, which is why it can ship in the package. The static build links musl (`pumpkin/licenses/THIRD_PARTY.txt` in the package).
 
 ## The microphone path in detail
 

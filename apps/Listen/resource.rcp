@@ -9,7 +9,11 @@ BEGIN
     MENUITEM "Podcast sync..." syncCmd
     MENUITEM "Unsubscribe from podcast" unsubCmd
     MENUITEM "Sync offline music" syncMusicCmd
+    MENUITEM "Music folders..." foldersCmd
     MENUITEM "Speakers: set up..." speakersCmd
+    MENUITEM "Sound..." soundCmd
+    MENUITEM "Backlight pulse on" pulseOnCmd
+    MENUITEM "Backlight pulse off" pulseOffCmd
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
   END
@@ -71,6 +75,14 @@ BEGIN
   TITLE "Podcasts"
   MESSAGE "Unsubscribe from ^1? Where you stopped is forgotten."
   BUTTONS "Unsubscribe" "Cancel"
+END
+
+ALERT ID FolderAlert
+CONFIRMATION
+BEGIN
+  TITLE "Music folders"
+  MESSAGE "Stop using ^1 as a music folder? Nothing is deleted."
+  BUTTONS "Stop using" "Cancel"
 END
 
 ALERT ID InfoAlert

@@ -32,6 +32,14 @@ unz() { $UNZIP -p "$1" "$(printf %s "$2" | sed 's/[][*?\\]/\\&/g')" 2>/dev/null;
 
 key() { printf %s "$1" | cksum | cut -d' ' -f1; }
 mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
+# "mtime path" for each file, with one program for all of them (busybox stat -c; stat -f on a Mac for the tests)
+if stat -c %Y . >/dev/null 2>&1; then mtimes() { stat -c '%Y %n' "$@" 2>/dev/null; }
+elif stat -f %m . >/dev/null 2>&1; then mtimes() { stat -f '%m %N' "$@" 2>/dev/null; }
+else mtimes() { for x; do echo "$(mtime "$x") $x"; done; }; fi
+# hundredths of a second, in TK, without starting a program on the Kindle
+tick() { if [ -r /proc/uptime ]; then read -r TK _ < /proc/uptime; TK=${TK%.*}${TK#*.}; while [ "${TK#0}" != "$TK" ] && [ ${#TK} -gt 1 ]; do TK=${TK#0}; done; else TK=$(( $(date +%s) * 100 )); fi; }
+hs() { printf '%d.%02d' $(( $1 / 100 )) $(( $1 % 100 )); }   # hundredths -> "s.hh"
+since() { s=$TK; tick; hs $(( TK - s )); TK=$s; }   # seconds since the last tick
 sidecar() {   # KOReader's notes about a book: beside it, or in its docsettings folder
   e=${1##*.}; b=${1%.*}
   for f in "$b.sdr/metadata.$e.lua" "$KO/docsettings$b.sdr/metadata.$e.lua"; do [ -f "$f" ] && { echo "$f"; return 0; }; done
@@ -76,23 +84,107 @@ books() {
 # EPUB first, then text files, then web pages: a folder full of saved pages must not push the books off the list
 byType() { awk '{ l = tolower($0); p = l ~ /\.epub$/ ? 1 : l ~ /\.txt$/ ? 2 : 3; print p "\t" $0 }' | sort | cut -f2-; }
 
+# The list. On the Kindle every program started costs time (cksum, awk, date, a Lua for each book made 300 books take
+# about 20 s), so it is built with a few programs for all books together:
+#   - the key and the title made from the file name depend only on the path (and the UTF-8 mode): they are kept in
+#     PALM/Reader/.listcache ("key<TAB>path<TAB>name title", about 50 KB for 300 books; it holds titles, so it stays
+#     with the Palm data, encrypted with it when encryption is on) and worked out only for books not seen before;
+#   - how far and when (KOReader's notes, our place) change without the book changing: looked at every time, the
+#     dates with one stat for all, KOReader's notes read by one Lua for all that changed (kept in $T/meta as before).
+# The result is the same, line for line, as the one-book-at-a-time way (tools/books_cache_test.sh compares them).
+LC_HDR=books-list-1
 list() {
   status "busy looking for books"
-  began=$(date +%s)
+  tick
   mkdir -p "$T/meta" "$D/pos"
   : > "$T/all"
   books | byType | head -n 300 > "$T/files"
   nfiles=$(grep -c . "$T/files")
-  while IFS= read -r f; do
-    k=$(key "$f"); name=${f##*/}; name=${name%.*}
-    progress "$f" "$k"
-    title= who=
-    [ -n "$MF" ] && { title=$(head -n 1 "$MF" | cut -f2); who=$(head -n 1 "$MF" | cut -f3); }
-    [ -z "$title" ] && [ -f "$D/pos/$k.title" ] && IFS="$TAB" read -r title who < "$D/pos/$k.title"
-    [ -z "$title" ] && title=$(printf %s "$name" | tr '_|' '  ' | lu txt)
-    pc=; [ -n "$PCT" ] && pc=$(awk -v p="$PCT" 'BEGIN { printf "%d", p * 100 + 0.5 }')
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AT" "$title" "$who" "$pc" "$f" "$k" >> "$T/all"
-  done < "$T/files"
+  rm -f "$T/new"
+  C=$D/.listcache
+  # what the cache knows (only if made in the same mode); the paths it doesn't know go to $T/new
+  [ -f "$C" ] || C=/dev/null
+  awk -F'\t' -v hdr="$LC_HDR u$BOOKS_UTF8" -v new="$T/new" '
+    FILENAME == ARGV[1] { if (FNR == 1) ok = ($0 == hdr); else if (ok && NF >= 2) { k[$2] = $1; n[$2] = $3 }; next }
+    !($0 in k) && !seen[$0]++ { print > new }
+    END { close(new) }' "$C" "$T/files" > /dev/null
+  [ -f "$T/new" ] || : > "$T/new"
+  nnew=$(grep -c . "$T/new")
+  if [ "$nnew" -gt 0 ]; then
+    # keys: cksum of each path, as key() does, with one cksum for all (each path written into a file of its own,
+    # named 1..N and given in that order: line i is book i); if that doesn't come out right, one cksum per book
+    rm -rf "$T/k"; mkdir -p "$T/k"; i=0; set --
+    while IFS= read -r f; do i=$((i + 1)); printf %s "$f" > "$T/k/$i"; set -- "$@" "$i"; done < "$T/new"
+    (cd "$T/k" && cksum "$@") 2>/dev/null | cut -d' ' -f1 > "$T/newkeys"; set --
+    rm -rf "$T/k"
+    if [ "$(grep -c '^[0-9][0-9]*$' "$T/newkeys")" != "$nnew" ] || [ "$(grep -c . "$T/newkeys")" != "$nnew" ]; then
+      log "list: cksum for all at once did not work, one by one"
+      while IFS= read -r f; do key "$f"; done < "$T/new" > "$T/newkeys"
+    fi
+    lu names < "$T/new" > "$T/newnames"
+    awk -v keys="$T/newkeys" -v names="$T/newnames" '
+      { k = ""; getline k < keys; nm = ""; getline nm < names; print k "\t" $0 "\t" nm }' "$T/new" > "$T/newrows"
+  else : > "$T/newrows"; fi
+  awk -F'\t' -v hdr="$LC_HDR u$BOOKS_UTF8" -v newrows="$T/newrows" -v cache="$T/cache.new" '
+    FILENAME == ARGV[1] { if (FNR == 1) ok = ($0 == hdr); else if (ok && NF >= 2) row[$2] = $0; next }
+    FNR == 1 { while ((getline l < newrows) > 0) { split(l, a, "\t"); row[a[2]] = l }; print hdr > cache }
+    !seen[$0]++ { print row[$0]; print row[$0] > cache }' "$C" "$T/files" > "$T/rows"
+  # keep what was learned (only when something changed: with encryption on, PALM is saved again after a change)
+  if [ "$nfiles" -gt 0 ] && ! cmp -s "$T/cache.new" "$D/.listcache"; then
+    cp "$T/cache.new" "$D/.listcache.part" && mv "$D/.listcache.part" "$D/.listcache"
+  fi
+  rm -f "$T/new" "$T/newkeys" "$T/newnames" "$T/newrows" "$T/cache.new"
+  # what each book has beside it: only tests built into the shell here, no program per book
+  : > "$T/metajobs"; : > "$T/mt"; set --
+  while IFS="$TAB" read -r k f nt; do
+    e=${f##*.}; b=${f%.*}; sc=
+    if [ -f "$b.sdr/metadata.$e.lua" ]; then sc=$b.sdr/metadata.$e.lua
+    elif [ -f "$KO/docsettings$b.sdr/metadata.$e.lua" ]; then sc=$KO/docsettings$b.sdr/metadata.$e.lua; fi
+    pf=0; [ -f "$D/pos/$k" ] && { pf=1; set -- "$@" "$D/pos/$k"; }
+    tf=0; [ -f "$D/pos/$k.title" ] && tf=1
+    if [ -n "$sc" ]; then
+      set -- "$@" "$sc"
+      c=$T/meta/$k   # read again when it changed (a broken one, c.bad, too)
+      if { [ ! -f "$c" ] || [ "$sc" -nt "$c" ]; } && { [ ! -f "$c.bad" ] || [ "$sc" -nt "$c.bad" ]; }; then
+        printf '%s\t%s\n' "$c" "$sc" >> "$T/metajobs"
+      fi
+    fi
+    [ $# -ge 100 ] && { mtimes "$@" >> "$T/mt"; set --; }
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$pf" "$tf" "$f" "$sc" "$nt"
+  done < "$T/rows" > "$T/probe"
+  [ $# -gt 0 ] && mtimes "$@" >> "$T/mt"; set --
+  nmeta=$(grep -c . "$T/metajobs")
+  [ "$nmeta" -gt 0 ] && lu metas < "$T/metajobs"
+  # the rows, as progress() and the loop of old made them: the newer of KOReader's percent and our place wins
+  awk -F'\t' -v M="$T/meta/" -v P="$D/pos/" '
+    function num(s) { return s ~ /^[ \t\n]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?[ \t\n]*$/ }
+    FILENAME == ARGV[1] { i = index($0, " "); mt[substr($0, i + 1)] = substr($0, 1, i - 1) + 0; next }
+    {
+      k = $1; f = $4; sc = $5; nt = $6; AT = 0; pct = ""; title = ""; who = ""
+      if (sc != "") {
+        c = M k; l = ""
+        if ((getline l < c) > 0) { split(l, a, "\t"); pct = a[1]; if (pct == "-") pct = ""; title = a[2]; who = a[3]; AT = (sc in mt) ? mt[sc] : 0 }
+        close(c)
+      }
+      p = P k
+      if ($2 == 1 && ((p in mt) ? mt[p] : 0) >= AT) {   # read -r off len < pos
+        l = ""; getline l < p; close(p)
+        sub(/^[ \t]+/, "", l); i = match(l, /[ \t]/)
+        if (i) { off = substr(l, 1, i - 1); len = substr(l, i); sub(/^[ \t]+/, "", len); sub(/[ \t]+$/, "", len) } else { off = l; len = "" }
+        if (off == "") off = "0"; if (len == "") len = "0"
+        AT = (p in mt) ? mt[p] : 0; pct = ""
+        if (num(len) ? len + 0 > 0 : len > "0") { if (len + 0 != 0) pct = sprintf("%.4f", off / len) }
+      }
+      if (title == "" && $3 == 1) {   # IFS=<tab> read -r title who < pos/<key>.title
+        t = p ".title"; l = ""; getline l < t; close(t)
+        sub(/^\t+/, "", l); i = index(l, "\t")
+        if (i) { title = substr(l, 1, i - 1); who = substr(l, i); sub(/^\t+/, "", who); sub(/\t+$/, "", who) } else { title = l; who = "" }
+      }
+      if (title == "") title = nt
+      pc = ""; if (pct != "") pc = sprintf("%d", pct * 100 + 0.5)
+      printf "%s\t%s\t%s\t%s\t%s\t%s\n", AT, title, who, pc, f, k
+    }' "$T/mt" "$T/probe" >> "$T/all"
+  rm -f "$T/rows" "$T/probe" "$T/mt" "$T/metajobs"
   # the private books (private.sh): their names exist only inside the encrypted storage
   for id in $(pv_ids); do
     meta=$(pv_dec "$id.meta") || continue
@@ -104,7 +196,7 @@ list() {
   if [ ! -s "$T/all" ] && [ -s "$D/index" ]; then log "list: the scan found no books ($nfiles files), keeping the old list"; status "ok list"; return; fi
   sort -t "$TAB" -k1,1nr -k2,2f "$T/all" > "$D/index"
   awk -F'\t' '{ printf "%s|%s|%s|%s|%d\n", $6, $4, $2, $3, ($1 > 0) }' "$D/index" > "$D/books"
-  log "list: $(grep -c . "$D/books") books ($nfiles files) in $(( $(date +%s) - began )) s"
+  log "list: $(grep -c . "$D/books") books ($((nnew + nmeta)) changed) in $(since) s"
   status "ok list"
 }
 
@@ -146,6 +238,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   fi
   [ -f "$f" ] || { status "error: the book is gone"; return; }
   status "busy opening"
+  tick; o0=$TK
   k=$(key "$f"); [ -n "$private" ] && k=$1
   mkdir -p "$T/meta" "$D/pos" "$D/cache"
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
@@ -167,13 +260,15 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
     ls -td "$D"/cache.* 2>/dev/null | tail -n +3 | while IFS= read -r old; do rm -rf "$old"; done
   fi
   if [ "$(cat "$D/cache/stamp" 2>/dev/null)" != "$stamp" ]; then
-    began=$(date +%s)
     if [ -n "$private" ]; then   # decrypted into RAM for the conversion only
       name=$(pv_dec "$k.meta" | cut -d'|' -f3-); f=$T/private.${name##*.}
       pv_dec "$k.book" > "$f" || { rm -f "$f"; status "error: could not decrypt"; return; }
       rm -f "$D/cache/cover"
     fi
     rm -f "$T/title"
+    # for the log: the kind and size of the book, never its name (decrypted private books: the copy in RAM)
+    ext=$(printf %s "${f##*.}" | tr 'A-Z' 'a-z'); kb=$(( $(wc -c < "$f") / 1024 )); nsp=
+    tick; c0=$TK
     case $f in
       *.[eE][pP][uU][bB])
         epub "$f" > "$D/cache/text"; r=$?
@@ -184,11 +279,13 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
     esac
     [ -n "$private" ] && rm -f "$f" && f=$private
     [ -s "$D/cache/text" ] || { status "error: no text in this book"; return; }
+    tick; c1=$TK
     lu split "$D/cache" < "$D/cache/text" > "$D/cache/parts" || { status "error: could not convert"; return; }
     [ -s "$T/title" ] && cp "$T/title" "$D/pos/$k.title"
     rm -f "$D/cache/text"
     echo "$stamp" > "$D/cache/stamp"
-    log "open: converted in $(( $(date +%s) - began )) s"
+    tick
+    log "open: $ext $kb KB converted in $(hs $((TK - c0))) s (text $(hs $((c1 - c0))) s${nsp:+ for $nsp chapters}, pieces $(hs $((TK - c1))) s, $(grep -c '^c' "$D/cache/parts") pieces)"
   fi
   [ -s "$D/pos/$k.title" ] && { t=$(cut -f1 "$D/pos/$k.title"); [ -n "$t" ] && title=$t; }
   progress "$f" "$k"
@@ -198,6 +295,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   if [ -n "$MF" ]; then sed -n 's/^m\t//p' "$MF" > "$D/marks"; else : > "$D/marks"; fi
   { printf '%s\t%s\t%s\n' "$k" "$title" "${start:-0}"; cat "$D/cache/parts"; } > "$D/book"
   status "ok open"
+  tick; log "open: ready in $(hs $((TK - o0))) s"
 }
 
 . ./private.sh

@@ -62,12 +62,17 @@ urldec() { LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) hex[sprintf("%02X", i
   { o = ""; s = $0; while ((p = index(s, "%")) > 0) { o = o substr(s, 1, p - 1); h = substr(s, p + 1, 2); o = o ((h in hex) ? hex[h] : "%" h); s = substr(s, p + 3) } print o s }'; }
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }   # quoted for sh
 
-fetch() { curl -fsS -m 600 --retry 2 -o "$2" "$1" 2>>./audio.log || curl -fsS -k -m 600 --retry 2 -o "$2" "$1" 2>>./audio.log; }
+# programs from the store: always with the certificate check (tlsget.sh; without it plain curl, which checks too)
+[ -r ./tlsget.sh ] && . ./tlsget.sh || { vget() { vget_u=$1; vget_o=$2; shift 2; curl -fsS "$@" -o "$vget_o" "$vget_u"; }; tls_bad() { case $1 in 35|51|58|59|60|77|83|90|91) return 0;; esac; return 1; }; }
+fetch() { vget "$1" "$2" -m 600 --retry 2 2>>./audio.log; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 tool() {  # tool NAME: a helper from the store (bin/NAME-armhf.gz, checked against bin/SHA256SUMS) into $CACHE
   [ -x "$CACHE/$1" ] && return 0
   status "busy getting $1 (once)"
-  fetch "$STORE/bin/SHA256SUMS" "$CACHE/.sums" && fetch "$STORE/bin/$1-armhf.gz" "$CACHE/.$1.gz" || { status "error: couldn't download $1"; return 1; }
+  fetch "$STORE/bin/SHA256SUMS" "$CACHE/.sums" && fetch "$STORE/bin/$1-armhf.gz" "$CACHE/.$1.gz"; tool_r=$?
+  if [ $tool_r != 0 ]; then rm -f "$CACHE/.sums" "$CACHE/.$1.gz"
+    if tls_bad $tool_r; then status "error: certificate not verified, $1 not installed"; else status "error: couldn't download $1"; fi; return 1
+  fi
   want=$(grep " $1-armhf.gz\$" "$CACHE/.sums" | cut -d' ' -f1)
   if [ -z "$want" ] || [ "$(sha "$CACHE/.$1.gz")" != "$want" ]; then log "$1: checksum differs"; status "error: $1 download was damaged"; rm -f "$CACHE/.$1.gz"; return 1; fi
   gunzip -c "$CACHE/.$1.gz" > "$CACHE/$1.new" && chmod 755 "$CACHE/$1.new" && mv "$CACHE/$1.new" "$CACHE/$1"
@@ -220,7 +225,8 @@ ncload() {
   NCCONF=$(acc_for files)
   [ -f "$NCCONF" ] && { . "$NCCONF"; sync_map; }
   NC_URL=${NC_URL%/}
-  umask 077; printf 'user = "%s:%s"\n' "$NC_USER" "$NC_PASS" > /tmp/audio-curl.cfg; umask 022
+  # a " or \ in the name or password is escaped for curl's config, as accounts.sh authfile does
+  umask 077; printf 'user = "%s:%s"\n' "$(printf %s "$NC_USER" | sed 's/[\\"]/\\&/g')" "$(printf %s "$NC_PASS" | sed 's/[\\"]/\\&/g')" > /tmp/audio-curl.cfg; umask 022
 }
 start() {  # start <offset seconds>: the queue entry $IDX
   off=${1:-0}

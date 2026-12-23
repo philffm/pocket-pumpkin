@@ -33,7 +33,7 @@ static const struct { const char *name; unsigned long creator[2]; } isetInfo[ISE
   { "monitor", { 'Kbtm', 0 } },
   { "body", { 'Kbdy', 0 } },
   { "emergency", { 'Kemg', 0 } },
-  { "music", { 'Kmpd', 0 } },
+  { "music", { 'Klis', 0 } },
   { "system", { 'Ksys', 0 } },
   { "accounts", { 'Kacc', 0 } },
   { "homectl", { 'Khct', 0 } },

@@ -11,7 +11,7 @@ PVKEY=${PVKEY:-vfs/app_card/PALM/private/key}
 VB=${VB:-$PH/bin/vault}
 plog() { echo "$(date '+%F %T') $*" >> ./private.log; }   # numbers only, never a title or a file name
 
-pv_on() { [ -f "${PVVAULT:-$PH/vault.enc}" ]; }
+pv_on() { [ -f "${PVVAULT:-$PH/vault.enc}" ] || [ -f "${PVVAULT:-$PH/vault.enc}.prev" ]; }   # (.prev: vault.sh, a save between its renames)
 pv_is() { case $1 in 7??????????) [ -f "$PVST/$1.book" ] ;; *) return 1 ;; esac; }
 pv_dec() { "$VB" dec "$PVKEY" "$PVST/$1" 2>>./private.log; }   # pv_dec <id>.book|text|meta
 pv_ids() { [ -f "$PVKEY" ] && ls "$PVST" 2>/dev/null | sed -n 's/\.meta$//p'; }
@@ -41,20 +41,40 @@ pv_wipe() {   # overwrite, then delete (best effort on flash memory)
   s=$(wc -c < "$1"); dd if=/dev/zero of="$1" bs=4096 count=$(( (s + 4095) / 4096 )) conv=notrunc 2>/dev/null; rm -f "$1"
 }
 
+# Turning encryption off (vault.sh vault_off), in two steps: pv_restore LIST decrypts every book back into the inbox and
+# writes what it made to LIST ("id<TAB>file", in the RAM disk: it names the books); the encrypted copies stay. Then, when
+# the rest of turning off worked, pv_restored LIST deletes those encrypted copies; when it failed, pv_unrestore LIST wipes
+# the decrypted books again (the encrypted ones are still there). A pv_restore that fails half way wipes what it made itself.
+PVTAB=$(printf '\t')
+pv_unrestore() {
+  [ -f "$1" ] || return 0
+  while IFS=$PVTAB read -r _id _f; do [ -f "$_f" ] && pv_wipe "$_f"; done < "$1"
+  : > "$1"
+}
+pv_restored() {
+  [ -f "$1" ] || return 0
+  while IFS=$PVTAB read -r _id _f; do case $_id in 7??????????) rm -f "$PVST/$_id.book" "$PVST/$_id.text" "$PVST/$_id.meta";; esac; done < "$1"
+}
 pv_restore() {   # everything back into the inbox, readable again; 0 only when all of it came back
+  _made=${1:-$PVRAM/private.made}; : > "$_made" || return 1
   [ -s "$PVKEY" ] || { ls "$PVST"/*.book >/dev/null 2>&1 && return 1; return 0; }
   mkdir -p "$PVIN" || return 1
   for m in "$PVST"/*.meta; do
     [ -f "$m" ] || continue
     id=${m##*/}; id=${id%.meta}
     name=$(pv_dec "$id.meta" | cut -d'|' -f3-)
-    [ -n "$name" ] || return 1
-    out=$PVIN/$name; [ -e "$out" ] && out=$PVIN/$id-$name
-    pv_dec "$id.book" > "$out.part" && mv "$out.part" "$out" || { rm -f "$out.part"; return 1; }
-    rm -f "$PVST/$id.book" "$PVST/$id.text" "$PVST/$id.meta"
+    [ -n "$name" ] || { plog "restore: a name could not be decrypted"; pv_unrestore "$_made"; return 1; }
+    out=$PVIN/$name; [ -e "$out" ] && out=$PVIN/$id-$name; k=0
+    while [ -e "$out" ] || [ -e "$out.part" ]; do k=$((k + 1)); out=$PVIN/$id-$k-$name; done   # never over a file that is there
+    if pv_dec "$id.book" > "$out.part" && mv "$out.part" "$out"; then printf '%s\t%s\n' "$id" "$out" >> "$_made"
+    else [ -f "$out.part" ] && pv_wipe "$out.part"; plog "restore: a book could not be decrypted"; pv_unrestore "$_made"; return 1; fi
   done
   return 0
 }
 
-[ "$1" = restore ] && { cd "$(dirname "$0")" && PVKEY=$2/app_card/PALM/private/key; pv_restore; exit $?; }
+case $1 in
+  restore) cd "$(dirname "$0")" && PVKEY=$2/app_card/PALM/private/key; pv_restore "$3"; exit $? ;;
+  unrestore) cd "$(dirname "$0")" && pv_unrestore "$2"; exit $? ;;
+  restored) cd "$(dirname "$0")" && pv_restored "$2"; exit $? ;;
+esac
 true

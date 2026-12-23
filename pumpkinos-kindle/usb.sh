@@ -2,8 +2,8 @@
 # usb.sh: when a cable goes in, asks on top of whatever is open whether to mount the drive. Palm OS runs from that
 # drive, so "Mount" closes it (launch "usb"); run.sh then hands over to usbwatch.sh, which starts Palm OS again
 # once the drive is back. Started by run.sh. What it sees is logged to usb.log.
-S=${USBSYS:-/sys/class/power_supply}
-U=${USBUDC:-/sys/class/udc}
+S=${USBSYS:-${DEV_POWER_SUPPLY_DIR:-/sys/class/power_supply}}   # DEV_*: device.sh, through run.sh
+U=${USBUDC:-${DEV_UDC_DIR:-/sys/class/udc}}
 LOG=${USBLOG:-/tmp/usb.log}
 D=vfs/app_card/PALM
 BOOTUI=${USBUI:-${PUMPKIN_HOME:-.}/bin/usbask}

@@ -37,12 +37,17 @@ status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 mkdir -p "$D" "$CACHE"
 GST=$(command -v gst-launch || command -v gst-launch-0.10)
 SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
-fetch() { curl -fsS -m 600 --retry 2 -o "$2" "$1" 2>>./phone.log || curl -fsS -k -m 600 --retry 2 -o "$2" "$1" 2>>./phone.log; }
+# programs from the store: always with the certificate check (tlsget.sh; without it plain curl, which checks too)
+[ -r ./tlsget.sh ] && . ./tlsget.sh || { vget() { vget_u=$1; vget_o=$2; shift 2; curl -fsS "$@" -o "$vget_o" "$vget_u"; }; tls_bad() { case $1 in 35|51|58|59|60|77|83|90|91) return 0;; esac; return 1; }; }
+fetch() { vget "$1" "$2" -m 600 --retry 2 2>>./phone.log; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 tool() {  # tool NAME: bin/NAME-armhf.gz from the store, checked against bin/SHA256SUMS
   [ -x "$CACHE/$1" ] && return 0
   status "busy getting $1 (once)"
-  fetch "$STORE/bin/SHA256SUMS" "$CACHE/.sums" && fetch "$STORE/bin/$1-armhf.gz" "$CACHE/.$1.gz" || { status "error: couldn't download $1"; return 1; }
+  fetch "$STORE/bin/SHA256SUMS" "$CACHE/.sums" && fetch "$STORE/bin/$1-armhf.gz" "$CACHE/.$1.gz"; tool_r=$?
+  if [ $tool_r != 0 ]; then rm -f "$CACHE/.sums" "$CACHE/.$1.gz"
+    if tls_bad $tool_r; then status "error: certificate not verified, $1 not installed"; else status "error: couldn't download $1"; fi; return 1
+  fi
   want=$(grep " $1-armhf.gz\$" "$CACHE/.sums" | cut -d' ' -f1)
   if [ -z "$want" ] || [ "$(sha "$CACHE/.$1.gz")" != "$want" ]; then status "error: $1 download was damaged"; rm -f "$CACHE/.$1.gz"; return 1; fi
   gunzip -c "$CACHE/.$1.gz" > "$CACHE/$1.new" && chmod 755 "$CACHE/$1.new" && mv "$CACHE/$1.new" "$CACHE/$1"
@@ -170,8 +175,8 @@ hear() {  # what the other side says: baresip's FIFO -> Bluetooth
 quiet() { rm -f /tmp/phone-incall; [ -n "$EARPID" ] && kill -TERM -"$EARPID" 2>/dev/null; EARPID=; }
 
 # Wi-Fi power saving hands packets over in bursts, which makes a call stutter: off while a call lasts
-wifi_awake() { [ -f /tmp/phone-wifi ] || { iw dev wlan0 get power_save 2>/dev/null | grep -q ': on' && iw dev wlan0 set power_save off 2>/dev/null && touch /tmp/phone-wifi; }; }
-wifi_rest() { [ -f /tmp/phone-wifi ] && { iw dev wlan0 set power_save on 2>/dev/null; rm -f /tmp/phone-wifi; }; }
+wifi_awake() { [ -f /tmp/phone-wifi ] || { iw dev "${DEV_WIFI_IF:-wlan0}" get power_save 2>/dev/null | grep -q ': on' && iw dev "${DEV_WIFI_IF:-wlan0}" set power_save off 2>/dev/null && touch /tmp/phone-wifi; }; }
+wifi_rest() { [ -f /tmp/phone-wifi ] && { iw dev "${DEV_WIFI_IF:-wlan0}" set power_save on 2>/dev/null; rm -f /tmp/phone-wifi; }; }
 
 # ------------------------------------------------------------------ baresip
 start_baresip() {

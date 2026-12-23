@@ -4,7 +4,7 @@ N=len(order); S=44
 creator={'home':'Khom','date':'date','address':'addr','todo':'todo','memo':'memo','today':'Ktdy','clock':'Kclk','calc':'Kclc','expense':'Kexp',
 'reader':'Kbks','shelf':'Kshf','highlights':'Khlt','wiki':'Kwik','knowledge':'Kknw','news':'Knws','mail':'Kmal','phone':'Kphn',
 'mastodon':'Kmst','claude':'KClu','deck':'NCdk','ncsync':'NCsy','synergy':'SnrG','ride':'Krid','departures':'Kdep','travel':'Ktrv',
-'monitor':'Kbtm','body':'Kbdy','emergency':'Kemg','music':'Kmpd','system':'Ksys','accounts':'Kacc','homectl':'Khct','lock':'Klck',
+'monitor':'Kbtm','body':'Kbdy','emergency':'Kemg','music':'Klis','system':'Ksys','accounts':'Kacc','homectl':'Khct','lock':'Klck',
 'graffiti':'Kgrf','unicode':'lang','intro':'Kint','t2048':'T48k','freecell':'KfcL','mahjong':'KmjH','nonogram':'KngR',
 'lightsout':'LtOt','fourrow':'F4Rw','mainhattan':'FfmW'}
 extra={'memo':['Knpd']}

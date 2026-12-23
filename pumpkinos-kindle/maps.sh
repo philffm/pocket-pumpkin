@@ -30,6 +30,9 @@
 #        read anew each time), MAPS_ONCE=1 (one turn),
 #        MAPS_LOG, MAPS_STALL (seconds below 1 KB/s before a download counts as stopped, default 60),
 #        MAPS_MAPBUILD (the builder, default ./bin/mapbuild), MAPS_FREEKB / MAPS_MEMKB (room on the card, free memory).
+# Encryption on (docs/ENCRYPTION.md): run.sh sets PALM_PACKS, a folder on the drive outside the vault. The packs, and the
+# download or work files while one comes, are then in PALM_PACKS/Offgrid/maps/<id>, and PALM/Offgrid/maps/<id> (in RAM)
+# is a link to it; the room is measured there. Unset (encryption off, tests): everything in PALM/Offgrid/maps, as before.
 cd "$(dirname "$0")"
 export LC_ALL=C
 PAUSE_LOCKED=1
@@ -41,6 +44,8 @@ LOG=${MAPS_LOG:-./maps.log}
 UA='pocket-pumpkin-Offgrid/1.0'
 STALL=${MAPS_STALL:-60}
 MB=${MAPS_MAPBUILD:-./bin/mapbuild}
+MK=$MD   # where packs and work files are
+if [ -n "${PALM_PACKS:-}" ]; then MK=$PALM_PACKS/Offgrid/maps; case $MK in /*) ;; *) MK=$(pwd)/$MK;; esac; fi
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }   # states only: no addresses
 status() { [ "$*" = "$cur" ] && return 0; cur=$*; echo "$*" > "$ST.tmp" && mv "$ST.tmp" "$ST"; }
 cur=
@@ -48,7 +53,7 @@ num() { case $1 in ''|*[!0-9]*) return 1;; esac; return 0; }
 okid() { case $1 in ''|*[!a-z0-9_-]*) return 1;; esac; [ ${#1} -le 31 ]; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
 size() { ls -ln "$1" 2>/dev/null | awk '{ print $5 + 0 }'; }
-freekb() { if [ -n "${MAPS_FREEKB:-}" ]; then echo "$MAPS_FREEKB"; else df -Pk "$MD" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi; }
+freekb() { if [ -n "${MAPS_FREEKB:-}" ]; then echo "$MAPS_FREEKB"; else df -Pk "$MK" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi; }
 memkb() {   # free memory, KB: MemAvailable, or (older kernels) free + buffers + cache; nothing when unknown
   if [ -n "${MAPS_MEMKB:-}" ]; then echo "$MAPS_MEMKB"; return; fi
   awk '/^MemAvailable:/ { a = $2 } /^(MemFree|Buffers|Cached):/ { f += $2 } END { if (a) print a; else if (f) print f }' /proc/meminfo 2>/dev/null
@@ -57,7 +62,7 @@ wifi() {
   case ${MAPS_WIFI:-} in 1) return 0;; 0) return 1;; @*) [ "$(cat "${MAPS_WIFI#@}" 2>/dev/null)" = 1 ]; return;; esac
   s=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   [ -n "$s" ] && { [ "$s" = CONNECTED ]; return; }
-  [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] && ifconfig wlan0 2>/dev/null | grep -q 'inet addr'
+  [ "$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/operstate 2>/dev/null)" = up ] && ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | grep -q 'inet addr'
 }
 caturl() {
   u=${MAPS_URL:-}
@@ -89,6 +94,20 @@ EOF
   NAME=$(printf %s "$NAME" | tr -d '\r'); [ -n "$NAME" ] || NAME=$ID
   return 0
 }
+# linkpack ID: (encryption on) PALM/Offgrid/maps/<id> made a link to the pack on the drive; a folder of that name in RAM
+# is an older copy (from the vault) that the new one replaces
+linkpack() {
+  [ "$MK" = "$MD" ] && return 0
+  if [ -h "$MD/$1" ]; then rm -f "$MD/$1"; elif [ -e "$MD/$1" ]; then rm -rf "$MD/$1"; fi
+  ln -s "$MK/$1" "$MD/$1"
+}
+# putpack ID: the pack made in .<id>.new put in place (the old one kept until then), linked
+putpack() {
+  rm -rf "$MK/.$1.old"
+  [ -d "$MK/$1" ] && mv "$MK/$1" "$MK/.$1.old"
+  mv "$new" "$MK/$1" && rm -rf "$MK/.$1.old"
+  linkpack "$1" || { log "$ID: no link"; status "error: $NAME was made but cannot be opened yet. Start Palm OS again."; return 1; }
+}
 find_id() {   # find_id ID: its catalog line parsed
   [ -f "$CAT" ] || return 1
   while IFS= read -r l; do parse "$l" && [ "$ID" = "$1" ] && return 0; done < "$CAT"
@@ -115,7 +134,7 @@ views() {
     [ -f "$d/info" ] || continue
     id=${d##*/}; okid "$id" || continue
     case $seen in *" $id "*) continue;; esac
-    n=$(sed -n 's/^name //p' "$d/info" | head -1 | tr -d '\r|'); kb=$(du -sk "$d" 2>/dev/null | cut -f1)
+    n=$(sed -n 's/^name //p' "$d/info" | head -1 | tr -d '\r|'); kb=$(du -sk "$d/" 2>/dev/null | cut -f1)
     echo "$id|${n:-$id}|$(( ${kb:-0} * 1024 ))|local" >> "$LIST.tmp"
   done
   mv "$LIST.tmp" "$LIST"
@@ -164,10 +183,10 @@ get() {
   fi
   wifi || { status "error: No Wi-Fi. Maps come only over Wi-Fi."; return; }
   if [ -f "$MD/$ID/info" ] && [ "$(cat "$MD/$ID/sha256" 2>/dev/null)" = "$SUM" ]; then status "ok $NAME is installed."; views; return; fi
-  mkdir -p "$MD"
-  free=$(df -Pk "$MD" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  mkdir -p "$MD" "$MK"
+  free=$(freekb)
   if num "$free" && [ "$free" -lt $((BYTES / 512 + 1024)) ]; then status "error: Not enough room on the Kindle for $NAME ($((BYTES / 524288 + 1)) MB needed)."; return; fi
-  part=$MD/.$ID.part new=$MD/.$ID.new
+  part=$MK/.$ID.part new=$MK/.$ID.new
   rm -rf "$part" "$new"
   log "get $ID"
   status "busy get $ID 0"
@@ -193,9 +212,7 @@ get() {
     if [ ! -f "$new/$f" ] || [ -h "$new/$f" ]; then rm -rf "$new"; log "get $ID: not a file"; status "error: $NAME holds other files than the list says. Deleted."; return; fi
   done
   echo "$SUM" > "$new/sha256"
-  rm -rf "$MD/.$ID.old"
-  [ -d "$MD/$ID" ] && mv "$MD/$ID" "$MD/.$ID.old"
-  mv "$new" "$MD/$ID" && rm -rf "$MD/.$ID.old"
+  putpack "$ID" || return
   log "get $ID: installed"
   status "ok $NAME is installed."
   views   # last: it reads the whole catalog again (ID, NAME ... change)
@@ -264,7 +281,7 @@ build() {
   [ "$KIND" = osm ] || { status "error: $NAME is a ready-made map: Get it."; return; }
   wifi || { status "error: No Wi-Fi. Maps come only over Wi-Fi."; return; }
   [ -x "$MB" ] || { log "build $ID: no mapbuild"; status "error: The map builder is missing (bin/mapbuild). Install Palm OS again."; return; }
-  mkdir -p "$MD"
+  mkdir -p "$MD" "$MK"
   gzb=$BYTES
   [ "$gzb" -gt 0 ] || gzb=$(remote_size "$URL")
   num "$gzb" && [ "$gzb" -gt 0 ] || { log "build $ID: size unknown"; status "error: Could not find out how big the download for $NAME is."; return; }
@@ -278,8 +295,8 @@ build() {
   if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough room on the Kindle to build $NAME ($((need / 1024 + 1)) MB needed)."; return; fi
   need=$(( gzk * 6 / 10 + 20480 )) free=$(memkb)
   if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough free memory to build $NAME ($((need / 1024 + 1)) MB needed). Close other apps and try again."; return; fi
-  new=$MD/.$ID.new work=$MD/.$ID.work prog=$MD/.$ID.prog meter=$MD/.$ID.meter cpid=$MD/.$ID.cpid cst=$MD/.$ID.cst gzs=$MD/.$ID.gzst err=$MD/.$ID.err
-  clean() { rm -rf "$MD/.$ID.part" "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err"; }
+  new=$MK/.$ID.new work=$MK/.$ID.work prog=$MK/.$ID.prog meter=$MK/.$ID.meter cpid=$MK/.$ID.cpid cst=$MK/.$ID.cst gzs=$MK/.$ID.gzst err=$MK/.$ID.err
+  clean() { rm -rf "$MK/.$ID.part" "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err"; }
   clean
   log "build $ID"
   status "busy get $ID 0 build"
@@ -308,17 +325,18 @@ build() {
   if [ "$g" != 0 ]; then clean; log "build $ID: gzip ${g:-?}, mapbuild $r"; status "error: The download for $NAME is damaged (gzip). Nothing was installed."; return; fi
   if [ $r != 0 ] || [ "$c" != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/l0.idx" ]; then clean; log "build $ID: mapbuild $r"; status "error: Could not build $NAME${why:+: $why}. Nothing was installed."; return; fi
   rm -rf "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err"
-  rm -rf "$MD/.$ID.old"
-  [ -d "$MD/$ID" ] && mv "$MD/$ID" "$MD/.$ID.old"
-  mv "$new" "$MD/$ID" && rm -rf "$MD/.$ID.old"
+  putpack "$ID" || return
   log "build $ID: installed"
   status "ok $NAME is built and installed."
   views
 }
 
 remove() {
-  okid "$1" && [ -d "$MD/$1" ] || { status "error: No such map on the Kindle."; views; return; }
-  rm -rf "$MD/$1"
+  okid "$1" && { [ -d "$MD/$1" ] || [ -d "$MK/$1" ]; } || { status "error: No such map on the Kindle."; views; return; }
+  # on the drive (encryption on): out of the way at once, then the link, then the files
+  if [ "$MK" != "$MD" ] && [ -d "$MK/$1" ]; then rm -rf "$MK/.$1.old"; mv "$MK/$1" "$MK/.$1.old"; fi
+  if [ -h "$MD/$1" ]; then rm -f "$MD/$1"; else rm -rf "$MD/$1"; fi
+  [ "$MK" != "$MD" ] && rm -rf "$MK/.$1.old"
   log "removed $1"
   views
   status "ok Removed."
@@ -335,7 +353,10 @@ handle() {
 }
 
 mkdir -p "$O"
-rm -rf "$MD"/.*.part "$MD"/.*.new "$MD"/.*.work "$MD"/.*.prog "$MD"/.*.prog.tmp "$MD"/.*.meter "$MD"/.*.cpid "$MD"/.*.cst "$MD"/.*.gzpid "$MD"/.*.gzst "$MD"/.*.err "$O/.mapcat.new" 2>/dev/null   # what a download or build cut short left (.part, .gzpid: also from 1.2)
+for w in "$MD" "$MK"; do   # what a download or build cut short left (.part, .gzpid: also from 1.2)
+  rm -rf "$w"/.*.part "$w"/.*.new "$w"/.*.work "$w"/.*.prog "$w"/.*.prog.tmp "$w"/.*.meter "$w"/.*.cpid "$w"/.*.cst "$w"/.*.gzpid "$w"/.*.gzst "$w"/.*.err 2>/dev/null
+done
+rm -f "$O/.mapcat.new"
 cp= bp= cpid=
 trap '[ -n "$cp" ] && kill $cp 2>/dev/null; [ -n "$cpid" ] && [ -f "$cpid" ] && kill "$(cat "$cpid")" 2>/dev/null; [ -n "$bp" ] && kill $bp 2>/dev/null; rm -f "$REQ.run"; exit 0' INT TERM HUP
 if [ -z "${MAPS_ONCE:-}" ]; then rm -f "$REQ"; status idle; fi   # what was asked before a restart is old

@@ -24,7 +24,7 @@
 | **Organizer** | Home · Date Book · Address Book · To Do · Memo Pad · Today · Lock screen · Emergency pass |
 | **Reading** | Wiki · Wikivoyage · Highlights · News · Reader · Knowledge |
 | **Services** | Nextcloud · Mail · Mastodon · Home Assistant · Phone · Departures · Claude |
-| **Sound** | Music · internet radio · Bluetooth speakers and headphones · Alarm |
+| **Sound** | Listen: music · internet radio · Bluetooth speakers and headphones · Alarm |
 | **Games** | Mahjong · Mainhattan · Synergy · FreeCell · Nonogram · 2048 · MineHunt · Vexed · Lights Out |
 | **Tools** | Calculator · Clock · Note Pad · Expense · Graffiti teacher · Settings |
 | **Your own** | **Create**: describe an app, an AI writes it, it runs sandboxed · **Community**: apps sent in as [pull requests](community/README.md) · your old Palm `.prc` files |

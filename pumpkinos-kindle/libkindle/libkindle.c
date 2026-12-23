@@ -629,7 +629,9 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       // on its side the keys are drawn in two halves, at the left and right edge (dia.c split_keys wrote where to cut)
       int cut = -1;
       if (tr < ncuts && cuts[tr] <= DOCK_W) { cut = cuts[tr]; c0 = 0; c1 = f->sw; }
-      if (!SLIM(t->height) && tr >= top && abs(f->sw - DOCK_HI_W) <= 8) {
+      // the sharp art is drawn for one width and one scale (Retro on a 1072 px panel); other scales, such as the
+      // Sharp pixel style's 2, keep the stretched strip
+      if (!SLIM(t->height) && tr >= top && abs(f->sw - DOCK_HI_W) <= 8 && abs((DOCK_H * S) / 1024 - DOCK_HI_H) <= 2) {
         dockRow = tr - top;
         hy = py - f->oy - (((y - ty) + top) * S) / 1024;
         if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;

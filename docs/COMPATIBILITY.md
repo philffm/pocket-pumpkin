@@ -4,7 +4,7 @@
 
 Researched on 2026-12-14. Jailbreaks and firmware change quickly: check [kindlemodding.org](https://kindlemodding.org) before you do anything, and read the [disclaimer](../README.md#disclaimer).
 
-The package here is built for hard-float Kindle firmware (**5.16.3 and later**), and its dock and start screens are drawn for a panel 1072 px wide. To try your own device, see [Getting started](#getting-started-on-another-kindle).
+The package here is built for hard-float Kindle firmware (**5.16.3 and later**), and its dock and start screens are drawn for a panel 1072 px wide. To try your own device, see [Getting started](#getting-started-on-another-kindle). What the scripts know about each device, and how other panel sizes look in the simulator, is in [DEVICES.md](DEVICES.md).
 
 ## Kindle
 

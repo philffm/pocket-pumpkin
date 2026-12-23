@@ -409,10 +409,10 @@ static void serve(int fd) {
   if (!strncmp(path, "/n?", 3)) {   // what plays, as the Audio app has it
     static char now[1024];
     int in = open("vfs/app_card/PALM/Audio/now", O_RDONLY);
-    ssize_t n = in < 0 ? 0 : read(in, now, sizeof(now) - 16);
+    ssize_t n = in < 0 ? 0 : read(in, now, sizeof(now) - 24);   // room for the two 12-byte lines below
     if (in >= 0) close(in);
     if (n < 0) n = 0;
-    char style = 0;   // Music > TV visuals: 1 bars, 2 scope, 3 waterfall
+    char style = 0;   // Listen > TV pictures (PALM/Audio/visuals): 1 bars, 2 scope, 3 waterfall
     int v = open("vfs/app_card/PALM/Audio/visuals", O_RDONLY);
     if (v >= 0) { if (read(v, &style, 1) != 1) style = 0; close(v); }
     if (style >= '1' && style <= '3') { memcpy(now + n, "\nvisuals: 1\n", 12); now[n + 10] = style; n += 12; }

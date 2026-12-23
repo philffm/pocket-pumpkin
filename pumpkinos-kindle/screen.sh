@@ -17,14 +17,14 @@ CONTROL=""
 PIPE=/tmp/pumpkin-remote
 mkdir -p "$D"
 
-myip() { ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -1; }
+myip() { ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -1; }
 door() {  # door open|shut: the firewall drops incoming connections
   command -v iptables > /dev/null || return 0
-  while iptables -D INPUT -i wlan0 -p tcp --dport $PORT -j ACCEPT 2>/dev/null; do :; done
-  while iptables -D OUTPUT -o wlan0 -p tcp --sport $PORT -j ACCEPT 2>/dev/null; do :; done
+  while iptables -D INPUT -i "${DEV_WIFI_IF:-wlan0}" -p tcp --dport $PORT -j ACCEPT 2>/dev/null; do :; done
+  while iptables -D OUTPUT -o "${DEV_WIFI_IF:-wlan0}" -p tcp --sport $PORT -j ACCEPT 2>/dev/null; do :; done
   [ "$1" = open ] || return 0
-  iptables -I INPUT -i wlan0 -p tcp --dport $PORT -j ACCEPT 2>/dev/null
-  iptables -I OUTPUT -o wlan0 -p tcp --sport $PORT -j ACCEPT 2>/dev/null
+  iptables -I INPUT -i "${DEV_WIFI_IF:-wlan0}" -p tcp --dport $PORT -j ACCEPT 2>/dev/null
+  iptables -I OUTPUT -o "${DEV_WIFI_IF:-wlan0}" -p tcp --sport $PORT -j ACCEPT 2>/dev/null
 }
 # Chromecast (cast.sh), in the background: finding takes a while
 CASTTO=""

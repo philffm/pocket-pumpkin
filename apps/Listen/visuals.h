@@ -1,12 +1,12 @@
 // The "now playing" pictures (design "Visual 1, 4, 5"): a jukebox's title strips, a record with its tone arm,
 // and a linocut night whose hills and trees come from the artist's name. Drawn by the app itself, in integers
 // (the app is linked without libm). Moving parts repaint only their own patch: e-ink.
-// Included by music.c after its files and state.
+// Included by listen.c after its files and state (it came from the old app Music).
 
-enum { V_JUKE, V_VINYL, V_NIGHT, V_SPIN, V_N };
-static UInt8 vStyle = V_JUKE, vPulse = 1;   // saved as preference 'Kmpd' 1
+enum { VS_JUKE, VS_VINYL, VS_NIGHT, VS_SPIN, VS_N };   // the number is saved
+static UInt8 vStyle = VS_JUKE, vPulse = 1;   // saved as preference 'Klis' 2 (the old app Music's 'Kmpd' 1 read once when there is none)
 static Boolean vis;                         // the picture is on the screen instead of the list
-static char vShown[48];                     // the song the picture was last drawn for
+static char vShown[64];                     // the song the picture was last drawn for (as long as nTitle)
 static Int16 vStep, vArm = -1;
 static Coord vY0, vY1;                      // the picture's area
 static Int16 vLight = -1;                   // the level to put back after a pulse
@@ -83,7 +83,7 @@ static void polygon(const Coord *px, const Coord *py, UInt16 n, Boolean black) {
 // ------------------------------------------------------------------ 1 jukebox
 static char jCode[4][4], jName[4][48], jWho[4][40];   // previous, playing, next, the one after
 static void jukeLoad(UInt16 index) {
-  char *b = readAll(BASE "/.queue"), *p = b;
+  char *b = readAll(ABASE "/.queue"), *p = b;
   Int32 line = 0;
   MemSet(jCode, sizeof(jCode), 0); MemSet(jName, sizeof(jName), 0); MemSet(jWho, sizeof(jWho), 0);
   for (; p && *p; line++) {
@@ -364,14 +364,14 @@ static void visDraw(Coord y0, Coord y1, UInt16 index) {
   FileRef f;
   vY0 = y0; vY1 = y1;
   neg = false;
-  if ((vStyle == V_VINYL || vStyle == V_NIGHT) && VFSFileOpen(vol, "/PALM/dark", vfsModeRead, &f) == errNone) {
+  if ((vStyle == VS_VINYL || vStyle == VS_NIGHT) && VFSFileOpen(vol, "/PALM/dark", vfsModeRead, &f) == errNone) {
     VFSFileClose(f);
     neg = true;
     vFill(0, y0, W, y1 - y0, false);   // the paper of the picture, so it stays paper
   }
-  if (vStyle == V_JUKE) { jukeLoad(index); if (fresh && vShown[0]) { kFill(0, y0, W, y1 - y0, false); drawJuke(); jukeRoll(); } else drawJuke(); }
-  else if (vStyle == V_VINYL) drawVinyl();
-  else if (vStyle == V_NIGHT) drawNight();
+  if (vStyle == VS_JUKE) { jukeLoad(index); if (fresh && vShown[0]) { kFill(0, y0, W, y1 - y0, false); drawJuke(); jukeRoll(); } else drawJuke(); }
+  else if (vStyle == VS_VINYL) drawVinyl();
+  else if (vStyle == VS_NIGHT) drawNight();
   else drawSpin();
   darkPic = neg; neg = false;   // only the picture: the song under it is inverted by the screen as usual
   if (fresh) { if (vShown[0]) lightPulse(); StrNCopy(vShown, nTitle, sizeof(vShown) - 1); vShown[sizeof(vShown) - 1] = 0; }
@@ -386,9 +386,9 @@ static void visTick(void) {
   if (now - last < 6 || StrCompare(nState, "play")) return;
   last = now;
   neg = darkPic;
-  if (vStyle == V_VINYL) {
+  if (vStyle == VS_VINYL) {
     if (armStep() != vArm) { vFill(0, vY0, W, vY1 - vY0, false); vStep++; drawVinyl(); neg = false; return; }
     vinylGlint(vStep, true); vStep++; vinylGlint(vStep, false); vinylArm();
-  } else if (vStyle == V_NIGHT) { vStep++; nightWater(); pines(); }   // the trees stand in front
+  } else if (vStyle == VS_NIGHT) { vStep++; nightWater(); pines(); }   // the trees stand in front
   neg = false;
 }

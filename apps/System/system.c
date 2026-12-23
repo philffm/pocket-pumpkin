@@ -18,6 +18,8 @@ static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
 static char ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
+static char model[40];             // the device (device.sh: "model NAME" in PALM/System/info), empty when not known
+static Boolean noBT, noLight;      // PALM/System/caps says "bluetooth 0" / "frontlight 0": that part is left out (no file: all shown)
 static UInt8 qInfo;          // Quick settings: ask shelf.sh for the Wi-Fi state a few times more after a tap
 static Int16 btOn = -1;
 #define MAXD 8
@@ -34,7 +36,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
 #define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
 #define B_DD 3000   // the entries of an open list
 
@@ -109,6 +111,11 @@ static Boolean load(void) {   // true when something on the screen changed
   keyValue(info, "wifi", wifi, sizeof(wifi));
   keyValue(info, "ssh", ssh, sizeof(ssh));
   keyValue(info, "radio", radio, sizeof(radio));
+  keyValue(info, "model", model, sizeof(model));
+  { char *caps = readAll("/PALM/System/caps"), v[4];   // device.sh: "name 0|1"; a name not there is shown
+    keyValue(caps, "bluetooth", v, sizeof(v)); noBT = caps && v[0] == '0';
+    keyValue(caps, "frontlight", v, sizeof(v)); noLight = caps && v[0] == '0';
+    if (caps) MemPtrFree(caps); }
   { char *bt = readAll("/PALM/Audio/bt"), *p, v[8];   // from audio.sh: "enabled 1", "connected NAME", "p|mac|name", "f|mac|name", "pairing N"
     keyValue(bt, "enabled", v, sizeof(v)); btOn = v[0] ? (Int16)StrAToI(v) : -1;
     keyValue(bt, "connected", btConn, sizeof(btConn));
@@ -256,6 +263,7 @@ static void drawPage(void) {
   }
   head("THIS KINDLE");
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
+  if (model[0]) row("Device", model);
   row("Storage", storage[0] ? v : "...");
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   row("Battery", v);
@@ -331,7 +339,19 @@ static UInt16 pmNow(void) {
 }
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
-static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS; }
+static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
+// Pixel style (PALM/pixelstyle, read by the start script when Palm OS starts; docs/SHARP.md): Retro, today's 402 x 544 grid,
+// or Sharp, 2 x 2 panel pixels for each (smaller controls, more on screen). What runs now shows in the height: Retro's is 468 at most, Sharp's 648.
+static const char *const pxName[2] = { "Retro", "Sharp" };
+static const char *const pxHelp = "Sharp: smaller controls, more on screen. Applies after the next start. Turned screens use Retro.";
+static UInt16 pxStyle(void) {
+  char w[8];
+  firstLine("/PALM/pixelstyle", w, sizeof(w));
+  return !StrCompare(w, "sharp") ? 1 : 0;
+}
+static UInt8 lookFrom;    // Look: the first row shown; rows that do not fit above the bar go on a second part (< and >)
+static Int16 lookN, lookFit;
+#define LOOK(...) do { if (lookN >= lookFrom && lookN < lookFrom + lookFit) { __VA_ARGS__; } lookN++; } while (0)
 static void triangle(Coord x, Coord cy) {   // a small filled one pointing down: this value is a list
   Coord k;
   for (k = 0; k < 5; k++) WinDrawLine(x + k, cy + k - 2, x + 8 - k, cy + k - 2);
@@ -441,9 +461,10 @@ static void drawSettings(void) {   // the top: six groups, each with a line of w
   if (k[0]) { StrCat(v, " \x95 locks after "); StrCat(v, k); StrCat(v, " min"); } else StrCat(v, " \x95 never locks");
   groupRow(B_G2, "Battery and sleep", v);
   StrCopy(v, fileThere("/PALM/Security/encrypted") ? "Encryption on" : "Encryption off");
+  if (fileThere("/PALM/Security/sealfail")) StrCat(v, " \x95 last save failed");   // vault.sh writes this when sealing fails
   groupRow(B_G3, "Privacy", v);
   StrCopy(v, !StrCompare(wifi, "CONNECTED") ? "Wi-Fi connected" : "Wi-Fi not connected");
-  StrCat(v, btOn == 0 ? " \x95 Bluetooth off" : btConn[0] ? " \x95 Bluetooth connected" : " \x95 Bluetooth on");
+  if (!noBT) StrCat(v, btOn == 0 ? " \x95 Bluetooth off" : btConn[0] ? " \x95 Bluetooth connected" : " \x95 Bluetooth on");
   groupRow(B_G4, "Connections", v);
   firstLine("/PALM/keyboard", k, sizeof(k));
   StrPrintF(v, "Keyboard: %s", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
@@ -458,18 +479,22 @@ static void drawGroup(void) {
   kTitle(gname[page - 10], NULL);
   y = KTITLE + 4;
   if (page == 10) {   // Look
-  itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark"));
-  itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext"));   // the system reads it when an app starts
-  itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]);
-  itemMenu(B_START, "Home screen", startName[startScreen()]);
-  item(B_WIDGETS, "Widgets", ">");
-  item(B_DOCK, "Dock buttons", ">");
-  itemToggle(B_DEP, "Next train on Home", !fileThere("/PALM/Departures/quiet"));
-  firstLine("/PALM/Weather/place", v, 20);
-  if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
-  item(B_WEATHER, "Weather", v);
-  firstLine("/PALM/lockart", k, sizeof(k));
-  itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off");
+  lookN = 0; lookFit = (H - 44 - y) / 48;   // rows above the bottom bar (8 in Retro, all in Sharp)
+  LOOK(itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark")));
+  LOOK(itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext")));   // the system reads it when an app starts
+  LOOK({ UInt16 s = pxStyle(); StrCopy(v, pxName[s]); if ((s == 1) != (H > 480)) StrCat(v, ", next start"); itemMenu(B_PIXEL, "Pixel style", v); });
+  LOOK(itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]));
+  LOOK(itemMenu(B_START, "Home screen", startName[startScreen()]));
+  LOOK(item(B_WIDGETS, "Widgets", ">"));
+  LOOK(item(B_DOCK, "Dock buttons", ">"));
+  LOOK(itemToggle(B_DEP, "Next train on Home", !fileThere("/PALM/Departures/quiet")));
+  LOOK({ firstLine("/PALM/Weather/place", v, 20);
+         if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
+         item(B_WEATHER, "Weather", v); });
+  LOOK({ firstLine("/PALM/lockart", k, sizeof(k));
+         itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off"); });
+  if (lookFrom) { KButton *b = kAdd(B_PREV, "<", W - 110, H - 42, 48, 34); kDrawButton(b, boldFont); }
+  if (lookFrom + lookFit < lookN) { KButton *b = kAdd(B_NEXT, ">", W - 56, H - 42, 48, 34); kDrawButton(b, boldFont); }
   } else if (page == 11) {   // Battery and sleep
   itemMenu(B_PMODE, "Power mode", pmOpt[pmNow()]);
   itemToggle(B_SAVE, "Power saving", fileThere("/PALM/powersave"));
@@ -486,14 +511,25 @@ static void drawGroup(void) {
   kText("Power mode sets Lock after and Power saving too.", 12, y + 8, stdFont, false);
   } else if (page == 12) {   // Privacy
   item(B_PIN, "PIN lock", ">");
-  item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? "On  >" : "Off  >");
+  item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? (fileThere("/PALM/Security/sealfail") ? "On, save failed  >" : "On  >") : "Off  >");
   } else if (page == 13) {   // Connections
   item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >");
-  item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >");
+  if (!noBT) item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >");
   scLoad();
   item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >");
   if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
-    if (ssh[0] && StrCompare(ssh, "...")) itemToggle(B_SSH, "SSH server", !StrNCompare(ssh, "on ", 3));
+    if (ssh[0] && StrCompare(ssh, "...")) {
+      Boolean sshOn = !StrNCompare(ssh, "on ", 3);
+      char sub[40], pt[8]; const char *port = ssh + 3, *addr = port; UInt16 n = 0;   // "on PORT ADDRESS": the line under it is what to type on the computer
+      sub[0] = 0;
+      while (sshOn && *addr && *addr != ' ') addr++;
+      if (sshOn && *addr == ' ' && addr[1] && addr[1] != '?') {
+        while (port + n < addr && n < sizeof(pt) - 1) { pt[n] = port[n]; n++; }
+        pt[n] = 0;
+        StrPrintF(sub, "root@%s  port %s", addr + 1, pt);
+      }
+      kToggleRow(B_SSH, "SSH server", sub[0] ? sub : NULL, y, sshOn); y += 48;
+    }
     else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
   }
   } else if (page == 14) {   // Sound and typing
@@ -503,6 +539,7 @@ static void drawGroup(void) {
   itemToggle(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx"));   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   } else {   // About this Kindle
   item(B_SYS, "Palm OS for Kindle", version[0] ? version : "...");
+  if (model[0]) item(B_SYS, "Device", model);
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
   item(B_SYS, "Storage", storage[0] ? v : "...");
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
@@ -632,12 +669,12 @@ static void drawQuick(void) {
   if (qvol < 0) { char k[8]; firstLine("/PALM/Audio/volume", k, sizeof(k)); qvol = k[0] ? StrAToI(k) : 60; if (qvol > 100) qvol = 100; }
   kTitle("Quick settings", NULL);
   y = KTITLE + 6;
-  qStep("Light", lightNow(), 24, 12, 1210, 1214);
+  if (!noLight) qStep("Light", lightNow(), 24, 12, 1210, 1214);
   qStep("Volume", qvol, 100, 10, 1212, 1215);
   y += 4;
   // the radio off is the Kindle's flight mode: the Wi-Fi tile says so, chosen here or not (a tap leaves it)
   qTile(1200, 1207, 12, "Wi-Fi", !StrCompare(radio, "0") ? "Flight mode" : !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
-  qTile(1201, 1208, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
+  if (!noBT) qTile(1201, 1208, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
   y += QH + 6;
   // the radio row: Flight mode (power.sh: Wi-Fi and Bluetooth off until tapped again, also after a restart), Quiet hour
   n = fileThere("/PALM/flightmode");
@@ -650,7 +687,7 @@ static void drawQuick(void) {
   qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
   y += QH + 6;
   qTile(1204, 0, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
-  if (fileThere("/PALM/Audio/ownstack"))   // only where our own Bluetooth stack is installed: which one plays, never filled
+  if (!noBT && fileThere("/PALM/Audio/ownstack"))   // only where our own Bluetooth stack is installed: which one plays, never filled
     qTile(1206, 0, 12 + w + 12, "Sound output", outputOwn() ? "Our own" : "Kindle", false);
   b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont);
   b = kAdd(B_BACK + 2000, "Settings", 96, H - 42, 110, 34); kDrawButton(b, boldFont);
@@ -817,6 +854,7 @@ static void openMenu(UInt16 id, Coord rowY) {
     case B_VIEW: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = viewOpt[i]; ddCur = page == 4 || page >= 10 ? 1 : 0; break;
     case B_START: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = startName[i]; ddCur = startScreen(); break;
     case B_ICONS: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = iconName[i]; ddCur = iconStyle(); break;
+    case B_PIXEL: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = pxName[i]; ddCur = pxStyle(); break;
     case B_STAND:
       ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
       firstLine("/PALM/nightstand", k, sizeof(k)); ddCur = k[0] == '1' ? 1 : k[0] == '2' ? 2 : 0; break;
@@ -850,6 +888,7 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
     case B_VIEW: if ((n == 1) != (page == 4 || page >= 10)) openPage(n == 1 ? 4 : 0); return;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[n]); break;
+    case B_PIXEL: writeText("/PALM", "/PALM/pixelstyle", n ? "sharp" : "retro"); break;   // the row then says "next start"
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
     case B_PMODE:   // the mode sets "Lock after" and Power saving too; they can be changed on their own afterwards
       writeText("/PALM", "/PALM/powermode", pmVal[n]);
@@ -881,6 +920,13 @@ static void ddDraw(void) {
   if (ddPage >= pages) ddPage = pages - 1;
   from = ddPage * per; to = from + per; if (to > ddN) to = ddN;
   h = (per + (ddN > 7 ? 1 : 0)) * rh + 8;
+  if (ddFor == B_PIXEL) {   // what the choice does, under the entries
+    const char *t = pxHelp;
+    UInt16 len = StrLen(t), k;
+    FntSetFont(stdFont);
+    while (len) { k = FntWordWrap(t, w - 28); t += k; len -= k; h += 20; while (len && *t == ' ') { t++; len--; } }
+    h += 8;
+  }
   top = ddFor == B_VIEW ? 34 : ddY + 28;
   if (top + h > H - 4) top = H - 4 - h;
   if (top < 4) top = 4;
@@ -893,6 +939,13 @@ static void ddDraw(void) {
     if (i == ddCur) kFill(x + 2, ry, w - 4, rh - 2, true);
     kText(ddOpt[i], x + 14, ry + 16, boldFont, i == ddCur);
     if (i != ddCur) for (dx = x + 10; dx < x + w - 10; dx += 6) kFill(dx, ry + rh - 3, 2, 2, true);
+  }
+  if (ddFor == B_PIXEL) {
+    const char *t = pxHelp;
+    UInt16 len = StrLen(t), k;
+    Coord ty = top + 4 + ddN * rh + 6;
+    FntSetFont(stdFont);
+    while (len) { k = FntWordWrap(t, w - 28); WinDrawChars(t, k, x + 14, ty); t += k; len -= k; ty += 20; while (len && *t == ' ') { t++; len--; } }
   }
   if (ddN > 7) {
     Coord ry = top + 4 + per * rh;
@@ -1609,6 +1662,8 @@ static void tap(Coord x, Coord yy) {
     if (b->id - B_CASTTO < ncast) { char line[32]; StrPrintF(line, "cast show %s", castAddr[b->id - B_CASTTO]); scSend(line); }
     return;
   }
+  if (page == 10 && (b->id == B_PREV || b->id == B_NEXT)) {   // Look's two parts
+    lookFrom = b->id == B_NEXT ? lookFrom + lookFit : 0; draw(); return; }
   if (page == 7 && (b->id == B_PREV || b->id == B_NEXT)) {
     wtop = b->id == B_NEXT ? wtop + wrows : wtop > wrows ? wtop - wrows : 0; draw(); return; }
   if (b->id >= 900 && b->id < 900 + AROWS) { dockChoose(apps[atop + b->id - 900].creator); openPage(5); draw(); return; }
@@ -1617,7 +1672,7 @@ static void tap(Coord x, Coord yy) {
     case B_SOUNDS: ret = page >= 10 ? page : 4; openPage(3); draw(); break;
     case B_SET: openPage(4); draw(); break;
     case B_NEWS: openPage(9); draw(); break;
-    case B_G1: case B_G2: case B_G3: openPage(10 + b->id - B_G1); draw(); break;
+    case B_G1: case B_G2: case B_G3: lookFrom = 0; openPage(10 + b->id - B_G1); draw(); break;
     case B_G4: case B_G5: openPage(13 + b->id - B_G4); draw(); break;
     case B_G6: openPage(0); draw(); break;
     case B_QUICK: openPage(16); draw(); break;

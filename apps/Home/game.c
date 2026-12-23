@@ -39,7 +39,7 @@ static char title[16];
 static Coord gridY, cellW, cellH = 38, rows, dockY;
 // a real keyboard: Tab and the arrows walk the icons, Return opens. -1: no frame (a tap takes it away)
 static Int16 focus = -1;
-static Boolean nowOnHome;   // the footer shows what Music plays
+static Boolean nowOnHome;   // the footer shows what plays (audio.sh, for Listen)
 static Int16 lastMinute = -1;
 
 static Boolean inList(const UInt32 *l, UInt32 c) {
@@ -261,6 +261,7 @@ static void drawNetIcon(void);
 static Boolean readLine(const char *path, char *buf, UInt16 max);
 static void writeLine(const char *dir, const char *path, const char *text);
 static void launchCreator(UInt32 creator);
+static Boolean haveApp(UInt32 creator);
 
 // Software update (the System app; shelf.sh checks): a card above the page bar while one is available,
 // downloading or ready. PALM/Update/state: "available 0.29", "downloading 45", "ready 0.29", ...
@@ -716,7 +717,7 @@ static void draw(void) {
         StrPrintF(line, "Nextcloud: %s", buf);
       }
     }
-    { char song[140];   // what plays takes the line (a sync error keeps it); a tap opens Music
+    { char song[140];   // what plays takes the line (a sync error keeps it); a tap opens Listen
       UInt16 playing = nowLine(song, 128);
       nowOnHome = playing && !StrStr(line, "error");
       if (nowOnHome) { StrCopy(line, playing == 1 ? "Playing: " : "Paused: "); StrCat(line, song); } }
@@ -797,7 +798,7 @@ static void tap(Coord x, Coord y) {
   }
   if (cardY >= 0 && y >= cardY && y < cardY + 20) { updTap(); return; }
   if (y >= dockY) {   // the footer: the arrows next to the page number, elsewhere next page
-    if (nowOnHome && x < (footPages > 1 ? gW - 70 : gW)) { launchCreator('Kmpd'); return; }
+    if (nowOnHome && x < (footPages > 1 ? gW - 70 : gW)) { if (haveApp('Klis')) launchCreator('Klis'); return; }   // what audio.sh plays (PALM/Audio/now)
     if (x >= gW - 58 && x < gW - 38) turn(-1); else turn(1);
   } else if (ownScreen()) {
     modeTap(x * 2, y * 2);
@@ -1049,6 +1050,12 @@ static void weatherDialog(void) {
 #define NSETUP 6
 static Coord setupTop;
 
+static Boolean haveApp(UInt32 creator) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id = 0;
+  return DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, creator, true, &card, &id) == errNone && id;
+}
 static void launchCreator(UInt32 creator) {
   DmSearchStateType st;
   UInt16 card;

@@ -21,7 +21,7 @@ No GPL or non-free parts. Configure line:
 
 The source is the unchanged FFmpeg n7.1 tree at the address above.
 
-## ffmpeg2-armhf.gz (Music's sound presets)
+## ffmpeg2-armhf.gz (Listen's sound presets)
 
 The same FFmpeg 7.1 tree with four more filters (bass, treble, equalizer, highpass), static with musl (MIT), built
 with zig. `audio.sh` fetches it only once a sound preset other than Flat is chosen.

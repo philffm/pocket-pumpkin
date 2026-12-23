@@ -534,7 +534,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
   y += drawWeather(w, y, fmt);
   { char dep[96];   // the next train to work, or home (Departures)
     if (!powerSave && depLine(dep)) { center(dep, boldFont, w, y); y += 30; } }
-  { char song[140];   // what Music plays, with Pause or Play while the screen takes taps
+  { char song[140];   // what Listen plays, with Pause or Play while the screen takes taps
     UInt16 playing = powerSave ? 0 : nowLine(song, 128);
     if (playing && (awake || touchWake)) {
       const char *what = playing == 1 ? "Pause" : "Play";

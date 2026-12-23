@@ -209,6 +209,60 @@ i=0; until grep -q '^error' "$D/status" 2>/dev/null; do i=$((i + 1)); [ $i -gt 4
 chk "Wi-Fi gone while downloading: error, nothing left" "$(st)|$(has "$D/drip")$(left)" "error: Wi-Fi went away while downloading Slowly. Nothing was installed.|n"
 kill $BG 2>/dev/null; wait $BG 2>/dev/null
 
+# ---------------------------------------------------------------- encryption on: the packs on the drive, linked into RAM
+# PALM_PACKS is what run.sh sets with encryption on. The RAM disk ($T/ram) and the drive ($T/drive) are two folders; a
+# made-up df tells them apart: the RAM disk nearly full (FAKE_RAMKB, 1 MB), the drive with 5 GB (FAKE_DRIVEKB).
+E=$T/ram/P/Dict K=$T/drive/packs/Dict
+mkdir -p "$E" "$T/drive/packs" "$T/fbin"
+RAMR=$(cd "$T/ram" && pwd -P)
+cat > "$T/fbin/df" <<EOF
+#!/bin/sh
+for a; do p=\$a; done
+r=\$(cd "\$p" 2>/dev/null && pwd -P)
+case \$r in "$RAMR"|"$RAMR"/*) f=\${FAKE_RAMKB:-1000};; *) f=\${FAKE_DRIVEKB:-5000000};; esac
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/x 9999999 1 \$f 1% /x"
+EOF
+chmod +x "$T/fbin/df"
+cp "$D/dicts.txt" "$E/"; echo 'tst|shelter' > "$E/history"
+erun() { (unset DICT_FREEKB; export DICT_PALM=$T/ram/P PALM_PACKS=$T/drive/packs PATH=$T/fbin:$PATH
+          for r in "$@"; do printf '%s\n' "$r" >> "$E/req"; done; $SH "$H/dict.sh"); }
+est() { cat "$E/status"; }
+eleft() { ls -a "$E" "$K" 2>/dev/null | grep '^\.[a-z]' | tr '\n' ' '; }
+kind() { if [ -h "$1" ]; then echo link; elif [ -d "$1" ]; then echo dir; elif [ -e "$1" ]; then echo file; else echo none; fi; }
+(unset DICT_FREEKB; export DICT_PALM=$T/ram/P PATH=$T/fbin:$PATH; echo "get tst" >> "$E/req"; $SH "$H/dict.sh")
+chk "encrypted, without PALM_PACKS: the RAM disk is measured and refuses (as 1.3.1 did)" "$(est | cut -c1-41)|$(kind "$E/tst")" "error: Not enough room on the Kindle for |none"
+erun "get tst"
+chk "encrypted: the drive is measured, installed" "$(est)" "ok Test -> German is installed."
+chk "encrypted: PALM/Dict/tst links to the pack on the drive" "$(kind "$E/tst")|$(readlink "$E/tst")|$(kind "$K/tst")" "link|$K/tst|dir"
+chk "encrypted: the same pack, read through the link" "$(cmp "$E/tst/entries" "$T/pk/entries" && cmp "$E/tst/index" "$T/pk/index" && echo same)" same
+chk "encrypted: no work files left in RAM or on the drive" "$(eleft)" ""
+chk "encrypted: the history stays a file in RAM" "$(kind "$E/history")$(cat "$E/history")" "filetst|shelter"
+chk "encrypted: the list says have, with the size on the drive" "$(grep '^tst|' "$E/dictlist" | cut -d'|' -f4)|$([ "$(grep '^tst|' "$E/dictlist" | cut -d'|' -f3)" -ge "$(wc -c < "$K/tst/entries")" ] && echo size)" "have|size"
+(export FAKE_DRIVEKB=1000; erun "get nosum")
+chk "encrypted, the drive full: refused, nothing made" "$(est)|$(kind "$E/nosum")$(kind "$K/nosum")$(eleft)" "error: Not enough room on the Kindle for No sum ($(( (TB / 1024 * 6 + 16384) / 1024 + 1 )) MB needed).|nonenone"
+mkdir -p "$E/nosum"; cp "$T/pk/"* "$E/nosum/"   # a pack built inside the vault before this version
+erun "get nosum"
+chk "encrypted, a pack from the vault: installed, left as it is" "$(est)|$(kind "$E/nosum")" "ok No sum is installed.|dir"
+mkdir -p "$K/asked"; cp "$T/pk/"* "$K/asked/"   # on the drive, not linked yet
+(export DICT_WIFI=0; erun "get asked")
+chk "encrypted, a pack on the drive not linked: linked, nothing fetched" "$(est)|$(kind "$E/asked")" "ok Size asked is installed.|link"
+erun "remove tst"
+chk "encrypted, remove: the link and the pack on the drive gone" "$(est)|$(kind "$E/tst")$(kind "$K/tst")$(eleft)" "ok Removed.|nonenone"
+erun "remove nosum"
+chk "encrypted, remove a pack from the vault" "$(est)|$(kind "$E/nosum")" "ok Removed.|none"
+chk "encrypted, remove: the others stay" "$(kind "$E/asked")$(kind "$K/asked")$(kind "$E/history")" linkdirfile
+# while it downloads and builds, its work files are on the drive, never in RAM
+rm -f "$E/req" "$E/status"
+(unset DICT_FREEKB; export DICT_PALM=$T/ram/P PALM_PACKS=$T/drive/packs PATH=$T/fbin:$PATH DICT_ONCE=; exec $SH "$H/dict.sh") > /dev/null 2>&1 & BG=$!
+sleep 1; echo "get drip" >> "$E/req"
+i=0; until grep -q '^busy get drip [1-9]' "$E/status" 2>/dev/null; do i=$((i + 1)); [ $i -gt 60 ] && break; sleep 0.25; done
+chk "encrypted, running: the work files on the drive, none in RAM" "$(ls -a "$K" | grep -c '^\.drip\.work$')|$(ls -a "$E" | grep -c '^\.drip')" "1|0"
+kill $BG; i=0; while kill -0 $BG 2>/dev/null; do i=$((i + 1)); [ $i -gt 16 ] && break; sleep 0.25; done
+sleep 1
+erun
+chk "encrypted, next start: what was cut short is gone from the drive" "$(kind "$E/drip")$(kind "$K/drip")$(eleft)" nonenone
+
 # ---------------------------------------------------------------- the real English-German dictionary (optional)
 if [ -n "${DICT_REAL:-}" ]; then
   RB=${DICT_BIN:-$DB}
