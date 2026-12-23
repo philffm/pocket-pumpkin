@@ -1,12 +1,12 @@
 {
   "items": [
     {
-      "name": "PumpkinOS",
+      "name": "Pocket Pumpkin",
       "priority": 1,
       "items": [
-        { "name": "Start PumpkinOS", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
-        { "name": "Start PumpkinOS, stop Kindle UI (frees memory)", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh free", "exitmenu": true },
-        { "name": "Stop PumpkinOS", "priority": 3, "action": "killall pumpkin", "exitmenu": true }
+        { "name": "Start Pocket Pumpkin", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
+        { "name": "Start Pocket Pumpkin, stop Kindle UI (frees memory)", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh free", "exitmenu": true },
+        { "name": "Stop Pocket Pumpkin", "priority": 3, "action": "killall pumpkin", "exitmenu": true }
       ]
     }
   ]

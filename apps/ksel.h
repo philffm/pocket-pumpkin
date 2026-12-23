@@ -490,7 +490,7 @@ static Boolean ksLookup(void) {
   char line[300];
   const char *src = ksTitle && *ksTitle ? ksTitle : ksSource ? ksSource : "";
   if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kdic', true, &card, &id) != errNone) {
-    ksNote = "Install Dict in Shelf";
+    ksNote = "Install Dict in App Shelf";
     return false;
   }
   while (b > a && (k = ksLead((const UInt8 *)ksText + a, b - a)) != 0) a += k;

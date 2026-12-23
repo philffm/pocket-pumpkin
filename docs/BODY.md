@@ -1,6 +1,6 @@
 # Body
 
-First aid cards, and help with neck and lower back pain, offline. On *Shelf* ▸ Tools. For adults.
+First aid cards, and help with neck and lower back pain, offline. On *App Shelf* ▸ Tools. For adults.
 
 **This is not medical advice, and no doctor has checked it.** It asks for warning signs and says how urgent it is. It never says what you have. If in doubt, call 112.
 

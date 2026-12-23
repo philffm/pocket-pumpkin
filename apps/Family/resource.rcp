@@ -1,0 +1,53 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Family"
+  BEGIN
+    MENUITEM "People..." peopleCmd "P"
+    MENUITEM "Pinned note..." noteCmd "N"
+    MENUITEM "Clear ticked items" clearCmd "C"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 98)
+MODAL
+USABLE
+BEGIN
+  TITLE "Family"
+  FIELD ID TextField AT (6 18 144 52) USABLE LEFTALIGN FONT 0 EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 79 AUTOSHIFT
+  GRAFFITISTATEINDICATOR AT (140 82)
+  BUTTON "OK" ID TextOK AT (6 80 40 12)
+  BUTTON "Cancel" ID TextCancel AT (52 80 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Family"
+  MESSAGE "The household on one page, with no account and no network. Tap People and type who is in the family, one name a line. Tap a person for their days: Add takes a line like 15:30 Piano. The lists are for everyone: tap an item to tick it.\n\nEverything stays on this Kindle."
+  BUTTONS "OK"
+END
+
+ALERT ID DeleteAlert
+CONFIRMATION
+BEGIN
+  TITLE "Delete"
+  MESSAGE "Delete ^1?"
+  BUTTONS "Delete" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

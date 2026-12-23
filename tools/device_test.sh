@@ -58,6 +58,12 @@ fresh kt5; echo 1072,1448 > $R/sys/class/graphics/fb0/virtual_size; chk "fingerp
 echo 1448,1072 > $R/sys/class/graphics/fb0/virtual_size; chk "fingerprint: panel turned" "$(val MODEL)" kt5
 rm $R/sys/class/graphics/fb0/virtual_size; echo "U:1072x1448p-0" > $R/sys/class/graphics/fb0/modes; chk "fingerprint: panel from modes" "$(val MODEL)" kt5
 rm $R/sys/class/graphics/fb0/modes; chk "fingerprint: no panel size, no match" "$(val MODEL)" generic
+echo "-- the Kindle Paperwhite 12th gen, same battery chip as the KT5, told apart by the panel"
+fresh kt5; echo 1272,3392 > $R/sys/class/graphics/fb0/virtual_size; echo "U:1272x1696p-0" > $R/sys/class/graphics/fb0/modes
+chk "pw12: model" "$(val MODEL)" pw12
+chk "pw12: name" "$(val NAME)" "Kindle Paperwhite 2024"
+chk "pw12: caps say there is a warm light" "$(sed -n 's/^warmlight //p' $P/System/caps)" 1
+chk "pw12: the glass is smaller than the frame buffer" "$(cat $P/System/inset 2>/dev/null)" "8 16"
 fresh kt5; rm -r $R/sys/class/power_supply/bd71827_bat; chk "fingerprint: other battery, no match" "$(val MODEL)" generic
 
 echo "-- by the screen library's name in an earlier log"

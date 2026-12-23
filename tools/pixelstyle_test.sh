@@ -34,12 +34,14 @@ check() {
   else echo "FAIL $1 $2 style=$3 rotate=$4: got '$got', want '$5 true Home' ($(cat "$T/log"))"; fail=$((fail + 1)); fi
 }
 for s in pumpkin_kindle.lua pumpkin_sim.lua; do
-  # Retro: exactly what the scripts passed before pixel styles existed ((544 * w) // h, 480)
-  check $s 1072x1448 - - "402 480"
+  # Sharp is the default: no file, an empty one or any other word. Only the word retro gives Retro, exactly what the scripts passed
+  # before pixel styles existed ((544 * w) // h, 480)
+  check $s 1072x1448 - - "536 660"
   check $s 1072x1448 retro - "402 480"
-  check $s 1072x1448 garbage - "402 480"
-  check $s 1072x1448 "" - "402 480"
-  check $s 1072x1448 Sharp - "402 480"          # the word is written in small letters; anything else is Retro
+  check $s 1072x1448 "  retro  " - "402 480"
+  check $s 1072x1448 garbage - "536 660"
+  check $s 1072x1448 "" - "536 660"
+  check $s 1072x1448 Sharp - "536 660"
   check $s 1072x1448 sharp - "536 660"
   check $s 1072x1448 "  sharp  " - "536 660"    # spaces around it
   check $s 1072x1448 sharp 0 "536 660"
@@ -47,10 +49,11 @@ for s in pumpkin_kindle.lua pumpkin_sim.lua; do
   check $s 1072x1448 sharp 90 "402 480"         # turned at start: Retro
   check $s 1072x1448 sharp 270 "402 480"
   check $s 1072x1448 retro 90 "402 480"
-  check $s 1264x1680 - - "409 480"
+  check $s 1264x1680 - - "632 776"
+  check $s 1264x1680 retro - "409 480"
   check $s 1264x1680 sharp - "632 776"
   check $s 1263x1679 sharp - "631 775"          # odd sizes: rounded down
-  check $s 758x1024 - - "402 480"
+  check $s 758x1024 - - "402 480"          # the default Sharp is too low here: Retro
   check $s 758x1024 sharp - "402 480"           # 1024 / 2 - 64 = 448: lower than 480, Retro
   check $s 1100x1088 sharp - "550 480"          # 1088 / 2 - 64 = 480: just enough
   check $s 1100x1086 sharp - "551 480"          # 479: Retro ((544 * 1100) // 1086)

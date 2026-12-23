@@ -1,6 +1,6 @@
 # Accounts
 
-The **Accounts** app (Shelf, Cloud) holds every service the Kindle signs in to. Add one once, then say what it is used for.
+The **Accounts** app (App Shelf, Cloud) holds every service the Kindle signs in to. Add one once, then say what it is used for.
 
 ## Using it
 

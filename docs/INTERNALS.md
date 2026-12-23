@@ -75,6 +75,8 @@ KOReader grabs the touchscreen (`EVIOCGRAB`), so while it holds it no other prog
 
 Home's Brightness dialog writes the level (0 to 24) to `vfs/app_card/PALM/light`. libkindle reads that file every 0.3 s and, when the level changes, runs `lipc-set-prop com.lab126.powerd flIntensity <level>`. The level found at start is only a baseline, so a light level set in KOReader meanwhile isn't overridden. `run.sh` writes the current level to `PALM/light_now` at start, where the slider begins.
 
+The warm light works the same way, only through System's Quick settings (the Warmth bar next to Light, and the tile "Warm light"): the level (0 to 24) goes to `vfs/app_card/PALM/warm`, libkindle runs `lipc-set-prop com.lab126.powerd currentAmberLevel <level>` when it changes, and `run.sh` writes the current level to `PALM/warm_now` (and `warm`) at start, only if powerd has that property; otherwise it removes both files. `PALM/warm_was` keeps the last level above 0 (the bar writes it too), which a tap on the tile turned back on; the tile shows only On or Off, so moving the bar redraws it only when the level crosses 0. The bar and the tile are shown only when `PALM/System/caps` says `warmlight 1`; then Light and Warmth are half a width each, 6 steps (4 levels a step). powerd mixes the two channels itself, so no sysfs path is written.
+
 ## Exit
 
 Home returning ends PumpkinOS, and `run.sh` then resumes the Kindle:

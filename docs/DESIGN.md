@@ -127,7 +127,7 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 | Title tab | black tab, bold white text, 4-point rule under the full width, height 34 (`KTITLE`) | every screen |
 | Button | Palm round frame (std corner 4), 2-point outline, bold label; filled black when on | `kDrawButton`, Palm's own |
 | Button height | 34 (list rows), 30 (tabs), 46 (dock row) | |
-| Chip / tab | rounded pill, bold, filled black when selected | Shelf categories, News tabs |
+| Chip / tab | rounded pill, bold, filled black when selected | App Shelf categories, News tabs |
 | Dock button | circle Ø 37, outline 1.9, icon 23; pressed: filled circle, white icon | `dockgen/gen.py`, `dia.c` |
 | Dock icon row | 30 high, six equal cells; the dock is 853 of 1072 px wide, centred (PALM/dockfull: the whole screen); what is open is filled black | home, menu, find, keyboard, adjust (three sliders), chevron |
 | Quick settings | full screen over the app in front: light and volume with − and +, six tiles, sound output; Done or the icon again goes back | behind the adjust icon, `SystemMgr.c` and `apps/System` |

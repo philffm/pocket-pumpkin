@@ -8,6 +8,12 @@
 //   bootui [-d] -u VERSION [FILE]      software update: Diskette installs VERSION. The bar follows the percent
 //                                      in FILE until it reads 100 (run.sh's unpacking writes it); without FILE
 //                                      it fills by itself (the update is already unpacked). Then it exits.
+//   bootui [-t] [-d] -q pause|stop     after "LOADING APPLICATIONS": the start question. Three small chips at the bottom
+//                                      (BACK, START (QUIT KINDLE UI), START); the cross of the touch test sits in the chosen
+//                                      one and counts 5 seconds, then it runs. A tap on another chip moves the cross there
+//                                      and counts again, a tap on the chip with the cross goes now. The default (pause or
+//                                      stop) says which chip starts chosen. The answer is written to /tmp/bootui.choice
+//                                      (pause, stop or back) for run.sh; bootui exits 0 in each case.
 //   bootui [-d] -m                     asks "mount the drive?" over what is on screen and puts the screen back.
 //                                      Exit 0 = mount, 1 = not now (or no answer in 30 s). usb.sh runs it.
 //
@@ -358,14 +364,82 @@ static int askMount(void) {   // a Palm alert: title bar, two lines, two buttons
   return answer;
 }
 
+// ------------------------------------------------------------------ the start question: three chips in the thumb zone
+#define QS 2               // chip labels: one font pixel = 2x2 screen pixels
+#define QBOX 44            // the cross box with the count
+static const char *qlab[3] = { "BACK", "START (QUIT KINDLE UI)", "START" };
+static int qx0[3], qx1[3], qy0, qy1, qbx, qby;
+static void glyphS(int c, int x, int y, int sc) {
+  int r, b;
+  if (c < 32 || c > 126) c = '?';
+  for (r = 0; r < 16; r++) for (b = 0; b < 8; b++)
+    if (font8x16[c - 32][r] & (0x80 >> b)) fillr(x + b * sc, y + r * sc, x + b * sc + sc, y + r * sc + sc, 0);
+}
+static void textS(const char *t, int x, int y, int sc) { for (; *t; t++, x += 8 * sc) glyphS((unsigned char)*t, x, y, sc); }
+static void qdigit(int n) {   // the count inside the cross box
+  fillr(qbx + 4, qby + 4, qbx + QBOX - 4, qby + QBOX - 4, 255);
+  glyphS('0' + n, qbx + (QBOX - 8 * QS) / 2, qby + (QBOX - 16 * QS) / 2, QS);
+  refresh(qbx, qby, qbx + QBOX, qby + QBOX, 0);
+}
+static void qrow(int sel, int n) {
+  static const char *pen[] = { "....##", "...#.#", "..#.#.", ".#.#..", "#.#...", "##...." };
+  int i, j, w[3], total = 0, gap, x, h = 16 * QS + 2 * 16 + 8;
+  for (i = 0; i < 3; i++) { w[i] = (int)strlen(qlab[i]) * 8 * QS + 2 * 24; if (i == sel) w[i] += 12 + QBOX; total += w[i]; }
+  gap = (W - 2 * MX - total) / 2;
+  if (gap < 12) gap = 12;
+  qy1 = H - 190; qy0 = qy1 - h;
+  fillr(0, qy0 - 40, W, qy1 + 30, 255);
+  x = MX;
+  for (i = 0; i < 3; i++) {
+    qx0[i] = x; qx1[i] = x + w[i];
+    frame(x, qy0, x + w[i], qy1, 4);
+    textS(qlab[i], x + 24, qy0 + (h - 16 * QS) / 2, QS);
+    if (i == sel) {   // the cross of the touch test: the chip stays as high as the others, only the pen sticks out
+      qbx = x + 24 + (int)strlen(qlab[i]) * 8 * QS + 12; qby = qy0 + (h - QBOX) / 2;
+      fillr(qbx - 8, qby + QBOX / 2 - 2, qbx + QBOX + 8, qby + QBOX / 2 + 2, 0);
+      fillr(qbx + QBOX / 2 - 2, qby - 8, qbx + QBOX / 2 + 2, qby + QBOX + 8, 0);
+      fillr(qbx, qby, qbx + QBOX, qby + QBOX, 255);
+      frame(qbx, qby, qbx + QBOX, qby + QBOX, 4);
+      for (j = 0; j < 36; j++) if (pen[j / 6][j % 6] == '#') fillr(qbx + QBOX - 10 + (j % 6) * 4, qy0 - 18 + (j / 6) * 4, qbx + QBOX - 6 + (j % 6) * 4, qy0 - 14 + (j / 6) * 4, 0);
+      qdigit(n);
+    }
+    x += w[i] + gap;
+  }
+  refresh(0, qy0 - 40, W, qy1 + 30, 0);
+}
+static int question(int sel) {   // 0 BACK, 1 START (QUIT KINDLE UI), 2 START
+  int n = 5, x, y, i, hit, b1, b2;
+#ifndef SIM
+  for (i = 0; i < 30 && wait_tap(&x, &y, 1); i++) ;   // taps from before are not answers
+#else
+  (void)i;
+#endif
+  qrow(sel, n);
+  for (;;) {
+    if (wait_tap(&x, &y, 1000)) {
+      if (y < qy0 - 80 || y > qy1 + 80) continue;   // a wide band: the thumb does not have to aim
+      b1 = (qx1[0] + qx0[1]) / 2; b2 = (qx1[1] + qx0[2]) / 2;
+      hit = x < b1 ? 0 : x < b2 ? 1 : 2;
+      if (hit == sel) return sel;
+      sel = hit; n = 5;
+      qrow(sel, n);
+      continue;
+    }
+    if (--n <= 0) return sel;
+    qdigit(n);
+    if (barN < 12) bar(barN + 2);
+  }
+}
+
 int main(int argc, char **argv) {
   char s[64];
   const char *version = "0.13";
-  int i, test = 0, mem, mhz, n;
+  int i, test = 0, mem, mhz, n, ask = 0, askdef = 2;
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "-t")) test = 1;
     else if (!strcmp(argv[i], "-d")) dark = 1;
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) version = argv[++i];
+    else if (!strcmp(argv[i], "-q") && i + 1 < argc) { ask = 1; askdef = !strcmp(argv[++i], "stop") ? 1 : 2; }
     else if (!strcmp(argv[i], "-m")) return open_screen() < 0 ? 1 : askMount();
     else if (!strcmp(argv[i], "-u") && i + 1 < argc) {
       const char *v = argv[++i], *file = i + 1 < argc ? argv[i + 1] : NULL;
@@ -404,6 +478,17 @@ int main(int argc, char **argv) {
   say("LOADING APPLICATIONS");
   barLine = line++;
   bar(0);
+
+  if (ask) {   // start question: the bar keeps moving while the cross counts
+    int c = question(askdef);
+    FILE *f = fopen("/tmp/bootui.choice", "w");
+    if (f) { fputs(c == 0 ? "back\n" : c == 1 ? "stop\n" : "pause\n", f); fclose(f); }
+    fillr(0, qy0 - 40, W, qy1 + 30, 255);
+    refresh(0, qy0 - 40, W, qy1 + 30, 0);
+    line++;
+    if (c == 0) { say("BACK TO THE KINDLE."); usleep(700000); return 0; }
+    if (c == 1) say("KINDLE UI .. STOPPING");
+  }
 
   // Palm OS starts now: keep the bar moving in the background until libkindle asks us to finish
   // The pid file is written by the parent, before run.sh can start Palm OS: libkindle looks for it as

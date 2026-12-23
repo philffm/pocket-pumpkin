@@ -225,7 +225,7 @@ static void draw(void) {
       kText(nets[i][1], 12, y + 20, stdFont, false);
       kFill(0, y + 43, W, 1, true);
     }
-    if (noMastodon) kText("Get the Mastodon app from Shelf first.", 12, y + 8, stdFont, false);
+    if (noMastodon) kText("Get the Mastodon app from App Shelf first.", 12, y + 8, stdFont, false);
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
   } else if (scr == S_SIGN) {
     char t[40], shownv[24];

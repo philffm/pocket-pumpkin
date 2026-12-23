@@ -125,6 +125,12 @@
       "deviates": "not checked against the whole language yet",
       "toggles": "1.2.0: 'Sync with Nextcloud' is a checkbox row. Still its own: checkBox() (22 u box) in the episode list, to move to kCheck (28 u) when that list is next touched."
     },
+    "Family": {
+      "size": "S",
+      "checked": "",
+      "deviates": "new in 1.4.1, built from the canvas boards; not checked against the whole language yet",
+      "toggles": "none"
+    },
     "Offgrid": {
       "size": "S",
       "checked": "",

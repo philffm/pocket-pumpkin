@@ -157,7 +157,7 @@ static void lbOpen(UInt16 n) {   // the article n, shown by the Wiki app
   LocalID id;
   char s[24];
   if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kwik', true, &card, &id) != errNone) {
-    kCustomAlert(InfoAlert, "The Wiki app is not on this Kindle. Get it in Shelf, then try again.", NULL, NULL);
+    kCustomAlert(InfoAlert, "The Wiki app is not on this Kindle. Get it in App Shelf, then try again.", NULL, NULL);
     return;
   }
   StrPrintF(s, "art\t%u\n", n);

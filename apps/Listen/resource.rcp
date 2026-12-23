@@ -65,7 +65,7 @@ ALERT ID UnsaveAlert
 CONFIRMATION
 BEGIN
   TITLE "Kept offline"
-  MESSAGE "Remove the copy of ^1 from the Kindle? It stays in Nextcloud."
+  MESSAGE "Remove the copy of ^1 from the Kindle? The original stays where it came from."
   BUTTONS "Remove" "Cancel"
 END
 

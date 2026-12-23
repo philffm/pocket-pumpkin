@@ -1,0 +1,12 @@
+#define MainForm     1000
+#define MainMenu     1000
+#define AboutAlert   1000
+#define DeleteAlert  1001
+#define TextForm     1100
+#define TextField    1101
+#define TextOK       1102
+#define TextCancel   1103
+#define aboutCmd     1
+#define peopleCmd    2
+#define clearCmd     3
+#define noteCmd      4

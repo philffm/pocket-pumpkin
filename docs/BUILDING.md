@@ -51,7 +51,7 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/
 
 Lock, Today and Home share `apps/wxquote.h` (weather and quote; icons in `apps/wx_icons.h` from `gen_wxicons.py`) and `apps/agenda.h` (next events, open To Dos); copy them next to the app folders in `src/`.
 
-Home, Calculator, Note Pad, Expense, Clock, Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor, Graffiti and Body share `apps/kui.h` (drawing, buttons, checkboxes and segment digits in double-density coordinates); copy it and `apps/ktokens.h`, which it includes, next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Home's other start screens (System > Settings > Home screen) are in `apps/Home/launchers.h`. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
+Home, Calculator, Note Pad, Expense, Clock, App Shelf, Today, Emergency, Travel, Wiki, Ride, Reader, Monitor, Graffiti and Body share `apps/kui.h` (drawing, buttons, checkboxes and segment digits in double-density coordinates); copy it and `apps/ktokens.h`, which it includes, next to the app folders in `src/`. `apps/mkicon.py` draws their launcher icons. Home's other start screens (System > Settings > Home screen) are in `apps/Home/launchers.h`. Reader and Wiki also need the folder `apps/readfonts` next to their app folders (as `src/readfonts`): it holds their larger text sizes, made by `apps/readfonts/gen.py`, and `apps/readfont.h` loads them.
 
 ## Cross-build
 
@@ -61,7 +61,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Graffiti Body \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense App Shelf Today System Emergency Travel Wiki Ride Reader Monitor Graffiti Body \
     Departures FreeCell Highlights HomeCtl Mahjong Mastodon Listen News Nonogram Phone" \
   EXTRA_MODULES="libkindle linux"
 ```
@@ -87,9 +87,9 @@ KINDLE_POWER_FIFO=/tmp/pp SIM_TAPS=/tmp/taps.txt LD_LIBRARY_PATH=$PWD/bin TZ=Eur
 
 **Another panel size:** add `SIM_PANEL=1264x1680` (any `WIDTHxHEIGHT`) to that line; without it the panel is 1072×1448 as before. Taps stay in panel pixels of that size, frames come out at that size. What changes with the size, and what was seen at 1264×1680, 758×1024 and turned: [DEVICES.md, Other panel sizes](DEVICES.md#other-panel-sizes).
 
-## Shelf (the app store)
+## App Shelf (the app store)
 
-The package ships the core apps only; the rest are in `store/apps/` as armhf PRCs (and Vexed's level packs). `store/apps.txt` lists them (id, name, category, files, creator, text); `python3 store/make_index.py` adds sizes and SHA-256 sums and writes `store/index.txt`. After rebuilding an app, copy its `.prc` to `store/apps/`, run `make_index.py` and commit both: Shelf on the Kindle offers an update when an app's checksum changed. Add a line to `store/changes.txt` too: Shelf shows it under **What's new** on the app's page and in the box of updates. An app that needs a newer system says "(needs 0.43)" in its text (or has that release as a seventh column in `apps.txt`); Shelf then offers **System** instead of **Update**.
+The package ships the core apps only; the rest are in `store/apps/` as armhf PRCs (and Vexed's level packs). `store/apps.txt` lists them (id, name, category, files, creator, text); `python3 store/make_index.py` adds sizes and SHA-256 sums and writes `store/index.txt`. After rebuilding an app, copy its `.prc` to `store/apps/`, run `make_index.py` and commit both: App Shelf on the Kindle offers an update when an app's checksum changed. Add a line to `store/changes.txt` too: App Shelf shows it under **What's new** on the app's page and in the box of updates. An app that needs a newer system says "(needs 0.43)" in its text (or has that release as a seventh column in `apps.txt`); App Shelf then offers **System** instead of **Update**.
 
 To add an app: put its files in `store/apps/` (no spaces in the names), add a line to `apps.txt`, run `make_index.py`. For a test against a local server, put `SHELF_URL=http://...` in `pumpkin/shelf.conf`.
 
@@ -103,7 +103,7 @@ For sync tests, run `ncsync.sh` from the PumpkinOS folder against a fake DAV ser
 
 ## Start screen and encryption helpers
 
-`pumpkinos-kindle/bootui/` is the start screen (a 90s self test with a touch test on the first start, then a loading bar until Palm OS draws; libkindle tells it to finish). `bootui -m` is the "mount the drive?" dialog that `usb.sh` shows when a cable goes in; it ships as `bin/usbask`, built in the VM with `tools/build-usbask.sh`. `pumpkinos-kindle/vault/` holds `vault` and `vaultui` for the data encryption. Both draw with FBInk and build with `make` (set `T` to the toolchain prefix and `FBINK` to the FBInk tree); `make sim` builds desktop versions that save PGM frames. The pixel font is GNU Unifont, made into `font8x16.h` by `gen_font.py`.
+`pumpkinos-kindle/bootui/` is the start screen (a 90s self test with a touch test on the first start, then a loading bar until Palm OS draws; libkindle tells it to finish). `bootui -m` is the "mount the drive?" dialog that `usb.sh` shows when a cable goes in; it ships as `bin/usbask`, built in the VM with `tools/build-usbask.sh`. `bin/bootui` itself is built the same way (`sh tools/build-usbask.sh pumpkinos-kindle/bootui bootui`, with `/tmp/kl/klibc/libc-2.20.so` taken from the Kindle's own `/lib`): a first try that linked with zig alone gave a binary that crashed with "Segmentation fault" on the Paperwhite 2024, the documented way did not. `pumpkinos-kindle/vault/` holds `vault` and `vaultui` for the data encryption. Both draw with FBInk and build with `make` (set `T` to the toolchain prefix and `FBINK` to the FBInk tree); `make sim` builds desktop versions that save PGM frames. The pixel font is GNU Unifont, made into `font8x16.h` by `gen_font.py`.
 
 ## Package
 

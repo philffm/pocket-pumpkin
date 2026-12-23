@@ -1,6 +1,6 @@
 # Departures
 
-Trains and buses from where you are, on *Shelf* ▸ Cloud. No account needed.
+Trains and buses from where you are, on *App Shelf* ▸ Cloud. No account needed.
 
 ## Use
 - **Where you are** is at the top right: tap it to pick one of your places, or **Automatic** (your Home). The Kindle has no GPS.

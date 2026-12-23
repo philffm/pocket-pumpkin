@@ -1,6 +1,6 @@
 # Phone (experimental)
 
-Phone makes and takes calls over a SIP account: your Fritz!Box at home, sipgate, easybell, a company phone system. Get it from Shelf (Cloud). It is experimental: the calling works, but whether you can be heard depends on your hardware.
+Phone makes and takes calls over a SIP account: your Fritz!Box at home, sipgate, easybell, a company phone system. Get it from App Shelf (Cloud). It is experimental: the calling works, but whether you can be heard depends on your hardware.
 
 | | |
 |---|---|

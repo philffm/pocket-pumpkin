@@ -2,7 +2,7 @@
 
 ![Mahjong: Mei discards, you may pung](mahjong.png)
 
-Real Mahjong for four players: you against Ana, Mei and Kenji, the three computer players, which play on the Kindle without a network. This is not the tile-matching solitaire. Get it from Shelf (category Games).
+Real Mahjong for four players: you against Ana, Mei and Kenji, the three computer players, which play on the Kindle without a network. This is not the tile-matching solitaire. Get it from App Shelf (category Games).
 
 ## How a hand goes
 

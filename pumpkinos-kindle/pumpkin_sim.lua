@@ -26,10 +26,10 @@ end
 
 function pixel_grid(style, rot, sw, sh)
   local retro = { width = (544 * sw) // sh, height = 480 }
-  if style ~= "sharp" then return retro, "retro" end
-  if rot == 90 or rot == 270 then return retro, "retro (sharp chosen, but the screen is turned)" end
+  if style == "retro" then return retro, "retro" end   -- Sharp is the default: no file, an empty one or any other word is Sharp
+  if rot == 90 or rot == 270 then return retro, "retro (sharp wanted, but the screen is turned)" end
   local w, h = sw // 2, sh // 2 - 64
-  if h < 480 then return retro, "retro (sharp chosen, but the panel is too small: " .. h .. " high)" end
+  if h < 480 then return retro, "retro (sharp wanted, but the panel is too small: " .. h .. " high)" end
   return { width = w, height = h }, "sharp"
 end
 

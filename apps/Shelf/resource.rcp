@@ -2,7 +2,7 @@
 
 MENU MainMenu
 BEGIN
-  PULLDOWN "Shelf"
+  PULLDOWN "App Shelf"
   BEGIN
     MENUITEM "Check now" checkCmd "C"
     MENUITEM SEPARATOR
@@ -21,7 +21,7 @@ FORM ID TextForm AT (2 60 156 60)
 MODAL
 USABLE
 BEGIN
-  TITLE "Shelf"
+  TITLE "App Shelf"
   LABEL "                                        " ID TextLabel AT (4 15) FONT 0
   FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 32 FONT 0
   BUTTON "Search" ID TextOK AT (4 45 40 12)
@@ -31,8 +31,8 @@ END
 ALERT ID AboutAlert
 INFORMATION
 BEGIN
-  TITLE "About Shelf"
-  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; Shelf downloads one when you tap Get, checks it and installs it. Updates stand on top. Tap an app to see what is new, or to remove it.\n\nYour own Palm apps: put .prc files in the palm folder of the Kindle's USB drive and tap USB.\n\nGPL-3.0."
+  TITLE "About App Shelf"
+  MESSAGE "More apps for Palm OS on your Kindle. They live in the kindle-palmos repository on GitHub; App Shelf downloads one when you tap Get, checks it and installs it. Updates stand on top. Tap an app to see what is new, or to remove it.\n\nYour own Palm apps: put .prc files in the palm folder of the Kindle's USB drive and tap USB.\n\nGPL-3.0."
   BUTTONS "OK"
 END
 

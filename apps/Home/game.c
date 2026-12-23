@@ -1091,9 +1091,21 @@ static Boolean setupRow(UInt16 i, char *name, char *sub, char *state) {   // tru
 
 static Coord setupRowH(void) { return 27; }   // standard coordinates
 
+// the text cut off with "..." so it ends within w (the line under a heading must not run into the button at its right)
+static void drawFit(const char *s, Coord x, Coord y, Coord w) {
+  char t[64];
+  UInt16 n = StrLen(s);
+  if (n > 60) n = 60;
+  if (FntCharsWidth(s, n) <= w) { WinDrawChars(s, n, x, y); return; }
+  while (n > 1 && FntCharsWidth(s, n) + FntCharsWidth("...", 3) > w) n--;
+  MemMove(t, s, n);
+  StrCopy(t + n, "...");
+  WinDrawChars(t, n + 3, x, y);
+}
+
 static void setupDraw(FormType *frm) {
   RectangleType r;
-  char name[40], sub[48], state[24], top[40];
+  char name[40], sub[64], state[24], top[40];   // sub: the longest line (Sync) is 49 characters; 48 let its end run into name and show only "s"
   UInt16 i, done = 0;
   Coord y, x, w;
   G_FitForm();
@@ -1116,7 +1128,7 @@ static void setupDraw(FormType *frm) {
     FntSetFont(boldFont);
     WinDrawChars(name, StrLen(name), 6, y + 2);
     FntSetFont(stdFont);
-    WinDrawTruncChars(sub, StrLen(sub), 6, y + 13, gW - 82);
+    drawFit(sub, 6, y + 13, gW - 82);
     w = FntCharsWidth(state, StrLen(state)) + 12;
     if (w > 62) w = 62;
     x = gW - w - 4;

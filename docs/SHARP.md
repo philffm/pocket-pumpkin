@@ -2,7 +2,7 @@
 
 **Status:** built and tried in the simulator (1072 × 1448, 1264 × 1680 and 758 × 1024 panels). Not yet tried on a Kindle.
 
-Palm OS draws on a small logical screen that libkindle scales up to the panel. **Retro**, the default, is the screen Palm OS has always had here: 402 × 544 on the KT5's 1072 × 1448 panel, scaled by 2.667. Because 2.667 is not a whole number, some logical pixels become 2 panel pixels and others 3, so strokes and letters are a little uneven: the "pixelly" look. **Sharp** uses a logical screen of 536 × 724, where every logical pixel is exactly 2 × 2 panel pixels. Lines and letters are even; everything is **25 % smaller on the glass**, and every app shows **more** (Home 7 rows of icons instead of 5, Shelf 7 apps instead of 4, a Wiki article on one page instead of two).
+Palm OS draws on a small logical screen that libkindle scales up to the panel. **Retro** (the default until 1.4.1; **Sharp is the default now**: easier on the eyes, because the picture is not scaled by a fraction) is the screen Palm OS has always had here: 402 × 544 on the KT5's 1072 × 1448 panel, scaled by 2.667. Because 2.667 is not a whole number, some logical pixels become 2 panel pixels and others 3, so strokes and letters are a little uneven: the "pixelly" look. **Sharp** uses a logical screen of 536 × 724, where every logical pixel is exactly 2 × 2 panel pixels. Lines and letters are even; everything is **25 % smaller on the glass**, and every app shows **more** (Home 7 rows of icons instead of 5, App Shelf 7 apps instead of 4, a Wiki article on one page instead of two).
 
 Sharp is "smaller and more on screen", not "the same, but sharper". It is not for people who want large touch targets.
 
@@ -16,8 +16,8 @@ On a 480-high Retro screen the Look page has more rows than fit above the bar; t
 
 1. System writes one word to `PALM/pixelstyle` (`pumpkin/vfs/app_card/PALM/pixelstyle`): `retro` or `sharp`.
 2. The start script (`script/pumpkin_kindle.lua`; `pumpkin_sim.lua` in the simulator) reads it before Palm OS starts, with `PALM/rotate`, and picks the grid in `pixel_grid()`:
-   - a missing file, an empty one or any other word: **Retro**, exactly the numbers of before (`width = (544 * panel width) // panel height`, `height = 480`)
-   - `sharp`: `width = panel width // 2`, `height = panel height // 2 - 64` (the 64 is the dock and input area), unless
+   - `retro`: **Retro**, exactly the numbers of before (`width = (544 * panel width) // panel height`, `height = 480`)
+   - a missing file, an empty one, `sharp` or any other word (**Sharp, the default**): `width = panel width // 2`, `height = panel height // 2 - 64` (the 64 is the dock and input area), unless
      - the screen is turned 90° or 270° at start: Retro (see "Turned screens" below)
      - the app area would be lower than 480 (Palm apps need that much): Retro
    - It prints the choice (`pixel style: sharp, 536x660`, or why it is Retro) to `pumpkin.log`.

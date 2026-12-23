@@ -50,6 +50,7 @@ typedef struct {
   int64_t fps_t;
   int dimmed;           // the front light is dimmed after a pause (Settings > Power); light still holds the level to go back to
   int light;            // front light level last seen in vfs/app_card/PALM/light (set from Home), -1 none
+  int warm;             // warm light level (0..24) last seen in vfs/app_card/PALM/warm (set from System), -1 none
   int64_t flash_at;     // full-screen flash due at this time (ms), 0 = none
   uint8_t *shadow;      // the screen as last sent to the panel (8 bpp): what really changed is refreshed, no more
   long acc;             // area refreshed since the last flash: the next periodic flash is due by area, not by count
@@ -57,6 +58,7 @@ typedef struct {
   // the picture turned (turn.h)
   uint8_t *hw;                 // the panel's own memory; fbp points to a turned buffer when rot is not 0
   int hw_sw, hw_sh, hw_stride, rot, lw0, want_scale;
+  int tw, th;   // the touch panel's size in pixels: the whole frame buffer, also when part of it is left out (the inset)
   int64_t turn_looked;
   int64_t osd_until, osd_looked, touch_at;   // osd.h
   int osd_on, osd_x, osd_y, osd_sw, osd_light, osd_vol;
@@ -228,7 +230,9 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   { struct stat st; f->dark = stat("vfs/app_card/PALM/dark", &st) == 0;
     // the level saved from an earlier session is only the starting point: don't override what KOReader set since
     f->light = -1;
-    { FILE *lf = fopen("vfs/app_card/PALM/light", "r"); if (lf) { if (fscanf(lf, "%d", &f->light) != 1) f->light = -1; fclose(lf); } } }
+    { FILE *lf = fopen("vfs/app_card/PALM/light", "r"); if (lf) { if (fscanf(lf, "%d", &f->light) != 1) f->light = -1; fclose(lf); } }
+    f->warm = -1;   // same for the warm light; run.sh writes the file only on a Kindle that has the property
+    { FILE *wf = fopen("vfs/app_card/PALM/warm", "r"); if (wf) { if (fscanf(wf, "%d", &f->warm) != 1) f->warm = -1; fclose(wf); } } }
   { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, (f->inverted != f->dark) ? 0x00 : 0xff, f->stride); }
   draw_bar(f);
   mark_dirty(f, 0, 0, f->sw, f->sh);
@@ -717,8 +721,10 @@ static int window_draw_texture(window_t *window, texture_t *t, int x, int y) {
 }
 
 static void map_touch(kfb_t *f, int rx, int ry) {
-  int px = (int)((int64_t)(rx - f->xmin) * f->hw_sw / (f->xmax - f->xmin + 1));
-  int py = (int)((int64_t)(ry - f->ymin) * f->hw_sh / (f->ymax - f->ymin + 1));
+  int px = (int)((int64_t)(rx - f->xmin) * (f->tw ? f->tw : f->hw_sw) / (f->xmax - f->xmin + 1));
+  int py = (int)((int64_t)(ry - f->ymin) * (f->th ? f->th : f->hw_sh) / (f->ymax - f->ymin + 1));
+  if (px >= f->hw_sw) px = f->hw_sw - 1;   // a touch in the strip the inset leaves out is at the edge of what is drawn
+  if (py >= f->hw_sh) py = f->hw_sh - 1;
   turn_touch(f, &px, &py);
   int lx = ((px - f->ox) * 1024) / f->scale, ly = ((py - f->oy) * 1024) / f->scale;
   f->ppx = px;
@@ -804,7 +810,57 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
 
 static int64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
 
+// A crash trace: when Palm OS dies with SIGSEGV, the addresses of the call chain, the registers and the memory map go to crash.log
+// (in the run folder), then the old handler runs as before (the instruction faults again). PumpkinOS puts its own handler in
+// after this library is loaded, so ct_poll() looks again every half second and puts ours in front when it is not there.
+#include <execinfo.h>
+#include <ucontext.h>
+static struct sigaction ct_old;
+static void ct_handler(int sig, siginfo_t *si, void *ucv) {
+  void *bt[48];
+  int n, fd, m;
+  char buf[512];
+  ucontext_t *uc = (ucontext_t *)ucv;
+  fd = open("crash.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+  if (fd >= 0) {
+    n = backtrace(bt, 48);
+#ifdef __arm__
+    dprintf(fd, "=== signal %d at %p, pc %p lr %p sp %p, %d frames\n", sig, si->si_addr, (void *)uc->uc_mcontext.arm_pc, (void *)uc->uc_mcontext.arm_lr, (void *)uc->uc_mcontext.arm_sp, n);
+#else
+    (void)uc;
+    dprintf(fd, "=== signal %d at %p, %d frames\n", sig, si->si_addr, n);
+#endif
+    backtrace_symbols_fd(bt, n, fd);
+    m = open("/proc/self/maps", O_RDONLY);
+    if (m >= 0) {
+      ssize_t r;
+      while ((r = read(m, buf, sizeof(buf))) > 0) if (write(fd, buf, r) < 0) break;
+      close(m);
+    }
+    close(fd);
+  }
+  sigaction(sig, &ct_old, NULL);   // back to the old handler: it runs when the instruction faults again
+}
+static void ct_poll(void) {
+  static int64_t next;
+  struct sigaction cur, mine;
+  struct timeval tv;
+  int64_t t;
+  gettimeofday(&tv, NULL);
+  t = (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+  if (t < next) return;
+  next = t + 500;
+  if (sigaction(SIGSEGV, NULL, &cur) != 0 || cur.sa_sigaction == ct_handler) return;
+  ct_old = cur;
+  memset(&mine, 0, sizeof(mine));
+  mine.sa_sigaction = ct_handler;
+  mine.sa_flags = SA_SIGINFO | SA_NODEFER;
+  sigemptyset(&mine.sa_mask);
+  sigaction(SIGSEGV, &mine, NULL);
+}
+
 static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
+  ct_poll();
   kfb_t *f = (kfb_t *)window;
   turn_poll(f);
   int ev, i;
@@ -864,6 +920,20 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
         snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.powerd flIntensity %d >/dev/null 2>&1 &", level);
         if (system(cmd) != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
         debug(DEBUG_INFO, "KINDLE", "front light %d", level);
+      }
+    }
+    {
+      // System's "Warm light" tile writes the warm level (0..24) here. powerd mixes the warm and the cool channel itself
+      // (currentAmberLevel; measured on the Paperwhite 12th gen, docs/PAPERWHITE-2024.md), so this is the same as the light.
+      FILE *wf = fopen("vfs/app_card/PALM/warm", "r");
+      int level = -1;
+      char cmd[96];
+      if (wf) { if (fscanf(wf, "%d", &level) != 1) level = -1; fclose(wf); }
+      if (level >= 0 && level <= 24 && level != f->warm) {
+        f->warm = level;
+        snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.powerd currentAmberLevel %d >/dev/null 2>&1 &", level);
+        if (system(cmd) != 0) debug(DEBUG_ERROR, "KINDLE", "could not run lipc-set-prop");
+        debug(DEBUG_INFO, "KINDLE", "warm light %d", level);
       }
     }
     {
@@ -1128,6 +1198,16 @@ int libkindle_init(int pe, script_ref_t obj) {
   k.fbp = fbink_get_fb_pointer(k.fbfd, &k.fblen);
   k.sw = st.screen_width;
   k.sh = st.screen_height;
+  k.tw = k.sw; k.th = k.sh;   // touches are counted over the whole panel, the inset below only shortens what is drawn
+  {   // PALM/System/inset "right bottom" (device.sh, from screen_inset in the device file): the part of the frame buffer the glass does not
+      // show. Palm OS then gets only the visible part, so its bottom bars and the keyboard are not on the edge. Missing file: everything.
+    FILE *nf = fopen("vfs/app_card/PALM/System/inset", "r"); int ir = 0, ib = 0;
+    if (nf) { if (fscanf(nf, "%d %d", &ir, &ib) != 2) ir = ib = 0; fclose(nf); }
+    if (ir > 0 && ir < 64 && (int)k.sw > ir + 200) k.sw -= ir;
+    if (ib > 0 && ib < 64 && (int)k.sh > ib + 200) k.sh -= ib;
+    debug(DEBUG_INFO, "KINDLE", "FBInk view %ux%u origin %u,%u; inset %d,%d; drawn into %ux%u", st.view_width, st.view_height,
+      st.view_hori_origin, st.view_vert_origin, ir, ib, k.sw, k.sh);
+  }
   k.bpp = st.bpp;
   k.stride = st.scanline_stride;
   k.inverted = st.inverted_grayscale;

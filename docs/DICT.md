@@ -66,7 +66,7 @@ Reader and Wiki do this from the menu at marked text (`apps/ksel.h`): **Look up*
 without the punctuation around it (a possessive stays, Dict handles it), the book's or article's title as the source
 (cut to 23 bytes) and the sentence around the word (control characters and `|` as spaces, cut at a space before 190
 bytes), then starts Dict. Before it leaves, Reader writes `PALM/Reader/goto` (its place is in `pos/`) and Wiki
-`PALM/Wiki/open` (`art<TAB>n<TAB>offset`), so started again they open the same book or article at the same page. Without Dict installed the menu says "Install Dict in Shelf". Dict opens the entry (or its base form, or the
+`PALM/Wiki/open` (`art<TAB>n<TAB>offset`), so started again they open the same book or article at the same page. Without Dict installed the menu says "Install Dict in App Shelf". Dict opens the entry (or its base form, or the
 list for it), adds the word to the history, and puts it in `words` **only** when the user ticks *Keep in my word
 list*; that line carries the given source and sentence. A word looked up in Dict itself has the source `Dict` and
 no sentence. In `words` the word is the headword shown.

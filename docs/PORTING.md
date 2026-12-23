@@ -1,6 +1,6 @@
 # Porting to other Kindles and e-readers
 
-This port has been run on **one device: the basic Kindle 11th gen (2022, "KT5", 1072×1448, 300 ppi)**, not the Paperwhite of the same generation. Everything below about other hardware comes from reading the code, not from trying it. If you get it running elsewhere, please open an issue or a pull request with the model, firmware and logs.
+This port has been run on **two devices: the basic Kindle 11th gen (2022, "KT5", 1072×1448, 300 ppi) and the Paperwhite 12th gen (2024, 1272×1696)**. Everything below about other hardware comes from reading the code, not from trying it. If you get it running elsewhere, please open an issue or a pull request with the model, firmware and logs.
 
 Read the [disclaimer](../README.md#disclaimer) first. A porting attempt is the most likely way to end up with a frozen screen, a drained battery or a device you have to restore.
 
@@ -97,7 +97,7 @@ FBInk hides most differences between the older i.MX and newer MediaTek display c
 
 - which processes draw the UI,
 - that the power key is found (`power key on …` in `pumpkin.log`) and that touch comes back after waking,
-- the front light range (the code assumes 0–24; some models differ, and warm light is not handled),
+- the front light range (the code assumes 0–24; some models differ), and for a model with a warm light whether powerd has `currentAmberLevel` (`lipc-get-prop com.lab126.powerd currentAmberLevel`; the Paperwhite 12th gen has, 0–24),
 - page-turn buttons (Oasis, Voyage) are not read at all.
 
 ### 7. Bluetooth audio and microphone

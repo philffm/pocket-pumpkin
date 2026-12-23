@@ -20,6 +20,7 @@ static Boolean charging, askedRestart;
 static char ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
 static char model[40];             // the device (device.sh: "model NAME" in PALM/System/info), empty when not known
 static Boolean noBT, noLight;      // PALM/System/caps says "bluetooth 0" / "frontlight 0": that part is left out (no file: all shown)
+static Boolean hasWarm;            // caps says "warmlight 1": the Warm light tile is shown (no file or 0: left out, there is nothing to switch)
 static UInt8 qInfo;          // Quick settings: ask shelf.sh for the Wi-Fi state a few times more after a tap
 static Int16 btOn = -1;
 #define MAXD 8
@@ -115,6 +116,7 @@ static Boolean load(void) {   // true when something on the screen changed
   { char *caps = readAll("/PALM/System/caps"), v[4];   // device.sh: "name 0|1"; a name not there is shown
     keyValue(caps, "bluetooth", v, sizeof(v)); noBT = caps && v[0] == '0';
     keyValue(caps, "frontlight", v, sizeof(v)); noLight = caps && v[0] == '0';
+    keyValue(caps, "warmlight", v, sizeof(v)); hasWarm = caps && v[0] == '1';
     if (caps) MemPtrFree(caps); }
   { char *bt = readAll("/PALM/Audio/bt"), *p, v[8];   // from audio.sh: "enabled 1", "connected NAME", "p|mac|name", "f|mac|name", "pairing N"
     keyValue(bt, "enabled", v, sizeof(v)); btOn = v[0] ? (Int16)StrAToI(v) : -1;
@@ -165,10 +167,25 @@ static void head(const char *t) {
   kText(t, 14, y + 12, boldFont, false);
   y += 36;
 }
+// s cut off with "..." so it is at most w wide, into out (64 bytes): a value must not run over the label next to it
+static void fitInto(const char *s, FontID f, Coord w, char *out) {
+  UInt16 n;
+  StrNCopy(out, s, 60); out[60] = 0;
+  if (kTextW(out, f) <= w) return;
+  for (n = StrLen(out); n > 1; ) {
+    n--;
+    StrCopy(out + n, "...");
+    if (kTextW(out, f) <= w) return;
+  }
+}
 static void row(const char *label, const char *value) {   // label left, value right, dotted rule below
   Coord x;
   kText(label, 14, y + 10, stdFont, false);
-  if (value) kText(value, W - 14 - kTextW(value, boldFont), y + 10, boldFont, false);
+  if (value) {
+    char t[64];
+    fitInto(value, boldFont, W - 28 - kTextW(label, stdFont) - 12, t);   // the room the label leaves
+    kText(t, W - 14 - kTextW(t, boldFont), y + 10, boldFont, false);
+  }
   for (x = 10; x < W - 10; x += 4) WinDrawPixel(x, y + 34);
   y += 36;
 }
@@ -340,14 +357,14 @@ static UInt16 pmNow(void) {
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
 static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
-// Pixel style (PALM/pixelstyle, read by the start script when Palm OS starts; docs/SHARP.md): Retro, today's 402 x 544 grid,
-// or Sharp, 2 x 2 panel pixels for each (smaller controls, more on screen). What runs now shows in the height: Retro's is 468 at most, Sharp's 648.
+// Pixel style (PALM/pixelstyle, read by the start script when Palm OS starts; docs/SHARP.md): Sharp, the default, 2 x 2 panel pixels for each
+// (smaller controls, more on screen, no blur from scaling), or Retro, the older 402 x 544 grid. What runs now shows in the height: Retro's is 468 at most, Sharp's 648.
 static const char *const pxName[2] = { "Retro", "Sharp" };
 static const char *const pxHelp = "Sharp: smaller controls, more on screen. Applies after the next start. Turned screens use Retro.";
 static UInt16 pxStyle(void) {
   char w[8];
   firstLine("/PALM/pixelstyle", w, sizeof(w));
-  return !StrCompare(w, "sharp") ? 1 : 0;
+  return !StrCompare(w, "retro") ? 0 : 1;   // Sharp is the default: only the word retro chooses Retro
 }
 static UInt8 lookFrom;    // Look: the first row shown; rows that do not fit above the bar go on a second part (< and >)
 static Int16 lookN, lookFit;
@@ -368,7 +385,7 @@ static void chevron(Coord x, Coord cy) {   // drawn, not typed into the label
 }
 // a row 48 units high, the whole of it a button: label left, value right; a value ending in ">" shows a chevron instead
 static void item(UInt16 id, const char *label, const char *value) {
-  char v[48];
+  char v[48], t[64];
   UInt16 n;
   Boolean go;
   StrNCopy(v, value, sizeof(v) - 1); v[sizeof(v) - 1] = 0;
@@ -378,7 +395,8 @@ static void item(UInt16 id, const char *label, const char *value) {
   v[n] = 0;
   kAdd(id, "", 0, y, W, 48);
   kText(label, 12, y + 15, stdFont, false);
-  kText(v, W - (go ? 34 : 12) - kTextW(v, boldFont), y + 15, boldFont, false);
+  fitInto(v, boldFont, W - (go ? 34 : 12) - 12 - kTextW(label, stdFont) - 12, t);   // the room the label leaves
+  kText(t, W - (go ? 34 : 12) - kTextW(t, boldFont), y + 15, boldFont, false);
   if (go) chevron(W - 26, y + 22);
   rule48(y + 46);
   y += 48;
@@ -600,24 +618,38 @@ static Int16 lightNow(void) {
   v = StrAToI(k);
   return v < 0 ? 0 : v > 24 ? 24 : v;
 }
+static Int16 warmNow(void) {   // the warm light level: run.sh writes PALM/warm_now at start, the tile writes PALM/warm
+  char k[8];
+  Int16 v;
+  firstLine("/PALM/warm", k, sizeof(k));
+  if (!k[0]) firstLine("/PALM/warm_now", k, sizeof(k));
+  v = StrAToI(k);
+  return v < 0 ? 0 : v > 24 ? 24 : v;
+}
 #define QBX (12 + 44 + 8)   // the bar between - and +: from here, W - 2 * QBX wide
-static void qStep(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 idMinus, UInt16 idBar) {   // - and +, and a bar whose steps can be tapped
-  Coord x, bw = W - 2 * QBX, i;
+// where the bars of the last drawing are, for the tap (a bar step is where the pen is): the light's, the warmth's, how many steps the light has
+static Coord qLx0 = QBX, qLbw = 0, qWx0 = 0, qWbw = 0;
+static Int16 qLsteps = 12;
+// - and +, and a bar whose steps can be tapped, in a strip wpx wide from x0 (the whole width, or half of it with the warm light next to it); y is not moved
+static void qStepAt(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 idMinus, UInt16 idBar, Coord x0, Coord wpx) {
+  Coord x, bx = x0 + 44 + 8, bw = wpx - 2 * (44 + 8), i, by = y + 22;
   char t[16];
   KButton *b;
-  kText(label, 12, y + 2, boldFont, false);
+  kText(label, x0, y + 2, boldFont, false);
   StrPrintF(t, "%d / %d", val, max);
-  kText(t, W - 12 - kTextW(t, boldFont), y + 2, boldFont, false);
-  y += 22;
-  b = kAdd(idMinus, "-", 12, y, 44, 36); kDrawButton(b, boldFont);
-  b = kAdd(idMinus + 1, "+", W - 12 - 44, y, 44, 36); kDrawButton(b, boldFont);
-  kAdd(idBar, "", QBX, y, bw, 36);   // one target for the whole bar: the step is where the pen is
+  kText(t, x0 + wpx - kTextW(t, boldFont), y + 2, boldFont, false);
+  b = kAdd(idMinus, "-", x0, by, 44, 36); kDrawButton(b, boldFont);
+  b = kAdd(idMinus + 1, "+", x0 + wpx - 44, by, 44, 36); kDrawButton(b, boldFont);
+  kAdd(idBar, "", bx, by, bw, 36);   // one target for the whole bar: the step is where the pen is
   for (i = 0; i < steps; i++) {
-    x = QBX + (Coord)((Int32)bw * i / steps);
-    kFrame(x, y + 7, (Coord)((Int32)bw * (i + 1) / steps) - (x - QBX) - 3, 22, 2);
-    if ((Int32)i * max < (Int32)val * steps) kFill(x + 2, y + 9, (Coord)((Int32)bw * (i + 1) / steps) - (x - QBX) - 7, 18, true);
+    x = bx + (Coord)((Int32)bw * i / steps);
+    kFrame(x, by + 7, (Coord)((Int32)bw * (i + 1) / steps) - (x - bx) - 3, 22, 2);
+    if ((Int32)i * max < (Int32)val * steps) kFill(x + 2, by + 9, (Coord)((Int32)bw * (i + 1) / steps) - (x - bx) - 7, 18, true);
   }
-  y += 44;
+}
+static void qStep(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 idMinus, UInt16 idBar) {   // the whole width
+  qStepAt(label, val, max, steps, idMinus, idBar, 12, W - 24);
+  y += 66;
 }
 // cut off with "..." at the tile's edge
 static void qText(const char *s, Coord x, Coord y, Coord width, FontID f, Boolean on) {
@@ -669,9 +701,6 @@ static void drawQuick(void) {
   if (qvol < 0) { char k[8]; firstLine("/PALM/Audio/volume", k, sizeof(k)); qvol = k[0] ? StrAToI(k) : 60; if (qvol > 100) qvol = 100; }
   kTitle("Quick settings", NULL);
   y = KTITLE + 6;
-  if (!noLight) qStep("Light", lightNow(), 24, 12, 1210, 1214);
-  qStep("Volume", qvol, 100, 10, 1212, 1215);
-  y += 4;
   // the radio off is the Kindle's flight mode: the Wi-Fi tile says so, chosen here or not (a tap leaves it)
   qTile(1200, 1207, 12, "Wi-Fi", !StrCompare(radio, "0") ? "Flight mode" : !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
   if (!noBT) qTile(1201, 1208, 12 + w + 12, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
@@ -687,8 +716,26 @@ static void drawQuick(void) {
   qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
   y += QH + 6;
   qTile(1204, 0, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
-  if (!noBT && fileThere("/PALM/Audio/ownstack"))   // only where our own Bluetooth stack is installed: which one plays, never filled
+  n = !noBT && fileThere("/PALM/Audio/ownstack");
+  if (n)   // only where our own Bluetooth stack is installed: which one plays, never filled
     qTile(1206, 0, 12 + w + 12, "Sound output", outputOwn() ? "Our own" : "Kindle", false);
+  if (hasWarm) {   // only on a Kindle with a warm light; the second tile of this row, or a row of its own when Sound output is there
+    Int16 wl = warmNow();
+    if (n) y += QH + 6;
+    qTile(1217, 0, n ? 12 : 12 + w + 12, "Warm light", wl ? "On" : "Off", wl > 0);   // on or off only: the level is the Warmth bar's, so moving it redraws the tile only when it crosses 0
+  }
+  // the controls at the bottom, in reach of the thumb: Light (and Warmth next to it), Volume under it, then the buttons; the tiles above are tapped now and then
+  y = H - 180;
+  qLx0 = QBX; qLbw = W - 2 * QBX; qLsteps = 12; qWbw = 0;
+  if (!noLight && hasWarm) {   // a warm light: Light and Warmth side by side with a line between, 6 steps each (4 levels a step)
+    Coord hw = (W - 36) / 2, wx = 12 + hw + 12;
+    qLx0 = 12 + 44 + 8; qLbw = hw - 2 * (44 + 8); qLsteps = 6; qWx0 = wx + 44 + 8; qWbw = qLbw;
+    qStepAt("Light", lightNow(), 24, 6, 1210, 1214, 12, hw);
+    qStepAt("Warmth", warmNow(), 24, 6, 1218, 1220, wx, hw);
+    kFill(12 + hw + 5, y + 2, 2, 62, true);
+    y += 66;
+  } else if (!noLight) qStep("Light", lightNow(), 24, 12, 1210, 1214);
+  qStep("Volume", qvol, 100, 10, 1212, 1215);
   b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont);
   b = kAdd(B_BACK + 2000, "Settings", 96, H - 42, 110, 34); kDrawButton(b, boldFont);
   { static char label[12]; StrPrintF(label, "Turn %d\260", screenTurn()); b = kAdd(1216, label, W - 126, H - 42, 120, 34); kDrawButton(b, boldFont); }
@@ -1103,8 +1150,8 @@ static void keysIcon(Coord x, Coord ty) {
 static Boolean btRow(const char *name, const char *state, Boolean input, Boolean on) {   // icon, name, state; false: no room
   if (y + ROW > H - 46) return false;
   if (input) keysIcon(12, y); else soundIcon(12, y);
-  { Coord room = W - 62; FntSetFont(on ? boldFont : stdFont);
-    if (FntCharsWidth(name, StrLen(name)) > room) WinDrawTruncChars(name, StrLen(name), 50, y + 2, room); else kText(name, 50, y + 2, on ? boldFont : stdFont, false); }
+  { char t[64]; fitInto(name, on ? boldFont : stdFont, W - 62, t);   // cut with "..." at the right edge (WinDrawTruncChars did not stop it)
+    kText(t, 50, y + 2, on ? boldFont : stdFont, false); }
   kText(state, 50, y + 26, stdFont, false);
   return true;
 }
@@ -1587,6 +1634,19 @@ static void quickTap(UInt16 id, Coord x) {
     case 1204: toggle("/PALM/powersave", "/PALM/touchwake"); return;
     case 1205: setting(B_QHOUR); return;
     case 1206: writeText("/PALM/Audio", "/PALM/Audio/stack.want", outputOwn() ? "kindle\n" : "own\n"); return;
+    case 1217:   // Warm light: off, or back to the level it had (12 the first time); the level is kept in PALM/warm_was (the bar keeps it too)
+      v = warmNow();
+      if (v > 0) { StrPrintF(t, "%d", v); writeText("/PALM", "/PALM/warm_was", t); writeText("/PALM", "/PALM/warm", "0"); }
+      else { char k[8]; firstLine("/PALM/warm_was", k, sizeof(k)); v = k[0] ? StrAToI(k) : 12; v = v < 1 ? 12 : v > 24 ? 24 : v;
+             StrPrintF(t, "%d", v); writeText("/PALM", "/PALM/warm", t); }
+      return;
+    case 1218: case 1219:   // Warmth - and +: two levels
+      v = warmNow() + (id == 1219 ? 2 : -2); v = v < 0 ? 0 : v > 24 ? 24 : v;
+      StrPrintF(t, "%d", v); writeText("/PALM", "/PALM/warm", t); if (v > 0) writeText("/PALM", "/PALM/warm_was", t); return;
+    case 1220: {   // a step of the warmth bar: 4, 8 ... 24
+      Int16 step = qWbw > 0 ? (Int16)((Int32)(x - qWx0) * 6 / qWbw) + 1 : 1;
+      step = step < 1 ? 1 : step > 6 ? 6 : step;
+      StrPrintF(t, "%d", step * 4); writeText("/PALM", "/PALM/warm", t); writeText("/PALM", "/PALM/warm_was", t); return; }
     case 1216: { char deg[8]; StrPrintF(deg, "%d\n", (screenTurn() + 90) % 360); writeText("/PALM", "/PALM/rotate", deg); return; }
     case 1210: case 1211:
       v = lightNow() + (id == 1211 ? 2 : -2); v = v < 0 ? 0 : v > 24 ? 24 : v;
@@ -1594,10 +1654,10 @@ static void quickTap(UInt16 id, Coord x) {
     case 1212: case 1213:
       v = qvol + (id == 1213 ? 10 : -10); v = v < 0 ? 0 : v > 100 ? 100 : v; qvol = v;
       StrPrintF(t, "volume %d", v); audio(t); return;
-    case 1214: case 1215: {   // a step of a bar: 2, 4 ... 24 for the light, 10, 20 ... 100 for the volume
-      Int16 steps = id == 1214 ? 12 : 10, step = (Int16)((Int32)(x - QBX) * steps / (W - 2 * QBX)) + 1;
+    case 1214: case 1215: {   // a step of a bar: 2, 4 ... 24 for the light (4, 8 ... with a warm light next to it), 10, 20 ... 100 for the volume
+      Int16 steps = id == 1214 ? qLsteps : 10, step = (Int16)((Int32)(x - (id == 1214 ? qLx0 : QBX)) * steps / (id == 1214 ? qLbw : W - 2 * QBX)) + 1;
       step = step < 1 ? 1 : step > steps ? steps : step;
-      if (id == 1214) { StrPrintF(t, "%d", step * 2); writeText("/PALM", "/PALM/light", t); }
+      if (id == 1214) { StrPrintF(t, "%d", step * (24 / steps)); writeText("/PALM", "/PALM/light", t); }
       else { qvol = step * 10; StrPrintF(t, "volume %d", qvol); audio(t); }
       return; }
   }
@@ -1612,7 +1672,7 @@ static void tap(Coord x, Coord yy) {
     else ddFor = 0;
     draw(); return; }
   if (!b) return;
-  if (page == 16 && b->id >= 1200 && b->id < 1220) { quickTap(b->id, x); draw(); return; }
+  if (page == 16 && b->id >= 1200 && b->id < 1230) { quickTap(b->id, x); draw(); return; }
   if (page == 16 && b->id == B_BACK + 2000) { fromDock = false; openPage(4); draw(); return; }
   if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
   if (b->id >= 300 && b->id < 300 + MAXD) { StrPrintF(line, "bt connect %s", paired[b->id - 300].mac); audio(line); draw(); return; }

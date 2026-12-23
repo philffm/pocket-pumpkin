@@ -1,6 +1,6 @@
-# Shelf sources
+# App Shelf sources
 
-Shelf can show Palm apps from more than one place. A source is a folder on any web server (a GitHub
+App Shelf can show Palm apps from more than one place. A source is a folder on any web server (a GitHub
 repository works) with an `index.txt` and, usually, the apps in `apps/`.
 
 ## Format

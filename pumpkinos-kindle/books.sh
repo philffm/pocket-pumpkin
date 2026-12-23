@@ -6,6 +6,9 @@
 #   PALM/Reader/book      "key<TAB>title<TAB>start", then books.lua split's lines
 #   PALM/Reader/marks     what KOReader has highlighted in the open book, one a line
 #   PALM/Reader/cache/    c1.txt ..: the open book; i<id>: its pictures, made small by bin/imgdither
+#   PALM/Reader/covers/   <key>.kim: the small cover of an EPUB for the tiles view (made in the background, one at a
+#                         a time, after the list is answered), <key>.no: it has no picture, .v: the size they were made at
+#   PALM/Reader/coverbatch how many covers are still to make (written after a list, every 10 covers, and at the end)
 #   PALM/Reader/pictures  1 (default): pictures dithered to black and white, 4: 16 grays, 0: no pictures (written by the app)
 #   PALM/Reader/pos/<key> "offset length", written by the app; where you are
 #   PALM/Reader/status    "ok list", "ok open", "busy ...", "error: ...", written last
@@ -28,7 +31,15 @@ setmode() {  # the app writes PALM/Reader/utf8 when it shows UTF-8 (Unicode plug
 
 UNZIP=
 if command -v unzip >/dev/null 2>&1; then UNZIP=unzip; elif busybox unzip 2>&1 | grep -q '^Usage'; then UNZIP="busybox unzip"; fi
-unz() { $UNZIP -p "$1" "$(printf %s "$2" | sed 's/[][*?\\]/\\&/g')" 2>/dev/null; }   # one file of a zip, to stdout
+LP=; UZ=$UNZIP   # while a cover is made: LP is "nice -n 19", UZ the unzip that nice can start
+unz() { $LP $UZ -p "$1" "$(printf %s "$2" | sed 's/[][*?\\]/\\&/g')" 2>/dev/null; }   # one file of a zip, to stdout
+# nice must find unzip, too (a shell may know "unzip" as an applet that has no file: then "busybox unzip")
+NICE=; UZN=$UNZIP
+if [ -n "$UNZIP" ]; then
+  nice -n 19 $UNZIP >/dev/null 2>&1
+  if [ $? != 127 ]; then NICE="nice -n 19"
+  else nice -n 19 busybox unzip >/dev/null 2>&1; [ $? = 127 ] || { NICE="nice -n 19"; UZN="busybox unzip"; }; fi
+fi
 
 key() { printf %s "$1" | cksum | cut -d' ' -f1; }
 mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
@@ -77,12 +88,12 @@ books() {
     # with encryption on, what waits in the private folder is not a book of the library
     case $f in */private-books/*) pv_on && continue ;; esac
     case $f in */.*|*.sdr/*|*/system/*|*/koreader/*|*/pumpkin/*|*/extensions/*|*/palm/*|*"/My Clippings.txt") continue ;; esac
-    case $f in *.[eE][pP][uU][bB]|*.[tT][xX][tT]|*.[hH][tT][mM]|*.[hH][tT][mM][lL]|*.[xX][hH][tT][mM][lL]) echo "$f" ;; esac
+    case $f in *.[eE][pP][uU][bB]|*.[tT][xX][tT]|*.[mM][dD]|*.[hH][tT][mM]|*.[hH][tT][mM][lL]|*.[xX][hH][tT][mM][lL]) echo "$f" ;; esac
   done
 }
 
 # EPUB first, then text files, then web pages: a folder full of saved pages must not push the books off the list
-byType() { awk '{ l = tolower($0); p = l ~ /\.epub$/ ? 1 : l ~ /\.txt$/ ? 2 : 3; print p "\t" $0 }' | sort | cut -f2-; }
+byType() { awk '{ l = tolower($0); p = l ~ /\.epub$/ ? 1 : l ~ /\.(txt|md)$/ ? 2 : 3; print p "\t" $0 }' | sort | cut -f2-; }
 
 # The list. On the Kindle every program started costs time (cksum, awk, date, a Lua for each book made 300 books take
 # about 20 s), so it is built with a few programs for all books together:
@@ -96,6 +107,7 @@ LC_HDR=books-list-1
 list() {
   status "busy looking for books"
   tick
+  [ -x ./bin/imgdither ] && echo 1 > "$D/coverbatch"   # "some may come": the app looks again until covers_plan has counted
   mkdir -p "$T/meta" "$D/pos"
   : > "$T/all"
   books | byType | head -n 300 > "$T/files"
@@ -193,11 +205,77 @@ list() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AT" "$(echo "$meta" | cut -d'|' -f1)" "$(echo "$meta" | cut -d'|' -f2)" "$pc" "$PVST/$id.book" "$id" >> "$T/all"
   done
   # a scan that finds nothing (a drive that wasn't ready, an unlucky moment) must not wipe a list that worked
-  if [ ! -s "$T/all" ] && [ -s "$D/index" ]; then log "list: the scan found no books ($nfiles files), keeping the old list"; status "ok list"; return; fi
+  if [ ! -s "$T/all" ] && [ -s "$D/index" ]; then log "list: the scan found no books ($nfiles files), keeping the old list"; status "ok list"; COVLEFT=0; covsignal; return; fi
   sort -t "$TAB" -k1,1nr -k2,2f "$T/all" > "$D/index"
   awk -F'\t' '{ printf "%s|%s|%s|%s|%d\n", $6, $4, $2, $3, ($1 > 0) }' "$D/index" > "$D/books"
   log "list: $(grep -c . "$D/books") books ($((nnew + nmeta)) changed) in $(since) s"
   status "ok list"
+  covers_plan   # after the answer: the app is not kept waiting
+}
+
+# The covers for the tiles view. After a list has been answered, covers_plan makes the list of the EPUBs that have no
+# cover yet (or changed since), and the main loop makes one cover between two requests, at low priority, so an open
+# request waits for one cover at most. Nothing is made for a private book (its picture must not be kept in the clear).
+#   covers/<key>.kim  KIM1 file made by imgdither, at most 64 x 96, 4 bits (16 grays): 3.1 KB, so one 4 KB page of the RAM
+#                     disk (with encryption on that is where PALM lives); 300 books take about 1.2 MB
+#   covers/<key>.no   no picture in the book, or it could not be converted: not tried again until the book changes
+# The picture: a name starting with "cover", else one containing it, else the first picture of 3000 bytes or more.
+CW=64 CH=96
+COVLEFT=0 COVMADE=0
+covsignal() { echo "$COVLEFT" > "$D/coverbatch.part" && mv "$D/coverbatch.part" "$D/coverbatch"; }
+cover_pick() {   # the name of the picture in the EPUB $1: unzip -l, the name is what follows size, date and time
+  $LP $UZ -l "$1" 2>/dev/null | awk '
+    $2 ~ /^[0-9][0-9\/-]*$/ && $3 ~ /^[0-9][0-9:]*$/ {
+      n = $0; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+/, "", n)
+      l = tolower(n); b = l; sub(/.*\//, "", b)
+      if (l !~ /\.(jpe?g|png|gif)$/) next
+      s = b ~ /^cover/ ? 3 : b ~ /cover/ ? 2 : $1 >= 3000 ? 1 : 0
+      if (s > best) { best = s; pick = n }
+    }
+    END { print pick }'
+}
+cover_make() {   # cover_make KEY BOOK
+  c=$D/covers
+  rm -f "$c/$1.kim" "$c/$1.no" "$c/$1.part"
+  LP=$NICE; UZ=$UZN
+  name=$(cover_pick "$2")
+  if [ -n "$name" ] && unz "$2" "$name" > "$T/cover.in" && [ -s "$T/cover.in" ] &&
+     $LP ./bin/imgdither "$T/cover.in" "$c/$1.part" $CW $CH 4 >/dev/null 2>&1 && [ -s "$c/$1.part" ]; then
+    mv "$c/$1.part" "$c/$1.kim"
+  else
+    rm -f "$c/$1.part"; : > "$c/$1.no"
+  fi
+  LP=; UZ=$UNZIP; rm -f "$T/cover.in"
+}
+covers_plan() {   # after a list: drop the covers of books that are gone, queue the ones to make
+  c=$D/covers; : > "$T/covjobs"
+  if [ ! -x ./bin/imgdither ] || [ -z "$UNZIP" ]; then COVLEFT=0; covsignal; return; fi
+  mkdir -p "$c"
+  [ "$(cat "$c/.v" 2>/dev/null)" = "$CW $CH" ] || { rm -f "$c"/*.kim "$c"/*.no "$c"/*.part; echo "$CW $CH" > "$c/.v"; }   # another size: all again
+  ls "$c" | awk -F'\t' -v idx="$D/index" '
+    BEGIN { while ((getline l < idx) > 0) { split(l, a, "\t"); k[a[6]] = 1 } }
+    { s = $0; sub(/\.[a-z]+$/, "", s); if (!(s in k)) print }' | while IFS= read -r f; do rm -f "$c/$f"; done
+  awk -F'\t' 'tolower($5) ~ /\.epub$/ { print $6 "\t" $5 }' "$D/index" | while IFS="$TAB" read -r k f; do
+    pv_is "$k" && continue
+    if [ -f "$c/$k.kim" ] && [ ! "$f" -nt "$c/$k.kim" ]; then continue; fi
+    if [ -f "$c/$k.no" ] && [ ! "$f" -nt "$c/$k.no" ]; then continue; fi
+    printf '%s\t%s\n' "$k" "$f"
+  done > "$T/covjobs"
+  COVLEFT=$(grep -c . "$T/covjobs"); COVMADE=0
+  covsignal
+}
+cover_step() {   # one cover; 1: nothing to do (or the screen is locked)
+  [ -s "$T/covjobs" ] || return 1
+  [ -e "${PAUSE_FLAG:-vfs/app_card/PALM/asleep}" ] && return 1
+  IFS="$TAB" read -r k f < "$T/covjobs"
+  tail -n +2 "$T/covjobs" > "$T/covjobs.n"; mv "$T/covjobs.n" "$T/covjobs"
+  [ -f "$f" ] && cover_make "$k" "$f"
+  COVLEFT=$((COVLEFT - 1)); COVMADE=$((COVMADE + 1))
+  if [ "$COVLEFT" -le 0 ] || [ $((COVMADE % 10)) = 0 ]; then
+    covsignal
+    [ "$COVLEFT" -le 0 ] && log "covers: $COVMADE done"
+  fi
+  return 0
 }
 
 epub() {   # epub BOOK -> the text on stdout, "title<TAB>author" in $T/title; 2: protected, 1: unreadable
@@ -244,7 +322,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
   [ -x ./bin/imgdither ] || bits=0
   export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
-  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c2 u$BOOKS_UTF8"
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c3 u$BOOKS_UTF8"
   # The converted book stays: the open book is put away as cache.<key> (the two last books are kept, about 4 MB each) and
   # one that was put away comes back at once; only a book not seen lately is converted.
   cur=$(cat "$D/cache/stamp" 2>/dev/null)
@@ -275,7 +353,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
         case $r in 2) status "error: this book is copy protected"; return ;; 3) status "error: no unzip on this Kindle"; return ;; 1) status "error: can't read this EPUB"; return ;; esac ;;
       *)
         [ "$(wc -c < "$f")" -le 4000000 ] || { status "error: the file is too big"; return; }
-        case $f in *.[tT][xX][tT]) lu txt < "$f" > "$D/cache/text" ;; *) lu html < "$f" > "$D/cache/text" ;; esac ;;
+        case $f in *.[tT][xX][tT]) lu txt < "$f" > "$D/cache/text" ;; *.[mM][dD]) lu md "${f%/*}" < "$f" > "$D/cache/text" ;; *) lu html < "$f" > "$D/cache/text" ;; esac ;;
     esac
     [ -n "$private" ] && rm -f "$f" && f=$private
     [ -s "$D/cache/text" ] || { status "error: no text in this book"; return; }
@@ -301,7 +379,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
 . ./private.sh
 [ "$1" = source ] && return 0 2>/dev/null
 mkdir -p "$D"; rm -f "$D/request"
-log "start, unzip: ${UNZIP:-none}"
+log "start, unzip: ${UNZIP:-none}${NICE:+, covers at low priority}"
 rm -f "$T"/private.*
 while :; do
   setmode
@@ -313,6 +391,7 @@ while :; do
       open) case $n in ''|*[!0-9]*) ;; *) open "$n" 2>>./books.log; rm -f "$T"/private.* ;; esac ;;
     esac
     rm -f "$D/request.run"
+  elif cover_step 2>>./books.log; then continue   # a cover between requests, then look for a request again
   fi
   pause 1
 done

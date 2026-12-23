@@ -4,15 +4,20 @@
 
 **[Try it in your browser](https://philffm.github.io/pocket-pumpkin/)** (live, with made-up data) · **[Watch the film](https://www.youtube.com/watch?v=2U1GoJCUU5Y)** (3:43) · [Install](#install) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md)
 
-![Photos: Palm OS on a Kindle in a teal case, running Claude, FreeCell, MineHunt, Phone, Shelf and a software update](docs/photos/collage.jpg)
+![Photos: Palm OS on a Kindle in a teal case, running Claude, FreeCell, MineHunt, Phone, App Shelf and a software update](docs/photos/collage.jpg)
 
-| 1072 × 1448 | 13–45 KB | 0 | 1 |
+| 2 | 47 | 4.5 MB | 13–45 KB | 0 |
+|---|---|---|---|---|
+| devices tested so far, honestly | apps and packs in App Shelf | the whole package, Palm OS and its apps | what most apps weigh | Palm ROMs needed |
+
+| Tested on | Screen | Palm OS draws at | Firmware |
 |---|---|---|---|
-| e-ink pixels of a Kindle 11th gen | what most apps in the store weigh | Palm ROMs needed | device tested so far, honestly |
+| Kindle 11th gen (2022, basic) | 1072 × 1448 | 536 × 660 (Sharp) | 5.17 |
+| Kindle Paperwhite 12th gen (2024) | 1272 × 1696 | 632 × 776 (Sharp) | 5.17.0 |
 
 ## Before you try it
 
-- **Tested on one device only:** the Kindle 11th gen (2022, the basic model, not the Paperwhite). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
+- **Tested on two devices:** the Kindle 11th gen (2022, the basic model) and the Paperwhite 12th gen (2024, firmware 5.17.0). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
 - **You need a jailbroken Kindle** with KUAL (see [kindlemodding.org](https://kindlemodding.org)), or on Véra, which has no KUAL, the scriptlets under [Start and stop](#start-and-stop) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. Install at your own risk; see the [disclaimer](#disclaimer).
 - **New releases are often not yet tried on a device**; the [changelog](CHANGELOG.md) says what changed.
 - **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. Our own Bluetooth program `kbt` is in the package and does sound, a keyboard, calls and the link to a mesh node; the headset's microphone also needs two kernel modules built for your firmware, which are not shipped ([docs/BLUETOOTH.md](docs/BLUETOOTH.md)).
@@ -29,7 +34,7 @@
 | **Tools** | Calculator · Clock · Note Pad · Expense · Graffiti teacher · Settings |
 | **Your own** | **Create**: describe an app, an AI writes it, it runs sandboxed · **Community**: apps sent in as [pull requests](community/README.md) · your old Palm `.prc` files |
 
-The organizer comes with the package; most of the rest is one tap away in **Shelf**, the built-in store. All of it, one by one: [docs/FEATURES.md](docs/FEATURES.md).
+The organizer comes with the package; most of the rest is one tap away in **App Shelf**, the built-in store. All of it, one by one: [docs/FEATURES.md](docs/FEATURES.md).
 
 | Lock screen | Quick settings | Settings | Mahjong |
 |---|---|---|---|
@@ -66,6 +71,15 @@ Single hand-run tests, not benchmarks. The milestones are on the [project page](
 
 ## Install
 
+**Just jailbroken? Pick your way:**
+
+| You have | Do this |
+|---|---|
+| **KUAL** (most jailbreaks) | Copy the package over USB, then KUAL ▸ **Pocket Pumpkin ▸ Start Pocket Pumpkin** (below, "Over USB") |
+| **KOReader** | Turn on its SSH server (Tools ▸ Network ▸ SSH server, port 2222) and use the "Over SSH" lines below |
+| **Paperwhite 2024 with Jobman** (SpiderCat, no KUAL) | Jobman starts an SSH server; follow [docs/INSTALL-PAPERWHITE-2024.md](docs/INSTALL-PAPERWHITE-2024.md), it is step by step |
+| **Nothing yet** | Jailbreak first ([kindlemodding.org](https://kindlemodding.org)); on firmware below 5.16.3 Palm OS does not start |
+
 You need what [Before you try it](#before-you-try-it) lists. SSH is optional; KOReader has a server for it (Tools ▸ Network ▸ SSH server, port 2222).
 
 **Over SSH** (on the Kindle):
@@ -86,11 +100,13 @@ cd /mnt/us && tar xzf p.tgz && rm p.tgz
 
 Either way you get `/mnt/us/pumpkin` (Palm OS) and `/mnt/us/extensions/palmos` (the KUAL menu).
 
+**Kindle Paperwhite 12th generation (2024)** without KUAL (SpiderCat and Jobman): [docs/INSTALL-PAPERWHITE-2024.md](docs/INSTALL-PAPERWHITE-2024.md).
+
 ## Start and stop
 
-- **Start**: open KUAL and choose **PumpkinOS ▸ Start PumpkinOS**. Over SSH, run `/mnt/us/pumpkin/run.sh` instead.
-- **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PalmOS.sh` and `PalmOS-Stop.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. They show up in the library like books; open `PalmOS` to start Palm OS and `PalmOS-Stop` to stop it (`PalmOS-Free` also stops the Kindle UI, like the KUAL entry of the same name). If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/pocket-pumpkin/issues) helps a lot.
-- **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop PumpkinOS**.
+- **Start**: open KUAL and choose **Pocket Pumpkin ▸ Start Pocket Pumpkin** (the menu was called PumpkinOS before 1.4.1). Over SSH, run `/mnt/us/pumpkin/run.sh` instead. A start question follows with three chips at the bottom: BACK, START (QUIT KINDLE UI) and START (see [docs/INSTALL-PAPERWHITE-2024.md](docs/INSTALL-PAPERWHITE-2024.md)).
+- **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PocketPumpkin.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. It carries a title and a cover (the same header Jobman's own script has) and shows up in the library like a book; open **Pocket Pumpkin** to start Palm OS. There is no Stop book: while Palm OS runs the library is not on screen, and the Home key in Palm OS (or the book Back to Kindle in Reader) gives the Kindle back. If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/pocket-pumpkin/issues) helps a lot.
+- **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**, or open the book **Back to Kindle** in Reader and tap TAP TO QUIT. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop PumpkinOS**.
 
 While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds the touchscreen for itself) and started again when you exit Palm OS; its SSH server keeps running.
 

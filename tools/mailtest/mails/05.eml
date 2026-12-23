@@ -1,0 +1,43 @@
+From: Organizer <organizer@example.org>
+To: test@example.org
+Subject: Test: invitation and a book
+Date: Wed, 23 Dec 2026 10:00:00 +0100
+Message-ID: <t5@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="B5"
+
+--B5
+Content-Type: text/plain; charset=UTF-8
+
+Test data: an invitation and an EPUB.
+--B5
+Content-Type: text/calendar; method=REQUEST; charset=UTF-8
+
+BEGIN:VCALENDAR
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:test-5@example.org
+SEQUENCE:0
+DTSTART:20270105T150000Z
+DTEND:20270105T160000Z
+SUMMARY:Test dinner
+LOCATION:Home
+ORGANIZER;CN="Organizer":mailto:organizer@example.org
+ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:test@example.org
+END:VEVENT
+END:VCALENDAR
+--B5
+Content-Type: application/epub+zip; name="test-book.epub"
+Content-Disposition: attachment; filename="test-book.epub"
+Content-Transfer-Encoding: base64
+
+UEsDBBQAAAAAADeBl11vYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3pp
+cFBLAwQUAAAAAAA3gZddVJlfkwwAAAAMAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWw8Y29u
+dGFpbmVyLz5QSwMEFAAAAAAAN4GXXZyuWFQyAAAAMgAAAAcAAABhLnhodG1sPGh0bWw+PGJvZHk+
+VGVzdCBib29rLCBub3RoaW5nIHJlYWwuPC9ib2R5PjwvaHRtbD5QSwECFAMUAAAAAAA3gZddb2Gr
+LBQAAAAUAAAACAAAAAAAAAAAAAAAgAEAAAAAbWltZXR5cGVQSwECFAMUAAAAAAA3gZddVJlfkwwA
+AAAMAAAAFgAAAAAAAAAAAAAAgAE6AAAATUVUQS1JTkYvY29udGFpbmVyLnhtbFBLAQIUAxQAAAAA
+ADeBl12crlhUMgAAADIAAAAHAAAAAAAAAAAAAACAAXoAAABhLnhodG1sUEsFBgAAAAADAAMArwAA
+ANEAAAAAAA==
+--B5--

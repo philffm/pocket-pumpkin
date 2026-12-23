@@ -33,7 +33,7 @@
 
 ### Nextcloud
 
-1. With Wi-Fi on, open **Shelf** and get **Nextcloud** (and **Deck** for boards), under Cloud. Then open Nextcloud and tap **Set up**.
+1. With Wi-Fi on, open **App Shelf** and get **Nextcloud** (and **Deck** for boards), under Cloud. Then open Nextcloud and tap **Set up**.
 2. Enter your server address, for example `cloud.example.com`, and tap **Connect**.
 3. Scan the QR code with your phone, sign in, and tap **Grant access**.
 4. Back on the Kindle, tap **Back** and then the two arrows. The Deck app's menu also has **Sync with Nextcloud**.
@@ -43,7 +43,7 @@ The Kindle receives an app password of its own, stored only on the Kindle in `/m
 ## Start, stop and what pauses
 
 - **Start**: open KUAL and choose **PumpkinOS ▸ Start PumpkinOS**. Over SSH, run `/mnt/us/pumpkin/run.sh` instead.
-- **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PalmOS.sh` and `PalmOS-Stop.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. They show up in the library like books; open `PalmOS` to start Palm OS and `PalmOS-Stop` to stop it (`PalmOS-Free` also stops the Kindle UI, like the KUAL entry of the same name). If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/pocket-pumpkin/issues) helps a lot.
+- **Start without KUAL** (Véra and other jailbreaks that do not bring it; **not tried on such a Kindle yet**): copy `PocketPumpkin.sh` from `pumpkin/scriptlets` into the `documents` folder of the Kindle. It shows up in the library like a book; open `PocketPumpkin` to start Palm OS. There is no Stop book: while Palm OS runs the library is not on screen. To leave, press the Home key in Palm OS, or open the book Back to Kindle in Reader. If nothing happens, `pumpkin/kual.log` says why, and a report in the [issues](https://github.com/philffm/pocket-pumpkin/issues) helps a lot.
 - **Stop**: in Home, open the menu (the ☰ icon in the dock) and choose **Exit to Kindle**. This returns you to KOReader if it was running, otherwise to the Kindle home screen. KUAL also has **Stop PumpkinOS**.
 
 While Palm OS runs, the Kindle's own UI is paused. KOReader is closed (it holds the touchscreen for itself) and started again when you exit Palm OS; its SSH server keeps running.

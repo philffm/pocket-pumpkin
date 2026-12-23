@@ -10,7 +10,7 @@ Pairing from Palm OS uses the Kindle's own Bluetooth service (`lipc com.lab126.b
 
 ## Listen
 
-Get **Listen** in Shelf (Cloud); it replaced the app Music ([LISTEN.md](LISTEN.md)). The tabs are **Library**, **Radio**, **Podcasts** and **Speakers**; in Library the popup at the top right picks the list:
+Get **Listen** in App Shelf (Cloud); it replaced the app Music ([LISTEN.md](LISTEN.md)). The tabs are **Library**, **Radio**, **Podcasts** and **Speakers**; in Library the popup at the top right picks the list:
 
 - **Radio** (tab): your stations, with a star. **Search radio-browser.info…** looks for stations by name, country, language or tag on [radio-browser.info](https://www.radio-browser.info) (about 30,000, free); tap the plus to keep one. Deutschlandfunk and SomaFM Groove Salad are there to start with.
 - **Nextcloud**: your music folders in Nextcloud Files (the Nextcloud app's sign-in is used). It starts with `Music`; **Music folders…** (in the popup) shows the folders in use, **Add folder…** lets you walk through your Files and **Use this folder**, and **Remove** stops using one (nothing is deleted). With several folders, Nextcloud first lists them. Tap a folder to open it, a song to play it and the ones after it, a playlist to play its songs. **Play** in the line at the top plays everything in the folder you are in and in the folders inside it. **Save** next to a folder, song or playlist keeps it on the Kindle; a dot shows what is kept. The line over what plays says what is being saved, or how much is kept offline.
@@ -50,6 +50,8 @@ The volume is the Kindle's own (`lipc com.lab126.audiomgrd speakerVolume`, 0 to 
 curl … | ffmpeg -i pipe:0 -af volume=0.6 -ac 2 -ar 48000 -f s16le pipe:1 \
   | gst-launch fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink
 ```
+
+**Keeping a web address offline.** `keep <url> <Folder/Name>` (one line in `PALM/Audio/request`; the name is Windows-1252 like the other requests, may have spaces, and may name folders with `/`) downloads an `http://` or `https://` address into `/mnt/us/palm/Music/Folder/Name.mp3`, so it is listed and played in Listen's Offline view. The download always checks the server's certificate (`tlsget.sh`). The name is made safe first: `..`, `.` and empty parts are dropped, so nothing can leave the Music folder; control characters and `\ | " * : < > ?` are replaced or removed; every part is cut at 80 bytes (at most 5 parts); a name without an audio ending gets the address' (or `.mp3`); a name that exists gets ` 2`, ` 3`. It downloads to `<name>.part` and renames when whole; the tags and length are read afterwards (the name you gave is the title). While it runs `PALM/Audio/saving` says `<name> 1/1`; a second `keep` is queued (up to 50) and runs after it, in the same background job as Nextcloud saves. A keep stops when less than 50 MB would stay free (`df -k` of the Music folder), and the download is capped at what is free beyond that. A refused or failed keep leaves one line in `PALM/Audio/keepfail` (`download failed`, `not enough room`, `no name`, `not a web address`) until the next one starts; `audio.log` gets `keep failed: <name> (<curl code>)`, never the address (it may carry a token). The file is not added to `PALM/Audio/kept`, so Sync does not look for it in Nextcloud; Remove in Offline deletes it. `tools/keep_test.sh` tests all of this.
 
 `tools/audiotest.sh` checks a Kindle: Bluetooth state, the GStreamer elements there, and two short test tones.
 

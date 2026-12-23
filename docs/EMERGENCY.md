@@ -1,6 +1,6 @@
 # Emergency pass
 
-What a helper should know about you, and who to call, readable from the locked Kindle. The app **Emergency** (*Shelf* ▸ Tools) edits it; the lock screen shows it.
+What a helper should know about you, and who to call, readable from the locked Kindle. The app **Emergency** (*App Shelf* ▸ Tools) edits it; the lock screen shows it.
 
 ## Fill it in
 Tap a line to type it. The box on the right says whether that line **shows when locked**. Insurance starts unticked. **Preview** shows exactly what a helper sees.

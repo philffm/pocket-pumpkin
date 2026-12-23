@@ -720,7 +720,7 @@ static void draw(void) {
   findUpdates();
   if (allUpd && !nupd) { allUpd = false; page = 0; }
   if (checked[0]) StrPrintF(top, "checked %s", checked); else StrCopy(top, "");
-  kTitle("Shelf", NULL);
+  kTitle("App Shelf", NULL);
   kClear();
   if (detail) { drawDetail(); return; }
   if (allUpd) { drawAllUpdates(); return; }

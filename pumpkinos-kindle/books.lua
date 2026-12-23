@@ -2,7 +2,7 @@
 --   meta FILE          a KOReader metadata.<ext>.lua -> "percent<TAB>title<TAB>author" then "m<TAB>highlight" lines
 --   container          (stdin: META-INF/container.xml) -> the path of the OPF
 --   opf                (stdin: the OPF) -> "t<TAB>title", "a<TAB>author", "s<TAB>href" in reading order
---   html | txt         (stdin) -> the text in Windows-1252; a heading is a line starting with byte 1; a picture is a line
+--   html | txt | md    (stdin) -> the text in Windows-1252; a heading is a line starting with byte 1; a picture is a line
 --                      "byte 3, id, width, height" (html EPUB-FILE CHAPTER-PATH makes it: the picture is taken out of the
 --                      EPUB and made small by imgdither into CACHE/i<id>; settings come from BOOKS_* environment variables)
 --   split DIR          (stdin: that text, byte 12 between chapters) -> DIR/c1.txt ..; "c<TAB>start" for each piece,
@@ -181,7 +181,7 @@ local function split(s, dir)
       line = line:sub(cut + 1)
     end
     if size + #line + 1 > SIZE then flush() end
-    if line:byte() == 1 and #toc < 100 and #line > 1 then toc[#toc + 1] = "h\t" .. (start + size) .. "\t" .. line:sub(2, 60) end
+    if (line:byte() == 1 or line:byte() == 8) and #toc < 100 and #line > 1 then toc[#toc + 1] = "h\t" .. (start + size) .. "\t" .. line:sub(2, 60) end
     if #line > 0 then buf[#buf + 1] = line; buf[#buf + 1] = "\n"; size = size + #line + 1 end
     if mark == "\12" and size > 4000 then flush() end   -- a chapter starts a new piece, unless tiny
   end
@@ -189,6 +189,150 @@ local function split(s, dir)
   for _, l in ipairs(out) do io.write(l, "\n") end
   for _, l in ipairs(toc) do io.write(l, "\n") end
   io.write("l\t", start, "\n")
+end
+
+-- Markdown (a .md file, as the user's guide is written). One line of the text is one kind of thing; its first byte says which:
+--   byte 1  a heading (# ...)           byte 8  a chapter opener ("# 2. Home": a number, a dot, the title)
+--   byte 5  a link line: a list item or paragraph that is only [text](#heading); it shows the heading's own text
+--   byte 6  a note (> [!TIP], > [!NOTE], > [!CAUTION], or > **Tip**): the word, then the text
+--   byte 7  an app button: [Open Clock](app:Clock), alone or after a few words: "text<TAB>label<TAB>App name"
+--   byte 3  a picture: ![Figure 1-1 The Home screen](dir/home.png) (the file next to the .md, made small and dithered like an
+--           EPUB's pictures); the alt text follows as a caption (byte 2: a centred line)
+--   byte 2  a centred line: a paragraph that starts with "~ "     byte 4  a letter bar of the index (#### A)
+--   byte 11 a key row: a table row whose first cell is `code`: `Cmd`+`Tab` | what it does -> "Cmd + Tab<TAB>what it does"
+--   byte 19 + number an answer line (___ in the file)   byte 18 a spacer (air between blocks)     byte 14 a page break: <!-- page -->     byte 15 a centred big heading (~# text)
+--   byte 16/17 a step with an open / ticked box (- [ ] text, - [x] text): a tap ticks it (while the book is open)
+-- Also: - [ ] and - [x] keep their boxes; **bold**, *italic*, `code` and other links lose their marks; other tables
+-- become "a - b" lines; a picture the tool can't make is "[alt]".
+local function md(s, dir)
+  local answers = 0
+  s = s:gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\t", "    "):gsub("[%z\1-\8\11-\31]", "")
+  local function slug(t) return (t:lower():gsub("[^%w%s%-]", ""):gsub("%s+", "-")) end
+  local function inline(t)
+    t = t:gsub("!%[([^%]]*)%]%b()", "[%1]"):gsub("%[([^%]]*)%]%b()", "%1")
+    t = t:gsub("%*%*([^*]+)%*%*", "%1"):gsub("__([^_]+)__", "%1"):gsub("%*([^*]+)%*", "%1"):gsub("`([^`]*)`", "%1")
+    return (t:gsub("^%s+", ""):gsub("%s+$", ""))
+  end
+  local heads, fence = {}, false
+  for line in (s .. "\n"):gmatch("([^\n]*)\n") do
+    if line:match("^```") then fence = not fence end
+    local h = not fence and line:match("^#+%s+(.-)%s*#*%s*$")
+    if h then heads[slug(inline(h))] = inline(h) end
+  end
+  local out, para, quote, code = {}, {}, false, false
+  local function flush()
+    if #para > 0 then out[#out + 1] = (quote and "\6" or "") .. table.concat(para, " "); para = {} end
+  end
+  local function linkLine(t)   -- "[text](#heading)" and nothing else: the line, or nil
+    local target = t:match("^%[[^%]]*%]%(#([^)]*)%)%s*$")
+    local h = target and heads[target:lower()]
+    local label = inline(t:match("^%[([^%]]*)%]") or "")
+    return h and ("\5" .. ((label ~= "" and label ~= h) and (label .. "\t" .. h) or h)) or nil
+  end
+  local function appLine(t)   -- "words [label](app:Name)": the button line, or nil
+    local before, label, name, after = t:match("^(.-)%[([^%]]*)%]%(app:([^)]*)%)(.*)$")
+    if not name or after:find("%S") then return nil end
+    return "\7" .. inline(before) .. "\t" .. inline(label) .. "\t" .. name
+  end
+  local function pic(alt, src)   -- "\n\3id w h" + caption, or the alt text as a line
+    local cap = alt:find("%S") and ("\2" .. inline(alt)) or nil
+    local tool, cache = os.getenv("BOOKS_TOOL"), os.getenv("BOOKS_CACHE")
+    local bits = os.getenv("BOOKS_IMGBITS") or "1"
+    if not (tool and cache and dir and bits ~= "0") or src:find("^%a[%w+.-]*:") then return cap and ("[" .. inline(alt) .. "]") or nil end
+    local path = src:sub(1, 1) == "/" and src or (dir .. "/" .. src)
+    local h = 5381
+    for i = 1, #path do h = (h * 33 + path:byte(i)) % 4294967296 end
+    local id = string.format("%x", h)
+    local o = cache .. "/i" .. id
+    local f = io.open(o, "rb")
+    if not f then
+      local pr = io.popen(shq(tool) .. " " .. shq(path) .. " " .. shq(o) .. " " .. (os.getenv("BOOKS_IMGW") or "370") .. " " .. (os.getenv("BOOKS_IMGH") or "330") .. " " .. bits .. " 2>/dev/null")
+      if pr then pr:read("*l"); pr:close() end
+      f = io.open(o, "rb")
+    end
+    if not f then return cap and ("[" .. inline(alt) .. "]") or nil end
+    local hd = f:read(10); f:close()
+    if not hd or #hd < 10 or hd:sub(1, 4) ~= "KIM1" then os.remove(o); return cap and ("[" .. inline(alt) .. "]") or nil end
+    local line = "\3" .. id .. " " .. (hd:byte(5) * 256 + hd:byte(6)) .. " " .. (hd:byte(7) * 256 + hd:byte(8))
+    return cap and (line .. "\n" .. cap) or line
+  end
+  for line in (s .. "\n"):gmatch("([^\n]*)\n") do
+    if line:match("^```") then flush(); code = not code
+    elseif code then out[#out + 1] = line
+    elseif line:match("^%s*$") then flush(); quote = false
+    elseif line:match("^<!%-%-%s*page%s*%-%->") then flush(); quote = false; out[#out + 1] = "\14"
+    elseif line:match("^____*%s*[^_%s]?.-$") and line:match("^_+") and #line:match("^_+") >= 3 then   -- an answer line, numbered in its book; the words after it: chip|title of the form
+      flush(); quote = false; answers = answers + 1
+      local words = line:gsub("^_+%s*", ""):gsub("%s+$", "")
+      local chip, ttl = words:match("^([^|]*)|?(.*)$")
+      out[#out + 1] = "\19" .. answers .. (chip ~= "" and ("\t" .. chip .. "\t" .. ttl) or "")
+    elseif line:match("^#### ") then flush(); quote = false; out[#out + 1] = "\4" .. inline(line:match("^####%s+(.-)%s*$"))
+    elseif line:match("^#+%s") then
+      flush(); quote = false
+      local t = inline(line:match("^#+%s+(.-)%s*#*%s*$") or "")
+      out[#out + 1] = (line:match("^# ") and t:match("^%d+%.%s") and "\8" or "\1") .. t
+    elseif line:match("^%-%-%-+%s*$") or line:match("^%*%*%*+%s*$") then flush(); out[#out + 1] = "* * *"
+    elseif line:match("^%s*|") then
+      flush()
+      if not line:match("^%s*|[%s%-:|]+$") then
+        local raw, cells = {}, {}
+        for c in (line:gsub("^%s*|", ""):gsub("|%s*$", "") .. "|"):gmatch("([^|]*)|") do raw[#raw + 1] = c; cells[#cells + 1] = inline(c) end
+        if not table.concat(cells):find("%S") then
+        elseif raw[1] and raw[1]:match("^%s*`") and #cells >= 2 then
+          local keys = raw[1]:gsub("`([^`]*)`", "%1"):gsub("%s*%+%s*", " + "):gsub("^%s+", ""):gsub("%s+$", "")
+          out[#out + 1] = "\11" .. keys .. "\t" .. table.concat(cells, " - ", 2)
+        else
+          out[#out + 1] = table.concat(cells, " - ")
+        end
+      end
+    elseif line:match("^>") then
+      local c = line:gsub("^>%s?", "")
+      if not quote then flush(); quote = true end
+      local kind = c:match("^%[!(%u+)%]%s*$")
+      if kind then para[#para + 1] = kind .. ":" elseif c:match("%S") then para[#para + 1] = inline(c) else flush() quote = true end
+    elseif line:match("^%s*[%-%*%+]%s+") then
+      flush(); quote = false
+      local t = line:gsub("^%s*[%-%*%+]%s+", "")
+      local box, rest = t:match("^%[([ xX])%]%s+(.*)$")
+      out[#out + 1] = linkLine(t) or appLine(t) or (box and ((box == " " and "\16" or "\17") .. inline(rest))) or ("\226\128\162 " .. inline(t))
+    elseif line:match("^%s*%d+[%.%)]%s+") then
+      flush(); quote = false
+      local n, t = line:match("^%s*(%d+)[%.%)]%s+(.*)$")
+      out[#out + 1] = linkLine(t) or appLine(t) or (n .. ". " .. inline(t))
+    else
+      local t = line:gsub("^%s+", "")
+      local alt, src = t:match("^!%[([^%]]*)%]%(([^)%s]+)[^)]*%)%s*$")
+      local l = linkLine(t) or appLine(t)
+      if alt then flush(); quote = false; local pl = pic(alt, src); if pl then out[#out + 1] = pl end
+      elseif l then flush(); quote = false; out[#out + 1] = l
+      elseif t:match("^~#%s") then flush(); quote = false; out[#out + 1] = "\15" .. inline(t:sub(4))
+      elseif t:match("^~%s") then flush(); quote = false; out[#out + 1] = "\2" .. inline(t:sub(3))
+      else para[#para + 1] = inline(t) end
+    end
+  end
+  flush()
+  -- air between the blocks: a spacer line (byte 18) where one kind of block meets another, and between two paragraphs;
+  -- none after a heading, around a page break, between a picture and its caption, or inside a list, a run of links, steps or keys
+  local function kind(l)
+    local b = l:byte()
+    if b == 1 or b == 8 or b == 15 then return "head" elseif b == 4 then return "bar" elseif b == 3 then return "pic"
+    elseif b == 2 then return "ctr" elseif b == 5 then return "link" elseif b == 6 then return "note" elseif b == 7 then return "app"
+    elseif b == 11 then return "key" elseif b == 19 then return "ans" elseif b == 14 then return "brk" elseif b == 16 or b == 17 then return "step"
+    elseif l:find("^\226\128\162 ") or l:find("^%d+%. ") then return "list" end
+    return "para"
+  end
+  local spaced = {}
+  for i, l in ipairs(out) do
+    local a = spaced[#spaced]
+    if a then
+      local ka, kb = kind(a), kind(l)
+      local gap = ka ~= "head" and ka ~= "bar" and ka ~= "brk" and kb ~= "brk" and ka ~= "spc"
+        and not (ka == "pic" and kb == "ctr") and (ka ~= kb or ka == "para" or ka == "note")
+      if gap and not (ka == "ctr" and kb == "ctr") then spaced[#spaced + 1] = "\18" end
+    end
+    spaced[#spaced + 1] = l
+  end
+  return palm(table.concat(spaced, "\n")) .. "\n"
 end
 
 local function load_meta(path)
@@ -286,5 +430,6 @@ elseif mode == "html" then
   end
   io.write(html(s))
 elseif mode == "txt" then io.write(txt(s))
+elseif mode == "md" then io.write(md(s, arg2))
 elseif mode == "split" then split(s, arg2)
 else os.exit(2) end

@@ -1,6 +1,6 @@
 # What is in it
 
-The package holds the core; everything marked *Shelf* is one tap away in **Shelf**, the built-in app store. Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader come with the package too, installed once: remove one in Shelf and it stays removed, also after an update.
+The package holds the core; everything marked *App Shelf* is one tap away in **App Shelf**, the built-in app store. Calculator, Clock, Note Pad, Emergency pass, Graffiti and Reader come with the package too, installed once: remove one in App Shelf and it stays removed, also after an update.
 
 ## The organizer
 
@@ -10,44 +10,44 @@ The package holds the core; everything marked *Shelf* is one tap away in **Shelf
 - **Pixel style** (System > Settings > Look): *Retro*, the usual look, or *Sharp*: every Palm pixel is exactly 2 × 2 Kindle pixels, so lines and letters are even, controls 25 % smaller and more fits on a screen. From the next start; a screen turned at start uses Retro ([docs/SHARP.md](SHARP.md)).
 - **Dock**: the strip under the Graffiti area. It has Home, Menu, Find, Keyboard, an adjust icon (three sliders) that opens light and sound, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
-- **Today** (*Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
+- **Today** (*App Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
 - **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
 - **Start screen**: a 90s self test in a pixel font (CPU, memory, screen), then a loading bar until Home appears. The first start after an install asks you to tap three targets to check the touchscreen.
 - **Intro**: "Same system. New body." A short pixel story about this port in nine pictures: an organizer from 1996 with a dead battery, a floppy disk with a time machine, before and after (sync by cable vs your own Nextcloud, stylus vs finger, 160×160 vs paper, floppy vs cloud) and how to use it.
-- **Emergency pass** (*Shelf*): blood type, allergies, medication and who to call, readable from the locked Kindle; you choose what shows ([docs/EMERGENCY.md](EMERGENCY.md)).
-- **Travel** (*Shelf*): a country on one page, offline ([docs/TRAVEL.md](TRAVEL.md)).
-- **Highlights** (*Shelf*): what you marked in your Kindle books and the words you looked up ([docs/HIGHLIGHTS.md](HIGHLIGHTS.md)).
-- **Wiki** (*Shelf*): Wikipedia and the Wikivoyage travel guide, kept for reading without a network ([docs/WIKI.md](WIKI.md)).
-- **Dict** (*Shelf*): an offline dictionary, English-German from FreeDict to start; the list narrows with every letter, a word list to keep, and other apps can open a word in it ([docs/DICT.md](DICT.md)).
-- **Body** (*Shelf*): first aid cards with a CPR counter, and neck and back pain sorted by how urgent; not medical advice ([docs/BODY.md](BODY.md)).
-- **Knowledge** (*Shelf*): notes that link to each other with `[[Title]]`, with backlinks, search and a graph of the neighbours ([docs/KNOWLEDGE.md](KNOWLEDGE.md)).
+- **Emergency pass** (*App Shelf*): blood type, allergies, medication and who to call, readable from the locked Kindle; you choose what shows ([docs/EMERGENCY.md](EMERGENCY.md)).
+- **Travel** (*App Shelf*): a country on one page, offline ([docs/TRAVEL.md](TRAVEL.md)).
+- **Highlights** (*App Shelf*): what you marked in your Kindle books and the words you looked up ([docs/HIGHLIGHTS.md](HIGHLIGHTS.md)).
+- **Wiki** (*App Shelf*): Wikipedia and the Wikivoyage travel guide, kept for reading without a network ([docs/WIKI.md](WIKI.md)).
+- **Dict** (*App Shelf*): an offline dictionary, English-German from FreeDict to start; the list narrows with every letter, a word list to keep, and other apps can open a word in it ([docs/DICT.md](DICT.md)).
+- **Body** (*App Shelf*): first aid cards with a CPR counter, and neck and back pain sorted by how urgent; not medical advice ([docs/BODY.md](BODY.md)).
+- **Knowledge** (*App Shelf*): notes that link to each other with `[[Title]]`, with backlinks, search and a graph of the neighbours ([docs/KNOWLEDGE.md](KNOWLEDGE.md)).
 - **Wi-Fi sharing** (System ▸ Wi-Fi ▸ Share): start the kindle-repeater extension from Palm OS, with a QR code to join ([docs/SHARING.md](SHARING.md)).
-- **Departures** (*Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](DEPARTURES.md)). The next connection shows on Home and the lock screen.
+- **Departures** (*App Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](DEPARTURES.md)). The next connection shows on Home and the lock screen.
 - **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), the installed version, updates over Wi-Fi ([docs/UPDATES.md](UPDATES.md)), Bluetooth devices, storage and battery.
-- **Your own Palm apps**: copy `.prc` files over USB and install them from Shelf ([docs/APPS.md](APPS.md)).
+- **Your own Palm apps**: copy `.prc` files over USB and install them from App Shelf ([docs/APPS.md](APPS.md)).
 
 ## Sound over Bluetooth
 
 The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([docs/AUDIO.md](AUDIO.md)). Pair them in **System ▸ Bluetooth**.
 
-- **Listen** (*Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), podcasts with Nextcloud sync, a remote for an MPD player at home, favorites and an "Up next" list ([docs/LISTEN.md](LISTEN.md)). It keeps playing while you use other apps.
+- **Listen** (*App Shelf*): internet radio with search, your music folders and playlists from Nextcloud (also kept offline), podcasts with Nextcloud sync, a remote for an MPD player at home, favorites and an "Up next" list ([docs/LISTEN.md](LISTEN.md)). It keeps playing while you use other apps.
 - **System sounds**: short chimes, and a dial-up handshake in the Connection panel.
 
 ## Your services
 
-- **Nextcloud** (in Shelf): two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
+- **Nextcloud** (in App Shelf): two-way sync of all calendars with Date Book, all address books with Address Book and Nextcloud Notes with Memo Pad, plus your Deck boards in the Deck app. You set it up by scanning a QR code with your phone.
 - **Deck**: Nextcloud Deck boards in the style of Palm's To Do list. Each stack is a heading with its cards under it: a check box for done, the title and the due date. Change boards with the picker at the top right; **New**, **Details** and **Move** do the rest. Changes go to Nextcloud with the next sync.
-- **News** (*Shelf*): RSS and Atom feeds without any server, or your FreshRSS or Miniflux; articles open as pages to turn ([docs/NEWS.md](NEWS.md)).
+- **News** (*App Shelf*): RSS and Atom feeds without any server, or your FreshRSS or Miniflux; articles open as pages to turn ([docs/NEWS.md](NEWS.md)).
 - **Screen in browser** (System > Connections): the screen as a web page on your network, with control, sound, visuals and Chromecast ([docs/SCREEN.md](SCREEN.md)). Experimental.
-- **Mesh** (*Shelf*, new): messages over LoRa through your own Meshtastic or MeshCore node, over Wi-Fi or (MeshCore) Bluetooth; emoji, clear chats ([docs/MESH.md](MESH.md)). Experimental.
-- **Mastodon** (*Shelf*): home timeline and mentions, favourite, boost, reply and write; sign in by QR code ([docs/MASTODON.md](MASTODON.md)).
-- **Mail** (*Shelf*): IMAP and SMTP with any provider; Inbox, People and Triage views of the same mail; read, reply, write ([docs/MAIL.md](MAIL.md)).
-- **Home Control** (*Shelf*): Home Assistant room by room: lights, switches, covers, sensors, scenes ([docs/HOMEASSISTANT.md](HOMEASSISTANT.md)).
-- **Phone** (*Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with your Bluetooth headset ([docs/PHONE.md](PHONE.md)).
+- **Mesh** (*App Shelf*, new): messages over LoRa through your own Meshtastic or MeshCore node, over Wi-Fi or (MeshCore) Bluetooth; emoji, clear chats ([docs/MESH.md](MESH.md)). Experimental.
+- **Mastodon** (*App Shelf*): home timeline and mentions, favourite, boost, reply and write; sign in by QR code ([docs/MASTODON.md](MASTODON.md)).
+- **Mail** (*App Shelf*): IMAP and SMTP with any provider; Inbox, People and Triage views of the same mail; read, reply, write ([docs/MAIL.md](MAIL.md)).
+- **Home Control** (*App Shelf*): Home Assistant room by room: lights, switches, covers, sensors, scenes ([docs/HOMEASSISTANT.md](HOMEASSISTANT.md)).
+- **Phone** (*App Shelf*, experimental): SIP calls (Fritz!Box, sipgate and others). You hear over Bluetooth and speak with your Bluetooth headset ([docs/PHONE.md](PHONE.md)).
 
 ## Claude
 
-- **Claude** (*Shelf*): chat with Claude, and follow your Claude Code sessions: what runs and what needs you, each session's steps, and, away from the desk, their permission requests to allow or deny. It talks to the Claude bridge on your computer, which uses your Claude Code sign-in ([bridge/](../bridge/README.md), [docs/CLAUDE-APP.md](CLAUDE-APP.md)).
+- **Claude** (*App Shelf*): chat with Claude, and follow your Claude Code sessions: what runs and what needs you, each session's steps, and, away from the desk, their permission requests to allow or deny. It talks to the Claude bridge on your computer, which uses your Claude Code sign-in ([bridge/](../bridge/README.md), [docs/CLAUDE-APP.md](CLAUDE-APP.md)).
 - **It can look things up** in your Nextcloud (Deck, calendar, tasks) and in project folders you name, and **hand work** to a separate Claude in a project, with permission requests on the Kindle.
 - **From anywhere**: through Tailscale Funnel, without Tailscale on the Kindle. From outside, nothing can be approved.
 
@@ -67,7 +67,7 @@ The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. A 
 
 Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the pieces yourself: they are not in the package or the store yet.
 
-## Games and tools (*Shelf*)
+## Games and tools (*App Shelf*)
 
 - **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, Sudoku (big number pad, one solution each), Crates (a push puzzle with endless levels), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
 - **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
@@ -102,8 +102,8 @@ Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the p
 
 ## Create and Community apps
 
-- **Create** (*Shelf*): describe an app and an AI writes it, with its icon; it runs sandboxed and keeps what you put into it. You can type the description or, with a headset microphone and the Claude bridge, speak it. It asks your AI account (**Accounts > AI server**: OpenRouter or any OpenAI-compatible server) or else the Claude bridge on your computer ([apps/Create](../apps/Create/README.md)).
-- **Community** (tab in Shelf): apps people sent in as pull requests, read by a maintainer before they appear ([community/](../community/README.md)).
+- **Create** (*App Shelf*): describe an app and an AI writes it, with its icon; it runs sandboxed and keeps what you put into it. You can type the description or, with a headset microphone and the Claude bridge, speak it. It asks your AI account (**Accounts > AI server**: OpenRouter or any OpenAI-compatible server) or else the Claude bridge on your computer ([apps/Create](../apps/Create/README.md)).
+- **Community** (tab in App Shelf): apps people sent in as pull requests, read by a maintainer before they appear ([community/](../community/README.md)).
 
 ## Screenshots
 

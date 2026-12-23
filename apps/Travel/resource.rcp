@@ -38,7 +38,7 @@ ALERT ID NoWikiAlert
 INFORMATION
 BEGIN
   TITLE "Travel"
-  MESSAGE "Get the app Wiki in Shelf to read more."
+  MESSAGE "Get the app Wiki in App Shelf to read more."
   BUTTONS "OK"
 END
 

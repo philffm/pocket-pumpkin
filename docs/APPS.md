@@ -8,15 +8,15 @@ and the `.pdb` databases that go with some of them (levels, dictionaries, e-book
 1. Connect the Kindle to a computer over USB. At the top of its drive there is a folder `palm`
    (Palm OS makes it on its first start, with a short README).
 2. Copy the `.prc` files, and their `.pdb` files, into `palm`.
-3. Eject the Kindle, open **Shelf** and tap **USB** (bottom left).
+3. Eject the Kindle, open **App Shelf** and tap **USB** (bottom left).
 
-Shelf installs everything in the folder and says what it installed; the apps are in Home right away, no restart.
+App Shelf installs everything in the folder and says what it installed; the apps are in Home right away, no restart.
 The files move to `palm/installed`, so the folder only ever holds what is still to come. To install one again,
 move it back out of `installed`.
 
 Over SSH: `cp MyApp.prc /mnt/us/palm/` and tap USB as above.
 
-Removing an app you installed yourself isn't in Home yet; apps from Shelf have Remove in Shelf.
+Removing an app you installed yourself isn't in Home yet; apps from App Shelf have Remove in Shelf.
 
 ## What runs
 
@@ -24,7 +24,7 @@ Removing an app you installed yourself isn't in Home yet; apps from Shelf have R
 |---|---|
 | Classic Palm apps for 68k Palms (Palm III, V, m100 … Tungsten, most freeware and shareware) | Yes, in PumpkinOS's 68k emulator; many work as they did |
 | Palm OS 5 apps with ARM parts (PNOlets) | Some |
-| Apps built for PumpkinOS (everything in Shelf) | Yes, when built for the Kindle (`armhf`) |
+| Apps built for PumpkinOS (everything in App Shelf) | Yes, when built for the Kindle (`armhf`) |
 | Apps that need hardware: infrared, camera, phone, Bluetooth, sound recording | No |
 | Apps that check for a particular device or ROM | Often not |
 
@@ -42,6 +42,6 @@ commercial apps still belong to their makers.
 
 `shelf.sh` (request `usb`) copies the `.prc`, `.pdb` and `.pqa` files from `/mnt/us/palm` to
 `PALM/Shelf/dl/usb/` and lists them in `PALM/Shelf/usb.txt`, then moves the originals to `palm/installed`.
-Shelf installs each with `VFSImportDatabaseFromFile` (an older version of the same database is replaced) and
+App Shelf installs each with `VFSImportDatabaseFromFile` (an older version of the same database is replaced) and
 deletes the copy. Copying a `.prc` straight into `pumpkin/vfs/app_install/` also works, but only takes effect
 when Palm OS starts again.

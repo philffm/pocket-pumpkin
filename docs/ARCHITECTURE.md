@@ -8,11 +8,12 @@ How the port is put together, where each kind of change belongs, and the rules t
  Kindle (FBInk, evdev, lipc, powerd)                     device, not ours
  ─────────────────────────────────────────────────────────────────────────
  run.sh            start/stop, KOReader hand-off, battery, Kindle launch,  shell
- bootui            boot screen until the first frame
+ bootui            boot screen until the first frame; `-q` adds the start question (BACK / START (QUIT KINDLE UI) / START),
+                    the answer goes to /tmp/bootui.choice, run.sh acts on it (pumpkin/start sets the chip that starts chosen)
  vault             optional encrypted storage (own tmpfs)
  ncsync.sh         Nextcloud sync daemon (files in, files out)
  weather.sh        lock screen weather (Open-Meteo)
- shelf.sh          Shelf downloads (store/ on GitHub, SHA-256 checked)
+ shelf.sh          App Shelf downloads (store/ on GitHub, SHA-256 checked)
  ─────────────────────────────────────────────────────────────────────────
  libkindle         window provider: scale, gray, waveform, touch, power,  C, own file
                    hi-res dock composite, dark mode, light, touch wake
@@ -51,7 +52,7 @@ Changing any of these numbers touches: `dockgen/gen.py` (W, H, ROW and the panel
 | change how something looks on e-ink (refresh, waveform, sharpness) | libkindle | apps |
 | fix a Palm OS API bug or add an API | libpumpkin, in the patch | a workaround in each app |
 | add a Kindle integration (light, power, launching) | run.sh or libkindle, plus a `PALM/` file | PumpkinOS |
-| add a user feature | a Palm app in `apps/` using `kui.h`, offered in Shelf (`store/`) unless everyone needs it | libpumpkin, the base package |
+| add a user feature | a Palm app in `apps/` using `kui.h`, offered in App Shelf (`store/`) unless everyone needs it | libpumpkin, the base package |
 | change the dock or keyboard | `dockgen/`, `kbd/`, `dia.c`, `pumpkin_kbd_draw` in pumpkin.c | app code |
 | sync something | `ncsync.sh`, with a switch in `PALM/Nextcloud/settings` | apps talking HTTP |
 
@@ -109,7 +110,7 @@ flowchart TB
   end
   subgraph Apps["Palm apps (PRC)"]
     CORE[Home, Lock, System, PIM apps]
-    STORE[Shelf apps: games, Deck,<br/>News, Mastodon, Mahjong ...]
+    STORE[App Shelf apps: games, Deck,<br/>News, Mastodon, Mahjong ...]
   end
   CONF[("/mnt/us/*.conf<br/>tokens, mode 600")]
   NET(("Nextcloud, GitHub store,<br/>Mastodon, Home Assistant,<br/>Open-Meteo, RSS, MPD"))
@@ -126,7 +127,7 @@ flowchart TB
   D <-->|HTTPS| NET
 ```
 
-**An app asks for something from the network** (Mastodon here; News, Home Control, Shelf and the Nextcloud sync work the same way)
+**An app asks for something from the network** (Mastodon here; News, Home Control, App Shelf and the Nextcloud sync work the same way)
 
 ```mermaid
 sequenceDiagram
@@ -156,12 +157,12 @@ sequenceDiagram
 sequenceDiagram
   actor You
   participant Sys as System app
-  participant Shelf as shelf.sh
+  participant App Shelf as shelf.sh
   participant GH as GitHub (dist/)
   participant Run as run.sh
   participant Boot as bootui
   You->>Sys: Install 0.32
-  Sys->>Shelf: PALM/Update/request "install"
+  Sys->>App Shelf: PALM/Update/request "install"
   Shelf->>GH: download package, check SHA-256
   Shelf-->>Sys: state "ready"
   Sys->>Run: PALM/Kindle/launch = update, close Palm OS

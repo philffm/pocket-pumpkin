@@ -31,7 +31,7 @@
 - [docs/ACCOUNTS.md](ACCOUNTS.md): the Accounts app, every service the Kindle signs in to.
 - [docs/POWER.md](POWER.md): power modes, what the Kindle does when you stop touching it.
 - [docs/USAGE.md](USAGE.md): usage log (screen time and reading) for a Wrapped page.
-- [docs/SHELF-SOURCES.md](SHELF-SOURCES.md): Shelf sources, Palm apps from more than one place.
+- [docs/SHELF-SOURCES.md](SHELF-SOURCES.md): App Shelf sources, Palm apps from more than one place.
 - [docs/SCRIPTS.md](SCRIPTS.md): other scripts (Cyrillic, Greek, Chinese, Japanese, Korean), first building blocks.
 - Plans, nothing built yet: [docs/REAL-PALM.md](REAL-PALM.md) (our apps on real Palm devices), [docs/KAIVO-PLAN.md](KAIVO-PLAN.md) (a reading library with an encrypted sync place).
 - [docs/APPS.md](APPS.md): installing your own Palm apps (.prc) over USB.

@@ -9,7 +9,7 @@ Two-way sync between Nextcloud and the Palm apps:
 - Notes (Notes app API) with Memo Pad
 - Deck (Deck app API) with the Deck app
 
-The **Nextcloud** app comes from Shelf (Cloud) since 0.34; Home's setup list (Nextcloud row) gets it for you. The sync itself (`ncsync.sh`) is part of the package and starts once the app has signed you in. A Kindle updated from an earlier version keeps the app it has.
+The **Nextcloud** app comes from App Shelf (Cloud) since 0.34; Home's setup list (Nextcloud row) gets it for you. The sync itself (`ncsync.sh`) is part of the package and starts once the app has signed you in. A Kindle updated from an earlier version keeps the app it has.
 
 ## How it fits together
 

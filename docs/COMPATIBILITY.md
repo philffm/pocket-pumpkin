@@ -1,6 +1,6 @@
 # Which e-readers work?
 
-**Only one device has been tested: the basic Kindle 11th gen, 2022 release (1072×1448).** The screen library names it `Basic 4 (Cava)`; `pumpkin/pumpkin.log` shows that name for your Kindle. Every other line below is a reading of public specifications and of this code, not a test. "Might run" is not a promise.
+**Two devices have been tested: the basic Kindle 11th gen, 2022 release (1072×1448), and the Kindle Paperwhite 12th gen, 2024 (1272×1696, firmware 5.17.0).** The screen library names the first `Basic 4 (Cava)`; `pumpkin/pumpkin.log` shows the name for your Kindle. Every other line below is a reading of public specifications and of this code, not a test. "Might run" is not a promise.
 
 Researched on 2026-12-14. Jailbreaks and firmware change quickly: check [kindlemodding.org](https://kindlemodding.org) before you do anything, and read the [disclaimer](../README.md#disclaimer).
 
@@ -14,15 +14,13 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 | Paperwhite 4 (2018) | 1072×1448 | yes | ❔ Untested, might run | Same screen size. Needs firmware 5.16.3 or later |
 | Basic 11th gen, 2024 release | 1072×1448 | yes | ❔ Untested, might run | Same screen size. A different device from the 2022 one, although both are called 11th gen |
 | Paperwhite 5 (2021) | 1236×1648 | yes | ❔ Untested | The start screens may be misplaced |
-| Paperwhite 12th gen (2024) | 1272×1696 | yes | ❔ Untested | The start screens may be misplaced |
+| **Paperwhite 12th gen (2024)** | 1272×1696 | yes (SpiderCat, then Jobman) | ✅ **Tested** | Runs, with the Sharp pixel style (632×776). Without KUAL: [INSTALL-PAPERWHITE-2024.md](INSTALL-PAPERWHITE-2024.md). The warm light and Bluetooth have a device profile |
 | Oasis 3 (2019) | 1264×1680 | yes | ❔ Untested | The start screens may be misplaced; page buttons are not used |
 | Basic 10th gen (2019) | 600×800 | yes | ❔ Untested, expect layout problems | Some first-start touch targets are off screen; small tap targets. Needs firmware 5.16.3 or later |
 | Scribe (2022, 2024) | 1860×2480 | yes | ❔ Untested | Much larger screen; the pen is not supported on purpose and was not looked into |
 | Colorsoft (2024) | 1264×1680, color | yes | ❔ Untested | Color screen: the display code expects 8-bit gray |
 | Touch, Paperwhite 1–3, Basic 7th and 8th gen, Voyage, Oasis 1 and 2 | 600×800 to 1264×1680 | yes | 🔧 Needs a rebuild | Their firmware ends before 5.16.3 (soft-float): the package won't run |
 | Scribe 3, Scribe Colorsoft, Basic, Paperwhite and Colorsoft (2025/2026 models) | various | none found yet | ⛔ Not possible yet | No jailbreak found at the time of writing |
-
-Releases up to 0.38.13 copy the 1072 px dock artwork onto every screen, so on other widths the dock is likely to look wrong. This is fixed since 0.39 (the dock is scaled there instead). In the simulator the fixed version draws Home and the dock correctly at 600×800 and 1264×1680; that says nothing about e-ink refresh, touch or sleep on a real device.
 
 ## Getting started on another Kindle
 

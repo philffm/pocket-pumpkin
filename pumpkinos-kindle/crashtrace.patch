@@ -1,0 +1,62 @@
+--- a/src/libpit/sig.c
++++ b/src/libpit/sig.c
+@@ -1,4 +1,14 @@
++#ifndef _GNU_SOURCE
++#define _GNU_SOURCE   // dprintf
++#endif
+ #include <signal.h>
++#ifdef __GLIBC__
++#include <execinfo.h>
++#include <stdio.h>
++#include <fcntl.h>
++#include <string.h>
++#include <unistd.h>
++#endif
+ 
+ #include "sys.h"
+ #include "thread.h"
+@@ -10,8 +20,44 @@
+   sys_set_finish(status);
+ }
+ 
++// kindle-palmos: a crash leaves the call stack and the code mappings in crash.log (in the folder Palm OS runs in), so the
++// place can be found afterwards: the lines "name(+0xoffset)" are offsets into a mapped file; the second part says where each
++// file's code starts (an address minus that start is the offset in the file). Only on glibc.
++#ifdef __GLIBC__
++static void sig_trace(const char *sig) {
++  void *frames[48];
++  int fd = open("crash.log", O_WRONLY | O_CREAT | O_APPEND, 0666), n;
++  if (fd < 0) return;
++  n = backtrace(frames, 48);
++  dprintf(fd, "=== %s, %d frames\n", sig, n);
++  backtrace_symbols_fd(frames, n, fd);
++  {
++    int m = open("/proc/self/maps", O_RDONLY);
++    if (m >= 0) {
++      char buf[4096], *line, *next;
++      int got, used = 0;
++      dprintf(fd, "--- code mappings\n");
++      while ((got = read(m, buf + used, sizeof(buf) - 1 - used)) > 0) {
++        buf[used + got] = 0;
++        for (line = buf; (next = strchr(line, '\n')) != NULL; line = next + 1) {
++          *next = 0;
++          if (strstr(line, " r-xp ")) dprintf(fd, "%s\n", line);
++        }
++        used = (int)strlen(line);
++        memmove(buf, line, used + 1);
++      }
++      close(m);
++    }
++  }
++  close(fd);
++}
++#endif
++
+ static void sig_set_fault(char *sig) {
+   debug(DEBUG_ERROR, "SIGNAL", "received signal %s", sig);
++#ifdef __GLIBC__
++  sig_trace(sig);
++#endif
+ 
+   sys_install_handler(SIGSEGV, SIG_DFL);
+ #ifdef SIGBUS

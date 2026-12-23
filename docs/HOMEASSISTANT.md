@@ -1,6 +1,6 @@
 # Home Control (Home Assistant)
 
-Home Control shows your Home Assistant room by room: lights, switches, fans and covers with an On/Off button, temperature, humidity and power sensors with their value, and your scenes as buttons. Get it from Shelf (category Cloud). It is not made by the Home Assistant project; it uses Home Assistant's REST API.
+Home Control shows your Home Assistant room by room: lights, switches, fans and covers with an On/Off button, temperature, humidity and power sensors with their value, and your scenes as buttons. Get it from App Shelf (category Cloud). It is not made by the Home Assistant project; it uses Home Assistant's REST API.
 
 ## Set up
 

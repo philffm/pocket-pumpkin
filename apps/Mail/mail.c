@@ -34,9 +34,21 @@ static char *text;         // its text
 static UInt16 lineAt[MAXL + 1], nlines, tpage;   // one more: lineAt[n] is the end of the last line
 static UInt8 lineB[MAXL];   // 1 = the paragraph is drawn bold (the helper puts byte 1 in front of headings)
 // an invitation in the message (the helper's first line, \2EVENT|...): shown as a card, added to Date Book on a tap
-typedef struct { Boolean ok, added, allDay; DateTimeType s, e; UInt8 rtype, rfreq, ron; UInt16 rend; char title[60], place[60], org[40], msg[48]; } Ev;
+typedef struct { Boolean ok, added, allDay, rsvp; DateTimeType s, e; UInt8 rtype, rfreq, ron; UInt16 rend; char title[60], place[60], org[40], msg[48]; } Ev;
 static Ev ev;
 #define CARDH 134
+#define RSVPH 44     // the answer row under the invitation card (Yes, Maybe, No), only when the invitation can be answered
+#define BOOKH 66     // a card for an EPUB in the message
+// EPUBs in the message (the helper's lines \3BOOK|number|name|KB after the invitation line): a card each, one tap puts the book in the Reader's folder
+typedef struct { UInt8 num; UInt16 kb; char name[48]; } Bk;
+static Bk bk[3];
+static UInt8 nbk;
+static UInt8 bkSt[3];        // 0 not yet, 1 adding, 2 added, 3 did not work
+static char bkMsg[3][40];
+// the answer to an invitation: 0 not yet, 1 sending, 2 sent, 3 did not work
+static UInt8 rsvpSt;
+static char rsvpAns, rsvpMsg[40];
+static UInt32 cardUid;       // the message the two states above belong to
 static Boolean waiting;
 static struct { UInt32 uid; char st; } tri[MAXT];   // triage: L later, D done
 static UInt16 ntri;
@@ -390,7 +402,9 @@ static UInt16 wrapLines(char *t) {   // line starts into lineAt, bold flags into
   return n;
 }
 static UInt16 pageLines(void) { return (H - KTITLE - 8 - 48) / 22; }
-static UInt16 cap0(void) { return ev.ok ? pageLines() - CARDH / 22 : pageLines(); }
+static UInt16 cardH(void) { return CARDH + (ev.rsvp ? RSVPH : 0); }
+static UInt16 cardsH(void) { return (ev.ok ? cardH() : 0) + nbk * BOOKH; }
+static UInt16 cap0(void) { UInt16 n = pageLines(), c = (cardsH() + 21) / 22; return c < n ? n - c : 1; }
 static UInt16 firstLineOf(UInt16 p) { return p == 0 ? 0 : cap0() + (p - 1) * pageLines(); }
 static UInt16 pagesOfText(void) { UInt16 c = cap0(), n = pageLines(); return nlines <= c ? 1 : 1 + (nlines - c + n - 1) / n; }
 
@@ -422,6 +436,7 @@ static void parseEvent(char *line) {   // line: "\2EVENT|start|end|allday|repeat
   if (*p == '|') p++;
   field(&p, st, sizeof(st)); field(&p, en, sizeof(en)); field(&p, ad, sizeof(ad)); field(&p, rp, sizeof(rp));
   field(&p, ev.title, sizeof(ev.title)); field(&p, ev.place, sizeof(ev.place)); field(&p, ev.org, sizeof(ev.org));
+  { char rs[4]; field(&p, rs, sizeof(rs)); ev.rsvp = rs[0] == '1'; }
   if (StrLen(st) < 8) return;
   ev.allDay = ad[0] == '1';
   if (ev.allDay) { st[8] = 0; if (StrLen(en) > 8) en[8] = 0; StrCat(st, "0000"); StrCat(en, "0000"); }   // a day: its 8 digits (room for the 0000 in [20])
@@ -446,6 +461,14 @@ static void parseEvent(char *line) {   // line: "\2EVENT|start|end|allday|repeat
     if (ev.rfreq == 0) ev.rfreq = 1;
   }
   ev.ok = ev.title[0] != 0 || ev.s.year != 0;
+}
+static void parseBook(char *line) {   // line: "\3BOOK|number|name|KB" (no newline)
+  char *p = line + 5, num[6], kb[10];
+  if (nbk >= 3) return;
+  if (*p == '|') p++;
+  field(&p, num, sizeof(num)); field(&p, bk[nbk].name, sizeof(bk[nbk].name)); field(&p, kb, sizeof(kb));
+  bk[nbk].num = StrAToI(num); bk[nbk].kb = StrAToI(kb);
+  if (bk[nbk].num >= 1 && bk[nbk].num <= 3) nbk++;
 }
 static void dateLine(char *out) {
   static const char *dn[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
@@ -588,9 +611,10 @@ static void drawMessage(void) {
   kTitle("Mail", "Message");
   if (waiting || !text) { kText("Loading\x85", 14, KTITLE + 16, stdFont, false); }
   else {
-    if (tpage == 0 && ev.ok) {   // the invitation card
+    if (tpage == 0 && (ev.ok || nbk)) {   // the invitation card, then a card for each EPUB
+     if (ev.ok) {
       RectangleType r;
-      RctSetRectangle(&r, 8, y0, W - 16, CARDH - 10);
+      RctSetRectangle(&r, 8, y0, W - 16, cardH() - 10);
       WinDrawRectangleFrame(simpleFrame, &r);
       FntSetFont(boldFont); WinDrawTruncChars(ev.title[0] ? ev.title : "Invitation", StrLen(ev.title[0] ? ev.title : "Invitation"), 16, y0 + 4, W - 32);
       FntSetFont(stdFont);
@@ -599,7 +623,34 @@ static void drawMessage(void) {
       if (!ev.msg[0]) conflict(t); else StrCopy(t, ev.msg);
       WinDrawTruncChars(t, StrLen(t), 16, y0 + 66, W - 32);
       if (!ev.added) { b = kAdd(16, "Add to Date Book", 16, y0 + 84, 200, 34); kDrawButton(b, boldFont); }
-      y0 += CARDH;
+      if (ev.rsvp) {   // the answer: Yes, Maybe, No (a mail goes to the organizer), then what was sent
+        Coord bx = 16;
+        WinDrawChars("Going?", 6, 16, y0 + 130 - 4);
+        if (rsvpSt == 0 || rsvpSt == 3) {
+          bx = 16 + FntCharsWidth("Going?", 6) + 12;
+          b = kAdd(23, "Yes", bx, y0 + 124, 64, 34); kDrawButton(b, boldFont); bx += 72;
+          b = kAdd(24, "Maybe", bx, y0 + 124, 92, 34); kDrawButton(b, boldFont); bx += 100;
+          b = kAdd(25, "No", bx, y0 + 124, 64, 34); kDrawButton(b, boldFont);
+          if (rsvpSt == 3) { FntSetFont(stdFont); WinDrawTruncChars(rsvpMsg, StrLen(rsvpMsg), 16, y0 + 124 + 36 - 2, W - 32); }
+        } else {
+          StrPrintF(t, rsvpSt == 1 ? "Sending your answer\x85" : "You said %s. It was sent.", rsvpAns == 'y' ? "Yes" : rsvpAns == 'm' ? "Maybe" : "No");
+          FntSetFont(boldFont); WinDrawTruncChars(t, StrLen(t), 16 + FntCharsWidth("Going?", 6) + 12, y0 + 130 - 4, W - 32 - 60);
+          FntSetFont(stdFont);
+        }
+      }
+      y0 += cardH();
+     }
+     for (i = 0; i < nbk; i++) {   // an EPUB: its name, the size or what happened, and one button
+      RectangleType r;
+      RctSetRectangle(&r, 8, y0, W - 16, BOOKH - 8);
+      WinDrawRectangleFrame(simpleFrame, &r);
+      FntSetFont(boldFont); WinDrawTruncChars(bk[i].name, StrLen(bk[i].name), 16, y0 + 6, W - 16 - 150 - 16);
+      FntSetFont(stdFont);
+      if (bkSt[i] == 0) StrPrintF(t, "EPUB book, %u KB", bk[i].kb); else StrCopy(t, bkMsg[i]);
+      WinDrawTruncChars(t, StrLen(t), 16, y0 + 32, W - 16 - 150 - 16);
+      if (bkSt[i] == 0 || bkSt[i] == 3) { b = kAdd(17 + i, "Add to Reader", W - 8 - 142, y0 + 11, 134, 34); kDrawButton(b, boldFont); }
+      y0 += BOOKH;
+     }
       a = 0; e = c0 < nlines ? c0 : nlines;
     } else {
       a = firstLineOf(tpage); e = a + (tpage == 0 ? c0 : n); if (e > nlines) e = nlines;
@@ -684,23 +735,73 @@ static void draw(void) {
 }
 
 // ------------------------------------------------------------------ actions
+// ---- the cards: a book into the Reader's folder, an answer to an invitation (the helper writes one line when it is done)
+static void bookAdd(UInt16 i) {
+  char c[64];
+  if (cur < 0 || i >= nbk) return;
+  VFSFileDelete(vol, BASE "/bookres");   // an old answer must not be taken for this one
+  StrPrintF(c, "book %lu %u %s", msgs[cur].uid, bk[i].num, box); request(c);
+  bkSt[i] = 1; StrCopy(bkMsg[i], "Adding to the Reader\x85");
+}
+static void rsvpSend(char a) {   // 'y', 'm' or 'n'
+  char c[64];
+  if (cur < 0) return;
+  VFSFileDelete(vol, BASE "/rsvpres");
+  StrPrintF(c, "rsvp %lu %s %s", msgs[cur].uid, a == 'y' ? "yes" : a == 'm' ? "maybe" : "no", box); request(c);
+  rsvpSt = 1; rsvpAns = a; rsvpMsg[0] = 0;
+}
+static Boolean cardsBusy(void) {
+  UInt16 i;
+  for (i = 0; i < 3; i++) if (bkSt[i] == 1) return true;
+  return rsvpSt == 1;
+}
+static Boolean pollCards(void) {   // true: something changed, draw again
+  char l[160], *p, *q;
+  Boolean ch = false;
+  UInt16 i;
+  UInt32 uid;
+  if (cur < 0) return false;
+  for (i = 0; i < nbk; i++) if (bkSt[i] == 1) {   // "<uid> <number> ok <name>" or "... error <why>" or "... busy"
+    firstLine(BASE "/bookres", l, sizeof(l));
+    uid = StrAToI(l); p = StrChr(l, ' ');
+    if (!p || uid != msgs[cur].uid || StrAToI(p + 1) != bk[i].num) continue;
+    q = StrChr(p + 1, ' '); if (!q) continue;
+    q++;
+    if (!StrNCompare(q, "ok", 2)) { bkSt[i] = 2; StrCopy(bkMsg[i], "Added. You find it in the Reader."); ch = true; }
+    else if (!StrNCompare(q, "error", 5)) { bkSt[i] = 3; StrNCopy(bkMsg[i], q + (q[5] == ' ' ? 6 : 5), sizeof(bkMsg[i]) - 1); bkMsg[i][sizeof(bkMsg[i]) - 1] = 0; ch = true; }
+  }
+  if (rsvpSt == 1) {   // "<uid> <yes|maybe|no> ok" or "... error <why>"
+    firstLine(BASE "/rsvpres", l, sizeof(l));
+    uid = StrAToI(l); p = StrChr(l, ' ');
+    if (p && uid == msgs[cur].uid && (q = StrChr(p + 1, ' ')) != NULL) {
+      q++;
+      if (!StrNCompare(q, "ok", 2)) { rsvpSt = 2; ch = true; }
+      else if (!StrNCompare(q, "error", 5)) { rsvpSt = 3; StrNCopy(rsvpMsg, q + (q[5] == ' ' ? 6 : 5), sizeof(rsvpMsg) - 1); rsvpMsg[sizeof(rsvpMsg) - 1] = 0; ch = true; }
+    }
+  }
+  return ch;
+}
 static void closeMsg(void) { cur = -1; if (text) { MemPtrFree(text); text = NULL; } waiting = false; }
 static void loadMsgText(void) {
   char path[64];
   if (text) { MemPtrFree(text); text = NULL; }
   StrPrintF(path, BASE "/msg/%lu", msgs[cur].uid);
   text = readAll(path);
-  ev.ok = false;
-  if (text && text[0] == 2) {   // an invitation: the first line is the event
+  ev.ok = false; nbk = 0;
+  while (text && (text[0] == 2 || text[0] == 3)) {   // first lines: an invitation (\2EVENT), then the books (\3BOOK), each on a line
     char *nl = StrChr(text, '\n');
-    if (nl) { *nl = 0; parseEvent(text); MemMove(text, nl + 1, StrLen(nl + 1) + 1); }
+    if (!nl) break;
+    *nl = 0;
+    if (text[0] == 2) parseEvent(text); else parseBook(text);
+    MemMove(text, nl + 1, StrLen(nl + 1) + 1);
   }
   if (text) { nlines = wrapLines(text); tpage = 0; waiting = false; }
 }
 static void openMsg(UInt16 idx) {
   char cmd[48], path[64];
   FileRef f;
-  cur = idx; tpage = 0; ev.ok = false;
+  cur = idx; tpage = 0; ev.ok = false; nbk = 0;
+  if (cardUid != msgs[idx].uid) { cardUid = msgs[idx].uid; rsvpSt = 0; rsvpAns = 0; rsvpMsg[0] = 0; MemSet(bkSt, sizeof(bkSt), 0); MemSet(bkMsg, sizeof(bkMsg), 0); }
   if (text) { MemPtrFree(text); text = NULL; }
   StrPrintF(path, BASE "/msg/%lu", msgs[idx].uid);
   if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); loadMsgText(); StrPrintF(cmd, "read %s %lu", box, msgs[idx].uid); request(cmd); }
@@ -753,6 +854,10 @@ static void tap(Coord x, Coord y) {
       case 14: if (tpage) tpage--; break;
       case 15: if (tpage + 1 < pagesOfText()) tpage++; break;
       case 16: addEvent(); break;
+      case 17: case 18: case 19: bookAdd(b->id - 17); break;
+      case 23: rsvpSend('y'); break;
+      case 24: rsvpSend('m'); break;
+      case 25: rsvpSend('n'); break;
     }
     draw(); return;
   }
@@ -862,7 +967,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, (waiting || !StrNCompare(status, "busy", 4) ? 1 : 3) * SysTicksPerSecond());
+    kGetEvent(&e, (waiting || cardsBusy() || !StrNCompare(status, "busy", 4) ? 1 : 3) * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -876,6 +981,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) {
       if (loadStatus()) { if (waiting && cur >= 0) loadMsgText(); draw(); }
       else if (waiting && cur >= 0) { loadMsgText(); if (!waiting) draw(); }
+      else if (cardsBusy() && pollCards()) draw();
       continue;
     }
     if (e.eType == penDownEvent) {

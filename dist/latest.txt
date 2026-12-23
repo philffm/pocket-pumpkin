@@ -1,12 +1,12 @@
-version 1.4
+version 1.4.1
 file pumpkin-kindle-armhf.tar.gz
-size 4204772
-sha256 ddd1bf797e142be6e4b43327b707a87a00427d2c16f98bf0b5c75695bbfa0b02
-- Listen replaces Music. Listen does what Music did and more: a heart keeps what plays in Favorites, Music folders… chooses the Nextcloud folders, a "Saving" line shows what is being kept offline, the line at the top is the way you came (tap a folder in it to go back), and every folder has its own play button
-- Pixel style Sharp (optional). System > Settings > Look > Pixel style: Sharp draws every Palm pixel as exactly 2 × 2 panel pixels, so lines and letters are even and every app shows more (everything is 25 % smaller)
-- Puzzles fixes. The board fits the screen, and leaving Puzzles and tapping the bottom bar no longer crashes Palm OS
-- Shelf says on every app's page that the app is unofficial (made independently, not endorsed by any company or service it works with). Installing or removing an app moves old folders of that app aside (into stale/, nothing is deleted), so a stale copy no longer hides the new one
-- Encryption: dictionaries and maps stay on the drive. With encryption on, Dict's dictionaries and Offgrid's map packs live plain in pumpkin/packs (public data) and are only linked into the unlocked copy, so they no longer fill the RAM disk: the "not enough room" when getting a dictionary or a map with encryption on is fixed
-- Encryption: Wiki articles are encrypted on the drive and only the last four opened are kept in RAM; another one is decrypted when you open it ("opening..."). This needs the new Wiki and Offgrid apps from Shelf; with older ones the texts stay in RAM as before
-- Updates and downloads of code need a verified certificate. The update, Shelf's lists and apps, and the tools Listen and Phone fetch are downloaded only with the server's certificate checked; there is no second try without the check any more
-- Encryption, safer saving: saving checks tar's exit status and keeps vault.enc.prev; a damaged vault says so instead of "Wrong passphrase"; a failed passphrase change rolls back; turning encryption on is verified before anything is wiped; turning it off cleans up after a failure; pumpkin.log on the drive is a cleaned copy; the survival pack works with encryption on
+size 4485851
+sha256 bc883792a0d4c4f9e85833a352c874739ac8fbaa1dbdc468d77805735ce4d282
+- Touches were off at the bottom of the Paperwhite 2024. Since the screen inset the touch position was scaled to the shorter drawing area, not to the whole panel: up to 16 pixels too high at the bottom, so the keyboard typed the key above or beside the one you touched
+- A family book in Reader. ___ alone on a line in a Markdown book is an answer line: three dotted rows with a Write chip; a tap opens a form, the answer shows on the rows and is kept in PALM/Reader/answers/ (the book is not changed)
+- Back to Kindle, a book in Reader. docs/manual/Back_to_Kindle.md is one page: a big STOP with the pumpkin asleep and a TAP TO QUIT button that ends Palm OS (label in a Markdown book does that)
+- A crash leaves a trace. When Palm OS ends with a segmentation fault, crash.log in the run folder now gets the call chain, the registers and the memory map, so the place can be found (libkindle puts its handler in front of PumpkinOS's and lets the old one run after)
+- The name is App Shelf. The app store says so in its title, About page, menu and in the hints of other apps ("Get the app Wiki in App Shelf"); the program is still called Shelf inside, so updates keep working
+- Reader shows Markdown, with links and notes. A .md file is a book now
+- Pocket Pumpkin, not Palm OS, wherever the Kindle shows a name. The library scripts are now PocketPumpkin.sh, PocketPumpkin-Stop.sh and PocketPumpkin-Free.sh (they were PalmOS*.sh; copy the new ones into documents and delete the old), the KUAL menu says Pocket Pumpkin, and the line shown when it closes says so too
+- The start screen asks, with small chips at the bottom. After LOADING APPLICATIONS three chips sit where the thumb is: BACK, START (QUIT KINDLE UI) and START

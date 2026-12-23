@@ -27,7 +27,7 @@ ALERT ID NoPassAlert
 INFORMATION
 BEGIN
   TITLE "Body"
-  MESSAGE "Get the app Emergency in Shelf to keep a pass."
+  MESSAGE "Get the app Emergency in App Shelf to keep a pass."
   BUTTONS "OK"
 END
 

@@ -1,6 +1,7 @@
 // Reader: the TXT, HTML and EPUB books on this Kindle, read where they are (kindle-palmos). books.sh finds them and
 // turns the open one into pieces: requests in PALM/Reader/request; it writes books, book, marks, cache/c<n>.txt and
 // status. Your place is kept in PALM/Reader/pos/<key>; the books and KOReader's notes are never changed.
+// The list comes as rows or as tiles with the books' covers (PALM/Reader/covers/<key>.kim, made by books.sh in the background).
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -10,6 +11,20 @@
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define BASE "/PALM/Reader"
+// The Aa sheet: size (readfont.h), line spacing, side margins, bold text. Saved as three characters in PALM/Reader/look.
+static UInt8 rdLines = 1, rdMargin = 1, rdBold;
+static Boolean aaUp;
+static Boolean answerEdit(UInt16 id);
+// Answer lines (byte 19 and the number of the line in its book): a block of three dotted rows you can write on. What is written is
+// kept in PALM/Reader/answers/<book key>, one line "number<TAB>text" each; the book itself is never changed.
+#define MAXID 200        // answer numbers 1..199
+#define ANSMAX 120       // characters of one answer
+#define MAXANSB 6        // answer blocks on one page
+#define ANSROWS 3
+static char *ansBuf;     // MAXID answers of ANSMAX bytes each
+static UInt16 ansId[MAXANSB], nansb;
+static char ansChip[20] = "Write", ansTitle[32] = "Your answer";   // the words of the open book's answer lines (a German book says Schreiben)
+static Coord mgn(void) { return rdMargin == 0 ? 6 : rdMargin == 2 ? 32 : 12; }
 #define MAXB 300
 #define MAXC 400
 #define MAXH 100
@@ -32,13 +47,38 @@ static UInt32 waiting;               // when a request went out, 0: none
 static Boolean noHelper, opening;   // opening: a book was asked for, a list still on its way doesn't count
 enum { V_LIST, V_READ, V_TOC };
 static UInt16 view;
-enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_VIEW, B_VIEWS, B_BOOK = 100, B_HEAD = 500, B_DONE = 2000 };
+enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_VIEW, B_VIEW2, B_JBACK, B_BOOK = 100, B_HEAD = 500, B_PICK = 1000, B_DONE = 2000, B_LINK = 3000, B_APP = 3100, B_ANS = 3400, B_TICK = 3200 };
+// A link line (a manual's contents, index, "see also"): byte 5 and the text of the heading it goes to. A tap jumps there;
+// the places you came from are kept (HIST), and Back returns to the last one.
+#define HIST 8
+#define MAXLK 24
+static UInt32 histAt[HIST];
+static UInt16 nhist;
+static const char *linkAt[MAXLK];
+static UInt16 nlink;
+// More lines for the Markdown guide (books.lua md): 2 centred, 15 a centred big heading, 4 a letter bar, 7 an app button ("text<TAB>label<TAB>app"),
+// 8 a chapter opener ("2. Home"), 11 a key row ("Cmd + Tab<TAB>what it does"), 14 a page break. A note (6) is a framed box.
+#define MAXAPP 6
+#define OPENH 124
+#define BTNH 58
+#define MAXTICK 12
+static char *tickAt[MAXTICK];   // the first byte of a step line (16 open, 17 ticked): a tap flips it, in the text in memory
+static UInt16 ntick;
+static char appName[MAXAPP][32];
+static UInt16 napp;
+static Boolean oneLine(const char *p) { return *p == 18 || *p == 19 || *p == 4 || *p == 7 || *p == 8 || *p == 11 || *p == 14 || *p == 15; }
 // Reading status, as for mail: what the list shows. Done is what you ticked, or read to the last page; the keys are
 // kept in PALM/Reader/done, the books themselves are never touched.
 enum { S_ALL, S_NEW, S_READING, S_DONE, NSHOW };
 static const char *showName[NSHOW] = { "All", "New", "Reading", "Done" };
-static UInt16 show, shown[MAXB], nshown;
-static Boolean showOpen;
+static const UInt16 showOrder[NSHOW] = { S_ALL, S_READING, S_NEW, S_DONE };   // as the menu lists them
+// The menu at the top right: what to show, rows or tiles, tiles per page, the order. Kept in PALM/Reader/view as four
+// characters: the show digit, L or T, 4 / 6 / 9, L / T / A (a file of one character is the show only).
+enum { M_LIST, M_TILES };
+enum { O_LAST, O_TITLE, O_AUTHOR };
+static const UInt16 perChoice[3] = { 4, 6, 9 };
+static UInt16 show, shown[MAXB], nshown, style, tilesPer = 6, sortBy;
+static Boolean menuUp;
 static char doneKeys[MAXB * 12];
 
 static UInt32 readFile(const char *path, char *buf, UInt32 max) {
@@ -137,7 +177,7 @@ static void savePos(void) {
 static Boolean inHead;   // a heading's wrapped lines stay bold
 static void startAt(const char *p) {
   while (p > body && p[-1] != '\n') p--;
-  inHead = *p == 1;
+  inHead = *p == 1 || *p == 5;
 }
 // A picture is a line of its own: byte 3, the file's id, width and height ("\3868e87c3 370 231"). books.sh made the file
 // (PALM/Reader/cache/i<id>) small and dithered; the line is as high as the picture and a little more.
@@ -155,35 +195,45 @@ static Boolean picInfo(const char *p, char *id, UInt16 idMax, Coord *w, Coord *h
   *h = (Coord)toNum(p);
   return n > 0 && *w > 0 && *h > 0;
 }
+// A KIM1 file (books.sh, imgdither): "KIM1", width, height (16 bit), bits per pixel, a zero, then the rows of a Palm bitmap.
+// The pictures in a book (cache/i<id>) and the covers of the tiles (covers/<key>.kim) are read and drawn by the same code.
+typedef struct { char *d; Coord w, h; UInt8 depth; } Kim;
+static Boolean kimRead(const char *path, Kim *k) {   // false when it is not there, or cut short (a cache that filled up)
+  UInt16 rowb;
+  k->d = slurp(path, 100000);
+  if (!k->d) return false;
+  k->w = (Coord)((UInt8)k->d[4] << 8 | (UInt8)k->d[5]);
+  k->h = (Coord)((UInt8)k->d[6] << 8 | (UInt8)k->d[7]);
+  k->depth = (UInt8)k->d[8];
+  rowb = k->depth == 1 ? ((k->w + 15) / 16) * 2 : ((k->w + 3) / 4) * 2;
+  if (slurpGot >= 10 && k->w > 0 && k->h > 0 && (k->depth == 1 || k->depth == 4) && slurpGot >= 10 + (UInt32)rowb * k->h) return true;
+  MemPtrFree(k->d); k->d = NULL;
+  return false;
+}
+static void kimDraw(const Kim *k, Coord x, Coord y) {
+  UInt16 err, rowb = k->depth == 1 ? ((k->w + 15) / 16) * 2 : ((k->w + 3) / 4) * 2, rb2 = 0;
+  UInt8 *bits;
+  BitmapType *bmp = BmpCreate3(k->w, k->h, 0, kDensityDouble, k->depth, false, 0, NULL, &err);
+  if (!bmp) return;
+  bits = (UInt8 *)BmpGetBits(bmp);
+  BmpGetDimensions(bmp, NULL, NULL, &rb2);
+  if (bits && rb2 > 0) {   // the bitmap's rows are as long as its pixels need (370 wide, 4 bit: 185 bytes), the file's are padded to an even number (186): copy what fits
+    UInt16 r, n = rb2 < rowb ? rb2 : rowb;
+    if (rb2 == rowb) MemMove(bits, k->d + 10, (UInt32)rowb * k->h);
+    else for (r = 0; r < k->h; r++) MemMove(bits + (UInt32)r * rb2, k->d + 10 + (UInt32)r * rowb, n);
+    WinDrawBitmap(bmp, x, y);
+  }
+  BmpDelete(bmp);
+}
 static void drawPicture(const char *p, Coord y) {   // the picture on the line at p, centred, with its top at y
   char id[12], path[40];
   Coord pw, ph;
-  UInt32 got;
-  char *d;
-  BitmapType *bmp;
-  UInt16 err;
-  UInt8 depth, *bits;
+  Kim k;
   if (!picInfo(p, id, sizeof(id), &pw, &ph)) return;
   StrPrintF(path, BASE "/cache/i%s", id);
-  if ((d = slurp(path, 100000)) == NULL) return;
-  if (slurpGot < 10) { MemPtrFree(d); return; }   // a cut file (a cache that filled up): no header to read
-  got = (UInt32)((UInt8)d[4] << 8 | (UInt8)d[5]);
-  depth = (UInt8)d[8];
-  if (got == (UInt32)pw && (UInt16)((UInt8)d[6] << 8 | (UInt8)d[7]) == ph && (depth == 1 || depth == 4) &&
-      (bmp = BmpCreate3(pw, ph, 0, kDensityDouble, depth, false, 0, NULL, &err)) != NULL) {
-    bits = (UInt8 *)BmpGetBits(bmp);
-    if (bits) {
-      UInt16 rowb = depth == 1 ? ((pw + 15) / 16) * 2 : ((pw + 3) / 4) * 2, rb2 = 0;
-      BmpGetDimensions(bmp, NULL, NULL, &rb2);
-      if (rb2 >= rowb && slurpGot >= 10 + (UInt32)rowb * ph) {   // only all the rows: a cut file is not drawn
-        if (rb2 == rowb) MemMove(bits, d + 10, (UInt32)rowb * ph);
-        else { UInt16 r; for (r = 0; r < ph; r++) MemMove(bits + (UInt32)r * rb2, d + 10 + (UInt32)r * rowb, rowb); }
-        WinDrawBitmap(bmp, (W - pw) / 2, y + PICGAP / 2);
-      }
-    }
-    BmpDelete(bmp);
-  }
-  MemPtrFree(d);
+  if (!kimRead(path, &k)) return;
+  if (k.w == pw && k.h == ph) kimDraw(&k, (W - pw) / 2, y + PICGAP / 2);
+  MemPtrFree(k.d);
 }
 static Coord lineFont(const char *p) {   // sets the font for the line at p, returns its height
   if (*p == 3) {
@@ -192,15 +242,23 @@ static Coord lineFont(const char *p) {   // sets the font for the line at p, ret
     FntSetFont(rfFont(false));
     return picInfo(p, id, sizeof(id), &pw, &ph) ? ph + PICGAP : FntLineHeight();
   }
+  if (*p == 14) return 0;
+  if (*p == 18) return 14;
+  if (*p == 19) { FntSetFont(rfFont(rdBold)); return ANSROWS * (FntLineHeight() + 10) + 8; }
+  if (*p == 8) { FntSetFont(largeBoldFont); return OPENH; }
+  if (*p == 7) { FntSetFont(boldFont); return BTNH; }
+  if (*p == 4) { FntSetFont(boldFont); return 38; }
+  if (*p == 11) { FntSetFont(boldFont); return 46; }
+  if (*p == 15) { FntSetFont(largeBoldFont); return FntLineHeight() + 10; }
   if (p > body && p[-1] == '\n') inHead = false;
-  if (*p == 1) inHead = true;
-  FntSetFont(rfFont(inHead));
-  return FntLineHeight() + (*p == 1 ? 8 : 0);
+  if (*p == 1 || *p == 5) inHead = true;
+  FntSetFont(rfFont(inHead || rdBold));
+  return FntLineHeight() + (*p == 1 ? 8 : *p == 5 ? 6 : (rdLines == 0 ? -2 : rdLines == 2 ? 6 : 0));
 }
 static const char *nextLine_(const char *p, UInt16 *len) {   // one wrapped line: its length, returns the next
-  const char *s = *p == 1 ? p + 1 : p;
-  if (*p == 3) { while (*s && *s != '\n') s++; *len = 0; return *s ? s + 1 : s; }   // a picture: the whole line
-  UInt16 n = FntWordWrap(s, W - 24), k;
+  const char *s = *p == 1 || *p == 2 || *p == 5 || *p == 6 || *p == 16 || *p == 17 ? p + 1 : p;
+  if (*p == 3 || oneLine(p)) { while (*s && *s != '\n') s++; *len = 0; return *s ? s + 1 : s; }   // a picture: the whole line
+  UInt16 n = FntWordWrap(s, *p == 16 || *p == 17 ? W - 2 * mgn() - 52 : W - 2 * mgn()), k;
   if (!n) n = 1;
   for (k = n; k && (s[k - 1] == '\n' || s[k - 1] == ' '); k--) ;
   *len = k;
@@ -227,8 +285,12 @@ static void paginate(void) {
   while (*p && rpages < MAXPG) {
     Coord lh = lineFont(p);
     const char *q = nextLine_(p, &len);
+    if (*p == 14) {   // a page break: what follows starts a page
+      if (y > KTITLE + 6 && *q) { rstart[rpages++] = (UInt16)(q - body); y = KTITLE + 6; }
+      p = q; continue;
+    }
     // a new page when the line no longer fits, and for a chapter's heading unless the page has barely begun
-    if (y + lh > H - foot || (*p == 1 && y > H / 3)) { rstart[rpages++] = (UInt16)(p - body); y = KTITLE + 6; }
+    if (y + lh > H - foot || (*p == 1 && y > H / 3) || (*p == 8 && y > KTITLE + 6)) { rstart[rpages++] = (UInt16)(p - body); y = KTITLE + 6; }
     y += lh;
     p = q;
   }
@@ -264,6 +326,71 @@ static void goTo(UInt32 at) {   // the page holding offset at
   for (k = 1; k < rpages && cstart[i] + rstart[k] <= at; k++) ;
   rpage = k - 1;
 }
+static Boolean dialogText(const char *title, char *text, UInt16 max) {   // one small form with one field
+  UInt16 prev, area = PINGetInputAreaState(), r;
+  static char ttl[40];
+  FormType *frm;
+  FieldType *fld;
+  MemHandle h;
+  Boolean ok;
+  StrNCopy(ttl, title, sizeof(ttl) - 1); ttl[sizeof(ttl) - 1] = 0;
+  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  frm = FrmInitForm(TextForm);
+  FrmSetTitle(frm, ttl);
+  fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  h = MemHandleNew(max + 1);
+  StrCopy(MemHandleLock(h), text); MemHandleUnlock(h);
+  FldSetTextHandle(fld, h);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  r = FrmDoDialog(frm);
+  ok = r == TextOK;
+  if (ok) { char *t = FldGetTextPtr(fld); StrNCopy(text, t ? t : "", max); text[max] = 0; }
+  FrmDeleteForm(frm);
+  WinSetCoordinateSystem(prev);
+  PINSetInputAreaState(area);
+  return ok;
+}
+static void ansLoad(void) {   // the answers of the open book
+  char path[48], *t, *line, *f;
+  UInt16 id;
+  if (!ansBuf && (ansBuf = MemPtrNew((UInt32)MAXID * ANSMAX)) == NULL) return;
+  MemSet(ansBuf, (UInt32)MAXID * ANSMAX, 0);
+  StrPrintF(path, BASE "/answers/%s", bookKey);
+  if ((t = slurp(path, (UInt32)MAXID * (ANSMAX + 8))) == NULL) return;
+  { char *p = t;
+    while (*p) {
+      line = nextField(&p, '\n');
+      f = nextField(&line, '\t');
+      id = (UInt16)StrAToI(f);
+      if (id > 0 && id < MAXID) StrNCopy(ansBuf + (UInt32)id * ANSMAX, line, ANSMAX - 1);
+    } }
+  MemPtrFree(t);
+}
+static void ansSave(void) {
+  char path[48], *out;
+  UInt16 id;
+  UInt32 n = 0;
+  if (!ansBuf || (out = MemPtrNew((UInt32)MAXID * (ANSMAX + 8))) == NULL) return;
+  for (id = 1; id < MAXID; id++) {
+    const char *t = ansBuf + (UInt32)id * ANSMAX;
+    if (*t) n += StrPrintF(out + n, "%u\t%s\n", id, t);
+  }
+  StrPrintF(path, BASE "/answers/%s", bookKey);
+  kWriteFile(BASE "/answers", path, out, n);
+  MemPtrFree(out);
+}
+static Boolean answerEdit(UInt16 id) {   // asks for the answer and keeps it
+  char t[ANSMAX];
+  UInt16 i;
+  if (!ansBuf || id == 0 || id >= MAXID) return false;
+  StrNCopy(t, ansBuf + (UInt32)id * ANSMAX, ANSMAX - 1); t[ANSMAX - 1] = 0;
+  if (!dialogText(ansTitle, t, ANSMAX - 1)) return false;
+  for (i = 0; t[i]; i++) if (t[i] == '\n' || t[i] == '\t') t[i] = ' ';
+  MemSet(ansBuf + (UInt32)id * ANSMAX, ANSMAX, 0);
+  StrNCopy(ansBuf + (UInt32)id * ANSMAX, t, ANSMAX - 1);
+  ansSave();
+  return true;
+}
 static Boolean openBook(void) {
   char *p, *line, *f;
   if (bookText) MemPtrFree(bookText);
@@ -275,7 +402,8 @@ static Boolean openBook(void) {
   f = nextField(&line, '\t'); StrNCopy(bookKey, f, sizeof(bookKey) - 1); bookKey[sizeof(bookKey) - 1] = 0;
   f = nextField(&line, '\t'); StrNCopy(bookTitle, f, sizeof(bookTitle) - 1); bookTitle[sizeof(bookTitle) - 1] = 0;
   gStart = toNum(line);
-  nc = nh = 0; total = 0;
+  ansLoad();
+  nc = nh = 0; total = 0; nhist = 0;
   while (*p) {
     line = nextField(&p, '\n');
     f = nextField(&line, '\t');
@@ -326,20 +454,301 @@ static void line(const char *s, Coord x, Coord y, Coord w, FontID f) {
   FntSetFont(old);
 }
 
+// ---- the books: rows, or tiles with covers
+static const char *fieldAt(const char *rec, UInt16 n) {   // the n-th field of a line "key|percent|title|author|read"
+  while (n-- && *rec) { while (*rec && *rec != '|') rec++; if (*rec) rec++; }
+  return rec;
+}
+static Int16 fieldCmp(const char *a, const char *b) {   // for the order by title or author: no case, up to the next |
+  for (;; a++, b++) {
+    UInt8 x = *a == '|' ? 0 : (UInt8)*a, y = *b == '|' ? 0 : (UInt8)*b;
+    if (x >= 'A' && x <= 'Z') x += 32;
+    if (y >= 'A' && y <= 'Z') y += 32;
+    if (x != y) return x < y ? -1 : 1;
+    if (!x) return 0;
+  }
+}
+static Int16 bookCmp(UInt16 i, UInt16 j) {   // an author that is missing comes last
+  UInt16 f = sortBy == O_AUTHOR ? 3 : 2;
+  const char *a = fieldAt(books[i], f), *b = fieldAt(books[j], f);
+  if (sortBy == O_AUTHOR && (*a == '|' || !*a) != (*b == '|' || !*b)) return *a == '|' || !*a ? 1 : -1;
+  return fieldCmp(a, b);
+}
+static void sortShown(void) {   // insertion sort: books with the same title or author stay in the order of the list
+  UInt16 n;
+  if (sortBy == O_LAST) return;
+  for (n = 1; n < nshown; n++) {
+    UInt16 v = shown[n], j = n;
+    while (j && bookCmp(shown[j - 1], v) > 0) { shown[j] = shown[j - 1]; j--; }
+    shown[j] = v;
+  }
+}
+static const char *styleName(void) { return style == M_TILES ? "Tiles" : "List"; }
+static Int16 contBook(void) {   // the book to continue: the newest one that was read and is not done, or -1
+  UInt16 i;
+  for (i = 0; i < nbooks; i++) if (fieldAt(books[i], 4)[0] == '1' && statusOf(i) != S_DONE) return i;
+  return -1;
+}
+static UInt16 pctOf(UInt16 i) { return (UInt16)toNum(fieldAt(books[i], 1)); }
+static void fieldCopy(UInt16 i, UInt16 n, char *out, UInt16 max) {
+  const char *f = fieldAt(books[i], n);
+  UInt16 k = 0;
+  while (f[k] && f[k] != '|' && k + 1 < max) { out[k] = f[k]; k++; }
+  out[k] = 0;
+}
+
+// the same round corners as the buttons: a frame in standard coordinates
+static void roundBox(Coord x, Coord y, Coord w, Coord h, Boolean fill) {
+  RectangleType rs;
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  RctSetRectangle(&rs, x / 2 + 1, y / 2 + 1, w / 2 - 2, h / 2 - 2);
+  if (fill) WinDrawRectangle(&rs, KRADIUS);
+  WinDrawRectangleFrame(roundFrame, &rs);
+  WinSetCoordinateSystem(prev);
+}
+static Coord fontH(FontID f) { FontID o = FntSetFont(f); Coord h = FntLineHeight(); FntSetFont(o); return h; }
+// one line cut to w with "..." (the font is set; WinDrawTruncChars does not cut at this size)
+static void drawFit(const char *s, UInt16 len, Coord x, Coord y, Coord w) {
+  UInt16 c = len;
+  Coord dots = FntCharsWidth("...", 3);
+  if (FntCharsWidth(s, len) <= w) { WinDrawChars(s, len, x, y); return; }
+  while (c > 1 && FntCharsWidth(s, c) + dots > w) c--;
+  while (c > 1 && s[c - 1] == ' ') c--;
+  WinDrawChars(s, c, x, y);
+  WinDrawChars("...", 3, x + FntCharsWidth(s, c), y);
+}
+static void fitText(const char *s, Coord x, Coord y, Coord w, FontID f) {
+  FontID old = FntSetFont(f);
+  drawFit(s, StrLen(s), x, y, w);
+  FntSetFont(old);
+}
+// text in lines of at most w, at most max lines (the last one cut short with ...); returns the lines drawn
+static UInt16 wrapText(const char *s, Coord x, Coord y, Coord w, FontID f, UInt16 max) {
+  FontID old = FntSetFont(f);
+  Coord lh = FntLineHeight();
+  UInt16 n, k, lines = 0;
+  while (*s && lines < max) {
+    n = FntWordWrap(s, w);
+    if (!n) n = 1;
+    for (k = n; k && (s[k - 1] == '\n' || s[k - 1] == ' '); k--) ;
+    if (lines + 1 == max && s[n]) drawFit(s, StrLen(s), x, y, w); else WinDrawChars(s, k, x, y);
+    s += n;
+    while (*s == ' ') s++;
+    y += lh; lines++;
+  }
+  FntSetFont(old);
+  return lines;
+}
+static void segBar(Coord x, Coord y, Coord w, Coord h, UInt16 idBase, const char *const *names, UInt16 n, UInt16 sel) {   // one of n, chosen: black
+  Coord sw = w / n, sx = x + sel * sw, ww = sel == n - 1 ? w - sel * sw : sw, rad = KRADIUS * 2, i;
+  RectangleType rs;
+  UInt16 prev;
+  FontID old;
+  kFill(x, y, w, h, false);
+  if (sel == 0 || sel == n - 1) {   // the bar's round corner at the end it is at; the rest of the rounded rectangle is taken away again
+    Coord rx = sel == 0 ? sx : sx - rad, rw = ww + rad;
+    prev = WinSetCoordinateSystem(kCoordinatesStandard);
+    RctSetRectangle(&rs, rx / 2 + 1, y / 2 + 1, rw / 2 - 2, h / 2 - 2);
+    WinDrawRectangle(&rs, KRADIUS);
+    WinSetCoordinateSystem(prev);
+    kFill(sel == 0 ? sx + ww : sx - rad, y, rad, h, false);
+  } else kFill(sx, y + 2, ww, h - 4, true);
+  for (i = 1; i < n; i++) kFill(x + i * sw - 1, y + 2, 2, h - 4, true);
+  old = FntSetFont(boldFont);
+  for (i = 0; i < n; i++) {
+    Coord cx = x + i * sw, cw = i == n - 1 ? w - i * sw : sw, tw = FntCharsWidth(names[i], StrLen(names[i])), ty = y + (h - FntCharHeight()) / 2;
+    if (i == sel) WinDrawInvertedChars(names[i], StrLen(names[i]), cx + (cw - tw) / 2, ty);
+    else WinDrawChars(names[i], StrLen(names[i]), cx + (cw - tw) / 2, ty);
+    kAdd(idBase + i, "", cx, y, cw, h);
+  }
+  FntSetFont(old);
+  roundBox(x, y, w, h, false);
+}
+static void drawMenu(void) {
+  static const char *const showN[NSHOW] = { "All", "Reading", "New", "Done" };
+  static const char *const styleN[2] = { "List", "Tiles" };
+  static const char *const perN[3] = { "4", "6", "9" };
+  static const char *const sortN[3] = { "Last read", "Title", "Author" };
+  Coord bw = W - 24, bx = W - 8 - bw, by = KTITLE + 4, bh = 4 * 66 + 16, y = by + 8, lh = fontH(boldFont), i, pi = 0;
+  UInt16 sel;
+  KButton keep[2];
+  for (i = 0; i < NSHOW; i++) if (showOrder[i] == show) pi = i;
+  for (i = 0, sel = 0; i < 3; i++) if (perChoice[i] == tilesPer) sel = i;
+  // only the two buttons at the top stay in reach: a tap on the books below does nothing but close the menu
+  keep[0] = *kFind(B_VIEW); keep[1] = *kFind(B_VIEW2);
+  kClear(); kb[0] = keep[0]; kb[1] = keep[1]; nkb = 2;
+  kFill(bx, by, bw, bh, false);
+  roundBox(bx - 2, by - 2, bw + 4, bh + 4, false);
+  roundBox(bx - 1, by - 1, bw + 2, bh + 2, false);
+  kText("Show", bx + 12, y, boldFont, false);
+  segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK, showN, NSHOW, pi);
+  y += 66;
+  kText("View", bx + 12, y, boldFont, false);
+  segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 10, styleN, 2, style);
+  y += 66;
+  kText("Tiles per page", bx + 12, y, boldFont, false);
+  segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 20, perN, 3, sel);
+  y += 66;
+  kText("Sort", bx + 12, y, boldFont, false);
+  segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 30, sortN, 3, sortBy);
+}
+
+static char missing[9][16];   // the tiles on the page that have no cover yet, and none is on the way
+static UInt16 nmissing;
+static UInt32 coverLeft, lastTouch;   // covers books.sh still has to make; when the screen was last touched
+static Boolean coverDue;
+static Boolean fileThere(const char *path) {
+  FileRef f;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+static void coverNote(void) {   // books.sh writes in PALM/Reader/coverbatch how many covers it still has to make
+  char st[24];
+  readFile(BASE "/coverbatch", st, sizeof(st));
+  coverLeft = toNum(st);
+}
+
+// A cover (or, with none, the title in bold) in a frame, centred at cx; the frame's top is at y. Returns the frame's width.
+#define TCW 64    // the biggest cover books.sh makes (CW, CH there), with the frame 4 more
+#define TCH 96
+static Coord drawCover(UInt16 i, Coord cx, Coord y) {
+  char key[16], path[40], title[80];
+  Kim k;
+  Coord fw, fh = TCH + 4;
+  keyOf(i, key);
+  StrPrintF(path, BASE "/covers/%s.kim", key);
+  if (kimRead(path, &k)) {
+    fw = k.w + 4; fh = k.h + 4;
+    y += (TCH + 4 - fh) / 2;
+    kFrame(cx - fw / 2, y, fw, fh, 2);
+    kimDraw(&k, cx - fw / 2 + 2, y + 2);
+    MemPtrFree(k.d);
+    return fw;
+  }
+  StrPrintF(path, BASE "/covers/%s.no", key);
+  if (!fileThere(path) && nmissing < 9) StrCopy(missing[nmissing++], key);
+  fw = TCW + 4;
+  kFrame(cx - fw / 2, y, fw, fh, 2);
+  fieldCopy(i, 2, title, sizeof(title));
+  {   // the title where the cover would be (std, not bold: the frame is narrow), in the middle, as many lines as fit
+    FontID old = FntSetFont(stdFont);
+    Coord lh = FntLineHeight(), room = fw - 10;
+    UInt16 lines = 0, n, most = (fh - 8) / lh;
+    const char *t = title;
+    while (*t && lines < most) { n = FntWordWrap(t, room); if (!n) n = 1; t += n; while (*t == ' ') t++; lines++; }
+    FntSetFont(old);
+    wrapText(title, cx - fw / 2 + 5, y + (fh - lines * lh) / 2, room, stdFont, most);
+  }
+  return fw;
+}
+static void drawMark(UInt16 i, Coord x, Coord y, Coord w) {   // under a cover: NEW, how far, or Done
+  UInt16 st = statusOf(i);
+  if (st == S_NEW) kText("NEW", x, y, boldFont, false);
+  else if (st == S_DONE) {
+    WinDrawLine(x + 1, y + 9, x + 5, y + 13); WinDrawLine(x + 1, y + 10, x + 5, y + 14);
+    WinDrawLine(x + 5, y + 13, x + 13, y + 3); WinDrawLine(x + 5, y + 14, x + 13, y + 4);
+    kText("Done", x + 18, y, boldFont, false);
+  } else {
+    UInt16 pc = pctOf(i);
+    if (pc > 100) pc = 100;
+    kFrame(x, y + 4, w, 11, 2);
+    kFill(x + 2, y + 6, (Coord)((w - 4) * pc / 100), 7, true);
+  }
+}
+#define TGAP 6
+#define MARKH 16
+static Coord tileRowH(void) {   // a row of tiles: the cover, the mark, and with 6 or 4 a page also the title and author
+  Coord h = TCH + 4 + 4 + MARKH;
+  if (tilesPer <= 6) h += 2 * fontH(boldFont) + 4;
+  if (tilesPer == 4) h += fontH(stdFont);
+  return h + TGAP;
+}
+static void drawTiles(void) {
+  Coord cardH = TCH + 4 + 20, y = KTITLE + 8, rowH = tileRowH(), area = H - 48;
+  Int16 card = (show == S_ALL || show == S_READING) ? contBook() : -1;   // not in the grid; shown on the first page
+  UInt16 cols = tilesPer == 4 ? 2 : 3, rows = tilesPer == 9 ? 3 : 2, per1 = cols * rows, perN = cols * rows, n, first, k, pages = 1, col = 0;
+  Coord cw = (W - 28) / cols;
+  nmissing = 0;
+  if (card >= 0) {   // the first page holds the rows that fit under the card
+    per1 = ((area - (KTITLE + 8 + cardH + 10) + TGAP) / rowH) * cols;
+    if (per1 < cols) per1 = cols;
+    if (per1 > perN) per1 = perN;
+  }
+  // the books in the order chosen, without the one on the card
+  for (nshown = 0, n = 0; n < nbooks; n++) if ((show == S_ALL || statusOf(n) == show) && (Int16)n != card) shown[nshown++] = n;
+  sortShown();
+  if (nshown > per1) pages += (nshown - per1 + perN - 1) / perN;
+  if (listPage >= pages) listPage = 0;
+  if (card >= 0 && listPage == 0) {   // the book to go on with: its cover, title, author, how far, and a button that opens it
+    char t[80], a[64], pc[12];
+    Coord tx = 14 + 10 + TCW + 4 + 14, tw = W - 14 - 10 - tx, by = y + cardH - 10 - 32, lh = fontH(boldFont), n2;
+    KButton *bt;
+    roundBox(14, y, W - 28, cardH, false);
+    drawCover(card, 14 + 10 + (TCW + 4) / 2, y + 10);
+    fieldCopy(card, 2, t, sizeof(t)); fieldCopy(card, 3, a, sizeof(a));
+    n2 = wrapText(t, tx, y + 8, tw, boldFont, 2);
+    if (a[0]) fitText(a, tx, y + 8 + n2 * lh + 1, tw, stdFont);
+    if (fieldAt(books[card], 1)[0] != '|') {
+      Coord pw;
+      StrPrintF(pc, "%u %%", pctOf(card));
+      pw = kTextW(pc, boldFont) + 8;
+      kText(pc, tx, by - 22, boldFont, false);
+      drawMark(card, tx + pw, by - 22, tw - pw);
+    }
+    bt = kAdd(B_BOOK + card, "Continue", tx, by, tw, 32); bt->inv = true; kDrawButton(bt, boldFont);
+    y += cardH + 10;
+  }
+  first = listPage == 0 ? 0 : per1 + (listPage - 1) * perN;
+  n = listPage == 0 ? per1 : perN;
+  for (k = first; k < nshown && k < first + n; k++) {
+    UInt16 i = shown[k];
+    Coord cx = 14 + col * cw + cw / 2, fw, ty;
+    char t[80];
+    fw = drawCover(i, cx, y);
+    drawMark(i, cx - fw / 2, y + TCH + 4 + 4, fw);
+    ty = y + TCH + 4 + 4 + MARKH;
+    if (tilesPer <= 6) {
+      Coord tw = 14 + (col + 1) * cw - (cx - fw / 2) - 2;
+      UInt16 lines;
+      fieldCopy(i, 2, t, sizeof(t));
+      lines = wrapText(t, cx - fw / 2, ty + 2, tw, boldFont, 2);
+      if (tilesPer == 4) { char a[64]; fieldCopy(i, 3, a, sizeof(a)); if (a[0]) fitText(a, cx - fw / 2, ty + 4 + lines * fontH(boldFont), tw, stdFont); }
+    }
+    kAdd(B_BOOK + i, "", 14 + col * cw, y, cw, rowH - TGAP);
+    if (++col == cols) { col = 0; y += rowH; }
+  }
+  if (noHelper) {
+    kTextC("Needs the system update 0.42", W / 2, 130, boldFont);
+    kTextC("System > Software, then restart", W / 2, 154, stdFont);
+  } else if (!nbooks && !waiting) {
+    kTextC("No books found.", W / 2, 130, boldFont);
+    kTextC("TXT, HTML or EPUB in documents", W / 2, 154, stdFont);
+  } else if (!nshown && card < 0 && !waiting) {
+    kTextC(show == S_DONE ? "Nothing finished yet." : show == S_NEW ? "Nothing new." : "Nothing begun.", W / 2, 130, boldFont);
+  }
+  if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
+  button(B_REFRESH, "Refresh", 8, H - 40, 92, false);
+  if (pages > 1) {
+    char pg[16];
+    StrPrintF(pg, "%u / %u", listPage + 1, pages);
+    kTextC(pg, W / 2 - 20, H - 32, boldFont);
+    pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, listPage + 1 < pages);
+  }
+  if (nmissing) coverNote();
+}
+
 static void drawList(void) {
   Coord y = KTITLE + 4;
   UInt16 i, k, x, per = (H - 46 - y) / 44;
   KButton *bt;
   kTitle("Reader", NULL);
-  bt = kAdd(B_VIEW, showName[show], W - 138, 4, 130, 26); kDrawButton(bt, boldFont);
-  for (x = 0; x < 5; x++) WinDrawLine(W - 28 + x, 14 + x - 2, W - 20 - x, 14 + x - 2);
-  if (showOpen) {   // the list of what can be shown, over the books
-    kFill(W - 198, KTITLE, 190, NSHOW * 36 + 4, true);
-    kFill(W - 196, KTITLE + 2, 186, NSHOW * 36, false);
-    for (i = 0; i < NSHOW; i++) { bt = kAdd(B_VIEWS + i, showName[i], W - 194, KTITLE + 4 + i * 36, 182, 32); bt->inv = i == show; kDrawButton(bt, boldFont); }
-    return;
-  }
+  bt = kAdd(B_VIEW2, styleName(), W - 78, 4, 70, 26); bt->inv = style == M_TILES; kDrawButton(bt, boldFont);
+  bt = kAdd(B_VIEW, showName[show], W - 218, 4, 132, 26); kDrawButton(bt, boldFont);
+  for (x = 0; x < 5; x++) WinDrawLine(W - 108 + x, 14 + x - 2, W - 100 - x, 14 + x - 2);
+  if (style == M_TILES) { drawTiles(); if (menuUp) drawMenu(); return; }
   for (nshown = 0, i = 0; i < nbooks; i++) if (show == S_ALL || statusOf(i) == show) shown[nshown++] = i;
+  sortShown();
   if (listPage * per >= nshown) listPage = 0;
   for (k = listPage * per; k < nshown && k < (listPage + 1) * per; k++) {
     char rec[220], sub[80], *p = rec, *pct, *title, *who;
@@ -377,8 +786,165 @@ static void drawList(void) {
   if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
   button(B_REFRESH, "Refresh", 8, H - 40, 92, false);
   if (nshown > per) { pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, (listPage + 1) * per < nshown); }
+  if (menuUp) drawMenu();
 }
 
+static Boolean linkOn, noteOn, centerOn;   // the lines being drawn belong to a link line
+static UInt16 linkHead(const char *lab) {   // the chapter-list entry a link line goes to: its text equals the heading's (up to 59 characters), or nh
+  UInt16 n = 0, j;
+  while (lab[n] && lab[n] != '\n' && lab[n] != '\t' && n < 59) n++;
+  if (lab[n] == '\t') { lab += n + 1; n = 0; while (lab[n] && lab[n] != '\n' && n < 59) n++; }   // "label<TAB>heading": the heading is after the tab
+  if (!n) return nh;
+  for (j = 0; j < nh; j++) if (!StrNCompare(heads[j].title, lab, n) && (heads[j].title[n] == 0 || heads[j].title[n] == '\n' || n == 59)) return j;
+  return nh;
+}
+static Boolean linkRef(const char *lab) { return linkHead(lab) < nh; }
+static void jumpTo(UInt16 j) {   // follow a link: remember where you were, go to the heading
+  if (nhist == HIST) { MemMove(histAt, histAt + 1, (HIST - 1) * sizeof(UInt32)); nhist--; }
+  histAt[nhist++] = here();
+  goTo(heads[j].at);
+  savePos();
+}
+static void jumpBack(void) { if (nhist) { goTo(histAt[--nhist]); savePos(); } }
+static void splitTab(const char *s, char *a, UInt16 am, char *b, UInt16 bm, char *c, UInt16 cm) {   // "a<TAB>b<TAB>c" up to the end of the line
+  char *to[3] = { a, b, c };
+  UInt16 mx[3] = { am, bm, cm }, f = 0, n = 0;
+  a[0] = b[0] = c[0] = 0;
+  while (*s && *s != '\n') {
+    if (*s == '\t') { to[f][n] = 0; if (f < 2) f++; n = 0; }
+    else if (n + 1 < mx[f]) to[f][n++] = *s;
+    s++;
+  }
+  to[f][n] = 0;
+}
+static void drawOpener(const char *s, Coord y) {   // "2. Home and the dock": a big number in a frame, CHAPTER, the title
+  char num[8], t[80];
+  UInt16 n = 0, k = 0;
+  while (*s >= '0' && *s <= '9' && n < 3) num[n++] = *s++;
+  num[n] = 0;
+  if (*s == '.') s++;
+  while (*s == ' ') s++;
+  while (*s && *s != '\n' && k < sizeof(t) - 1) t[k++] = *s++;
+  t[k] = 0;
+  kFrame(12, y + 6, 84, 84, 5);
+  kDigits(num, 54, y + 22, n > 1 ? 20 : 30, 52, 7);
+  kText("CHAPTER", 112, y + 10, stdFont, false);
+  wrapText(t, 112, y + 30, W - 124, largeBoldFont, 2);
+  kFill(12, y + OPENH - 14, W - 24, 6, true);
+  kFill(12, y + OPENH - 5, W - 24, 1, true);
+}
+static void drawKeys(const char *s, Coord y) {   // key caps, then what they do
+  char keys[64], what[96], none[2];
+  Coord x = 12, tx;
+  const char *p;
+  splitTab(s, keys, sizeof(keys), what, sizeof(what), none, sizeof(none));
+  p = keys;
+  while (*p) {
+    char cap[16];
+    UInt16 n = 0;
+    Coord w;
+    while (*p && !(p[0] == ' ' && p[1] == '+' && p[2] == ' ') && n < 15) cap[n++] = *p++;
+    cap[n] = 0;
+    w = kTextW(cap, boldFont) + 16;
+    kFrame(x, y + 6, w, 32, 2);
+    kText(cap, x + 8, y + 12, boldFont, false);
+    x += w;
+    if (p[0] == ' ' && p[1] == '+' && p[2] == ' ') { kText("+", x + 4, y + 12, boldFont, false); x += 20; p += 3; }
+  }
+  tx = x + 10 > W * 11 / 24 ? x + 10 : W * 11 / 24;
+  fitText(what, tx, y + 12, W - 10 - tx, stdFont);
+  rule(y + 43);
+}
+static void drawLetter(const char *s, Coord y) {
+  char t[4] = { s[0], 0, 0, 0 };
+  kFill(12, y + 4, 34, 30, true);
+  kText(t, 12 + (34 - kTextW(t, boldFont)) / 2, y + 9, boldFont, true);
+  kFill(52, y + 18, W - 64, 1, true);
+}
+static void drawAppButton(const char *s, Coord y) {   // "Want to see it?" and a black button that opens the app
+  char before[80], label[40], name[32];
+  KButton *bt;
+  Coord bw;
+  splitTab(s, before, sizeof(before), label, sizeof(label), name, sizeof(name));
+  roundBox(10, y + 4, W - 20, BTNH - 8, false);
+  bw = kTextW(label, boldFont) + 44;
+  if (!before[0]) bw = W - 44;
+  if (before[0]) fitText(before, 22, y + 17, W - 44 - bw - 8, boldFont);
+  if (napp < MAXAPP) {
+    StrNCopy(appName[napp], name, sizeof(appName[0]) - 1); appName[napp][sizeof(appName[0]) - 1] = 0;
+    bt = kAdd(B_APP + napp, label, W - 22 - bw, y + 11, bw, BTNH - 22); bt->inv = true; kDrawButton(bt, boldFont);
+    napp++;
+  }
+}
+enum { B_AA = 3300 };   // +0 smaller, +1 larger, +2..4 lines, +5..7 margins, +8..9 bold, +10 done
+static const UInt8 aaSizes[4] = { 3, 0, 1, 2 };   // rfSize from the smallest to the largest
+static const char *aaSizeName[4] = { "Small", "Normal", "Large", "Larger" };
+static UInt16 aaSizeAt(void) { UInt16 i; for (i = 0; i < 4; i++) if (aaSizes[i] == rfSize) return i; return 1; }
+static void aaSave(void) { char t[4]; t[0] = (char)('0' + rdLines); t[1] = (char)('0' + rdMargin); t[2] = (char)('0' + rdBold); kWriteFile(BASE, BASE "/look", t, 3); }
+static void aaChips(const char *label, const char **names, UInt16 n, UInt16 sel, UInt16 id, Coord x, Coord y, Coord w) {
+  Coord lw = 96, cw = (w - lw - 12 - 6 * (n - 1)) / n;
+  UInt16 i;
+  kText(label, x + 12, y + 12, boldFont, false);
+  for (i = 0; i < n; i++) { KButton *bt = kAdd(id + i, names[i], x + lw + i * (cw + 6), y, cw, 38); bt->on = i == sel; kDrawButton(bt, boldFont); }
+}
+static void drawAa(void) {   // the sheet over the page: what the text looks like, one row each
+  static const char *lines[3] = { "Tight", "Normal", "Loose" }, *margins[3] = { "Narrow", "Normal", "Wide" }, *bold[2] = { "Off", "On" };
+  Coord h = 292, x = 8, w = W - 16, y0 = H - foot - h, ry = y0 + 58, lw = 96, cw;
+  KButton *bt;
+  kFill(x, y0, w, h, false);
+  kFrame(x, y0, w, h, 3);
+  kText("Reading", x + 12, y0 + 12, largeBoldFont, false);
+  bt = kAdd(B_AA + 10, "Done", x + w - 98, y0 + 8, 86, 38); bt->inv = true; kDrawButton(bt, boldFont);
+  kText("Size", x + 12, ry + 12, boldFont, false);
+  cw = 66;
+  bt = kAdd(B_AA, "A-", x + lw, ry, cw, 38); kDrawButton(bt, boldFont);
+  bt = kAdd(B_AA + 1, "A+", x + w - 12 - cw, ry, cw, 38); kDrawButton(bt, boldFont);
+  kTextC(aaSizeName[aaSizeAt()], x + lw + cw + (w - lw - 12 - 2 * cw - cw) / 2 + cw / 2 + 4, ry + 12, boldFont);
+  ry += 56; aaChips("Lines", lines, 3, rdLines, B_AA + 2, x, ry, w);
+  ry += 56; aaChips("Margins", margins, 3, rdMargin, B_AA + 5, x, ry, w);
+  ry += 56; aaChips("Bold", bold, 2, rdBold, B_AA + 8, x, ry, w);
+}
+static UInt16 ansNo(const char *p) { UInt16 n = (UInt16)StrAToI(p + 1); return n > 0 && n < MAXID ? n : 0; }
+static void ansWords(const char *p) {   // "\19" number [TAB chip TAB title]
+  const char *q = p + 1;
+  UInt16 k;
+  while (*q && *q != '\t' && *q != '\n') q++;
+  if (*q != '\t') return;
+  q++;
+  for (k = 0; *q && *q != '\t' && *q != '\n' && k < sizeof(ansChip) - 1; k++) ansChip[k] = *q++;
+  ansChip[k] = 0;
+  while (*q && *q != '\t' && *q != '\n') q++;
+  if (*q == '\t') { q++; for (k = 0; *q && *q != '\n' && k < sizeof(ansTitle) - 1; k++) ansTitle[k] = *q++; if (k) ansTitle[k] = 0; }
+}
+static void drawAnswer(const char *p, Coord y) {
+  UInt16 id = ansNo(p), r, rowH, n, cw;
+  const char *t = id && ansBuf ? ansBuf + (UInt32)id * ANSMAX : "";
+  Boolean empty = !*t;
+  Coord w, x;
+  ansWords(p);
+  cw = kTextW(ansChip, boldFont) + 28;
+  w = W - 2 * mgn() - (empty ? cw + 8 : 0);
+  FntSetFont(rfFont(rdBold));
+  rowH = FntLineHeight() + 10;
+  for (r = 0; r < ANSROWS; r++) {
+    Coord by = y + (r + 1) * rowH - 2;
+    for (x = mgn(); x < W - mgn(); x += 6) kFill(x, by, 2, 2, true);
+  }
+  for (r = 0; r < ANSROWS && *t; r++) {
+    n = FntWordWrap(t, w);
+    if (!n) n = StrLen(t);
+    { char ln[ANSMAX + 2]; UInt16 k = n < ANSMAX ? n : ANSMAX; MemMove(ln, t, k); while (k && (ln[k - 1] == ' ' || ln[k - 1] == '\n')) k--; ln[k] = 0;
+      kText(ln, mgn(), y + r * rowH + 4, rfFont(rdBold), false); }
+    t += n;
+    while (*t == ' ') t++;
+  }
+  if (empty) { Coord cx = W - mgn() - cw; roundBox(cx, y + 4, cw, 30, false); kTextC(ansChip, cx + cw / 2, y + 10, boldFont); }
+  if (id && nansb < MAXANSB) {
+    KButton *bt = kAdd(B_ANS + nansb, "", mgn(), y, W - 2 * mgn(), ANSROWS * rowH);
+    (void)bt;
+    ansId[nansb++] = id;
+  }
+}
 static void drawRead(void) {
   const char *p = body + rstart[rpage], *end = rpage + 1 < rpages ? body + rstart[rpage + 1] : body + StrLen(body);
   Coord y = KTITLE + 6;
@@ -393,15 +959,59 @@ static void drawRead(void) {
   kFill(0, KTITLE - 4, total ? (Coord)(here() * W / total) : 0, 4, true);
   ksBegin();
   startAt(p);
+  nlink = 0; napp = 0; ntick = 0; nansb = 0; linkOn = noteOn = centerOn = false;
   while (*p && p < end) {
     Coord lh = lineFont(p), ly;
-    FontID f = rfFont(inHead);
-    const char *s = *p == 1 ? p + 1 : p;
+    FontID f = rfFont(inHead || rdBold);
+    const char *s = *p == 1 || *p == 2 || *p == 5 || *p == 6 || *p == 16 || *p == 17 ? p + 1 : p;
+    Boolean isLink = *p == 5 || (p > body && p[-1] != '\n' && inHead && linkOn);
     UInt16 from, to;
+    Boolean first;
     if (*p == 3) { drawPicture(p, y); p = nextLine_(p, &len); y += lh; continue; }
+    if (*p == 14) { p = nextLine_(p, &len); continue; }
+    if (oneLine(p)) {
+      if (*p == 8) drawOpener(p + 1, y);
+      else if (*p == 4) drawLetter(p + 1, y);
+      else if (*p == 7) drawAppButton(p + 1, y);
+      else if (*p == 11) drawKeys(p + 1, y);
+      else if (*p == 19) drawAnswer(p, y);
+      else if (*p == 15) { char t[80]; UInt16 k = 0; const char *q = p + 1; while (*q && *q != '\n' && k < 79) t[k++] = *q++; t[k] = 0; kTextC(t, W / 2, y + 4, largeBoldFont); }
+      p = nextLine_(p, &len); y += lh; continue;
+    }
+    if (*p == 2) centerOn = true; else if (p > body && p[-1] == '\n') centerOn = false;
+    if (*p == 5) linkOn = true; else if (*p == 1 || (p > body && p[-1] == '\n')) linkOn = false;
+    isLink = linkOn;
+    if (*p == 6) noteOn = true; else if (*p == 1 || *p == 5 || (p > body && p[-1] == '\n')) noteOn = false;
+    first = *p == 6;
+    if ((*p == 16 || *p == 17) && ntick < MAXTICK) {   // a step: a box at the right edge, ticked or not
+      Boolean on = *p == 17;
+      kFrame(W - 52, y + (lh - 28) / 2, 28, 28, 3);
+      if (on) { Coord by = y + (lh - 28) / 2; WinDrawLine(W - 46, by + 14, W - 40, by + 21); WinDrawLine(W - 46, by + 15, W - 40, by + 22); WinDrawLine(W - 40, by + 21, W - 29, by + 6); WinDrawLine(W - 40, by + 22, W - 29, by + 7); }
+      tickAt[ntick] = (char *)p;
+      kAdd(B_TICK + ntick, "", 0, y, W, lh);
+      ntick++;
+    }
     p = nextLine_(p, &len);
+    { UInt16 k; for (k = 0; k < len; k++) if (s[k] == '\t') { len = k; break; } }   // a link's label ends at the tab
+    if (noteOn) {   // a note (TIP, NOTE, CAUTION): a box, a thick bar at the left edge
+      Boolean last = !*p || p[-1] == '\n';   // the paragraph ends where a new line of the text begins
+      kFill(3, y, 7, lh, true); kFill(W - 4, y, 1, lh, true);
+      if (first) kFill(3, y, W - 6, 1, true);
+      if (last) kFill(3, y + lh - 1, W - 6, 1, true);
+    }
     ly = y + (lh - FntLineHeight());
-    ksLine(s, len, 12, ly, f);
+    ksLine(s, len, centerOn ? (W - FntCharsWidth(s, len)) / 2 : (noteOn ? mgn() + 6 : mgn()), ly, f);
+    if (isLink && nlink < MAXLK) {   // underlined, a small arrow at the right edge, and the whole line is the tap target
+      const char *lab = s;
+      while (lab > body && lab[-1] != '\n') lab--;
+      lab = *lab == 5 ? lab + 1 : lab;
+      if (!linkRef(lab)) lab = linkRef(s) ? s : lab;
+      linkAt[nlink] = lab;
+      { Coord x = mgn() + FntCharsWidth(s, len) + 8; for (; x < W - 34; x += 6) kFill(x, ly + FntLineHeight() - 6, 2, 2, true); }
+      kText(">", W - 16, ly, boldFont, false);
+      kAdd(B_LINK + nlink, "", 0, y, W, lh);
+      nlink++;
+    }
     from = (UInt16)(s - body); to = from + len;
     for (i = 0; i < nr; i++) {   // underline what KOReader has highlighted
       UInt16 a = ra[i] > from ? ra[i] : from, b = rb[i] < to ? rb[i] : to;
@@ -409,15 +1019,16 @@ static void drawRead(void) {
       Coord x, w, h;
       if (b <= a) continue;
       old = FntSetFont(f);
-      x = 12 + FntCharsWidth(s, a - from); w = FntCharsWidth(body + a, b - a); h = FntCharHeight();
+      x = mgn() + FntCharsWidth(s, a - from); w = FntCharsWidth(body + a, b - a); h = FntCharHeight();
       FntSetFont(old);
       kFill(x, ly + h - 2, w, 2, true);
     }
     y += lh;
   }
+  if (aaUp && !ksActive()) { kClear(); drawAa(); }
   if (ksActive()) { ksBar(); return; }
-  if (dockBar()) return;
-  button(B_BACK, "Books", 8, H - 40, 70, false);
+  if (dockBar()) { if (nhist) button(B_JBACK, "Back", 8, H - 40, 70, false); return; }   // with the dock's bar, a chip of our own only while you have jumped
+  if (nhist) button(B_JBACK, "Back", 8, H - 40, 70, false); else button(B_BACK, "Books", 8, H - 40, 70, false);
   if (nh) button(B_TOC, "Chapters", 84, H - 40, 108, false);
   button(B_SIZE, "Aa", 204, H - 40, 52, false);
   pager(B_PREV, "<", W - 130, rpage || piece);
@@ -471,10 +1082,28 @@ static void pollReadLater(void) {
   else if (!StrNCompare(st, "error: ", 7)) { rlWait = false; StrNCopy(message, st + 7, sizeof(message) - 1); message[sizeof(message) - 1] = 0; if (view == V_LIST) draw(); }
   else if (TimGetSeconds() - rlSince > 150) rlWait = false;
 }
+// books.sh makes the covers one at a time. While tiles are on screen and some of them wait for a cover, every 4 s the file
+// coverbatch (how many are left) and those tiles' files are looked at; the page is drawn once more when one of them has come,
+// and not while a finger is busy turning pages. Nothing is drawn for a cover that is not on this page, and the tiles' files
+// are only looked at when the count has moved, so a page is drawn once for each batch of 10 at most.
+static Boolean coversWanted(void) { return style == M_TILES && view == V_LIST && !menuUp && nmissing && coverLeft; }
+static void pollCovers(void) {
+  UInt16 i;
+  char path[40];
+  if (!coversWanted()) return;
+  if (!coverDue) {
+    UInt32 was = coverLeft;
+    coverNote();
+    if (coverLeft != was)   // books.sh moves it every 10 covers and at the end: look at the tiles only then
+    for (i = 0; i < nmissing && !coverDue; i++) { StrPrintF(path, BASE "/covers/%s.kim", missing[i]); coverDue = fileThere(path); }
+  }
+  if (coverDue && TimGetSeconds() - lastTouch >= 3) { coverDue = false; draw(); }
+}
 static void poll(void) {   // what has the helper answered?
   char st[64], *nl;
   FileRef f;
   pollReadLater();
+  pollCovers();
   if (!waiting) return;
   readFile(BASE "/status", st, sizeof(st));
   if ((nl = StrChr(st, '\n')) != NULL) *nl = 0;
@@ -497,22 +1126,69 @@ static void poll(void) {   // what has the helper answered?
   }
 }
 
+static void saveView(void) {
+  char v[5];
+  v[0] = '0' + show; v[1] = style == M_TILES ? 'T' : 'L'; v[2] = '0' + tilesPer; v[3] = sortBy == O_TITLE ? 'T' : sortBy == O_AUTHOR ? 'A' : 'L'; v[4] = 0;
+  kWriteFile(BASE, BASE "/view", v, 4);
+}
+static void loadView(void) {
+  char v[8];
+  readFile(BASE "/view", v, sizeof(v));
+  show = v[0] >= '0' && v[0] < '0' + NSHOW ? v[0] - '0' : S_ALL;
+  style = v[0] && v[1] == 'T' ? M_TILES : M_LIST;
+  tilesPer = v[0] && v[1] && (v[2] == '4' || v[2] == '6' || v[2] == '9') ? v[2] - '0' : 6;
+  sortBy = v[0] && v[1] && v[2] && v[3] == 'T' ? O_TITLE : v[0] && v[1] && v[2] && v[3] == 'A' ? O_AUTHOR : O_LAST;
+  menuUp = false;
+}
+
 static void tapped(KButton *b) {
-  if (b->id >= B_DONE) { char key[16]; keyOf(b->id - B_DONE, key); setDone(key, !doneLine(key)); }
-  else if (b->id == B_VIEW) showOpen = !showOpen;
-  else if (b->id >= B_VIEWS && b->id < B_VIEWS + NSHOW) {
-    char v = '0' + (b->id - B_VIEWS);
-    show = b->id - B_VIEWS; showOpen = false; listPage = 0;
-    kWriteFile(BASE, BASE "/view", &v, 1);
+  if (b->id >= B_LINK && b->id < B_LINK + MAXLK) { UInt16 n = b->id - B_LINK, j = n < nlink ? linkHead(linkAt[n]) : nh; if (j < nh) jumpTo(j); }
+  else if (b->id >= B_APP && b->id < B_APP + MAXAPP) {   // a button of the guide: open that app (this book stays where it is)
+    UInt16 n = b->id - B_APP;
+    LocalID id;
+    if (n < napp && !StrCompare(appName[n], "@kindle")) {   // "Back to Kindle": Home ends Palm OS when it finds PALM/Update/go (the way System's Exit to Kindle does)
+      EventType stop;
+      savePos();
+      kWriteFile("/PALM/Update", "/PALM/Update/go", "1", 1);
+      MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop);
+      return;
+    }
+    id = n < napp ? DmFindDatabase(0, appName[n]) : 0;
+    if (id) { savePos(); SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); }
+  }
+  else if (b->id >= B_ANS && b->id < B_ANS + MAXANSB) { UInt16 n = b->id - B_ANS; if (n < nansb) answerEdit(ansId[n]); }
+  else if (b->id >= B_TICK && b->id < B_TICK + MAXTICK) { UInt16 n = b->id - B_TICK; if (n < ntick) *tickAt[n] = *tickAt[n] == 16 ? 17 : 16; }
+  else if (b->id == B_JBACK) jumpBack();
+  else if (b->id >= B_DONE) { char key[16]; keyOf(b->id - B_DONE, key); setDone(key, !doneLine(key)); }
+  else if (b->id == B_VIEW || b->id == B_VIEW2) menuUp = !menuUp;
+  else if (b->id >= B_PICK && b->id < B_PICK + 40) {   // the menu stays open: several things can be changed
+    UInt16 g = (b->id - B_PICK) / 10, v = (b->id - B_PICK) % 10;
+    if (g == 0) show = showOrder[v]; else if (g == 1) style = v; else if (g == 2) tilesPer = perChoice[v]; else sortBy = v;
+    listPage = 0;
+    saveView();
   }
   else if (b->id == B_REFRESH) { refresh(); syncReadLater(); }
   else if (b->id == B_BACK) {
     if (view == V_TOC) view = V_READ;
-    else { view = V_LIST; reading(false); refresh(); }   // the order and the percent have changed
+    else { view = V_LIST; nhist = 0; reading(false); refresh(); }   // the order and the percent have changed
   }
   else if (b->id == B_PREV) turn(-1);
   else if (b->id == B_NEXT) turn(1);
-  else if (b->id == B_SIZE) { UInt32 at = here(); rfNext(); kScreen(); goTo(at); savePos(); }
+  else if (b->id == B_SIZE) aaUp = !aaUp;
+  else if (b->id >= B_AA && b->id <= B_AA + 10) {
+    UInt32 at = here();
+    UInt16 n = b->id - B_AA, i = aaSizeAt();
+    if (n == 10) aaUp = false;
+    else {
+      if (n == 0 && i > 0) { rfSize = aaSizes[i - 1]; { char t[2] = { (char)('0' + rfSize), 0 }; kWriteFile("/PALM", RF_FILE, t, 1); } }
+      else if (n == 1 && i < 3) { rfSize = aaSizes[i + 1]; { char t[2] = { (char)('0' + rfSize), 0 }; kWriteFile("/PALM", RF_FILE, t, 1); } }
+      else if (n >= 2 && n <= 4) rdLines = n - 2;
+      else if (n >= 5 && n <= 7) rdMargin = n - 5;
+      else if (n >= 8 && n <= 9) rdBold = n - 8;
+      aaSave();
+      kScreen(); goTo(at);   // the same place, laid out again
+    }
+  }
   else if (b->id == B_TOC) { view = V_TOC; tocPage = 0; }
   else if (b->id == B_LPREV) { if (view == V_TOC) { if (tocPage) tocPage--; } else if (listPage) listPage--; }
   else if (b->id == B_LNEXT) { if (view == V_TOC) tocPage++; else listPage++; }
@@ -546,7 +1222,7 @@ static Boolean handler(EventType *e) {
       KButton *b = kHit(e->screenX, e->screenY);
       if (b && b->id >= KS_ID && b->id < KS_ID + KS_N) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
-      if (showOpen) { showOpen = false; draw(); return true; }   // a tap beside the list closes it
+      if (menuUp) { menuUp = false; draw(); return true; }   // a tap beside the menu closes it
       if (view != V_READ) return false;
       if (ksPen(e->screenX, e->screenY, draw)) { if (ksSwipe) { turn(ksSwipe); ksSwipe = 0; } draw(); return true; }
       // a short tap on the page turns it: right for on, the left third for back
@@ -564,7 +1240,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
+  VFSDirCreate(vol, BASE "/answers");
   rfLoad();
+  { char t[4]; UInt32 got = 0; FileRef f; MemSet(t, sizeof(t), 0);
+    if (VFSFileOpen(vol, BASE "/look", vfsModeRead, &f) == errNone) { VFSFileRead(f, 3, t, &got); VFSFileClose(f); }
+    if (got == 3 && t[0] >= '0' && t[0] <= '2' && t[1] >= '0' && t[1] <= '2' && t[2] >= '0' && t[2] <= '1') { rdLines = t[0] - '0'; rdMargin = t[1] - '0'; rdBold = t[2] - '0'; } }
   ksAway = backToBook;
   { // with the Unicode plug-in installed the books are UTF-8 (Asian scripts, Cyrillic, emoji); books.sh follows the file PALM/Reader/utf8
     language_t *ul = LanguageInit(langUTF8);
@@ -574,7 +1254,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   view = V_LIST; waiting = 0; message[0] = 0; noHelper = false; listPage = 0;
   listText = bookText = marksText = body = NULL;
   loadList();
-  { char v[4]; readFile(BASE "/done", doneKeys, sizeof(doneKeys)); readFile(BASE "/view", v, sizeof(v)); show = v[0] >= '0' && v[0] < '0' + NSHOW ? v[0] - '0' : S_ALL; showOpen = false; }
+  readFile(BASE "/done", doneKeys, sizeof(doneKeys));
+  loadView();
   { char k[16], line[24];   // Search asks for a book it found
     readFile(BASE "/goto", k, sizeof(k));
     VFSFileDelete(vol, BASE "/goto");
@@ -582,8 +1263,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   }
   FrmGotoForm(MainForm);
   do {
-    kGetEvent(&e, waiting ? SysTicksPerSecond() : evtWaitForever);
+    kGetEvent(&e, waiting ? SysTicksPerSecond() : coversWanted() ? SysTicksPerSecond() * 4 : evtWaitForever);
     if (e.eType == nilEvent) { poll(); continue; }
+    lastTouch = TimGetSeconds();
     if (kMenuOpen()) { if (SysHandleEvent(&e) || kMenu(&e)) continue; }
     else {
       // the dock's reading bar, or a real keyboard: Cmd + B Books, T Chapters, S text size

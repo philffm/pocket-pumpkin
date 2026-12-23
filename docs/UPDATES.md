@@ -8,7 +8,7 @@ Palm OS updates itself; SSH or USB is only needed for the first install.
 - **Home** shows a card above the page bar while an update is available, downloading or ready. **Install** starts the download and opens System; **Restart** installs.
 - Restart: Palm OS closes, the package is unpacked over `pumpkin/` and Palm OS starts again, in about a minute. Your data (`pumpkin/vfs/app_card`, `vfs/app_storage`) and the `.conf` files in `/mnt/us` are not in the package and stay as they are. If KOReader ran before Palm OS, Exit to Kindle still goes back to it.
 
-Apps from Shelf update in Shelf, as before.
+Apps from App Shelf update in App Shelf, as before.
 
 ## How it works
 
@@ -25,7 +25,7 @@ A package that can't be read or unpacked changes nothing either: the old `run.sh
 
 ### Certificates
 
-The update (`latest.txt` and the package), Shelf's lists and apps, and the programs Listen and Phone fetch (ffmpeg, baresip, with `SHA256SUMS`) are downloaded only with the server's certificate checked (`tlsget.sh`, `vget`). There is no second try without the check (`curl -k`): the SHA-256 that checks a download comes from the same server, so on a hostile Wi-Fi a forged certificate would otherwise deliver code that runs as root. When the check fails, System says *certificate not verified, no update*, Shelf *the server's certificate could not be verified*, and `shelf.log` *Update server certificate could not be verified; not updating*; nothing is downloaded or installed.
+The update (`latest.txt` and the package), App Shelf's lists and apps, and the programs Listen and Phone fetch (ffmpeg, baresip, with `SHA256SUMS`) are downloaded only with the server's certificate checked (`tlsget.sh`, `vget`). There is no second try without the check (`curl -k`): the SHA-256 that checks a download comes from the same server, so on a hostile Wi-Fi a forged certificate would otherwise deliver code that runs as root. When the check fails, System says *certificate not verified, no update*, App Shelf *the server's certificate could not be verified*, and `shelf.log` *Update server certificate could not be verified; not updating*; nothing is downloaded or installed.
 
 Certificates are looked up in this order, each try checked: `pumpkin/etc/cacert.pem` (if a package brings one), `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`, `/etc/ssl/cert.pem`, then curl's built-in list. `PUMPKIN_CAFILE` (a list of files) replaces them. Test: `sh tools/update_tls_test.sh`.
 

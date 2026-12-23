@@ -287,6 +287,11 @@ system_info() {
 ko_dir() { for d in "$PUMPKIN_KODIR" /mnt/us/koreader; do [ -n "$d" ] && [ -x "$d/dropbear" ] && { echo "$d"; return; }; done; }
 ssh_cmd() {  # the directory and the command line, two lines
   if [ -s /tmp/pumpkin-ssh ]; then cat /tmp/pumpkin-ssh; return; fi
+  # no KOReader (Kindles with Jobman: its dropbear): the one that runs now, started the same way again later
+  d=$(pgrep dropbear | head -1)
+  if [ -n "$d" ] && [ -r /proc/$d/cmdline ]; then
+    printf '%s\n%s\n' "$(readlink /proc/$d/cwd)" "$(tr '\0' ' ' < /proc/$d/cmdline | sed 's/ *$//')"; return
+  fi
   k=$(ko_dir); [ -n "$k" ] || return 1
   port=$(sed -n 's/.*\["SSH_port"\] *= *\([0-9]*\).*/\1/p' "$k/settings.reader.lua" 2>/dev/null | head -1)
   nopw=$(grep -q '\["SSH_allow_no_password"\] *= *true' "$k/settings.reader.lua" 2>/dev/null && echo " -n")
@@ -294,7 +299,7 @@ ssh_cmd() {  # the directory and the command line, two lines
 }
 ssh_state() {  # "on PORT ADDRESS", "off PORT" or "none"
   c=$(ssh_cmd) || { echo none; return; }
-  port=$(printf %s "$c" | sed -n 's/.* -p \([0-9]*\).*/\1/p'); port=${port:-2222}
+  port=$(printf %s "$c" | sed -n 's/.* -p \([0-9]*\).*/\1/p'); port=${port:-22}   # dropbear's own default; KOReader's line always has -p
   if pgrep dropbear >/dev/null 2>&1; then
     ip=$(ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
     echo "on $port ${ip:-?}"
@@ -305,8 +310,8 @@ ssh_on() {
   c=$(ssh_cmd) || return
   dir=$(printf '%s\n' "$c" | sed -n 1p); cmd=$(printf '%s\n' "$c" | sed -n 2p)
   port=$(printf %s "$cmd" | sed -n 's/.* -p \([0-9]*\).*/\1/p')
-  iptables -C INPUT -p tcp --dport "${port:-2222}" -j ACCEPT 2>/dev/null || iptables -A INPUT -p tcp --dport "${port:-2222}" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null
-  iptables -C OUTPUT -p tcp --sport "${port:-2222}" -j ACCEPT 2>/dev/null || iptables -A OUTPUT -p tcp --sport "${port:-2222}" -m conntrack --ctstate ESTABLISHED -j ACCEPT 2>/dev/null
+  iptables -C INPUT -p tcp --dport "${port:-22}" -j ACCEPT 2>/dev/null || iptables -A INPUT -p tcp --dport "${port:-22}" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null
+  iptables -C OUTPUT -p tcp --sport "${port:-22}" -j ACCEPT 2>/dev/null || iptables -A OUTPUT -p tcp --sport "${port:-22}" -m conntrack --ctstate ESTABLISHED -j ACCEPT 2>/dev/null
   (cd "$dir" && $cmd) >> ./shelf.log 2>&1
   log "ssh on: $cmd"
 }

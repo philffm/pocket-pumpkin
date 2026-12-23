@@ -2,6 +2,32 @@
 
 Reader shows the books on the Kindle's drive (EPUB, TXT, HTML; not PDF, MOBI, KFX). The app asks its helper `pumpkinos-kindle/books.sh` (with `books.lua`) through files in `PALM/Reader/`; the books themselves are only read. The file list is at the top of `books.sh`.
 
+## Markdown, links and notes
+
+Reader also shows Markdown files (`.md`), the way the user's guide is written (`docs/manual/Pocket_Pumpkin_Guide.md`, put in `/mnt/us/books` once by `run.sh` from `pumpkin/bundled/`). `books.lua md` turns them into the same text as other books, with three extra kinds of lines:
+
+| In Markdown | In Reader |
+|---|---|
+| `#`, `##`, `###` | a heading (bold, in the chapter list) |
+| a list item or a paragraph that is only `[text](#heading)` | a **link line**: underlined, with an arrow at the right edge; a tap jumps to that heading. The line shows the heading's own text, and the target is the heading with the same text (the first 59 characters). Other links lose their marks and keep their text |
+| `> [!TIP]`, `> [!NOTE]`, `> [!CAUTION]` (or `> **Tip** ...`) | a **note**: its word, then the text, in a frame with a thick bar at the left edge |
+| `- [ ]` and `- [x]` | `[ ]` and `[x]` before the text (not yet tickable) |
+| `**bold**`, `*italic*`, `` `code` `` | plain text (Reader has no bold or italic in the text) |
+| a table | one line a row, the cells joined by ` - ` |
+| `---` | `* * *` |
+| `![Figure 2-1 The dock](dir/dock.png)` alone on a line | a **picture**, made small and dithered like an EPUB's (the file is next to the `.md`; `[alt]` when the tool cannot), and the alt text as a centred caption |
+| `# 2. Home` (level 1, a number and a dot) | a **chapter opener**: a big number in a frame, CHAPTER, the title, a thick rule; always at the top of a page |
+| `[Open Clock](app:Clock)`, alone or after a few words | a framed line with a black **app button**; a tap opens that app (its database name: `Clock`, `Mail`, `System` for Settings, `Note Pad` ...); `app:@kindle` is not an app: the button ends Palm OS and gives the Kindle back (the same way System's Exit to Kindle does), as in the book `docs/manual/Back_to_Kindle.md` |
+| `- [ ] step` and `- [x] step` | a **step** with a box at the right edge; a tap ticks it (while the book is open) |
+| `~ text`, `~# text` | a centred line, a centred big heading (a cover) |
+| `<!-- page -->` | a page break |
+| `#### A` | a letter bar (an index) |
+| `___` (three or more underscores) alone on a line | an **answer line**: a block of three dotted rows with a Write chip; a tap opens a small form, the answer (up to 119 characters) is shown on the rows and kept in `PALM/Reader/answers/<book key>` as lines `number<TAB>text`, the number being the place of the answer line in the book. The book is never changed. The family book (`docs/familybook/`) is made of these |
+| a table row whose first cell is `` `Cmd`+`Tab` `` | a **key row**: the key caps, then what they do |
+| `[Dock](#21-the-dock)` with another label than the heading | a link line that shows its own label and goes to that heading |
+
+After a link has been followed, **Back** takes the place of Books in the bar (and appears as a chip at the bottom left when the dock has its own reading bar). It returns to where you were and remembers the last eight places; leaving the book clears them. Test: `sh tools/md_test.sh`. The guide's pictures are in `<name>_files/` next to it; `run.sh` keeps both in `/mnt/us/books` from `pumpkin/bundled/`. Not done yet: ticks that stay when the book is closed; pictures were not seen drawn in the simulator (the files are right), so look at them on the Kindle.
+
 ## The list
 
 `list` looks in `documents`, `books` and KOReader's home folder and shows up to 300 books: EPUB first, then text, then web pages; read ones first, newest first.
@@ -11,6 +37,27 @@ Reader shows the books on the Kindle's drive (EPUB, TXT, HTML; not PDF, MOBI, KF
 - **Where it lives:** the cache holds titles, so it stays with the Palm data in `PALM/Reader/`. With encryption on that is the encrypted RAM disk. It is small and is written only when it changed. KOReader's notes, as read, are kept in `/tmp/reader/meta`. That is RAM, not the drive, and it is gone after a restart, but it is outside the encrypted storage, also with encryption on.
 - `books.log` says `list: 300 books (K changed) in S s`. K counts the books seen for the first time plus the KOReader notes read again.
 - Test: `sh tools/books_cache_test.sh` compares the list with the one-book-at-a-time list of 0.114, byte for byte. It runs cold, warm and after changes, under the Mac's `sh` and under busybox (`BOOKS_TEST_BUSYBOX=1`). `BENCH=300` also times both versions.
+
+## Rows and tiles
+
+The list has two views. **List** (the default) is the rows above. **Tiles** shows the books' covers. Both are set in the menu at the top right (tap the Show button or the List / Tiles button); the menu stays open while you change several things and closes with a tap beside it.
+
+| Menu | Choices |
+|---|---|
+| Show | All, Reading, New, Done |
+| View | List, Tiles |
+| Tiles per page | 4 (2 × 2, with title and author under the cover), 6 (3 × 2, with the title), 9 (3 × 3, covers only) |
+| Sort | Last read (the order of the list), Title, Author (a book with no author comes last) |
+
+The choices are kept in `PALM/Reader/view` (four characters: the show digit, `L` or `T`, `4` `6` `9`, `L` `T` `A`; an older file of one character is the show only, the rest stays at List, 6, Last read).
+
+- **The Continue card** is the first thing on the first page of All and Reading: the cover, title, author (if known), how far, and a button that opens the book. It is the newest book that was read and is not done. Only what the list knows is shown: Reader does not know the chapter or the time left of a book that is not open, so they are not shown. The book on the card is not in the grid.
+- **A tile** is the cover (a frame around it), then NEW, a bar of how far, or a check mark and Done. A tap opens the book, as a row does. Page 1 has fewer tiles when the card is there (the rows that fit under it).
+- **A typographic tile** (the title in the frame, where the cover would be) is shown for a book that has no cover: TXT and HTML (PDF and MOBI are not listed at all), an EPUB without a picture or with one that cannot be read, a private book, and any book whose cover is not made yet. A grid never has holes.
+- **Covers** are made by `books.sh` in the background, after the list has been answered: one at a time, between two requests (so opening a book waits for one cover at most), under `nice -n 19`, only for EPUBs that have none yet or that changed. `unzip -l` finds the picture (a name starting with `cover`, else one with `cover` in it, else the first of 3000 bytes or more; the OPF's cover entry is not read, it would cost two more programs a book), `unzip -p` takes it out and `bin/imgdither` makes `PALM/Reader/covers/<key>.kim`: at most 64 × 96 points, 4 bits (16 grays), the same KIM1 file as the pictures in a book, read and drawn by the same code. A book with no picture, or whose picture cannot be converted, gets `<key>.no`, and is tried again only when the book changes. When a book is removed its cover goes with the next list. `covers/.v` holds the size they were made at; a new size makes them all again. `coverbatch` says how many are left. Private books get no cover.
+- **Size:** a cover file is 3.1 KB, one 4 KB page of the RAM disk, so 300 books are about 1.2 MB. With encryption on the covers are in the encrypted Palm data like `.listcache` (and are saved with it). At 1 bit a file would be 0.8 KB and take a 4 KB page too, so 4 bits cost no more RAM.
+- **Drawing:** the app draws what is there and does not wait. While tiles are on screen and some have no cover, it looks every 4 s at `coverbatch`, and when its count has moved (every 10 covers) at those tiles' files; when one has come, the page is drawn once more, not while you are turning pages (3 s after the last touch). Tiles without a cover in sight, or with every cover done, cost no looking at all.
+- Test: `sh tools/books_covers_test.sh` (the helper's own loop with made-up EPUBs, a stand-in `nice` that logs, an `imgdither` wrapper; `MUTATIONS=1` breaks the helper five ways and each must be caught).
 
 ## Opening a book
 

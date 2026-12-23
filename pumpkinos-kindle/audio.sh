@@ -14,6 +14,8 @@
 #   playdir nc|local <i>        open folder <i> and play everything in it (the play button of a folder row)
 #   playall                    play every song in this folder and the folders inside it
 #   save <i> | unsave <i>      keep entry <i> (folder, song, playlist) offline in /mnt/us/palm/Music, or remove it
+#   keep <url> <Folder/Name>   download a web address (http or https, certificate checked) into /mnt/us/palm/Music/Folder/Name.mp3, so
+#                              it is in Offline like any song (the name: Windows-1252, folders with "/", may have spaces)
 #   sync                       fetch what is new in what you keep offline (also done after each start)
 #   pick [<i>] | use           choose a music folder: browse your Nextcloud Files, then use the folder shown
 #   folders | rmfolder <i>     list your music folders, or stop using one
@@ -158,8 +160,9 @@ probetags() {  # probetags OUT: "title<TAB>artist<TAB>album<TAB>track", the file
     END { a = m["artist"]; if (a == "") a = m["album_artist"]; t = m["track"]; sub(/\/.*/, "", t); print m["title"], a, m["album"], t }' "$1"
 }
 tagget() { awk -F'\t' -v p="$1" '$1 == p { print; exit }' "$D/tags" 2>/dev/null; }
-tagput() {  # tagput PATH OUT
+tagput() {  # tagput PATH OUT [TITLE]: TITLE (UTF-8) replaces the title the file has
   tg=$(probetags "$2")
+  [ -n "$3" ] && tg=$(printf '%s\n' "$tg" | awk -F'\t' -v OFS='\t' -v t="$3" '{ $1 = t; print }')
   n=0; while ! mkdir "$D/.taglock" 2>/dev/null; do n=$((n + 1)); [ $n -gt 20 ] && rmdir "$D/.taglock" 2>/dev/null; sleep 1; done
   { awk -F'\t' -v p="$1" '$1 != p' "$D/tags" 2>/dev/null; printf '%s\t%s\n' "$1" "$tg"; } > "$D/tags.new"; mv "$D/tags.new" "$D/tags"
   rmdir "$D/.taglock" 2>/dev/null
@@ -466,9 +469,10 @@ playall() {  # Play all: every song in this folder and the folders inside it, fo
 
 # keeping music offline: $D/kept lists what you kept ("path/" a folder, "path" a song or a playlist); Sync
 # fetches what is new in them (a song added to a kept playlist or folder) and runs after each start too
-saver() {  # in the background: download what $D/.savequeue lists, one at a time
-  ncload
-  while [ -s "$D/.savequeue" ]; do
+saver() {  # in the background: download what $D/.keepqueue and $D/.savequeue list, one at a time
+  while [ -s "$D/.keepqueue" ] || [ -s "$D/.savequeue" ]; do
+    if [ -s "$D/.keepqueue" ]; then keepnext; continue; fi
+    ncload
     p=$(head -n 1 "$D/.savequeue"); sed -i '1d' "$D/.savequeue"
     : > /tmp/audio-files
     if printf %s "$p" | grep -q '/$'; then   # a folder: its songs and playlists
@@ -495,7 +499,8 @@ saver() {  # in the background: download what $D/.savequeue lists, one at a time
   rm -f "$D/saving"
   touch "$D/.relist"   # the loop shows the saved marks
 }
-savequeue() { printf '%s\n' "$1" >> "$D/.savequeue"; if [ ! -f "$D/saving" ]; then echo "starting" > "$D/saving"; saver & fi; }
+savekick() { if [ ! -f "$D/saving" ]; then echo "starting" > "$D/saving"; saver & fi; }
+savequeue() { printf '%s\n' "$1" >> "$D/.savequeue"; savekick; }
 save() {
   where; e=$(entry "$1"); [ -n "$e" ] && [ "$WSRC" = nc ] || return
   p=${WPATH:+$WPATH/}${e#*|}; [ "${e%%|*}" = d ] && p="$p/"
@@ -518,8 +523,66 @@ unsave() {
     done
   fi
   rm -rf "${MUSIC:?}/${p:?}"
+  d=$p; while :; do case $d in */*) d=${d%/*};; *) break;; esac; rmdir "$MUSIC/$d" 2>/dev/null || break; done   # folders it leaves empty
   if [ -f "$D/kept" ]; then grep -vxF "$p" "$D/kept" | grep -vxF "$p/" > "$D/kept.new"; mv "$D/kept.new" "$D/kept"; fi
+  while [ -n "$WPATH" ] && [ ! -d "$MUSIC/$WPATH" ] && [ "$WSRC" = local ]; do WPATH=$(dirname "/$WPATH" | sed 's#^/##; s#^\.$##'); done   # the folder went with it
   relist "$WPATH"
+}
+
+# keeping a web address offline ("keep <url> <Folder/Name>"): the file goes to $MUSIC/Folder/Name.mp3, so Offline lists and plays it
+# like any song, and Remove there deletes it. It is not in $D/kept: Sync has nothing to fetch for it.
+# A refused or failed keep leaves a line in $D/keepfail ("download failed", "not enough room", "no name" ...) until the next one starts.
+# Always the certificate check (vget). The address may carry a token: it is not logged and curl's messages are dropped.
+KEEPRESERVE=51200   # KB that stay free: a keep stops before the Kindle is full
+keepfree() { if [ -n "$AUDIO_FREE_KB" ]; then echo "$AUDIO_FREE_KB"; else df -k "$MUSIC" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi; }
+keepname() {  # keepname NAME URL: the path under $MUSIC (UTF-8), empty when nothing is left of the name
+  n=$(printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\037\177\201\215\217\220\235' | LC_ALL=C sed 's/[\\|"*:<>?]/-/g' | LC_ALL=C awk -F/ '{
+      o = ""; k = 0   # each part: no dots or spaces at its ends (a leading dot hides it, a trailing one fails on FAT), at most 80 bytes, 5 parts
+      for (i = 1; i <= NF; i++) { c = $i; sub(/^[ .]+/, "", c); if (length(c) > 80) c = substr(c, 1, 80); sub(/[ .]+$/, "", c)
+        if (c == "") continue
+        if (++k > 5) break
+        if (k > 1) o = o "/"
+        o = o c }
+      print o }' | utf8)
+  [ -n "$n" ] || return 0
+  if ! isaudio "$n"; then
+    u=${2%%[?#]*}
+    if isaudio "${u##*/}"; then n=$n.${u##*.}; else n=$n.mp3; fi
+  fi
+  printf '%s\n' "$n"
+}
+keepreq() {  # keepreq URL NAME: queue it (done by saver)
+  case $1 in http://?*|https://?*) ;; *) log "keep refused: not a web address"; echo "not a web address" > "$D/keepfail"; return;; esac
+  kp=$(keepname "$2" "$1")
+  [ -n "$kp" ] || { log "keep refused: no name"; echo "no name" > "$D/keepfail"; return; }
+  [ "$(grep -c . "$D/.keepqueue" 2>/dev/null)" -ge 50 ] && { log "keep refused: queue full"; echo "too many" > "$D/keepfail"; return; }
+  printf '%s\t%s\n' "$kp" "$1" >> "$D/.keepqueue"
+  savekick
+}
+keepone() {  # keepone PATH URL
+  kp=$1; ku=$2; rm -f "$D/keepfail"
+  printf '%s 1/1\n' "$(printf %s "${kp##*/}" | sed 's/\.[^.]*$//' | latin | cut -b 1-30)" > "$D/saving"
+  mkdir -p "$MUSIC"; kfree=$(keepfree)
+  case $kfree in ''|*[!0-9]*) kfree=0;; esac
+  kmax=$(( (kfree - KEEPRESERVE) * 1024 ))
+  if [ "$kmax" -lt 1048576 ]; then log "keep failed: $kp (not enough room)"; echo "not enough room" > "$D/keepfail"; return; fi
+  kb=$MUSIC/${kp%.*}; kx=${kp##*.}; kf=$kb.$kx; kn=1
+  while [ -e "$kf" ]; do kn=$((kn + 1)); kf="$kb $kn.$kx"; done   # another one of that name: " 2", " 3"
+  mkdir -p "$(dirname "$kf")" && vget "$ku" "$kf.part" -L --max-redirs 5 --max-filesize "$kmax" -m 1800 2>/dev/null; kr=$?
+  if [ $kr = 0 ] && [ -s "$kf.part" ] && mv "$kf.part" "$kf"; then
+    kt=${kf#"$MUSIC"/}; : > /tmp/audio-probe.k
+    [ -x "$CACHE/ffmpeg" ] && probe "$kf" /tmp/audio-probe.k
+    tagput "$kt" /tmp/audio-probe.k "$(printf %s "${kt##*/}" | sed 's/\.[^.]*$//')"   # the name you gave is the title: clips of one station often share a tag title
+    rm -f /tmp/audio-probe.k
+    log "kept $kt"
+  else
+    rm -f "$kf.part"; log "keep failed: $kp (${kr#0})"; echo "download failed" > "$D/keepfail"
+  fi
+}
+keepnext() {  # one go through the queue: take it whole, so a keep that comes meanwhile starts a new file
+  mv "$D/.keepqueue" "$D/.keepqueue.run" 2>/dev/null || return
+  while IFS="$TAB" read -r kp ku <&4; do [ -n "$kp" ] && [ -n "$ku" ] && keepone "$kp" "$ku"; done 4< "$D/.keepqueue.run"
+  rm -f "$D/.keepqueue.run"
 }
 
 # ------------------------------------------------------------------ radio-browser.info
@@ -674,7 +737,8 @@ bt() {
 
 # ------------------------------------------------------------------ the loop
 [ -s "$D/stations" ] || printf 'https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3|Deutschlandfunk|Germany \267 news, talk\nhttps://ice1.somafm.com/groovesalad-128-mp3|SomaFM Groove Salad|USA \267 ambient, downtempo\n' > "$D/stations"
-rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin
+rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin "$D/.keepqueue" "$D/.keepqueue.run"
+[ -d "$MUSIC" ] && find "$MUSIC" -type f -name '*.part' -exec rm -f {} \; 2>/dev/null   # half downloads of a stop
 if [ -x $CACHE/btmusic ]; then touch "$D/ownstack"; else rm -f "$D/ownstack"; fi   # System offers the choice
 status ok; now
 sound startup startup
@@ -700,6 +764,7 @@ while :; do
         use) addfolder;;
         folders) showfolders;;
         rmfolder) case $a in *[!0-9]*|'') ;; *) rmfolder "$a";; esac;;
+        keep) keepreq "$a" "$b";;
         sync) sync;;
         play) case $a in *[!0-9]*|'') ;; *) playat "$a";; esac;;
         playall) playall;;

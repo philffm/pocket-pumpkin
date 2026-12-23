@@ -97,8 +97,14 @@ dev_load() {   # DEV_<KEY> for every key of the chosen conf (the first value whe
 }
 
 dev_caps() {   # PALM/System/caps; none for the generic device, so nothing is hidden where nothing is known
-  if [ "$DEV_MODEL" = generic ]; then rm -f "$dev_palm/System/caps"; return 0; fi
+  if [ "$DEV_MODEL" = generic ]; then rm -f "$dev_palm/System/caps" "$dev_palm/System/inset"; return 0; fi
   mkdir -p "$dev_palm/System" 2>/dev/null || return 1
+  # PALM/System/inset "right bottom": pixels of the frame buffer the glass does not show (screen_inset, or the frame buffer minus panel_width x
+  # panel_height when the conf gives both); libkindle draws into the visible part only. No file: the whole frame buffer, as before.
+  dev_i=$(dev_conf_get "$dev_confdir/$DEV_MODEL.conf" screen_inset | head -n 1)
+  case $dev_i in [0-9]*" "[0-9]*) ;; *) dev_i=;; esac
+  case $dev_i in *[!0-9\ ]*) dev_i=;; esac
+  if [ -n "$dev_i" ]; then echo "$dev_i" > "$dev_palm/System/inset"; else rm -f "$dev_palm/System/inset"; fi
   for dev_c in bluetooth:BLUETOOTH frontlight:FRONTLIGHT warmlight:WARM_LIGHT color:COLOR touch:TOUCH \
                battery_current:BATTERY_CURRENT usb_wet:USB_WET adc:ADC accel:ACCEL uwb:UWB; do
     eval "dev_v=\${DEV_HAS_${dev_c#*:}:-}"

@@ -13,6 +13,10 @@
 #   trash|archive <box> <uid>[,<uid>...]   move it (a list of UIDs goes in one request) to the Trash or the archive folder (the one in PALM/Mail/archive, else the server's \Archive or \All (Gmail: All Mail), else Archive)
 #   send               PALM/Mail/send.txt ("To:", "Subject:", "In-Reply-To:", blank line, text) goes out; a copy is kept in Sent
 #   signout            forget the account
+#   rsvp <uid> <yes|no|maybe> <box>   answer the invitation in the message (a mail with an iCalendar REPLY goes to the organizer); the result is one line
+#                      in PALM/Mail/rsvpres: "<uid> <answer> ok" or "<uid> <answer> error <why>"
+#   book <uid> <n> <box>   the n-th EPUB of the message into the books folder (BOOK_DIR, else /mnt/us/documents), where Reader finds it;
+#                      the answer is one line in PALM/Mail/bookres: "<uid> <n> ok <name>" or "<uid> <n> error <why>"
 # and reads PALM/Mail/status: "ok <address>", "setup", "busy ...", "error ...".
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
@@ -120,6 +124,35 @@ openmsg() {  # openmsg BOX UID
   status "ok $MAIL_USER"
 }
 
+rsvpres() { echo "$*" > "$D/rsvpres.tmp"; mv "$D/rsvpres.tmp" "$D/rsvpres"; }
+rsvp() {  # rsvp BOX UID yes|no|maybe: the answer to an invitation goes to the organizer (the message is loaded again for its event)
+  box_ok "$1" && uid_ok "$2" || return
+  case $3 in yes|no|maybe) ;; *) return;; esac
+  b=$(echo "$1" | sed 's/ /%20/g'); rsvpres "$2 $3 busy"
+  cu "$(imap_url)/$b;UID=$2" -o "$D/.rsvp.eml" || { rm -f "$D/.rsvp.eml"; rsvpres "$2 $3 error the message did not load"; return; }
+  MAIL_UTF8=$(u8) lua ./mail.lua rsvp "$D/.rsvp.eml" "$MAIL_USER" "$MAIL_NAME" "$3" > "$D/.rsvp.out" 2>>./mail.log; rc=$?; rm -f "$D/.rsvp.eml"
+  rcpt=$(sed -n 's/^To: *//p' "$D/.rsvp.out" | head -1 | tr -d '\r' | sed -n 's/.*<\([^>]*\)>.*/\1/p')
+  if [ $rc -ne 0 ] || [ -z "$rcpt" ]; then rm -f "$D/.rsvp.out"; rsvpres "$2 $3 error this invitation can't be answered"; return; fi
+  case $MAIL_TLS in none) tlsflag=;; *) tlsflag="--ssl-reqd";; esac
+  if cu $tlsflag --mail-from "$MAIL_USER" --mail-rcpt "$rcpt" -T "$D/.rsvp.out" "$(smtp_url)"; then rsvpres "$2 $3 ok"; log "rsvp sent"
+  else rsvpres "$2 $3 error it didn't go out, try again"; fi
+  rm -f "$D/.rsvp.out"
+}
+bookres() { echo "$*" > "$D/bookres.tmp"; mv "$D/bookres.tmp" "$D/bookres"; }
+savebook() {  # savebook BOX UID N: an EPUB of the message into the books folder (the message is loaded again, only the one book is kept)
+  box_ok "$1" && uid_ok "$2" || return
+  case $3 in [1-3]) ;; *) return;; esac
+  dir=${BOOK_DIR:-/mnt/us/documents}; mkdir -p "$dir" 2>/dev/null
+  b=$(echo "$1" | sed 's/ /%20/g'); bookres "$2 $3 busy"
+  cu "$(imap_url)/$b;UID=$2" -o "$D/.book.eml" || { rm -f "$D/.book.eml"; bookres "$2 $3 error the message did not load"; return; }
+  r=$(lua ./mail.lua savebook "$D/.book.eml" "$3" "$dir" 2>>./mail.log | tail -n 1); rm -f "$D/.book.eml"
+  case $r in
+    ok\|*) bookres "$2 $3 ok ${r#ok|}"; log "book saved";;   # the name of a book is not logged
+    error\|*) bookres "$2 $3 error ${r#error|}";;
+    *) bookres "$2 $3 error no answer from the helper";;
+  esac
+}
+
 flag() {  # flag read|unread BOX UID
   box_ok "$2" && uid_ok "$3" || return
   case $1 in read) op="+FLAGS";; *) op="-FLAGS";; esac
@@ -181,6 +214,8 @@ while :; do
         check) [ -f "$NETRC" ] && check "$(echo "$a1 $a2" | sed 's/ *$//')";;
         folders) [ -f "$NETRC" ] && folders;;
         open) [ -f "$NETRC" ] && openmsg "$a1" "$a2";;
+        rsvp) [ -f "$NETRC" ] && rsvp "$(echo "${a2#* }" | tr -d '\r')" "$a1" "${a2%% *}";;   # rsvp <uid> <yes|no|maybe> <box>
+        book) [ -f "$NETRC" ] && savebook "$(echo "${a2#* }" | tr -d '\r')" "$a1" "${a2%% *}";;   # book <uid> <n> <box>
         read|unread) [ -f "$NETRC" ] && flag "$cmd" "$a1" "$a2";;
         star|unstar) [ -f "$NETRC" ] && star "$cmd" "$a1" "$a2";;
         trash|archive) [ -f "$NETRC" ] && move "$cmd" "$a1" "$a2";;

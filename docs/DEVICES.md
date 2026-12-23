@@ -1,6 +1,6 @@
 # Devices: one list of what each Kindle has
 
-Palm OS has run on **one device: the basic Kindle 11th gen, 2022 release ("KT5")**. To make room for others (the Paperwhite and the basic Kindle of 2024 are the next candidates) the values the helper scripts need about the hardware live in one place, `pumpkinos-kindle/devices/`, and `pumpkinos-kindle/device.sh` picks the right file. Nothing here has run on a Kindle yet: see [what is not verified](#what-is-not-verified).
+Palm OS has run on **two devices: the basic Kindle 11th gen, 2022 release ("KT5"), and the Kindle Paperwhite 12th gen, 2024 ("pw12", firmware 5.17.0)**. The basic Kindle of 2024 is the next candidate. To make room for more, the values the helper scripts need about the hardware live in one place, `pumpkinos-kindle/devices/`, and `pumpkinos-kindle/device.sh` picks the right file. The profiles `kt5.conf` and `pw12.conf` have run on those two; `generic.conf` is for any other Kindle. What is not verified is listed [below](#what-is-not-verified).
 
 ## The files
 
@@ -15,6 +15,7 @@ Palm OS has run on **one device: the basic Kindle 11th gen, 2022 release ("KT5")
 | `fbink_name` | what the screen library (FBInk) calls the device in its log | `Basic 4 (Cava)` |
 | `match_battery`, `match_panel` | the fingerprint: this power supply exists and the panel has this size | `bd71827_bat`, `1072x1448` |
 | `panel_width`, `panel_height`, `panel_dpi`, `panel_bpp` | the screen | 1072, 1448, 300, 8 |
+| `screen_inset` | `right bottom`: pixels of the frame buffer that the glass does not show (written to `PALM/System/inset`; libkindle draws only into the rest, so bottom bars and the keyboard are not on the edge); left out: all of it | 8 16 (Paperwhite 2024: frame buffer 1272 x 1696, glass 1264 x 1680) |
 | `soc`, `firmware_tested`, `kernel_tested`, `glibc`, `abi` | facts, for people (no script reads them) | |
 | `power_supply_dir`, `battery_dir`, `udc_dir` | sysfs paths, read only | |
 | `wifi_if` | Wi-Fi interface | `wlan0` |

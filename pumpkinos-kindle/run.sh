@@ -74,6 +74,10 @@ if [ -n "${PUMPKIN_KODIR+x}" ] && [ -z "$PUMPKIN_UPDATED" ] && [ -x ./bin/bootui
   ./bin/bootui $([ -e vfs/app_card/PALM/dark ] && echo -d) -u "$(cat ./VERSION 2>/dev/null)"
 fi
 unset PUMPKIN_UPDATED
+# an SSH server that runs now (Jobman's dropbear on Kindles without KOReader): remember how it was started, so System can switch it
+# off and on again (shelf.sh, ssh_cmd). The KOReader block below writes the same file.
+SSHD0=$(pgrep dropbear | head -1)
+[ -n "$SSHD0" ] && [ ! -s /tmp/pumpkin-ssh ] && printf '%s\n%s\n' "$(readlink /proc/$SSHD0/cwd)" "$(tr '\0' ' ' < /proc/$SSHD0/cmdline | sed 's/ *$//')" > /tmp/pumpkin-ssh
 if [ -n "$KO" ]; then
   [ "$KO" = update ] || KODIR=$(readlink /proc/$KO/cwd)
   SSHD=$(pgrep dropbear | head -1)
@@ -87,7 +91,7 @@ if [ -n "$KO" ]; then
   if [ -n "$SSHCMD" ] && ! pgrep dropbear >/dev/null; then (cd "$SSHCWD" && $SSHCMD); fi
   echo "$(date '+%F %T') closed KOReader in $KODIR; ssh: ${SSHCMD:-none}" >> kual.log
 fi
-# PUMPKIN_STOPFW=1 (KUAL: "Start Palm OS, stop Kindle UI"): the Kindle framework is stopped, not just frozen, which
+# PUMPKIN_STOPFW=1 (KUAL: "Start Pocket Pumpkin, stop Kindle UI"): the Kindle framework is stopped, not just frozen, which
 # frees its memory; it is started again when Palm OS ends (about half a minute until the Kindle home shows).
 # If it is ever missing after a crash:  start lab126_gui   (older firmware: /etc/init.d/framework start)
 fw_stop() {
@@ -213,7 +217,7 @@ cleanup() {
   vault_close
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   # the Kindle screens take a while to come back: say so, or it looks frozen and gets the power button
-  [ "$LAUNCH" = usb ] || eips 2 2 " Palm OS closed. The Kindle is starting, please wait up to a minute. " >/dev/null 2>&1
+  [ "$LAUNCH" = usb ] || eips 2 2 " Pocket Pumpkin closed. The Kindle is starting, please wait up to a minute. " >/dev/null 2>&1
   killall -CONT cvm awesome 2>/dev/null
   fw_start
   [ "$LAUNCH" = usb ] || killall -CONT volumd 2>/dev/null   # for usb, usb_handover wakes it once the drive is free
@@ -346,6 +350,9 @@ DEVEOF
   [ -r ./device.sh ] && [ ! -s vfs/app_card/PALM/System/hardware ] && { sh ./device.sh report </dev/null >/dev/null 2>&1 & }
   # current front light level (0..24) for Home's Brightness, which writes PALM/light to change it (libkindle applies)
   lipc-get-prop com.lab126.powerd flIntensity > vfs/app_card/PALM/light_now 2>/dev/null && cp vfs/app_card/PALM/light_now vfs/app_card/PALM/light
+  # the warm light (0..24), only where powerd has it (a Paperwhite 12th gen: currentAmberLevel); System's "Warm light" tile writes PALM/warm
+  w=$(lipc-get-prop com.lab126.powerd currentAmberLevel 2>/dev/null)
+  case $w in ''|*[!0-9]*) rm -f vfs/app_card/PALM/warm_now vfs/app_card/PALM/warm ;; *) echo "$w" > vfs/app_card/PALM/warm_now; cp vfs/app_card/PALM/warm_now vfs/app_card/PALM/warm ;; esac
   # Kindle programs for Home's "Kindle" category (Home writes PALM/Kindle/launch to open one after Palm OS closes)
   # 0.20 moved these apps to Shelf: drop the copies an older package left, so Palm OS doesn't install
   # them again at every start (apps already installed stay; Shelf can remove them)
@@ -360,6 +367,20 @@ DEVEOF
     [ -f "$f" ] || continue; b=${f##*/}
     if grep -qxF "$b" "$P/bundled.done" 2>/dev/null; then rm -f "$P/vfs/app_install/$b"
     else cp "$f" "$P/vfs/app_install/$b" && echo "$b" >> "$P/bundled.done"; fi
+  done
+  # books that come with it (the user's guide, a Markdown file Reader shows, and its pictures in <name>_files): kept in
+  # /mnt/us/books the way the package has them, so an update brings the new guide; only a changed file is written
+  for f in "$P"/bundled/*.md "$P"/bundled/*.epub; do
+    [ -f "$f" ] || continue; b=${f##*/}
+    mkdir -p /mnt/us/books 2>/dev/null
+    cmp -s "$f" "/mnt/us/books/$b" 2>/dev/null || cp "$f" "/mnt/us/books/$b" 2>/dev/null
+    if [ -d "$P/bundled/${b%.*}_files" ]; then
+      mkdir -p "/mnt/us/books/${b%.*}_files" 2>/dev/null
+      for g in "$P/bundled/${b%.*}_files"/*; do
+        [ -f "$g" ] || continue
+        cmp -s "$g" "/mnt/us/books/${b%.*}_files/${g##*/}" 2>/dev/null || cp "$g" "/mnt/us/books/${b%.*}_files/${g##*/}" 2>/dev/null
+      done
+    fi
   done
   # apps kept on the drive with encryption (vault.sh, docs/ENCRYPTION.md): now that app_install is filled, before Palm OS installs from it
   if encrypted; then vault_apps_link; else vault_apps_home; fi
@@ -532,8 +553,26 @@ DEVEOF
   BOOTARGS=
   [ -e "$P/.touchtested" ] || BOOTARGS=-t
   [ -e vfs/app_card/PALM/dark ] && BOOTARGS="$BOOTARGS -d"
+  # The start question (bootui -q): START keeps the Kindle UI paused (as before), START (QUIT KINDLE UI) stops it for
+  # more memory, BACK ends this run. pumpkin/start holds the chip that starts chosen, "pause" (default) or "stop",
+  # and "now" after it to skip the question ("stop now" always stops, "pause now" always pauses). Asked once per run
+  # (not again after an update or an encryption change), and not when KUAL asked for "stop the Kindle UI" already.
+  rm -f /tmp/bootui.choice
+  if [ -z "$ASKED" ] && [ "$PUMPKIN_STOPFW" != 1 ] && [ ! -f /tmp/pumpkin-fw-stopped ]; then
+    ASKDEF=pause; ASKNOW=
+    [ -r "$P/start" ] && read ASKDEF ASKNOW < "$P/start"
+    case "$ASKDEF" in stop) ;; *) ASKDEF=pause ;; esac
+    if [ "$ASKNOW" = now ]; then echo "$ASKDEF" > /tmp/bootui.choice; else BOOTARGS="$BOOTARGS -q $ASKDEF"; fi
+  fi
+  ASKED=1
   "$P/bin/bootui" $BOOTARGS && touch "$P/.touchtested"
-  run_pumpkin "$PLOG" -d 1 -f "$PLOG" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+  case "$(cat /tmp/bootui.choice 2>/dev/null)" in
+    stop) killall -CONT cvm awesome 2>/dev/null
+          fw_stop 2>>kual.log || { echo "$(date '+%F %T') no way to stop the Kindle UI, paused instead" >> kual.log; killall -STOP cvm awesome 2>/dev/null; } ;;
+    back) BACKED=1 ;;
+  esac
+  rm -f /tmp/bootui.choice
+  [ -n "$BACKED" ] || run_pumpkin "$PLOG" -d 1 -f "$PLOG" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   pkill -f ncsync.sh 2>/dev/null
@@ -579,6 +618,7 @@ DEVEOF
   pkill -f audio.sh 2>/dev/null; stop_sound
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
+  [ -n "$BACKED" ] && break   # BACK on the start screen: the Kindle comes back (cleanup)
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again
   vault_request "$(pwd)/vfs" || break

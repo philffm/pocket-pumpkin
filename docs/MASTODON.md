@@ -2,7 +2,7 @@
 
 ![The Mastodon app: the home timeline](mastodon.png)
 
-Mastodon shows your home timeline and your mentions, opens a post in full, and lets you favourite, boost, reply and write short posts with the keyboard or Graffiti. It works with any server that speaks the Mastodon API (Mastodon, GoToSocial, Akkoma, Pleroma and others). Get it from Shelf (category Cloud).
+Mastodon shows your home timeline and your mentions, opens a post in full, and lets you favourite, boost, reply and write short posts with the keyboard or Graffiti. It works with any server that speaks the Mastodon API (Mastodon, GoToSocial, Akkoma, Pleroma and others). Get it from App Shelf (category Cloud).
 
 ## Signing in
 

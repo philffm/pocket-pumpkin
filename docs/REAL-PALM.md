@@ -23,7 +23,7 @@ Body, Clock, Emergency, Template, Travel, Highlights, Knowledge, Monitor, HomeCt
 
 ## Group C: need the helper scripts
 
-Mail, Mastodon, Wiki, Reader, News, Listen, Ride, Phone, Claude, Departures, Accounts, Shelf, System, Home, Lock. They talk to shell scripts (network, Bluetooth, audio, update) through request files. Without those scripts they do nothing. A Palm with a Wi-Fi card would need a new app, not a port.
+Mail, Mastodon, Wiki, Reader, News, Listen, Ride, Phone, Claude, Departures, Accounts, App Shelf, System, Home, Lock. They talk to shell scripts (network, Bluetooth, audio, update) through request files. Without those scripts they do nothing. A Palm with a Wi-Fi card would need a new app, not a port.
 
 ## State of the toolchain (checked in the build VM)
 

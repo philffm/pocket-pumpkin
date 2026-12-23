@@ -1,6 +1,6 @@
 # Wiki
 
-Wikipedia and the [Wikivoyage](https://en.wikivoyage.org) travel guide, on *Shelf* ▸ Cloud.
+Wikipedia and the [Wikivoyage](https://en.wikivoyage.org) travel guide, on *App Shelf* ▸ Cloud.
 
 - **Search...**, tap a result, and read it as pages (**<** **>** or the page keys).
 - Switch between **Wikipedia** and **City guide** (Wikivoyage), and the language (en, de, es, fr).
