@@ -140,6 +140,28 @@ static void reset(int kind) {
   for (i = 0; i < np; i++) { pl[i].score = 0; pl[i].rack[0] = 0; if (kind == G_TILEWORDS && pl[i].seat <= 4) refill(&pl[i]); }
 }
 static int seats(void) { int i, n = 0; for (i = 0; i < np; i++) if (pl[i].seat > 0) n++; return n; }
+// a name as it is kept: valid UTF-8 only, no control characters, no spaces at the ends, shorter than max bytes (cut on a
+// character boundary); 0 when nothing is left
+static int clean_name(const char *in, char *out, size_t max) {
+  size_t n = 0, lead;
+  const unsigned char *p = (const unsigned char *)in;
+  while (*p) {
+    int len = *p < 0x80 ? 1 : (*p >> 5) == 6 ? 2 : (*p >> 4) == 14 ? 3 : (*p >> 3) == 30 ? 4 : 0, k, ok = len > 0;
+    for (k = 1; ok && k < len; k++) if ((p[k] & 0xC0) != 0x80) ok = 0;
+    if (ok && len == 2 && p[0] < 0xC2) ok = 0;
+    if (ok && len == 3 && ((p[0] == 0xE0 && p[1] < 0xA0) || (p[0] == 0xED && p[1] >= 0xA0))) ok = 0;
+    if (ok && len == 4 && (p[0] > 0xF4 || (p[0] == 0xF0 && p[1] < 0x90) || (p[0] == 0xF4 && p[1] >= 0x90))) ok = 0;
+    if (!ok || (len == 1 && (*p < 32 || *p == 127))) { p++; continue; }
+    if (n + len >= max) break;
+    memcpy(out + n, p, len); n += len; p += len;
+  }
+  out[n] = 0;
+  while (n && out[n - 1] == ' ') out[--n] = 0;
+  lead = strspn(out, " ");
+  if (lead) memmove(out, out + lead, n - lead + 1);
+  return out[0] != 0;
+}
+static void drop_player(int i) { memmove(&pl[i], &pl[i + 1], (size_t)(np - i - 1) * sizeof pl[0]); np--; }
 static player_t *by_id(const char *id) { int i; for (i = 0; i < np; i++) if (!strcmp(pl[i].id, id)) return &pl[i]; return NULL; }
 
 static int fr_check(int r, int c, int who) {   // four in a line through the piece just dropped
@@ -348,23 +370,9 @@ static void wake(void) {   // the game changed: everybody waiting gets the new s
   for (i = 0; i < nwait; i++) { if (waiting[i].v != ver) { answer_state(waiting[i].fd, waiting[i].id); close(waiting[i].fd); waiting[i--] = waiting[--nwait]; } }
 }
 
-static void serve(int fd) {
-  char buf[BUF + 1], *body, *path, *q, id[24], t1[64], t2[1024];
-  ssize_t n = 0, k;
+static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole request (read by the main loop)
+  char *body, *path, *q, id[24], t1[64], t2[1024];
   int post;
-  // read the whole request: a browser may send the head and the body in two pieces, and closing with unread
-  // data makes the system reset the connection (the answer is lost)
-  for (;;) {
-    char *he, *cl;
-    k = recv(fd, buf + n, BUF - n, 0);
-    if (k <= 0) break;
-    n += k; buf[n] = 0;
-    he = strstr(buf, "\r\n\r\n");
-    if (!he) { if (n >= BUF) break; continue; }
-    cl = strcasestr(buf, "\r\ncontent-length:");
-    if (!cl || cl > he || (he + 4 - buf) + atol(cl + 17) <= n || n >= BUF) break;
-  }
-  if (n <= 0) { close(fd); return; }
   buf[n] = 0;
   post = !strncmp(buf, "POST ", 5);
   if (!post && strncmp(buf, "GET ", 4)) { reply(fd, "405 Method Not Allowed", "text/plain", "no", 2); close(fd); return; }
@@ -383,10 +391,18 @@ static void serve(int fd) {
   param(body, "id", id, sizeof id);
   if (!strcmp(path, "/api/join")) {
     player_t *p; int s, used[8] = {0}, i;
-    if (!param(body, "name", t2, 24) || !t2[0]) { reply_err(fd, "type a name"); close(fd); return; }
+    char nm[24]; time_t now = time(NULL);
+    if (!param(body, "name", t2, 100) || !clean_name(t2, nm, sizeof nm)) { reply_err(fd, "type a name"); close(fd); return; }
+    for (i = 0; i < np; i++)   // the same name again after a reload or a lost id: the same seat, if that one has been quiet for a while
+      if (!strcmp(pl[i].name, nm) && now - pl[i].seen > 10) { pl[i].seen = now; jlen = 0; J("{\"id\":\"%s\",\"seat\":%d}", pl[i].id, pl[i].seat); reply_json(fd, "200 OK"); close(fd); return; }
+    if (np >= MAXP) {   // make room: a watcher quiet for 5 minutes, or anybody quiet for 5 minutes while no game runs
+      int old = -1;
+      for (i = 0; i < np; i++) if (now - pl[i].seen > 300 && (pl[i].seat == 0 || game == G_NONE) && (old < 0 || pl[i].seen < pl[old].seen)) old = i;
+      if (old >= 0) drop_player(old);
+    }
     if (np >= MAXP) { reply_err(fd, "the table is full"); close(fd); return; }
     p = &pl[np++]; memset(p, 0, sizeof *p);
-    snprintf(p->name, sizeof p->name, "%s", t2);
+    snprintf(p->name, sizeof p->name, "%s", nm);
     for (i = 0; i < 12; i++) p->id[i] = "abcdefghijklmnopqrstuvwxyz0123456789"[rnd() % 36];
     for (i = 0; i < np - 1; i++) if (pl[i].seat > 0) used[pl[i].seat] = 1;
     for (s = 1; s <= 4 && used[s]; s++) ;
@@ -400,6 +416,7 @@ static void serve(int fd) {
     if (!p) { reply_err(fd, "join first"); close(fd); return; }
     p->seen = time(NULL);
     if (!strcmp(path, "/api/new")) {
+      if (p->seat < 1) { reply_err(fd, "watchers cannot start a game"); close(fd); return; }
       param(body, "game", t1, sizeof t1); param(body, "lang", t2, 8);
       if (game != G_NONE && p->seat != 1) err = "only the first player can start another game";
       else if (!strcmp(t1, "fourrow")) { if (seats() < 2) err = "Four in a Row needs two players"; else reset(G_FOURROW); }
@@ -421,6 +438,18 @@ static void serve(int fd) {
   }
 }
 
+// connections that have not sent a whole request yet: never waited for in a blocking read, so a silent socket costs nothing
+#define MAXC 24
+static struct { int fd; ssize_t n; time_t t; char buf[BUF + 1]; } cn[MAXC];
+static int ncn;
+static int complete(const char *buf, ssize_t n) {   // 1: a whole request, 0: more to come, -1: too big
+  const char *he = strstr(buf, "\r\n\r\n"), *cl;
+  long len = 0;
+  if (!he) return n >= BUF ? -1 : 0;
+  cl = strcasestr(buf, "\r\ncontent-length:");
+  if (cl && cl < he) { len = strtol(cl + 17, NULL, 10); if (len < 0 || len > BUF) return -1; }
+  return (he + 4 - buf) + len <= n ? 1 : (n >= BUF ? -1 : 0);
+}
 static volatile sig_atomic_t quit;
 static void on_quit(int s) { (void)s; quit = 1; }
 int main(int argc, char **argv) {
@@ -435,7 +464,6 @@ int main(int argc, char **argv) {
   }
   port = argc > 1 ? atoi(argv[1]) : 8765;
   struct sockaddr_in a;
-  struct pollfd pfd;
   { int a; for (a = 2; a < argc; a++) {   // PORT [wordlist.txt] [en=PACKDIR] [de=PACKDIR]
       if (!strncmp(argv[a], "en=", 3)) load_pack(0, argv[a] + 3);
       else if (!strncmp(argv[a], "de=", 3)) load_pack(1, argv[a] + 3);
@@ -450,10 +478,30 @@ int main(int argc, char **argv) {
   if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 16)) { perror("listen"); return 1; }
   fprintf(stderr, "pumpkin-games on port %d, %d words, packs en %u de %u\n", port, nwords, pk_n[0], pk_n[1]);
   snapshot();
-  pfd.fd = s; pfd.events = POLLIN;
   while (!quit) {
     int i; time_t now = time(NULL);
-    if (poll(&pfd, 1, 1000) > 0 && (pfd.revents & POLLIN)) { int fd = accept(s, NULL, NULL); if (fd >= 0) { struct timeval tv = { 5, 0 }; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); serve(fd); } }
+    struct pollfd pf[MAXC + 1];
+    pf[0].fd = s; pf[0].events = POLLIN;
+    for (i = 0; i < ncn; i++) { pf[i + 1].fd = cn[i].fd; pf[i + 1].events = POLLIN; }
+    poll(pf, ncn + 1, 1000);
+    for (i = ncn - 1; i >= 0; i--) {   // whoever sent something; the quiet ones are dropped after 3 s
+      int done = 0;
+      if (pf[i + 1].revents & (POLLIN | POLLHUP | POLLERR)) {
+        ssize_t k = recv(cn[i].fd, cn[i].buf + cn[i].n, BUF - cn[i].n, 0);
+        if (k <= 0) done = -1;
+        else { int c; cn[i].n += k; cn[i].buf[cn[i].n] = 0; c = complete(cn[i].buf, cn[i].n); done = c > 0 ? 1 : c < 0 ? 2 : 0; }
+      } else if (now - cn[i].t >= 3) done = -1;
+      if (!done) continue;
+      if (done == 1) serve(cn[i].fd, cn[i].buf, cn[i].n);   // answers and closes, or keeps the socket for a long poll
+      else if (done == 2) { reply(cn[i].fd, "431 Request Header Fields Too Large", "text/plain", "too big", 7); close(cn[i].fd); }
+      else close(cn[i].fd);
+      if (i != ncn - 1) memcpy(&cn[i], &cn[ncn - 1], sizeof cn[0]);
+      ncn--;
+    }
+    if (pf[0].revents & POLLIN) {
+      int fd = accept(s, NULL, NULL);
+      if (fd >= 0) { if (ncn < MAXC) { cn[ncn].fd = fd; cn[ncn].n = 0; cn[ncn].t = now; ncn++; } else close(fd); }
+    }
     for (i = 0; i < nwait; i++) if (now - waiting[i].t >= 25) { answer_state(waiting[i].fd, waiting[i].id); close(waiting[i].fd); waiting[i--] = waiting[--nwait]; }
   }
   return 0;

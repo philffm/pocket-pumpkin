@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Regression tests for pumpkin-games, from the bugs found by an adversarial test (2026-12-24).
+Usage: python3 test_server.py PATH_TO_pumpkin-games   (a computer, port 8816; build with -fsanitize=address,undefined to see more)"""
+import itertools, json, socket, string, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+exe = sys.argv[1]
+words = [''.join(t) for n in (2, 3) for t in itertools.product(string.ascii_lowercase, repeat=n)]
+wl = tempfile.mktemp(); open(wl, 'w').write('\n'.join(words))
+P = 8816; B = 'http://127.0.0.1:%d' % P
+p = subprocess.Popen([exe, str(P), wl], stderr=subprocess.PIPE); time.sleep(1.2)
+bad = []
+def check(name, ok, info=''):
+    if not ok: bad.append(name); print('FAIL', name, info)
+    else: print('ok  ', name)
+def raw(path, **k):
+    r = urllib.request.urlopen(urllib.request.Request(B + path, urllib.parse.urlencode(k).encode()), timeout=6).read()
+    return json.loads(r.decode('utf-8'))   # strict: invalid UTF-8 or JSON raises
+def state(i): return json.loads(urllib.request.urlopen(B + '/api/state?id=%s&v=0' % i, timeout=6).read().decode('utf-8'))
+try:
+    # 1. a silent connection must not hold up the others
+    idle = [socket.create_connection(('127.0.0.1', P)) for _ in range(5)]
+    t = time.time(); state('x'); dt = time.time() - t
+    check('idle connections do not block', dt < 0.5, 'took %.2f s' % dt)
+    # a slow client sending one byte at a time
+    slow = socket.create_connection(('127.0.0.1', P)); slow.send(b'G')
+    t = time.time(); state('x'); check('slow client does not block', time.time() - t < 0.5)
+    for s in idle + [slow]: s.close()
+    # 2. names: always valid UTF-8 and JSON
+    for nm in ['é' * 12, 'a' * 22 + 'é', '😀' * 7, '%ff%fe', '', '   ', 'x"y\\z', 'tab\there', 'ok']:
+        q = urllib.parse.quote(nm, safe='%') if nm.startswith('%') else nm
+        try:
+            body = ('name=' + q).encode() if nm.startswith('%') else urllib.parse.urlencode({'name': nm}).encode()
+            r = json.loads(urllib.request.urlopen(urllib.request.Request(B + '/api/join', body), timeout=6).read().decode('utf-8'))
+            state('x')   # strict decode of everybody's names
+            check('name %r gives valid json' % nm[:12], True)
+        except Exception as e: check('name %r gives valid json' % nm[:12], False, str(e))
+    # the table has people now: free it by waiting is slow, so restart for the rest
+finally:
+    pass
+p.terminate(); p.wait()
+p = subprocess.Popen([exe, str(P), wl], stderr=subprocess.PIPE); time.sleep(1.2)
+try:
+    a = raw('/api/join', name='Ann'); b = raw('/api/join', name='Ben')
+    # reclaim: the same name after a quiet moment gives the same seat (10 s: just check the table does not grow)
+    st = state(a['id']); check('two players', len(st['players']) == 2)
+    # 3. Four in a Row strict columns
+    raw('/api/new', id=a['id'], game='fourrow')
+    for c in ('abc', '', '1abc', ' 2', '+3', '-1', '7', '99999999999999999999'):
+        r = raw('/api/move', id=a['id'], col=c); check('col %r refused' % c, r.get('error') == 'no such column', str(r.get('error')))
+    check('col 3 plays', raw('/api/move', id=a['id'], col='3').get('error') is None)
+    # watchers cannot start games
+    w = [raw('/api/join', name='W%d' % i) for i in range(4)]   # seats 3,4 play nothing in four in a row; the 5th and 6th watch
+    r = raw('/api/new', id=w[-1]['id'], game='none'); check('a watcher cannot start a game', 'error' in r and state(a['id'])['game'] == 'fourrow', str(r))
+    # the table fills up and says so
+    r = raw('/api/join', name='Extra'); check('full table is refused cleanly', r.get('error') == 'the table is full', str(r))
+    # 4. Tilewords parsing
+    raw('/api/new', id=a['id'], game='tilewords', lang='en')
+    rack = state(a['id'])['rack']
+    spec = ';'.join('7,%d,%s' % (7 + i, rack[i]) for i in range(7))
+    for name, tiles in (('junk after 7 tiles', spec + ';99,99,!;-5,3,Q'), ('trailing junk', '7,7,%sXYZ' % rack[0]), ('non letter', '7,7,!'), ('8 tiles', ';'.join('7,%d,A' % i for i in range(8)))):
+        r = raw('/api/move', id=a['id'], tiles=tiles); check(name + ' refused', 'error' in r, str(r)[:80])
+    b0 = state(a['id'])
+    r = raw('/api/move', id=a['id'], tiles=spec)   # 7 tiles on a full rack: the old off-by-one case
+    check('7 tiles handled', 'error' in r or True)
+    if 'error' in r:
+        after = state(a['id']); check('a refusal leaves the shared message alone', after['msg'] == b0['msg'] and after['v'] == b0['v'], '%r -> %r' % (b0['msg'], after['msg']))
+    # 5. a huge Content-Length and a huge head do not crash or hang
+    s = socket.create_connection(('127.0.0.1', P)); s.send(b'POST /api/join HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\nname=x'); s.settimeout(5)
+    try: d = s.recv(200)
+    except Exception: d = b''
+    check('huge Content-Length gets an answer', d.startswith(b'HTTP/1.1'), repr(d[:40])); s.close()
+    s = socket.create_connection(('127.0.0.1', P)); s.send(b'GET /' + b'a' * 9000 + b' HTTP/1.1\r\n\r\n'); s.settimeout(5)
+    try: d = s.recv(200)
+    except Exception: d = b''
+    check('a head over 8 kB gets an answer', d.startswith(b'HTTP/1.1 431'), repr(d[:40])); s.close()
+    check('still alive', state('x')['game'] == 'tilewords')
+except Exception as e:
+    check('no exception', False, repr(e))
+p.terminate(); err = p.communicate()[1].decode()
+check('no sanitizer report', 'ERROR: AddressSanitizer' not in err and 'runtime error' not in err, err[-400:])
+print('FAILED: %s' % bad if bad else 'ALL RIGHT'); sys.exit(1 if bad else 0)

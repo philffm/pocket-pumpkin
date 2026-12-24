@@ -1,12 +1,12 @@
-version 1.4.1
+version 1.4.2
 file pumpkin-kindle-armhf.tar.gz
-size 4485851
-sha256 bc883792a0d4c4f9e85833a352c874739ac8fbaa1dbdc468d77805735ce4d282
-- Touches were off at the bottom of the Paperwhite 2024. Since the screen inset the touch position was scaled to the shorter drawing area, not to the whole panel: up to 16 pixels too high at the bottom, so the keyboard typed the key above or beside the one you touched
-- A family book in Reader. ___ alone on a line in a Markdown book is an answer line: three dotted rows with a Write chip; a tap opens a form, the answer shows on the rows and is kept in PALM/Reader/answers/ (the book is not changed)
-- Back to Kindle, a book in Reader. docs/manual/Back_to_Kindle.md is one page: a big STOP with the pumpkin asleep and a TAP TO QUIT button that ends Palm OS (label in a Markdown book does that)
-- A crash leaves a trace. When Palm OS ends with a segmentation fault, crash.log in the run folder now gets the call chain, the registers and the memory map, so the place can be found (libkindle puts its handler in front of PumpkinOS's and lets the old one run after)
-- The name is App Shelf. The app store says so in its title, About page, menu and in the hints of other apps ("Get the app Wiki in App Shelf"); the program is still called Shelf inside, so updates keep working
-- Reader shows Markdown, with links and notes. A .md file is a book now
-- Pocket Pumpkin, not Palm OS, wherever the Kindle shows a name. The library scripts are now PocketPumpkin.sh, PocketPumpkin-Stop.sh and PocketPumpkin-Free.sh (they were PalmOS*.sh; copy the new ones into documents and delete the old), the KUAL menu says Pocket Pumpkin, and the line shown when it closes says so too
-- The start screen asks, with small chips at the bottom. After LOADING APPLICATIONS three chips sit where the thumb is: BACK, START (QUIT KINDLE UI) and START
+size 4548199
+sha256 29a89d4d8b2d1547f3afeeaf88885bf7f94c2c8dca5c645e54f2db7630c67d66
+- Games for several players (new app Games). The Kindle is the table: switch it on, everybody on the same Wi-Fi scans the QR code and plays on a web page on the phone, no app needed
+- Family on the charger. While the Kindle charges, the lock screen shows the household's day instead of the next events: each person's events, what is open on the lists and the pinned note, with the time it was made (design: Family 3)
+- Typing. Hold the delete key and it goes on deleting (about one character every 110 ms, faster after two seconds)
+- Reader and Guide. The Guide's app buttons read "Settings" with an arrow, not "Open Settings"; a tap that meant the answer dialog no longer hits the page behind it
+- The keyboard is no longer squeezed (Sharp, most on the Paperwhite 2024): it is as much taller as the screen is wider than Retro, so its keys keep their shape. Simulator only so far
+- Accessibility and typing (System > Settings, the old Sound and typing): Bold text moved here from Look, Touch size (Normal rows of 48, Large 56; System and the shared rows of kui.h follow, other apps as they are converted), Less flashing (the old Key highlight, turned round: On means no highlight and no refresh for the key) and Long press (0.3, 0.5, 0.8 or 1.2 s before a key shows its variants; needs the new libpumpkin, kbdhold.patch)
+- Reset Palm OS (System > About this device): for before the Kindle is given away
+- Widgets have Style. System > Look > Widgets has a Style button on Clock, Weather, Transit and Agents

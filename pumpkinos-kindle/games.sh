@@ -23,6 +23,7 @@ state() { printf '%s\n' "$@" > "$D/state.new" && mv "$D/state.new" "$D/state"; }
 stop() {
   [ -n "$PID" ] && kill "$PID" 2>/dev/null
   PID=""
+  rm -f "$D/table"
   door shut
   state off
 }
@@ -36,7 +37,8 @@ start() {
   [ -s "$D/words.txt" ] && W="$D/words.txt"
   [ -s vfs/app_card/PALM/Dict/eng-deu/info ] && W="$W en=vfs/app_card/PALM/Dict/eng-deu"
   [ -s vfs/app_card/PALM/Dict/deu-eng/info ] && W="$W de=vfs/app_card/PALM/Dict/deu-eng"
-  ./bin/pumpkin-games $PORT $W > "$D/log" 2>&1 &
+  rm -f "$D/table"
+  ./bin/pumpkin-games $PORT $W out="$D/table" > "$D/log" 2>&1 &
   PID=$!
   STARTED=$(date +%s)
   door open
