@@ -43,6 +43,7 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_WDPICK 4400
 #define B_TOUCH 4601   // Accessibility: Touch size (Normal, Large; PALM/touchsize) and Long press (PALM/holdms)
 #define B_HOLD 4602
+#define B_KBCLOSED 4603   // Accessibility: Keyboard closed at start (PALM/kbclosed; libpumpkin reads it when Palm OS starts)
 #define B_RESET 4610   // About > Reset Palm OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
 #define B_RNEXT 4611
 #define B_RKEEP 4612
@@ -684,6 +685,7 @@ static void drawGroup(void) {
   itemMenu(B_TOUCH, "Touch size", touchName[fileThere("/PALM/touchsize") ? 1 : 0]);
   itemToggle(B_KEYFX, "Less flashing", !fileThere("/PALM/keyfx"));   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   itemMenu(B_HOLD, "Long press", holdName[holdNow()]);
+  itemToggle(B_KBCLOSED, "Keyboard closed at start", fileThere("/PALM/kbclosed"));   // On: no open keyboard at the start that closes a moment later (one refresh less); takes effect at the next start
   item(B_SOUNDS, "Sounds", ">");
   firstLine("/PALM/keyboard", k, sizeof(k));
   itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
@@ -976,6 +978,7 @@ static void flags(void) {
   flag(B_DARK, fileThere("/PALM/dark"));
   flag(B_BOLD, fileThere("/PALM/boldtext"));
   flag(B_KEYFX, !fileThere("/PALM/keyfx"));   // shown as Less flashing
+  flag(B_KBCLOSED, fileThere("/PALM/kbclosed"));
   flag(B_SAVE, fileThere("/PALM/powersave"));
   flag(B_SWIPE, fileThere("/PALM/touchwake"));
   flag(B_DEP, !fileThere("/PALM/Departures/quiet"));
@@ -986,6 +989,7 @@ static void setting(UInt16 id) {
     case B_DARK: toggle("/PALM/dark", NULL); flags(); return;
     case B_BOLD: toggle("/PALM/boldtext", NULL); flags(); return;
     case B_KEYFX: toggle("/PALM/keyfx", NULL); flags(); return;
+    case B_KBCLOSED: toggle("/PALM/kbclosed", NULL); flags(); return;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[(iconStyle() + 1) % 4]); break;
@@ -1899,7 +1903,7 @@ static void tap(Coord x, Coord yy) {
     draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_KBCLOSED || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { ret = page >= 10 ? page : 4; openPage(7); draw(); return; }
   if (b->id == B_RESET) { rAll = false; openPage(30); draw(); return; }

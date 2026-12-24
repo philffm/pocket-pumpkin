@@ -8,6 +8,7 @@
 - **Starting the table is quick.** The Games screen says "Starting the table ..." at once, and the code follows within a moment (it took 5 seconds).
 - **Clock: a world map.** World time has a Map page: the coasts, the night as a dotted shade, the sun and its way across today, and the six cities with their times.
 - **Family: weekly events.** Type the days first: "Tue Thu 15:30 Piano", "Mon-Fri 8:00 School", "daily", "weekdays" or "weekends". They show on those days from today on.
+- **Keyboard closed at start** (System > Accessibility): Palm OS starts with the keyboard closed instead of drawing it open and closing it a moment later, one refresh less. Takes effect at the next start.
 - **Offgrid** shows the time with UTC next to it, above the sun and moon.
 - The Games server: tests with the address sanitizer found nine faults (a silent connection held up the others, a name could break the page for everybody, taps beyond the seventh tile were ignored, and more); all are fixed.
 

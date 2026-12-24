@@ -1,0 +1,13 @@
+The input area (keyboard) starts closed when the file PALM/kbclosed exists (System > Accessibility > Keyboard closed at start): Home closes it a moment after the start anyway, so this saves a refresh. Goes on top of kbdrepeat.patch (patch -p1 from the PumpkinOS folder). Check: with the file, Palm OS starts with the dock closed and no keyboard flash; without it, nothing changes.
+
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -666,7 +666,7 @@
+     dia->taskbar_height = dia->graffiti_height - dia->alpha_height;
+     dia->graffiti_alpha = -1;
+     dia->trigger = 1;
+-    dia->state = 1;
++    dia->state = access("vfs/app_card/PALM/kbclosed", F_OK) == 0 ? 0 : 1;   // kindle-palmos: System > Accessibility > Keyboard closed at start: no open keyboard that Home closes a moment later (one refresh less)
+     dia->sel = -1;
+     dia->mode = DIA_MODE_GRAF;
+     dia->graffiti_dirty = 1;
