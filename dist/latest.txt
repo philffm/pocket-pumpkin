@@ -1,12 +1,12 @@
-version 1.4.2
+version 1.4.3
 file pumpkin-kindle-armhf.tar.gz
-size 4548199
-sha256 29a89d4d8b2d1547f3afeeaf88885bf7f94c2c8dca5c645e54f2db7630c67d66
-- Games for several players (new app Games). The Kindle is the table: switch it on, everybody on the same Wi-Fi scans the QR code and plays on a web page on the phone, no app needed
-- Family on the charger. While the Kindle charges, the lock screen shows the household's day instead of the next events: each person's events, what is open on the lists and the pinned note, with the time it was made (design: Family 3)
-- Typing. Hold the delete key and it goes on deleting (about one character every 110 ms, faster after two seconds)
-- Reader and Guide. The Guide's app buttons read "Settings" with an arrow, not "Open Settings"; a tap that meant the answer dialog no longer hits the page behind it
-- The keyboard is no longer squeezed (Sharp, most on the Paperwhite 2024): it is as much taller as the screen is wider than Retro, so its keys keep their shape. Simulator only so far
-- Accessibility and typing (System > Settings, the old Sound and typing): Bold text moved here from Look, Touch size (Normal rows of 48, Large 56; System and the shared rows of kui.h follow, other apps as they are converted), Less flashing (the old Key highlight, turned round: On means no highlight and no refresh for the key) and Long press (0.3, 0.5, 0.8 or 1.2 s before a key shows its variants; needs the new libpumpkin, kbdhold.patch)
-- Reset Palm OS (System > About this device): for before the Kindle is given away
-- Widgets have Style. System > Look > Widgets has a Style button on Clock, Weather, Transit and Agents
+size 4562495
+sha256 dfd13b8cfda2d0e80a79dfb751051f534fbbdf3077ee41a0ed0ceb658889c62f
+- Games: a jukebox for the evening. Everybody can heart the games they would like on the phone page; the most liked is Next up, and its hearts are used up when it starts
+- Tilewords is playable. The phone page shows the whole board on one screen without scrolling, and the letters are dragged from the rack onto the squares
+- Two players on one phone. Add a player on this phone in the game list; the page then hands over to whoever is to move, and Tilewords hides the letters behind "Pass the phone to ..." between turns
+- Starting the table is quick. The Games screen says "Starting the table ..." at once, and the code follows within a moment (it took 5 seconds)
+- Clock: a world map. World time has a Map page: the coasts, the night as a dotted shade, the sun and its way across today, and the six cities with their times
+- Family: weekly events. Type the days first: "Tue Thu 15:30 Piano", "Mon-Fri 8:00 School", "daily", "weekdays" or "weekends"
+- Family calendars in Nextcloud Files. Family writes one calendar file per person (Anna.ics, with the weekly events as repeating ones) and the Nextcloud sync copies them to the folder "Palm Family" in your Nextcloud Files, where any calendar app can import them
+- Dark mode follows design tokens
