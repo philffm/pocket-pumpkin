@@ -8,4 +8,4 @@ A design becomes a specification here once it is decided. The ticket holds the g
 
 | Page | What | Ticket |
 |---|---|---|
-| [family-moscow.html](family-moscow.html) | Family: what we build, in what order | not yet |
+| [family-priorities.html](family-priorities.html) | Family: what we build, in what order | not yet |
