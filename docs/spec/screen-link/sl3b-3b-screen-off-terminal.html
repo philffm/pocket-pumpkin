@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sl3b</title>
+<style>
+body{margin:0;background:#fff;font-family:Inter,system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+.note{background:#000;color:#fff;font-size:14px;padding:8px 14px;line-height:1.4}
+.note a{color:#fff}
+#fit{transform-origin:0 0}
+</style>
+</head>
+<body>
+<div class="note">Specification, exported 2026-12-24 from the design canvas board <b>Sl3b</b> (Screen link). Built. From now on this file is the specification; the canvas board is only a sketch. <a href="../">All specifications</a></div>
+<div id="wrap"><div id="fit">
+<div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px;position:relative">
+<div style="flex:1;background:#000;color:#fff;padding:18px;display:flex;flex-direction:column;font-family:'Courier New',Courier,monospace"><div style="flex:1;border:3px dotted #fff;padding:26px 22px;display:flex;flex-direction:column"><div style="font-size:15px;letter-spacing:2px;margin-bottom:28px">PALM OS . REMOTE</div><div style="display:flex;gap:10px;font-size:23px;line-height:1.6;font-family:'Courier New',Courier,monospace"><span style="width:156px;flex-shrink:0;font-weight:700">SESSION</span><span>OPEN</span></div><div style="display:flex;gap:10px;font-size:23px;line-height:1.6;font-family:'Courier New',Courier,monospace"><span style="width:156px;flex-shrink:0;font-weight:700">SCREEN</span><span>... frozen</span></div><div style="display:flex;gap:10px;font-size:23px;line-height:1.6;font-family:'Courier New',Courier,monospace"><span style="width:156px;flex-shrink:0;font-weight:700">LINK</span><span>1 browser</span></div><div style="display:flex;gap:10px;font-size:23px;line-height:1.6;font-family:'Courier New',Courier,monospace"><span style="width:156px;flex-shrink:0;font-weight:700">POWER</span><span>78 %</span></div><div style="display:flex;gap:10px;font-size:23px;line-height:1.6;font-family:'Courier New',Courier,monospace"><span style="width:156px;flex-shrink:0;font-weight:700">SINCE</span><span>14:32</span></div><div style="height:30px"></div><div style="display:flex;gap:10px;font-size:23px;line-height:1.6;font-family:'Courier New',Courier,monospace"><span style="width:156px;flex-shrink:0;font-weight:700">WAKE</span><span>power button</span></div><div style="display:flex;align-items:center;gap:8px;margin-top:22px;font-size:23px">&gt;<span style="width:16px;height:30px;background:#fff;display:inline-block"></span></div><div style="flex:1"></div><div style="font-size:14px;letter-spacing:1px">NO CODE SHOWN. NOTHING TO READ HERE.</div></div></div>
+</div>
+
+</div>
+</div></div>
+<script>
+// the board has a fixed width in pixels: scale it down to the window (never up)
+(function () {
+  var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
+  var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
+  function go() {
+    var k = Math.min(1, window.innerWidth / w);
+    fit.style.transform = 'scale(' + k + ')';
+    wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
+    wrap.style.overflow = 'hidden';
+  }
+  window.addEventListener('resize', go); go();
+})();
+</script>
+</body>
+</html>

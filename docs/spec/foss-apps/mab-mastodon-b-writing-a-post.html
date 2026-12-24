@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mastodon</title>
+<style>
+body{margin:0;background:#fff;font-family:Inter,system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+.note{background:#000;color:#fff;font-size:14px;padding:8px 14px;line-height:1.4}
+.note a{color:#fff}
+#fit{transform-origin:0 0}
+</style>
+</head>
+<body>
+<div class="note">Specification, exported 2026-12-24 from the design canvas board <b>MaB</b> (FOSS apps). Built. From now on this file is the specification; the canvas board is only a sketch. <a href="../">All specifications</a></div>
+<div id="wrap"><div id="fit">
+<div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px">
+<div style="display:flex;align-items:flex-end;justify-content:space-between;height:42px;border-bottom:3px solid #000;flex-shrink:0"><div style="background:#000;color:#fff;font-weight:700;font-size:21px;padding:6px 12px 5px;border-radius:0 9px 0 0">New post</div><div style="padding:0 10px 6px;font-size:18px;display:flex;align-items:center;gap:6px">412 left</div></div><div style="padding:12px 14px;font-size:19px;line-height:1.45;flex:1">Writing this on a Kindle running Palm OS. The e-ink keyboard is better than it sounds.<span style="border-left:2px solid #000;margin-left:1px"></span></div><div style="display:flex;gap:8px;align-items:center;padding:8px 10px 10px;flex-shrink:0"><span style="border:2px solid #000;border-radius:14px;padding:3px 12px;font-size:15px;font-weight:600;">Public</span><span style="border:2px solid #000;border-radius:14px;padding:3px 12px;font-size:15px;font-weight:600;">CW</span><span style="flex:1"></span><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;">Cancel</button><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;background:#000;color:#fff;">Post</button></div><div style="background:#E6E6E6;border-top:2px solid #000;height:170px;display:flex;align-items:center;justify-content:center;font-size:15px">keyboard</div></div>
+
+</div>
+</div></div>
+<script>
+// the board has a fixed width in pixels: scale it down to the window (never up)
+(function () {
+  var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
+  var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
+  function go() {
+    var k = Math.min(1, window.innerWidth / w);
+    fit.style.transform = 'scale(' + k + ')';
+    wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
+    wrap.style.overflow = 'hidden';
+  }
+  window.addEventListener('resize', go); go();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lock with Emergency</title>
+<style>
+body{margin:0;background:#fff;font-family:Inter,system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+.note{background:#000;color:#fff;font-size:14px;padding:8px 14px;line-height:1.4}
+.note a{color:#fff}
+#fit{transform-origin:0 0}
+</style>
+</head>
+<body>
+<div class="note">Specification, exported 2026-12-24 from the design canvas board <b>EmA</b> (Shipped: what made it in). Built. From now on this file is the specification; the canvas board is only a sketch. <a href="../">All specifications</a></div>
+<div id="wrap"><div id="fit">
+<div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px"><div style="text-align:center;padding-top:14px;font-size:27px;font-weight:700">[Weekday, date]</div><div style="text-align:center;font-size:150px;line-height:1.05;font-weight:700;letter-spacing:-.04em">7:05</div><div style="margin:0 16px;border-bottom:2px dotted #000"></div><div style="padding:9px 14px 3px;font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase">Next</div><div style="display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1.5px dotted #000"><div style="flex:1">[Event]</div><div style="text-align:right">6:30 pm</div></div><div style="display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1.5px dotted #000"><div style="flex:1">[Event]</div><div style="text-align:right">8:00 pm</div></div><div style="text-align:center;padding:12px 16px 0;font-size:17px">Battery 72 % · Synced 18:40</div><div style="margin:16px 16px 0;border:2px solid #000;border-radius:10px;padding:10px 14px;font-size:17px"><b><span aria-hidden="true" style="display:inline-block;font-weight:700">✚</span> In an emergency</b><br>Call [NAME] · [PHONE]<div style="font-size:14px">Printed on the picture: readable while asleep or with an empty battery. Optional.</div></div><div style="flex:1"></div><div style="display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:12px;padding:0 16px 20px"><button style="padding:4px 16px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:600;min-height:44px;background:#000;color:#fff;min-height:56px;padding:4px 6px;font-size:17px;"><span aria-hidden="true" style="display:inline-block;font-weight:700">✚</span> Emergency</button><button style="padding:4px 16px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:600;min-height:44px;min-height:56px;font-size:21px;">Unlock</button><button style="padding:4px 16px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:600;min-height:44px;min-height:56px;">Turn</button></div></div>
+
+</div>
+</div></div>
+<script>
+// the board has a fixed width in pixels: scale it down to the window (never up)
+(function () {
+  var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
+  var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
+  function go() {
+    var k = Math.min(1, window.innerWidth / w);
+    fit.style.transform = 'scale(' + k + ')';
+    wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
+    wrap.style.overflow = 'hidden';
+  }
+  window.addEventListener('resize', go); go();
+})();
+</script>
+</body>
+</html>

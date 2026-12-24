@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repeat passphrase</title>
+<style>
+body{margin:0;background:#fff;font-family:Inter,system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+.note{background:#000;color:#fff;font-size:14px;padding:8px 14px;line-height:1.4}
+.note a{color:#fff}
+#fit{transform-origin:0 0}
+</style>
+</head>
+<body>
+<div class="note">Specification, exported 2026-12-24 from the design canvas board <b>Enc3</b> (Shipped: what made it in). Built. From now on this file is the specification; the canvas board is only a sketch. <a href="../">All specifications</a></div>
+<div id="wrap"><div id="fit">
+<div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px">
+<div style="display:flex;align-items:flex-end;justify-content:space-between;height:42px;border-bottom:3px solid #000;flex-shrink:0"><div style="background:#000;color:#fff;font-weight:700;font-size:21px;padding:6px 12px 5px;border-radius:0 9px 0 0">Encryption</div><div style="padding:0 10px 6px;font-size:18px;display:flex;align-items:center;gap:6px">step 2 of 2</div></div><div style="padding:14px 16px 8px;font-size:16px">Type it once more.</div><div style="margin:0 24px;display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600">Repeat passphrase</span><div style="border-bottom:3px solid #000;font-size:26px;letter-spacing:4px;padding:4px 2px;min-height:36px">●●●●●●●●●●●●●●<span style="border-left:2px solid #000;margin-left:2px"></span></div></div><div style="margin:14px 16px;border:3px solid #000;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:16px;line-height:1.35"><b style="font-size:18px">No passphrase, no data</b><span>There is no reset. If you forget it, your Palm data is gone; what is in Nextcloud comes back with the next sync.</span><span style="display:flex;align-items:center;gap:8px"><span style="width:18px;height:18px;border:2px solid #000;display:inline-flex;align-items:center;justify-content:center">✓</span>I wrote it down</span></div><span style="flex:1"></span><div style="display:flex;gap:8px;align-items:center;padding:8px 10px 10px;flex-shrink:0"><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;background:#000;color:#fff;">Encrypt now</button><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;">Back</button></div></div>
+</div>
+</div></div>
+<script>
+// the board has a fixed width in pixels: scale it down to the window (never up)
+(function () {
+  var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
+  var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
+  function go() {
+    var k = Math.min(1, window.innerWidth / w);
+    fit.style.transform = 'scale(' + k + ')';
+    wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
+    wrap.style.overflow = 'hidden';
+  }
+  window.addEventListener('resize', go); go();
+})();
+</script>
+</body>
+</html>
