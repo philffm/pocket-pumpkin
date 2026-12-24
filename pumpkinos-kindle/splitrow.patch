@@ -1,0 +1,83 @@
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -146,9 +146,27 @@
+   }
+   return on;
+ }
+-#define HAND_X(x) ((x) + (DOCK_CELLS - 1 - 2 * ((x) / (DOCK_W / DOCK_CELLS))) * (DOCK_W / DOCK_CELLS))   // a column of the icon row: where the same picture is when mirrored
++// The icon row's cells (dockgen/gen.py ccx): compact the five equal ones; at the full width a split row, Home, Menu and Find at the left edge,
++// Settings and the input key at the right edge, 40 strip columns each, with a gap between.
++static int cell_of(int x) {   // the cell (0..4) that holds a strip column, -1: none (the gap)
++  if (!dock_full) return x / (DOCK_W / DOCK_CELLS);
++  if (x < 120) return x / 40;
++  if (x >= 240) return 3 + (x - 240) / 40;
++  return -1;
++}
++static int cell_c(int k) { return dock_full ? (k < 3 ? 20 + 40 * k : 260 + 40 * (k - 3)) : 32 + 64 * k; }   // a cell's middle
++static const short *cell_region(int k) { return dock_full ? dock_region_f[k] : dock_region[k]; }
++// Left-handed: each cell goes to the mirror place (its middle reflected), the picture itself not mirrored. hand_x: the art column drawn at a
++// strip column (a column in the gap that appears: any gap column of the art, plain background).
++static int hand_x(int x) {
++  int k;
++  if (!hand_left()) return x;
++  k = cell_of(DOCK_W - 1 - x);
++  return k < 0 ? 160 : x - DOCK_W + 2 * cell_c(k);
++}
+ // the icon row: six equal cells on the dock strip
+ static const int dock_cells[DOCK_CELLS] = { ICON_HOME, ICON_MENU, ICON_FIND, ICON_SUN, ICON_UP_DOWN };
++static int dock_cell_at(int x) { int k = cell_of(hand_left() ? DOCK_W - 1 - x : x); return k < 0 ? -1 : dock_cells[k]; }   // the key at a strip column of the icon row, -1: the gap
+ // kindle-palmos: the last cell is one key: the input used last (keys or pad) with the chevron; it opens that input and folds it away
+ static int input_last_pad;   // 1: the pad (Graffiti) was used last, 0: the keys
+ 
+@@ -186,7 +204,7 @@
+     c.r = c.g = c.b = 255 - (level * 255) / 15;
+     WinSetForeColorRGB(&c, level == 0 ? &old : NULL);
+     for (y = y0; y < y0 + h; y++) for (x = x0; x < x0 + w; x++) {
+-      int i = y * DOCK_W + (y < DOCK_ROW && hand_left() ? HAND_X(x) : x);
++      int i = y * DOCK_W + (y < DOCK_ROW ? hand_x(x) : x);
+       int v = (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4);
+       if (v == level) WinDrawPixel(x, top + y);
+     }
+@@ -479,9 +497,10 @@
+ // The active look (pressed, or what is open: the app in front, the keyboard, the panel behind the sun) comes from
+ // the same art, drawn filled by dockgen/gen.py; libkindle swaps in its sharp pixels.
+ static void dock_on(dia_t *dia, int r) {
+-  int x = dock_region[r][0];
+-  if (r < DOCK_CELLS && hand_left()) x = HAND_X(x);   // the cell's mirrored place
+-  dock_blit(dia, x, dock_region[r][1], dock_region[r][2], dock_region[r][3], 1);
++  const short *q = r < DOCK_CELLS ? cell_region(r) : dock_region[r];
++  int x = q[0];
++  if (r < DOCK_CELLS && hand_left()) x = DOCK_W - (q[0] + q[2]);   // the cell's mirrored place
++  dock_blit(dia, x, q[1], q[2], q[3], 1);
+ }
+ 
+ // the icon row and the round buttons number their keys separately (the numbers overlap), hence two functions
+@@ -570,7 +589,8 @@
+ static void dock_release_cell(dia_t *dia, int i) {   // one of the icon row
+   int k;
+   for (k = 0; k < DOCK_CELLS - 1 && dock_cells[k] != i; k++);
+-  dock_restore(dia, (hand_left() ? DOCK_CELLS - 1 - k : k) * DOCK_W / DOCK_CELLS, 2, DOCK_W / DOCK_CELLS, DOCK_ROW - 2);
++  { const short *q = cell_region(k);   // the cell's window: the region and its margin; mirrored when left-handed
++    dock_restore(dia, (hand_left() ? DOCK_W - (q[0] + q[2]) : q[0]) - 2, 2, q[2] + 4, DOCK_ROW - 2); }
+ }
+ 
+ static void dia_invert_button(dia_t *dia, int i) {
+@@ -930,7 +950,8 @@
+   if (dia->wh && dia->dbl && !kbd_bar(dia) && dock_drawn_state != -1 && dock_drawn_state != dia->state) {
+     UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+     WinHandle old = WinSetDrawWindow(dia->wh);
+-    dock_blit(dia, (DOCK_CELLS - 1) * DOCK_W / DOCK_CELLS, 0, DOCK_W - (DOCK_CELLS - 1) * DOCK_W / DOCK_CELLS, DOCK_ROW, 0);
++    { const short *q = cell_region(DOCK_CELLS - 1);   // the last cell's window (where it is when the row is split or mirrored)
++      dock_blit(dia, (hand_left() ? DOCK_W - (q[0] + q[2]) : q[0]) - 2, 0, q[2] + 4, DOCK_ROW, 0); }
+     dock_drawn_state = dia->state;
+     WinSetDrawWindow(old);
+     WinSetCoordinateSystem(prev);
+@@ -1453,7 +1474,7 @@
+ 
+   } else if (y >= (dia->height - dia->taskbar_height) && y < dia->height && x >= 0 && x < dia->width) {
+     // taskbar area
+-    i = dia->dbl && dia->width == DOCK_W ? dock_cells[hand_left() ? DOCK_CELLS - 1 - x * DOCK_CELLS / DOCK_W : x * DOCK_CELLS / DOCK_W] : x / dia->icon_width;
++    i = dia->dbl && dia->width == DOCK_W ? dock_cell_at(x) : x / dia->icon_width;
+ 
+     switch (i) {
+       case ICON_HOME:

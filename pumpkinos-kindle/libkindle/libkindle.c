@@ -545,22 +545,40 @@ static int bar_which(const uint16_t *rows) {
   return best;
 }
 
-// Left-handed: the icon row (the rows above DOCK_ROW) has its five cells in the other order, as dia.c draws them from the same art: a column of
-// the strip is looked up where the same picture is in the art, 64 strip columns (or a fifth of the sharp picture) per cell.
-#define HAND_X(x) ((x) + (DOCK_CELLS - 1 - 2 * ((x) / (DOCK_W / DOCK_CELLS))) * (DOCK_W / DOCK_CELLS))
+// The icon row's cells, as in dia.c (dockgen/gen.py ccx): compact the five equal ones; at the full width a split row, Home, Menu and Find at the
+// left edge, Settings and the input key at the right edge, 40 strip columns each, a gap between.
+static int cell_of(int x, int full) {   // the cell (0..4) that holds a strip column, -1: none (the gap)
+  if (!full) return x / (DOCK_W / DOCK_CELLS);
+  if (x < 120) return x / 40;
+  if (x >= 240) return 3 + (x - 240) / 40;
+  return -1;
+}
+static int cell_c(int k, int full) { return full ? (k < 3 ? 20 + 40 * k : 260 + 40 * (k - 3)) : 32 + 64 * k; }
+// Left-handed: each cell is drawn at its mirror place (its middle reflected), the picture itself not mirrored. hand_x: the art column drawn at a
+// strip column (a column of the gap that appears there: a gap column of the art, plain background); hand_dst: where the strip has an art column.
+static int hand_x(int x, int full) {
+  int k = cell_of(DOCK_W - 1 - x, full);
+  return k < 0 ? 160 : x - DOCK_W + 2 * cell_c(k, full);
+}
+static int hand_dst(int x, int full) {
+  int k = cell_of(x, full);
+  return k < 0 ? x : x + DOCK_W - 2 * cell_c(k, full);
+}
 static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int full, int hi_i, int hiw) {
   int left = dh.left && dockRow < DOCK_ROW;
   int r, on = 0, i, tcs = tc;   // tcs: the strip's own column, tc: where the art has it
   if (left) {
-    int c = hi_i % hiw, k = c * DOCK_CELLS / hiw;
-    tc = HAND_X(tc);
-    hi_i += ((DOCK_CELLS - 1 - 2 * k) * hiw) / DOCK_CELLS;
+    int c = hi_i % hiw, xu = c * DOCK_W / hiw, c2;
+    c2 = c + (hand_x(xu, full) - xu) * hiw / DOCK_W;   // the sharp picture's column: the same shift
+    if (c2 < 0 || c2 >= hiw) return -1;
+    hi_i += c2 - c;
+    tc = hand_x(tc, full);
   }
   i = dockRow * DOCK_W + tc; (void)tcs;
   for (r = 0; r < DOCK_REGIONS; r++) {
-    const short *q = dock_region[r];
+    const short *q = full ? dock_region_f[r] : dock_region[r];
     if (tc >= q[0] && tc < q[0] + q[2] && dockRow >= q[1] && dockRow < q[1] + q[3]) {
-      on = gray565(strip[q[5] * DOCK_W + (left && r < DOCK_CELLS ? HAND_X(q[4]) : q[4])]) > 127;   // the strip is kept inverted (the probe of a cell: where the strip has it)
+      on = gray565(strip[q[5] * DOCK_W + (left && r < DOCK_CELLS ? hand_dst(q[4], full) : q[4])]) > 127;   // the strip is kept inverted (the probe of a cell: where the strip has it)
       break;
     }
   }
@@ -577,8 +595,8 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
   }
   int cs = chev[full], ss = sym[full];   // (art positions; where the strip has them)
   if (dh.left) {
-    if (cs / DOCK_W < DOCK_ROW) cs = cs / DOCK_W * DOCK_W + HAND_X(cs % DOCK_W);
-    if (ss / DOCK_W < DOCK_ROW) ss = ss / DOCK_W * DOCK_W + HAND_X(ss % DOCK_W);
+    if (cs / DOCK_W < DOCK_ROW) cs = cs / DOCK_W * DOCK_W + hand_dst(cs % DOCK_W, full);
+    if (ss / DOCK_W < DOCK_ROW) ss = ss / DOCK_W * DOCK_W + hand_dst(ss % DOCK_W, full);
   }
   int hidden = gray565(strip[cs]) == dockRef(nib(hd, chev[full]));
   int pad = gray565(strip[ss]) == dockRef(nib(hdp, sym[full])) && gray565(strip[ss]) != dockRef(nib(hd, sym[full]));
