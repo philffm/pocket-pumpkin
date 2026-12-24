@@ -172,6 +172,43 @@ static void eventsLine(UInt16 p, UInt32 day, char *out, Coord maxw) {   // "8:00
 // /PALM/Family/today: what the lock screen shows on the charger (apps/Lock). One line each: day <days>, asof HH:MM,
 // p|name|events, open|Shopping 4 . Chores 2, pin|note. Written at every change and when the app opens; Lock ignores it
 // when the day is not today. The rows on screen (idx, nidx) are kept: eventsLine uses them.
+// One calendar file per person, /PALM/Family/<Name>.ics, for Nextcloud Files (ncsync copies *.ics from there to "Palm Family"):
+// every event with its time, a weekly one with RRULE:FREQ=WEEKLY;BYDAY=... Times are floating (no time zone), as typed.
+static char icsBuf[6000];
+static void writeIcs(void) {
+  UInt16 p, i, nrec = DmNumRecords(db);
+  for (p = 0; p < fam.n; p++) {
+    char fn[40], path[64], t[60], *q;
+    UInt32 n = 0;
+    UInt16 k = 0;
+    Rec r;
+    for (q = fam.names[p]; *q && k < 14; q++) if ((*q >= '0' && *q <= '9') || ((*q | 0x20) >= 'a' && (*q | 0x20) <= 'z')) fn[k++] = *q;
+    if (!k) StrPrintF(fn, "person%u", p + 1); else fn[k] = 0;
+    StrPrintF(path, "/PALM/Family/%s.ics", fn);
+    n += StrPrintF(icsBuf + n, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Pocket Pumpkin//Family//EN\r\nX-WR-CALNAME:%s\r\n", fam.names[p]);
+    for (i = 0; i < nrec; i++) {
+      DateType d;
+      char days[40], dt[24];
+      static const char *by[7] = { "SU", "MO", "TU", "WE", "TH", "FR", "SA" };
+      UInt16 b;
+      if (!get(i, &r, t, sizeof(t)) || r.kind != K_EVENT || r.who != p) continue;
+      if (n + 300 > sizeof(icsBuf) - 40) break;
+      DateDaysToDate(r.day, &d);
+      if (r.mins == NOTIME) StrPrintF(dt, ";VALUE=DATE:%04d%02d%02d", d.year + 1904, d.month, d.day);
+      else StrPrintF(dt, ":%04d%02d%02dT%02u%02u00", d.year + 1904, d.month, d.day, r.mins / 60, r.mins % 60);
+      n += StrPrintF(icsBuf + n, "BEGIN:VEVENT\r\nUID:fam-%s-%u@pocket-pumpkin\r\nDTSTAMP:20260101T000000Z\r\nDTSTART%s\r\n", fn, i, dt);
+      if (r.mins != NOTIME) n += StrPrintF(icsBuf + n, "DURATION:PT1H\r\n");
+      if (r.pad) {
+        days[0] = 0;
+        for (b = 0; b < 7; b++) if ((r.pad >> b) & 1) { if (days[0]) StrCat(days, ","); StrCat(days, by[b]); }
+        n += StrPrintF(icsBuf + n, "RRULE:FREQ=WEEKLY;BYDAY=%s\r\n", days);
+      }
+      n += StrPrintF(icsBuf + n, "SUMMARY:%s\r\nEND:VEVENT\r\n", t);
+    }
+    n += StrPrintF(icsBuf + n, "END:VCALENDAR\r\n");
+    kWriteFile("/PALM/Family", path, icsBuf, n);
+  }
+}
 static void writeToday(void) {
   char out[700], line[140], ev[100], tm[8];
   UInt16 p, keep[MAXROWS], keepn = nidx, o0 = openCount(0), o1 = openCount(1);
@@ -189,6 +226,7 @@ static void writeToday(void) {
   n += StrPrintF(out + n, "open|Shopping %u  \xB7  Chores %u\n", o0, o1);
   if (fam.pin[0]) n += StrPrintF(out + n, "pin|%s\n", fam.pin);
   kWriteFile("/PALM/Family", "/PALM/Family/today", out, n);
+  writeIcs();
   MemMove(idx, keep, sizeof(keep)); nidx = keepn;
 }
 static UInt16 parseTime(char *t) {   // "15:30 Piano" -> 930, and the time is taken off the text; no time: NOTIME

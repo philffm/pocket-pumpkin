@@ -106,11 +106,11 @@ read_settings() {
   return 0
 }
 
-# Note Pad sketches (SVG) and the Expense list (CSV) to Nextcloud Files: the new or changed ones.
+# Note Pad sketches (SVG), the Expense list (CSV) and the Family calendars (one .ics per person) to Nextcloud Files: the new or changed ones.
 # Called by every sync, and on its own every 30 seconds when there is something new (see the loop below).
 push_files() {
   [ "${NC_FILES:-1}" != 0 ] || return 0
-  for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv"; do
+  for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv" "Family:Palm Family:ics"; do
     src=./vfs/app_card/PALM/${spec%%:*}; rest=${spec#*:}; folder=${rest%:*}; ext=${rest#*:}
     [ -d "$src" ] || continue
     mark="$src/.uploaded"; made=0; bad=0
@@ -129,10 +129,10 @@ push_files() {
 
 # files changed since the last upload? (cheap: no network)
 files_pending() {
-  for d in ./vfs/app_card/PALM/Sketches ./vfs/app_card/PALM/Expense; do
+  for d in ./vfs/app_card/PALM/Sketches ./vfs/app_card/PALM/Expense ./vfs/app_card/PALM/Family; do
     [ -d "$d" ] || continue
-    if [ ! -e "$d/.uploaded" ]; then [ -n "$(ls "$d" 2>/dev/null | grep -E '\.(svg|csv)$' | head -1)" ] && return 0
-    elif [ -n "$(find "$d" -newer "$d/.uploaded" -type f \( -name '*.svg' -o -name '*.csv' \) 2>/dev/null | head -1)" ]; then return 0; fi
+    if [ ! -e "$d/.uploaded" ]; then [ -n "$(ls "$d" 2>/dev/null | grep -E '\.(svg|csv|ics)$' | head -1)" ] && return 0
+    elif [ -n "$(find "$d" -newer "$d/.uploaded" -type f \( -name '*.svg' -o -name '*.csv' -o -name '*.ics' \) 2>/dev/null | head -1)" ]; then return 0; fi
   done
   return 1
 }
