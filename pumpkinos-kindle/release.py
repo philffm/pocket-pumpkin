@@ -40,7 +40,14 @@ if vkey(version) <= vkey(old) and '--force' not in sys.argv:   # a Kindle on the
 open(os.path.join(staging, 'pumpkin', 'VERSION'), 'w').write(version + '\n')
 name = 'pumpkin-kindle-armhf.tar.gz'
 pkg = os.path.join(repo, 'dist', name)
-subprocess.run(['tar', 'czf', pkg, '-C', staging, 'pumpkin', 'extensions'], check=True)
+# macOS tar writes extended attributes (com.apple.provenance) that the Kindle's busybox tar lists as files named ._pumpkin,
+# ._extensions, pumpkin/._x: run.sh then rejects the package as "damaged or not ours". So: no attributes, no AppleDouble files.
+subprocess.run(['xattr', '-rc', staging], check=False, stderr=subprocess.DEVNULL)
+subprocess.run(['tar', 'czf', pkg, '--no-xattrs', '--no-mac-metadata', '-C', staging, 'pumpkin', 'extensions'], check=True,
+               env=dict(os.environ, COPYFILE_DISABLE='1')) if sys.platform == 'darwin' else \
+    subprocess.run(['tar', 'czf', pkg, '-C', staging, 'pumpkin', 'extensions'], check=True)
+bad = subprocess.run(['sh', '-c', 'tar tzf "$0" | grep -Ev "^(pumpkin|extensions)(/|$)|/\\._"; tar tzf "$0" | grep -E "(^|/)\\._"', pkg], capture_output=True, text=True).stdout
+if bad.strip(): sys.exit('release.py: the package lists entries the Kindle would refuse:\n' + bad[:400])
 data = open(pkg, 'rb').read()
 with open(os.path.join(repo, 'dist', 'latest.txt'), 'w', encoding='cp1252') as f:
     f.write(f'version {version}\nfile {name}\nsize {len(data)}\nsha256 {hashlib.sha256(data).hexdigest()}\n')
