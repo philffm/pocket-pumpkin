@@ -3,30 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lock with Emergency</title>
+<title>Emergency 1 · On the lock screen</title>
 <style>
-body{margin:0;background:#fff;font-family:Inter,system-ui,Arial,sans-serif}
+body{margin:0;background:#fff;color:#141519;font-family:Inter,system-ui,Arial,sans-serif;line-height:1.55}
 button{font:inherit;color:inherit;background:none;border:0;padding:0}
-.note{background:#000;color:#fff;font-size:14px;padding:8px 14px;line-height:1.4}
-.note a{color:#fff}
+.top{background:#000;color:#fff;font-size:14px;padding:8px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.top a{color:#fff}.find{margin-left:auto}.find input{font:inherit;font-size:13px;padding:3px 8px;border-radius:6px;border:0;width:210px}
+.grid{display:grid;grid-template-columns:minmax(280px,34rem) 1fr;gap:32px;padding:24px 28px;align-items:start}
+.grid.wide{grid-template-columns:1fr}
+.text h1{font-size:26px;line-height:1.2;margin:0 0 8px}
+.text h2{font-size:18px;margin:22px 0 4px}.text h3{font-size:16px;margin:16px 0 2px}
+.text p,.text li{font-size:16px}.text ul{padding-left:20px}
+.chips{margin:0 0 14px;font-size:13px}.chips span{display:inline-block;border:2px solid #000;border-radius:6px;padding:1px 8px;margin:0 6px 4px 0}
+.meta{margin-top:26px;font-size:13px;color:#555;border-top:1px solid #ccc;padding-top:8px}
+.screen{position:sticky;top:12px;min-width:0}.wide .screen{position:static}
 #fit{transform-origin:0 0}
+@media (max-width:900px){.grid{grid-template-columns:1fr}.screen{position:static}}
 </style>
 </head>
 <body>
-<div class="note">Specification, exported 2026-12-24 from the design canvas board <b>EmA</b> (Shipped: what made it in). Built. From now on this file is the specification; the canvas board is only a sketch. <a href="../">All specifications</a></div>
-<div id="wrap"><div id="fit">
+<div class="top"><a href="../">All specifications</a> &rsaquo; Shipped: what made it in<form action="../" method="get" class="find"><input type="search" name="q" placeholder="Search all specifications" aria-label="Search"></form></div>
+<div class="grid">
+<article class="text">
+<h1>Emergency 1 · On the lock screen</h1>
+<p class="chips"><span>Built</span><span>Shipped: what made it in</span></p>
+<p>This screen is part of <b>Shipped: what made it in</b> and is built (checked against the code on 2026-12-24).</p>
+<h3>What is on the screen</h3>
+<p>[Weekday, date] · 7:05 · Next · [Event] · 6:30 pm · 8:00 pm · Battery 72 % · Synced 18:40 · In an emergency · Call [NAME] · [PHONE] · Printed on the picture: readable while asleep or with an empty battery. Optional. · Emergency · Unlock · Turn</p>
+<h3>Behaviour</h3>
+<p><i>Not written yet.</i> Describe here, in running text, what the person sees first, what a tap does, which states there are (empty, loading, error) and what must be true for it to count as done.</p>
+<p class="meta">Exported 2026-12-24 from the design canvas board <b>EmA</b>. This page, its text file <code>ema-emergency-1-on-the-lock-screen.md</code> and the screen are the specification; the canvas board is only a sketch. </p>
+</article>
+<section class="screen"><div id="wrap"><div id="fit">
 <div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
 <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px"><div style="text-align:center;padding-top:14px;font-size:27px;font-weight:700">[Weekday, date]</div><div style="text-align:center;font-size:150px;line-height:1.05;font-weight:700;letter-spacing:-.04em">7:05</div><div style="margin:0 16px;border-bottom:2px dotted #000"></div><div style="padding:9px 14px 3px;font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase">Next</div><div style="display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1.5px dotted #000"><div style="flex:1">[Event]</div><div style="text-align:right">6:30 pm</div></div><div style="display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1.5px dotted #000"><div style="flex:1">[Event]</div><div style="text-align:right">8:00 pm</div></div><div style="text-align:center;padding:12px 16px 0;font-size:17px">Battery 72 % · Synced 18:40</div><div style="margin:16px 16px 0;border:2px solid #000;border-radius:10px;padding:10px 14px;font-size:17px"><b><span aria-hidden="true" style="display:inline-block;font-weight:700">✚</span> In an emergency</b><br>Call [NAME] · [PHONE]<div style="font-size:14px">Printed on the picture: readable while asleep or with an empty battery. Optional.</div></div><div style="flex:1"></div><div style="display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:12px;padding:0 16px 20px"><button style="padding:4px 16px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:600;min-height:44px;background:#000;color:#fff;min-height:56px;padding:4px 6px;font-size:17px;"><span aria-hidden="true" style="display:inline-block;font-weight:700">✚</span> Emergency</button><button style="padding:4px 16px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:600;min-height:44px;min-height:56px;font-size:21px;">Unlock</button><button style="padding:4px 16px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:600;min-height:44px;min-height:56px;">Turn</button></div></div>
 
 </div>
-</div></div>
+</div></div></section>
+</div>
+<script src="../dock.js"></script>
 <script>
-// the board has a fixed width in pixels: scale it down to the window (never up)
+// the screen has a fixed width in pixels: scale it to its column (never up)
 (function () {
   var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
   var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
   function go() {
-    var k = Math.min(1, window.innerWidth / w);
+    var k = Math.min(1, wrap.parentNode.clientWidth / w);
     fit.style.transform = 'scale(' + k + ')';
     wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
     wrap.style.overflow = 'hidden';
