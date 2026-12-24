@@ -6,3 +6,5 @@ _to_delete/
 .DS_Store
 docs/kindle-palmos-retro-intro.mp4
 !web-demo/src/
+__pycache__/
+*.pyc
