@@ -37,6 +37,8 @@ button:disabled{opacity:.35}
 .tw{display:grid;grid-template-columns:repeat(15,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:manipulation}
 .tw .q{aspect-ratio:1;background:#faf8f5;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:clamp(9px,3.2vw,15px);position:relative}
 .tw .q.m{background:#efe8dc}
+.tw .q.pl{background:#dfeaf3}.tw .q.pt{background:#b9d3e6}.tw .q.pd{background:#f5d9d0}.tw .q.pw{background:#e6a998}
+.tw .q small{font-size:clamp(6px,1.9vw,9px);color:#6b625a;font-weight:600}
 .tw .q.t{background:#ece0c8}.tw .q.p{background:#f3d9a8;outline:2px solid var(--p1);outline-offset:-2px}
 .rack{display:flex;gap:6px;justify-content:center;margin:12px 0}
 .rack .t{width:42px;height:46px;border-radius:8px;background:#ece0c8;border:1px solid #cdbb98;font-weight:700;font-size:21px;display:flex;align-items:center;justify-content:center}
@@ -147,14 +149,15 @@ function drawFR(){
 function turnName(){var p=S.players.filter(function(x){return x.seat==S.turn})[0];return p?esc(p.name):'…'}
 function mv(c){api('/api/move','id='+ME+'&col='+c).then(function(r){ERR=r.error||'';draw()})}
 var VAL={A:1,B:3,C:3,D:2,E:1,F:4,G:2,H:4,I:1,J:8,K:5,L:1,M:3,N:1,O:1,P:3,Q:10,R:1,S:1,T:1,U:1,V:4,W:4,X:8,Y:4,Z:10};
+var PREM=['W..l...W','.D...t..','..D...l.','l..D...l','....D...','.t...t..','..l...l.','W..l...D'],PN={l:'2L',t:'3L',D:'2W',W:'3W'};
 function pendAt(r,c){return pend.filter(function(p){return p.r==r&&p.c==c})[0]}
 function drawTW(){
   var mine=S.me==S.turn&&!S.over,h='',used={};
   pend.forEach(function(p){used[p.i]=1});
   h+='<div class="tw">';
   for(var r=0;r<15;r++)for(var c=0;c<15;c++){
-    var ch=S.board[r][c],pe=pendAt(r,c),cls='q'+(r==7&&c==7?' m':'')+(ch!='.'?' t':'')+(pe?' p':'');
-    h+='<div class="'+cls+'" data-r="'+r+'" data-c="'+c+'" '+(pe?'onpointerdown="dragStart(event,\'cell\','+pe.i+','+r+','+c+')"':'onclick="sq('+r+','+c+')"')+'>'+(ch!='.'?ch:(pe?pe.ch:(r==7&&c==7?'&#9733;':'')))+'</div>'
+    var ch=S.board[r][c],pe=pendAt(r,c),pm=PREM[r>7?14-r:r][c>7?14-c:c],cls='q'+(ch=='.'&&pm!='.'?' p'+pm.toLowerCase():'')+(ch!='.'?' t':'')+(pe?' p':'');
+    h+='<div class="'+cls+'" data-r="'+r+'" data-c="'+c+'" '+(pe?'onpointerdown="dragStart(event,\'cell\','+pe.i+','+r+','+c+')"':'onclick="sq('+r+','+c+')"')+'>'+(ch!='.'?ch:(pe?pe.ch:(r==7&&c==7?'&#9733;':(pm!='.'?'<small>'+PN[pm]+'</small>':''))))+'</div>'
   }
   h+='</div><div class="rack" id="rack">';
   for(var i=0;i<S.rack.length;i++)h+='<div class="t'+(i==sel?' sel':'')+(used[i]?' used':'')+'" onpointerdown="dragStart(event,\'rack\','+i+')">'+S.rack[i]+'</div>';

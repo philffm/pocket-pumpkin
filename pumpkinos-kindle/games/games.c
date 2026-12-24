@@ -194,13 +194,22 @@ static const char *fr_move(player_t *p, int col) {
 
 // Tilewords: tiles "r,c,L;r,c,L;..." placed from the rack. All in one row or column, joined, touching what is there.
 typedef struct { int r, c; char ch; } tile_t;
-static int word_at(int r, int c, int dr, int dc, char *out, int *score, const char *fresh) {   // the whole word through (r,c)
-  int r0 = r, c0 = c, n = 0, sum = 0;
+// the premium squares, one quarter of the board (the rest is its mirror): l double letter, t triple letter, D double word, W triple word
+static char prem(int r, int c) {
+  static const char Q[8][9] = { "W..l...W", ".D...t..", "..D...l.", "l..D...l", "....D...", ".t...t..", "..l...l.", "W..l...D" };
+  return Q[r > 7 ? 14 - r : r][c > 7 ? 14 - c : c];
+}
+// the whole word through (r,c); fresh: the tiles laid down by this move, only those get their square's premium
+static int word_at(int r, int c, int dr, int dc, char *out, int *score, const tile_t *fresh, int nfresh) {
+  int r0 = r, c0 = c, n = 0, sum = 0, wmul = 1;
   while (r0 - dr >= 0 && c0 - dc >= 0 && tw[r0 - dr][c0 - dc] != '.') { r0 -= dr; c0 -= dc; }
   while (r0 >= 0 && r0 < TW && c0 >= 0 && c0 < TW && tw[r0][c0] != '.' && n < TW) {
-    out[n++] = tw[r0][c0]; sum += VAL[tw[r0][c0] - 'A']; r0 += dr; c0 += dc;
+    int v = VAL[tw[r0][c0] - 'A'], k, isnew = 0;
+    for (k = 0; k < nfresh; k++) if (fresh[k].r == r0 && fresh[k].c == c0) isnew = 1;
+    if (isnew) { char pm = prem(r0, c0); if (pm == 'l') v *= 2; else if (pm == 't') v *= 3; else if (pm == 'D') wmul *= 2; else if (pm == 'W') wmul *= 3; }
+    out[n++] = tw[r0][c0]; sum += v; r0 += dr; c0 += dc;
   }
-  (void)fresh; out[n] = 0; *score = sum; return n;
+  out[n] = 0; *score = sum * wmul; return n;
 }
 static const char *tw_move(player_t *p, char *spec) {
   tile_t t[RACK]; int nt = 0, i, j, same_r = 1, same_c = 1, touch = 0, total = 0, words_n = 0;
@@ -252,16 +261,16 @@ static const char *tw_move(player_t *p, char *spec) {
   // the words made: along the line, and across each new tile
   {
     int dr = same_r ? 0 : 1, dc = same_r ? 1 : 0, cross_r = same_r ? 1 : 0, cross_c = same_r ? 0 : 1;
-    int n = word_at(t[0].r, t[0].c, dr, dc, w, &sc, NULL);
+    int n = word_at(t[0].r, t[0].c, dr, dc, w, &sc, t, nt);
     if (n >= 2 || nt == 1) {
       if (n >= 2) { if (words_n < 16) strcpy(wl[words_n++], w); total += sc; }
     }
     for (i = 0; i < nt; i++) {
-      n = word_at(t[i].r, t[i].c, cross_r, cross_c, w, &sc, NULL);
+      n = word_at(t[i].r, t[i].c, cross_r, cross_c, w, &sc, t, nt);
       if (n >= 2) { if (words_n < 16) strcpy(wl[words_n++], w); total += sc; }
     }
     if (nt == 1) {   // a single tile: its other direction counts too (done above as 'cross'); the main one was added when long
-      n = word_at(t[0].r, t[0].c, 0, 1, w, &sc, NULL); (void)n;
+      n = word_at(t[0].r, t[0].c, 0, 1, w, &sc, t, nt); (void)n;
     }
   }
   if (!words_n) { UNDO; return "that makes no word"; }

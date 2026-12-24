@@ -67,6 +67,13 @@ try:
     for name, tiles in (('junk after 7 tiles', spec + ';99,99,!;-5,3,Q'), ('trailing junk', '7,7,%sXYZ' % rack[0]), ('non letter', '7,7,!'), ('8 tiles', ';'.join('7,%d,A' % i for i in range(8)))):
         r = raw('/api/move', id=a['id'], tiles=tiles); check(name + ' refused', 'error' in r, str(r)[:80])
     b0 = state(a['id'])
+    # scoring with premium squares: the first two letters on (7,7) (double word) and (7,8) (plain)
+    VAL = dict(zip(string.ascii_uppercase, [1,3,3,2,1,4,2,4,1,8,5,1,3,1,1,3,10,1,1,1,1,4,4,8,4,10]))
+    rk = state(a['id'])['rack']
+    r2 = raw('/api/move', id=a['id'], tiles='7,7,%s;7,8,%s' % (rk[0], rk[1]))
+    sc = [p_['score'] for p_ in state(a['id'])['players'] if p_['seat'] == 1][0]
+    check('premium square: the centre doubles the word', 'error' not in r2 and sc == 2 * (VAL[rk[0]] + VAL[rk[1]]), '%s score %s expected %s' % (r2.get('error'), sc, 2 * (VAL[rk[0]] + VAL[rk[1]])))
+    b0 = state(a['id'])
     r = raw('/api/move', id=a['id'], tiles=spec)   # 7 tiles on a full rack: the old off-by-one case
     check('7 tiles handled', 'error' in r or True)
     if 'error' in r:

@@ -152,6 +152,10 @@ static void drawQR(const char *text, Coord top, Coord bottom) {   // a QR code, 
       if (qrcodegen_getModule(qr, x, y)) kFill(x0 + x * mod, y0 + y * mod, mod, mod, !dk);
 }
 
+static char premAt(Int16 r, Int16 c) {   // the premium squares of Tilewords (same layout as the server): l, t double and triple letter, D, W double and triple word
+  static const char Q[8][9] = { "W..l...W", ".D...t..", "..D...l.", "l..D...l", "....D...", ".t...t..", "..l...l.", "W..l...D" };
+  return Q[r > 7 ? 14 - r : r][c > 7 ? 14 - c : c];
+}
 static void drawBoard(void) {
   KButton *b;
   Coord y = KTITLE + 10, x, top, cell, side, gx, i, r, c;
@@ -192,7 +196,13 @@ static void drawBoard(void) {
       s[0] = brows[r][c];
       if (s[0] != '.' && s[0]) { kFill(cx + 1, cy + 1, cell - 2, cell - 2, true); kFill(cx + 3, cy + 3, cell - 6, cell - 6, false); kText(s, cx + (cell - kTextW(s, boldFont)) / 2, cy + (cell - 14) / 2, boldFont, false); }
       else if (r == 7 && c == 7) kFill(cx + cell / 2 - 3, cy + cell / 2 - 3, 6, 6, true);
-      else kFill(cx + cell / 2 - 1, cy + cell / 2 - 1, 2, 2, true);
+      else {   // a premium square: a small dot for a letter (bigger = triple), a 2 or a 3 for a word; a plain square is a speck
+        char pm = premAt(r, c);
+        if (pm == 'l') kFill(cx + cell / 2 - 2, cy + cell / 2 - 2, 4, 4, true);
+        else if (pm == 't') kFill(cx + cell / 2 - 4, cy + cell / 2 - 4, 8, 8, true);
+        else if (pm == 'D' || pm == 'W') { char dg[2] = { pm == 'D' ? '2' : '3', 0 }; kText(dg, cx + (cell - kTextW(dg, boldFont)) / 2, cy + (cell - 22) / 2, boldFont, false); }
+        else kFill(cx + cell / 2 - 1, cy + cell / 2 - 1, 2, 2, true);
+      }
     }
     if (hintStr[0]) {   // letters laid down but not played yet: a thick frame, no fill
       const char *q = hintStr;
