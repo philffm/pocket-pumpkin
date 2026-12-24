@@ -1,5 +1,7 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+family|1.4.2|On the charger the lock screen shows each person's day, what is open on the lists and the pinned note.
+games|1.4.2|New: Games. The Kindle is the table, phones on the same Wi-Fi play Four in a Row and Tilewords on a web page.
 listen|1.4|Replaces Music: favorites, music folders, a Saving line, play per folder, Sound and pictures.
 wiki|1.4|With encryption on, kept articles are encrypted on the drive and opened on demand.
 offgrid|1.4|Library counts articles kept on the drive; fits the Sharp pixel style; a memory fix.

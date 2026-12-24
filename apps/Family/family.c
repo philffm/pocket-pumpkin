@@ -15,6 +15,7 @@ typedef struct { UInt8 kind, who, done, list; UInt32 day; UInt16 mins, pad; } Re
 typedef struct { char names[MAXP][14]; UInt8 n; char pin[60]; } Fam;
 static Fam fam;
 static DmOpenRef db;
+static void writeToday(void);
 
 enum { M_TODAY, M_PERSON, M_LIST };
 static UInt16 mode = M_TODAY, who, list;
@@ -51,7 +52,7 @@ static void loadFam(void) {
   if (PrefGetAppPreferences(CREATOR, 1, &fam, &size, true) == noPreferenceFound || size != sizeof(fam)) MemSet(&fam, sizeof(fam), 0);
   if (fam.n > MAXP) fam.n = 0;
 }
-static void saveFam(void) { PrefSetAppPreferences(CREATOR, 1, 1, &fam, sizeof(fam), true); }
+static void saveFam(void) { PrefSetAppPreferences(CREATOR, 1, 1, &fam, sizeof(fam), true); writeToday(); }
 
 static Boolean get(UInt16 i, Rec *r, char *t, UInt16 max) {
   MemHandle h = DmQueryRecord(db, i);
@@ -69,12 +70,14 @@ static void add(const Rec *r, const char *t) {
   if ((h = DmNewRecord(db, &at, sizeof(Rec) + len)) == NULL) return;
   { UInt8 *p = MemHandleLock(h); DmWrite(p, 0, r, sizeof(Rec)); DmWrite(p, sizeof(Rec), t, len); MemHandleUnlock(h); }
   DmReleaseRecord(db, at, true);
+  writeToday();
 }
 static void setDone(UInt16 i, UInt8 v) {
   MemHandle h = DmGetRecord(db, i);
   if (!h) return;
   { UInt8 *p = MemHandleLock(h); DmWrite(p, 2, &v, 1); MemHandleUnlock(h); }   // Rec.done is the third byte
   DmReleaseRecord(db, i, true);
+  writeToday();
 }
 // the events of one person on one day, by time (without a time last); the list items of one list, open first
 static void collectEvents(UInt16 p, UInt32 day) {
@@ -116,6 +119,28 @@ static void eventsLine(UInt16 p, UInt32 day, char *out, Coord maxw) {   // "8:00
     StrCat(out, one);
   }
   if (!out[0]) StrCopy(out, "Nothing today");
+}
+// /PALM/Family/today: what the lock screen shows on the charger (apps/Lock). One line each: day <days>, asof HH:MM,
+// p|name|events, open|Shopping 4 . Chores 2, pin|note. Written at every change and when the app opens; Lock ignores it
+// when the day is not today. The rows on screen (idx, nidx) are kept: eventsLine uses them.
+static void writeToday(void) {
+  char out[700], line[140], ev[100], tm[8];
+  UInt16 p, keep[MAXROWS], keepn = nidx, o0 = openCount(0), o1 = openCount(1);
+  DateTimeType dt;
+  UInt32 n = 0;
+  MemMove(keep, idx, sizeof(keep));
+  TimSecondsToDateTime(TimGetSeconds(), &dt);
+  StrPrintF(tm, "%u:%02u", dt.hour, dt.minute);
+  n += StrPrintF(out + n, "day %lu\nasof %s\n", todayDays(), tm);
+  for (p = 0; p < fam.n; p++) {
+    eventsLine(p, todayDays(), ev, 4000);
+    StrPrintF(line, "p|%s|%s\n", fam.names[p], ev);
+    if (n + StrLen(line) < sizeof(out) - 120) n += StrPrintF(out + n, "%s", line);
+  }
+  n += StrPrintF(out + n, "open|Shopping %u  \xB7  Chores %u\n", o0, o1);
+  if (fam.pin[0]) n += StrPrintF(out + n, "pin|%s\n", fam.pin);
+  kWriteFile("/PALM/Family", "/PALM/Family/today", out, n);
+  MemMove(idx, keep, sizeof(keep)); nidx = keepn;
 }
 static UInt16 parseTime(char *t) {   // "15:30 Piano" -> 930, and the time is taken off the text; no time: NOTIME
   char *p = t;
@@ -365,6 +390,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   openDB();
   loadFam();
+  writeToday();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {

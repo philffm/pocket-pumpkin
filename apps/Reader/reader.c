@@ -379,12 +379,16 @@ static void ansSave(void) {
   kWriteFile(BASE "/answers", path, out, n);
   MemPtrFree(out);
 }
+static UInt32 quietUntil;   // ticks: a touch that was meant for the closing dialog's keyboard must not hit the page behind it
 static Boolean answerEdit(UInt16 id) {   // asks for the answer and keeps it
   char t[ANSMAX];
   UInt16 i;
+  Boolean ok;
   if (!ansBuf || id == 0 || id >= MAXID) return false;
   StrNCopy(t, ansBuf + (UInt32)id * ANSMAX, ANSMAX - 1); t[ANSMAX - 1] = 0;
-  if (!dialogText(ansTitle, t, ANSMAX - 1)) return false;
+  ok = dialogText(ansTitle, t, ANSMAX - 1);
+  quietUntil = TimGetTicks() + SysTicksPerSecond() * 3 / 4;
+  if (!ok) return false;
   for (i = 0; t[i]; i++) if (t[i] == '\n' || t[i] == '\t') t[i] = ' ';
   MemSet(ansBuf + (UInt32)id * ANSMAX, ANSMAX, 0);
   StrNCopy(ansBuf + (UInt32)id * ANSMAX, t, ANSMAX - 1);
@@ -867,12 +871,20 @@ static void drawAppButton(const char *s, Coord y) {   // "Want to see it?" and a
   Coord bw;
   splitTab(s, before, sizeof(before), label, sizeof(label), name, sizeof(name));
   roundBox(10, y + 4, W - 20, BTNH - 8, false);
-  bw = kTextW(label, boldFont) + 44;
+  if (!StrNCompare(label, "Open ", 5)) StrCopy(label, label + 5);   // the button says where it goes ("Settings ↗"), not what it does
+  bw = kTextW(label, boldFont) + 44 + 20;   // + the arrow
   if (!before[0]) bw = W - 44;
   if (before[0]) fitText(before, 22, y + 17, W - 44 - bw - 8, boldFont);
   if (napp < MAXAPP) {
+    Coord bx = W - 22 - bw, by = y + 11, bh = BTNH - 22, tw = kTextW(label, boldFont), ax, ay, i;
     StrNCopy(appName[napp], name, sizeof(appName[0]) - 1); appName[napp][sizeof(appName[0]) - 1] = 0;
-    bt = kAdd(B_APP + napp, label, W - 22 - bw, y + 11, bw, BTNH - 22); bt->inv = true; kDrawButton(bt, boldFont);
+    bt = kAdd(B_APP + napp, "", bx, by, bw, bh); bt->inv = true; kDrawButton(bt, boldFont);
+    ax = bx + (bw - (tw + 20)) / 2;   // label and arrow, together centered
+    kText(label, ax, by + (bh - 14) / 2, boldFont, true);
+    ax += tw + 6; ay = by + (bh - 14) / 2;   // the arrow ↗, 14 x 14: a diagonal and the corner it points to, in white on the black button
+    for (i = 0; i < 12; i++) kFill(ax + i, ay + 12 - i, 2, 2, false);
+    kFill(ax + 4, ay, 10, 2, false);
+    kFill(ax + 12, ay, 2, 10, false);
     napp++;
   }
 }
@@ -1142,6 +1154,7 @@ static void loadView(void) {
 }
 
 static void tapped(KButton *b) {
+  if (quietUntil && (Int32)(TimGetTicks() - quietUntil) < 0) return;   // just after the answer dialog closed
   if (b->id >= B_LINK && b->id < B_LINK + MAXLK) { UInt16 n = b->id - B_LINK, j = n < nlink ? linkHead(linkAt[n]) : nh; if (j < nh) jumpTo(j); }
   else if (b->id >= B_APP && b->id < B_APP + MAXAPP) {   // a button of the guide: open that app (this book stays where it is)
     UInt16 n = b->id - B_APP;
@@ -1157,9 +1170,9 @@ static void tapped(KButton *b) {
     if (id) { savePos(); SysUIAppSwitch(0, id, sysAppLaunchCmdNormalLaunch, NULL); }
   }
   else if (b->id >= B_ANS && b->id < B_ANS + MAXANSB) { UInt16 n = b->id - B_ANS; if (n < nansb) answerEdit(ansId[n]); }
-  else if (b->id >= B_TICK && b->id < B_TICK + MAXTICK) { UInt16 n = b->id - B_TICK; if (n < ntick) *tickAt[n] = *tickAt[n] == 16 ? 17 : 16; }
+  else if (b->id >= B_TICK && b->id < B_TICK + MAXTICK) { UInt16 n = b->id - B_TICK; if (n < ntick && tickAt[n]) *tickAt[n] = *tickAt[n] == 16 ? 17 : 16; }
   else if (b->id == B_JBACK) jumpBack();
-  else if (b->id >= B_DONE) { char key[16]; keyOf(b->id - B_DONE, key); setDone(key, !doneLine(key)); }
+  else if (b->id >= B_DONE && b->id - B_DONE < nbooks) { char key[16]; keyOf(b->id - B_DONE, key); setDone(key, !doneLine(key)); }   // a tap behind a closing keyboard can carry an id no row has: ignore it
   else if (b->id == B_VIEW || b->id == B_VIEW2) menuUp = !menuUp;
   else if (b->id >= B_PICK && b->id < B_PICK + 40) {   // the menu stays open: several things can be changed
     UInt16 g = (b->id - B_PICK) / 10, v = (b->id - B_PICK) % 10;

@@ -1,7 +1,7 @@
 Keyboard fit: the keyboard strip is 320 wide and libkindle
 stretches it across the whole screen, the height 1:1. Retro (402 wide) stretches it 1.26 times, which the keys were drawn for. Sharp
 (536 on the Kindle 11, 632 on the Paperwhite 2024) stretches it 1.67 and 1.98 times, so the keys came out wide and squeezed.
-The keyboard is now as much taller as an upright screen is wider than Retro's 402 (188 x width / 402), so it keeps the same share
+The keyboard is now as much taller as an upright screen is wider than Retro's 402 (188 x width / 402, then 80 %), so it keeps nearly the same share
 of the screen and the keys keep their shape. libkindle (libkindle.c, libkindlesim.c, turn.h) knows the same sum (kbd_alpha), because
 it recognises the strip by its exact height. Goes on top of kbdbar.patch (patch -p1 from the PumpkinOS folder); needs the libkindle
 of the same version.
@@ -17,7 +17,7 @@ of the same version.
 +// So the keyboard is as much taller as the screen is wider than Retro, and keeps the same share of the screen.
 +static int kbd_height(dia_t *dia) {
 +  int h = KBD_ALPHA_HEIGHT * (dia->dbl ? 2 : 1);
-+  if (dia->dbl && dia->screen_width > 402 && dia->screen_width < dia->height) h = h * dia->screen_width / 402;   // upright only
++  if (dia->dbl && dia->screen_width > 402 && dia->screen_width < dia->height) h = h * dia->screen_width / 402 * 80 / 100;   // upright only; 80 %: keys wider than tall (libkindle.c KBD_PCT)
 +  return h;
 +}
  static int lean(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && !dia->state && dia->taskbar_height != DOCK_H; }

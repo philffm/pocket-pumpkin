@@ -118,7 +118,7 @@ ALERT ID KindleAlert
 CONFIRMATION
 BEGIN
   TITLE "Kindle"
-  MESSAGE "Close Palm OS and open ^1?\n\nTo come back, start Palm OS from KUAL."
+  MESSAGE "Close Palm OS and open ^1?"
   BUTTONS "Open" "Cancel"
 END
 

@@ -467,6 +467,7 @@ DEVEOF
   for l in ./local-*.sh; do [ -f "$l" ] && sh "$l" & done
   # System > Connections > Screen in browser: off until switched on there
   [ -x bin/pumpkin-screen ] && { ./screen.sh & SCPID=$!; }
+  [ -x bin/pumpkin-games ] && { ./games.sh & GMPID=$!; }   # the games table: off until the Games app switches it on
   # News (FreshRSS / Miniflux): waits for the app's requests
   ./rss.sh &
   RSPID=$!
@@ -591,6 +592,7 @@ DEVEOF
   [ -s /tmp/kbt.pid ] && kill "$(cat /tmp/kbt.pid)" 2>/dev/null
   pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
   [ -n "${SCPID:-}" ] && { kill "$SCPID" 2>/dev/null; sleep 3; }   # it shuts its server and the firewall door
+  [ -n "${GMPID:-}" ] && { kill "$GMPID" 2>/dev/null; sleep 1; }   # likewise
   pkill -x pumpkin-screen 2>/dev/null
   pkill -f rss.sh 2>/dev/null
   pkill -f mpd.sh 2>/dev/null

@@ -59,7 +59,7 @@ You can follow these steps right now. Tap a box when a step is done.
 - [ ] Tap 25 to start a meeting timer.
 - [ ] Tap Home to leave; the timer keeps running.
 
-Want to see it? [Open Clock](app:Clock)
+Want to see it? [Clock](app:Clock)
 
 > [!NOTE]
 > The screen goes black in the last 5 minutes of a timer, so you can see it from across the room.
@@ -104,7 +104,7 @@ Dark mode applies everywhere, also on the lock screen. E-ink ghosts more in dark
 
 Pixel style Sharp draws every Palm pixel as 2 by 2 Kindle pixels: even lines and letters, and more on a screen. It applies at the next start.
 
-Want to change it? [Open Settings](app:System)
+Want to change it? [Settings](app:System)
 
 <!-- page -->
 
@@ -120,7 +120,7 @@ In this chapter:
 
 Reader shows the books on the Kindle's drive: EPUB, TXT, Markdown and HTML. It does not read PDF, MOBI or KFX. The list looks in documents, books and KOReader's folder. This guide is one of them.
 
-Want to look? [Open Reader](app:Reader)
+Want to look? [Reader](app:Reader)
 
 ### 3.2 Reading
 
@@ -146,21 +146,21 @@ In this chapter:
 
 Each of these opens from here.
 
-Mail and calendars: [Open Mail](app:Mail)
+Mail and calendars: [Mail](app:Mail)
 
-Clock, timers and world time: [Open Clock](app:Clock)
+Clock, timers and world time: [Clock](app:Clock)
 
-The day at a glance: [Open Today](app:Today)
+The day at a glance: [Today](app:Today)
 
-The family: [Open Family](app:Family)
+The family: [Family](app:Family)
 
 ### 4.2 Make and keep
 
-Notes: [Open Note Pad](app:Note Pad)
+Notes: [Note Pad](app:Note Pad)
 
-Books: [Open Reader](app:Reader)
+Books: [Reader](app:Reader)
 
-More apps: [Open Shelf](app:Shelf)
+More apps: [Shelf](app:Shelf)
 
 > [!TIP]
 > Shelf has the apps that do not come with Pocket Pumpkin: games, Nextcloud, Deck, maps and more.
@@ -213,7 +213,7 @@ Press the power button to lock. Press it again to wake, then tap Unlock, or swip
 
 Settings, PIN lock sets a PIN of 4 to 8 digits.
 
-Want to set it? [Open Settings](app:System)
+Want to set it? [Settings](app:System)
 
 > [!CAUTION]
 > A forgotten encryption passphrase cannot be reset. Back up first.

@@ -240,7 +240,8 @@ static int window_render(window_t *window) {
 #define KBD_BAR_H 28   // with the keyboard open the dock is not under it: a slim bar of this height (dia.c)
 // The keyboard is as much taller than Retro's 188 as the (upright) screen is wider than Retro's 402, so its keys keep their shape
 // when the 320 columns are stretched across the screen (dia.c kbd_height does the same sum). kb_wide: the upright width, 0 when turned.
-static int kbd_alpha(void) { return kb_wide > 402 ? 188 * kb_wide / 402 : 188; }
+#define KBD_PCT 80   // the same share as in dia.c (kbdfit.patch) and libkindle.c
+static int kbd_alpha(void) { return kb_wide > 402 ? 188 * kb_wide / 402 * KBD_PCT / 100 : 188; }
 #define DOCK_TEX_H_TALL (kbd_alpha() + 76)   // the panel (light, sound) is as tall as the keyboard, with the dock under it: alpha 188 + 76
 #define DOCK_TEX_H_KBD (kbd_alpha() + 28)   // with the keyboard open: alpha 188 (dia.c KBD_ALPHA_HEIGHT 94) + the slim bar 28
 #define DOCK_TEX_H_LEAN 158   // a book is open: the flat area 130 + the reading bar 28 (only the bar shows)
@@ -273,6 +274,13 @@ static int window_update_texture_rect(window_t *window, texture_t *t, uint8_t *s
   uint16_t *s = (uint16_t *)src;
   int i, idx;
   if (t && src) {
+    // the rectangle comes from the strip (dia.c) and may reach past the texture, for instance a held key's row on a keyboard of another height:
+    // cut it to what the texture holds, so nothing is read or written outside it
+    if (tx < 0) { w += tx; tx = 0; }
+    if (ty < 0) { h += ty; ty = 0; }
+    if (tx + w > t->width) w = t->width - tx;
+    if (ty + h > t->height) h = t->height - ty;
+    if (w <= 0 || h <= 0) return 0;
     for (i = 0, idx = ty * t->width + tx; i < h; i++, idx += t->width) {
       xmemcpy(&t->b16[idx], &s[idx], w * 2);
     }

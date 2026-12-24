@@ -597,6 +597,39 @@ static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and 
 
 static UInt8 lockStyle;       // the clock look read at the last draw
 static UInt32 lockDrawnSig;   // what it showed
+// Family on the charger: apps/Family writes /PALM/Family/today (day <days>, asof HH:MM, p|name|events, open|..., pin|..);
+// while the Kindle charges the lock screen shows it where "Next" would be. Stale (another day) or not charging: nothing.
+static Boolean charging(void) {   // run.sh writes /PALM/battery as "<percent> <charging 0|1>"
+  char bat[32];
+  UInt16 j = 0;
+  if (!wqRead("/PALM/battery", bat, sizeof(bat))) return false;
+  while (bat[j] >= '0' && bat[j] <= '9') j++;
+  return j > 0 && bat[j] == ' ' && bat[j + 1] == '1';
+}
+#define FAMLINES 8
+static UInt16 famCard(char lines[FAMLINES][110], char *asof, const DateTimeType *now) {
+  char buf[760], *p = buf, *nl;
+  DateType today;
+  UInt16 n = 0;
+  if (!charging() || !wqRead("/PALM/Family/today", buf, sizeof(buf))) return 0;
+  today.year = now->year - firstYear; today.month = now->month; today.day = now->day;
+  if (StrNCompare(buf, "day ", 4) || (UInt32)StrAToI(buf + 4) != DateToDays(today)) return 0;
+  asof[0] = 0;
+  while (*p && n < FAMLINES) {
+    nl = StrChr(p, '\n'); if (nl) *nl = 0;
+    if (!StrNCompare(p, "asof ", 5)) { StrNCopy(asof, p + 5, 7); asof[7] = 0; }
+    else if (!StrNCompare(p, "p|", 2)) {   // "Mia: events"
+      char *bar = StrChr(p + 2, '|');
+      if (bar) { *bar = 0; StrPrintF(lines[n++], "%s: %s", p + 2, bar + 1); }
+    }
+    else if (!StrNCompare(p, "open|", 5)) StrPrintF(lines[n++], "Open: %s", p + 5);
+    else if (!StrNCompare(p, "pin|", 4)) StrPrintF(lines[n++], "Pinned: %s", p + 4);
+    if (!nl) break;
+    p = nl + 1;
+  }
+  return n;
+}
+
 static void draw(void) {   // with power saving the picture is made once and stays while the Kindle sleeps
   RectangleType r;
   Coord w, h, x, y, dw, dh, t, total, footY, quoteY, dayW, timeW;
@@ -604,7 +637,8 @@ static void draw(void) {   // with power saving the picture is made once and sta
   NextEvent next[MAXNEXT];
   UInt16 n, i, hour, fmt = PrefGetPreference(prefTimeFormat);
   Boolean h24 = Use24HourFormat(fmt);
-  char s[96], dayStr[MAXNEXT][12], timeStr[MAXNEXT][timeStringLength + 4];
+  char s[96], dayStr[MAXNEXT][12], timeStr[MAXNEXT][timeStringLength + 4], famLines[FAMLINES][110], famAsof[8];
+  UInt16 famN = 0;
   UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
 
   WinGetDisplayExtent(&w, &h);
@@ -682,6 +716,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
     } else if (playing) { FntSetFont(boldFont); nowFit(song, w - 32); center(song, boldFont, w, y); y += 30; }
   }
 
+  if (!powerSave) famN = famCard(famLines, famAsof, &now);   // on the charger the family card gets the room the quote would take
   // the footer, then the quote above it: the events get what is left between
   footY = h - 2 * FntLineHeight() - (!powerSave && (awake || touchWake) ? 88 : 14);
   { char on[4], who[100];   // Emergency > "On the picture": readable asleep, even with an empty battery
@@ -695,11 +730,25 @@ static void draw(void) {   // with power saving the picture is made once and sta
       emWrap(line, 22, top + 4, w - 44, boldFont, 2, false);
     }
     FntSetFont(stdFont);
-    quoteY = drawQuote(w, top - 2, TimGetSeconds() / 86400); }   // a new one every day
+    quoteY = famN ? top - 2 : drawQuote(w, top - 2, TimGetSeconds() / 86400); }   // a new one every day
   for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, footY - 8);
-  // next events
   for (x = 16; x < w - 16; x += 6) WinDrawPixel(x, y);   // dotted rule, as in the launcher footer
   y += 12;
+  if (famN) {   // the household's day instead of the next events: one line each, what fits above the quote
+    UInt16 k, room = (UInt16)((quoteY - 8 - y) / (FntLineHeight() + 6));
+    FntSetFont(boldFont);
+    WinDrawChars("Family today", 12, 16, y);
+    y += FntLineHeight() + 6;
+    FntSetFont(stdFont);
+    if (room > 0) room--;
+    for (k = 0; k < famN && k < room; k++) {
+      WinDrawTruncChars(famLines[k], StrLen(famLines[k]), 16, y, w - 32);
+      y += FntLineHeight() + 6;
+    }
+    if (famAsof[0] && k == famN && y + FntLineHeight() < quoteY) { char as[24]; StrPrintF(as, "as of %s", famAsof); WinDrawChars(as, StrLen(as), 16, y); }
+  }
+  else {
+  // next events
   FntSetFont(boldFont);
   WinDrawChars("Next", 4, 16, y);
   y += FntLineHeight() + 6;
@@ -733,6 +782,7 @@ static void draw(void) {   // with power saving the picture is made once and sta
     WinDrawChars(timeStr[i], StrLen(timeStr[i]), 16 + dayW + 16, y);
     WinDrawTruncChars(next[i].title, StrLen(next[i].title), 16 + dayW + 16 + timeW + 16, y, w - (16 + dayW + 16 + timeW + 16) - 12);
     y += FntLineHeight() + 6;
+  }
   }
 
   // footer: sync status and battery (run.sh writes /PALM/battery as "<percent> <charging 0|1>")

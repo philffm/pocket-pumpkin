@@ -1,0 +1,73 @@
+The variants of a held key (umlauts and so on) stand above that key, not across the whole width of the keyboard, and the most used one
+(the first in kbd_variants) is the nearest to it, the next ones on either side. dia_sel_center() tells pumpkin.c where the held key is.
+Goes on top of kbdhold.patch (patch -p1 from the PumpkinOS folder). Check with: hold u, o or a in a text field.
+
+--- a/src/libpumpkin/dia.h
++++ b/src/libpumpkin/dia.h
+@@ -29,4 +29,5 @@
+ int dia_get_taskbar_dimension(dia_t *dia, int *width, int *height);
+ int dia_get_graffiti_dimension(dia_t *dia, int *width, int *height);
+ int dia_get_keyboard_dimension(dia_t *dia, int *width, int *height);
++int dia_sel_center(dia_t *dia);
+ int dia_get_main_dimension(dia_t *dia, int *width, int *height);
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -1656,6 +1656,15 @@
+   return r;
+ }
+ 
++// kindle-palmos: the middle of the key held now, in thousandths of the keyboard width (the variants open above it), -1: no key
++int dia_sel_center(dia_t *dia) {
++  RectangleType *r;
++  if (!dia || !dia->bounds || dia->sel < 0 || dia->sel > 255 || dia->width <= 0) return -1;
++  r = &dia->bounds[dia->sel];
++  if (r->extent.x <= 0) return -1;
++  return ((r->topLeft.x + r->extent.x / 2) * 1000) / dia->width;
++}
++
+ int dia_get_keyboard_dimension(dia_t *dia, int *width, int *height) {   // kindle-palmos: the tall keyboard area
+   if (!dia || !width || !height) return -1;
+   *width = dia->width;
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -1323,13 +1323,34 @@
+   if (code == ' ') {
+     for (i = 0; i < KBD_NLAYOUTS; i++) { alt[n].label = kbd_layouts[i].lang; alt[n].code = KBD_CODE_LAYOUT + i; alt[n++].weight = 10; }
+   } else {
+-    for (p = v; *p; p++) {
+-      UInt8 c = shifted ? kbd_cap((UInt8)*p) : (UInt8)*p;
+-      if (StrChr(l->r1, *p) || StrChr(l->r2, *p) || StrChr(l->r3, *p)) continue;   // has its own key on this layout
+-      alt[n].label = NULL; alt[n].code = c; alt[n++].weight = 10;
++    {   // the variants stand above the held key, not across the whole width; the first one in the table (the most used) is
++        // the nearest to it, the next ones on either side, further out
++      UInt8 vc[16], put[16];
++      UInt16 nv = 0, s, t, lead;
++      int cx = dia_sel_center(pumpkin_module.dia), want, best, d;
++      for (p = v; *p && nv < 16; p++) {
++        if (StrChr(l->r1, *p) || StrChr(l->r2, *p) || StrChr(l->r3, *p)) continue;   // has its own key on this layout
++        vc[nv++] = shifted ? kbd_cap((UInt8)*p) : (UInt8)*p;
++      }
++      if (!nv) return 0;
++      if (nv > 9) nv = 9;
++      if (cx < 0) cx = 500;
++      want = cx / 10 - (int)nv * 5;   // the first slot's left edge in percent of the width (each key is 10)
++      lead = want < 0 ? 0 : want > 100 - (int)nv * 10 ? (UInt16)(100 - (int)nv * 10) : (UInt16)want;
++      for (s = 0; s < nv; s++) put[s] = 0xFF;
++      for (t = 0; t < nv; t++) {   // the t-th most used goes into the free slot whose middle is the nearest to the key
++        best = -1; d = 100000;
++        for (s = 0; s < nv; s++) {
++          int dist = lead + s * 10 + 5 - cx / 10;
++          if (dist < 0) dist = -dist;
++          if (put[s] == 0xFF && dist < d) { d = dist; best = s; }
++        }
++        put[best] = vc[t];
++      }
++      if (lead) { alt[n].label = NULL; alt[n].code = -2; alt[n++].weight = lead; }
++      for (s = 0; s < nv; s++) { alt[n].label = NULL; alt[n].code = put[s]; alt[n++].weight = 10; }
++      if (100 - lead - (int)nv * 10 > 0) { alt[n].label = NULL; alt[n].code = -2; alt[n++].weight = 100 - lead - (int)nv * 10; }
+     }
+-    if (!n) return 0;
+-    for (r = n; r < 7; r++) { alt[n].label = NULL; alt[n].code = -2; alt[n++].weight = 10; }   // keys no wider than a seventh
+   }
+   alt[n].label = NULL; alt[n].code = -1; alt[n++].weight = 0;
+   {   // the rows below the top one stay as they are

@@ -1,0 +1,309 @@
+// Games: the table for multiplayer games. The Kindle hosts, the phones on the same Wi-Fi play on a web page
+// (pumpkinos-kindle/games, docs/GAMES.md). This app switches the table on and off and shows the code to scan.
+// Files in /PALM/Games (vfs/app_card/PALM/Games on the Kindle), written by games.sh:
+//   state     "off", or "on", the page address and the Wi-Fi name, one per line; "off" + "no Wi-Fi" when there is none
+//   request   "on" or "off", written by this app, taken and cleared by games.sh
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "../kui.h"
+#include "qrcodegen.h"
+
+#define BASE "/PALM/Games"
+#define B_POWER 1
+#define B_WIFI  2
+#define B_BACK  3
+#define B_CODE  4
+
+static UInt16 vol = 0xffff;
+static char url[96], wifi[40], note[40], shown[160];
+typedef struct { Int16 seat, score; char name[22]; } Person;
+static char game[12], tmsg[100], brows[15][18], shownTable[24];
+static Int16 turn, over, nbrows, npers;
+static Person pers[6];
+static Boolean tableOn, wifiPage, codeView;
+static char wpass[72];   // the Wi-Fi password, typed once here; it stays in PALM/Games/wifi on this Kindle and goes nowhere else
+
+static char *readAll(const char *path) {
+  FileRef f;
+  UInt32 size = 0, got = 0;
+  char *p;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return NULL;
+  VFSFileSize(f, &size);
+  if ((p = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, p, &got); p[got] = 0; }
+  VFSFileClose(f);
+  return p;
+}
+static Boolean fileThere(const char *path) {
+  FileRef f;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+static Boolean dialogText(const char *title, char *text, UInt16 max) {   // one small form with one field
+  UInt16 prev, area = PINGetInputAreaState(), r;
+  static char ttl[40];
+  FormType *frm;
+  FieldType *fld;
+  MemHandle h;
+  Boolean ok;
+  StrNCopy(ttl, title, sizeof(ttl) - 1); ttl[sizeof(ttl) - 1] = 0;
+  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+  frm = FrmInitForm(TextForm);
+  FrmSetTitle(frm, ttl);
+  fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  h = MemHandleNew(max + 1);
+  StrCopy(MemHandleLock(h), text); MemHandleUnlock(h);
+  FldSetTextHandle(fld, h);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  r = FrmDoDialog(frm);
+  ok = r == TextOK;
+  if (ok) { char *t = FldGetTextPtr(fld); StrNCopy(text, t ? t : "", max); text[max] = 0; }
+  FrmDeleteForm(frm);
+  WinSetCoordinateSystem(prev);
+  PINSetInputAreaState(area);
+  return ok;
+}
+static void ask(const char *line) {
+  FileRef f;
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, BASE);
+  VFSFileDelete(vol, BASE "/request");
+  if (VFSFileCreate(vol, BASE "/request") != errNone || VFSFileOpen(vol, BASE "/request", vfsModeWrite, &f) != errNone) return;
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileClose(f);
+}
+static void line(char **p, char *out, UInt16 max) {   // the next line of the state file
+  UInt16 i = 0;
+  while (**p && **p != '\n' && **p != '\r') { if (i < max - 1) out[i++] = **p; (*p)++; }
+  out[i] = 0;
+  while (**p == '\n' || **p == '\r') (*p)++;
+}
+static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
+static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
+  char *data, *p, ln[80];
+  game[0] = tmsg[0] = 0; turn = over = 0; nbrows = npers = 0;
+  StrCopy(shownTable, "");
+  if ((data = readAll(BASE "/table")) == NULL) return;
+  StrPrintF(shownTable, "%lx", tableSig(data));
+  p = data;
+  while (*p) {
+    line(&p, ln, sizeof ln);
+    if (!StrNCompare(ln, "game ", 5)) StrNCopy(game, ln + 5, sizeof game - 1);
+    else if (!StrNCompare(ln, "turn ", 5)) turn = StrAToI(ln + 5);
+    else if (!StrNCompare(ln, "over ", 5)) over = StrAToI(ln + 5);
+    else if (!StrNCompare(ln, "msg ", 4)) { StrNCopy(tmsg, ln + 4, sizeof tmsg - 1); tmsg[sizeof tmsg - 1] = 0; }
+    else if (!StrNCompare(ln, "b ", 2) && nbrows < 15) { StrNCopy(brows[nbrows], ln + 2, 17); brows[nbrows++][17] = 0; }
+    else if (!StrNCompare(ln, "p ", 2) && npers < 6) {
+      char *q = ln + 2; Person *pr = &pers[npers++];
+      pr->seat = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++;
+      pr->score = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++;
+      StrNCopy(pr->name, q, sizeof pr->name - 1); pr->name[sizeof pr->name - 1] = 0;
+    }
+  }
+  game[sizeof game - 1] = 0;
+  MemPtrFree(data);
+}
+static Boolean playing(void) { return tableOn && game[0] && StrCompare(game, "none"); }
+static const char *seatName(Int16 seat) { Int16 i; for (i = 0; i < npers; i++) if (pers[i].seat == seat) return pers[i].name; return "?"; }
+static void loadPass(void) {
+  char *d = readAll(BASE "/wifi");
+  wpass[0] = 0;
+  if (d) { char *p = d; line(&p, wpass, sizeof wpass); MemPtrFree(d); }
+}
+static void escapeInto(char *out, UInt16 max, const char *in) {   // the WIFI: format wants \ ; , : " escaped
+  UInt16 n = 0;
+  for (; *in && n + 3 < max; in++) { if (*in == '\\' || *in == ';' || *in == ',' || *in == ':' || *in == '"') out[n++] = '\\'; out[n++] = *in; }
+  out[n] = 0;
+}
+static void load(void) {
+  char *data, *p, first[16];
+  url[0] = wifi[0] = note[0] = 0;
+  tableOn = false;
+  StrCopy(shown, "");
+  if ((data = readAll(BASE "/state")) == NULL) return;
+  StrNCopy(shown, data, sizeof(shown) - 1); shown[sizeof(shown) - 1] = 0;
+  p = data;
+  line(&p, first, sizeof first);
+  if (!StrCompare(first, "on")) { tableOn = true; line(&p, url, sizeof url); line(&p, wifi, sizeof wifi); }
+  else line(&p, note, sizeof note);
+  MemPtrFree(data);
+}
+
+static void drawQR(const char *text, Coord top, Coord bottom) {   // a QR code, as big as fits, centred; dark on light also in dark mode
+  static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(12)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(12)];
+  Boolean dk = fileThere("/PALM/dark");   // dark mode inverts the whole screen: draw the code inverted so a phone sees black on white
+  Coord size, mod, side, x0, y0, x, y;
+  if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, 1, 12, qrcodegen_Mask_AUTO, true)) return;
+  size = qrcodegen_getSize(qr);
+  mod = (bottom - top) / (size + 4);
+  if (mod > (W - 32) / (size + 4)) mod = (W - 32) / (size + 4);
+  if (mod < 1) mod = 1;
+  side = (size + 4) * mod;
+  x0 = (W - side) / 2 + 2 * mod;
+  y0 = top + ((bottom - top) - side) / 2 + 2 * mod;
+  kFill(x0 - 2 * mod, y0 - 2 * mod, side, side, dk);   // the quiet zone
+  for (y = 0; y < size; y++)
+    for (x = 0; x < size; x++)
+      if (qrcodegen_getModule(qr, x, y)) kFill(x0 + x * mod, y0 + y * mod, mod, mod, !dk);
+}
+
+static void drawBoard(void) {
+  KButton *b;
+  Coord y = KTITLE + 10, x, top, cell, side, gx, i, r, c;
+  char s[2] = { 0, 0 }, t[90];
+  Boolean fr4 = !StrCompare(game, "fourrow");
+  // who plays: a marker before the name of the one to move; Tilewords adds the scores
+  x = 16;
+  for (i = 0; i < npers; i++) {
+    if (pers[i].seat < 1 || (fr4 && pers[i].seat > 2)) continue;
+    StrPrintF(t, "%s%s%s", turn == pers[i].seat && !over ? "> " : "", pers[i].name, "");
+    if (!fr4) { char sc[16]; StrPrintF(sc, "  %d", pers[i].score); StrCat(t, sc); }
+    kText(t, x, y, boldFont, false);
+    x += kTextW(t, boldFont) + 28;
+    if (x > W - 120) { x = 16; y += 28; }
+  }
+  if (fr4) { StrPrintF(t, "Solid: %s     Ring: %s", seatName(1), seatName(2)); kTextC(t, W / 2, y + 26, stdFont); }
+  top = y + (fr4 ? 56 : 36);
+  side = H - 110 - top;                     // the board's square: what is left above the button
+  if (fr4) {
+    cell = (W - 40) / 7; if (cell * 6 > side) cell = side / 6;
+    gx = (W - cell * 7) / 2;
+    kFill(gx - 4, top - 4, cell * 7 + 8, cell * 6 + 8, true);
+    kFill(gx - 1, top - 1, cell * 7 + 2, cell * 6 + 2, false);
+    for (r = 0; r < nbrows && r < 6; r++) for (c = 0; c < 7; c++) {
+      Coord cx = gx + c * cell, cy = top + r * cell, m = cell / 8;
+      char v = brows[r][c];
+      if (v == '1') kFill(cx + m, cy + m, cell - 2 * m, cell - 2 * m, true);                       // first player: solid
+      else if (v == '2') { kFill(cx + m, cy + m, cell - 2 * m, cell - 2 * m, true); kFill(cx + m + 5, cy + m + 5, cell - 2 * m - 10, cell - 2 * m - 10, false); }   // second: ring
+      else kFill(cx + cell / 2 - 2, cy + cell / 2 - 2, 4, 4, true);
+    }
+  } else {
+    cell = (W - 24) / 15; if (cell * 15 > side) cell = side / 15;
+    gx = (W - cell * 15) / 2;
+    kFill(gx - 2, top - 2, cell * 15 + 4, cell * 15 + 4, true);
+    kFill(gx, top, cell * 15, cell * 15, false);
+    for (r = 0; r < nbrows && r < 15; r++) for (c = 0; c < 15; c++) {
+      Coord cx = gx + c * cell, cy = top + r * cell;
+      s[0] = brows[r][c];
+      if (s[0] != '.' && s[0]) { kFill(cx + 1, cy + 1, cell - 2, cell - 2, true); kFill(cx + 3, cy + 3, cell - 6, cell - 6, false); kText(s, cx + (cell - kTextW(s, boldFont)) / 2, cy + (cell - 14) / 2, boldFont, false); }
+      else if (r == 7 && c == 7) kFill(cx + cell / 2 - 3, cy + cell / 2 - 3, 6, 6, true);
+      else kFill(cx + cell / 2 - 1, cy + cell / 2 - 1, 2, 2, true);
+    }
+    if (nbrows > 0) { UInt16 n = 0; for (r = 0; r < nbrows; r++) for (c = 0; brows[r][c]; c++) if (brows[r][c] != '.') n++; if (!n) kTextC("The first word covers the star.", W / 2, top + cell * 15 + 10, stdFont); }
+  }
+  kTextC(over ? (tmsg[0] ? tmsg : "Game over") : (tmsg[0] ? tmsg : "Waiting for the next move"), W / 2, H - 98, stdFont);
+  b = kAdd(B_CODE, "Join code", 24, H - 64, W - 48, 48);
+  kDrawButton(b, boldFont);
+}
+
+static void draw(void) {
+  KButton *b;
+  Coord y;
+  kScreen();
+  kFill(0, 0, W, H, false);
+  kClear();
+  if (playing() && !codeView && !wifiPage) {
+    char hd[60];
+    if (over) StrCopy(hd, "game over"); else StrPrintF(hd, "%s to move", seatName(turn));
+    kTitle(!StrCompare(game, "fourrow") ? "Four in a Row" : "Tilewords", hd);
+    drawBoard();
+    return;
+  }
+  kTitle("Games", tableOn ? "table is on" : "");
+  y = KTITLE + 10;
+  if (wifiPage && wifi[0] && wpass[0]) {   // the Wi-Fi code: a phone camera offers to join the network
+    char s[200], a[80], p[160];
+    escapeInto(a, sizeof a, wifi); escapeInto(p, sizeof p, wpass);
+    StrPrintF(s, "WIFI:T:WPA;S:%s;P:%s;;", a, p);
+    kTextC("Join the Wi-Fi first", W / 2, y, boldFont);
+    drawQR(s, y + 34, H - 150);
+    { char t[60]; StrPrintF(t, "Network: %s", wifi); kTextC(t, W / 2, H - 138, stdFont); }
+    kTextC("Point the phone camera at the code.", W / 2, H - 112, stdFont);
+    b = kAdd(B_BACK, "Back to the game code", 24, H - 64, W - 48, 48);
+    kDrawButton(b, boldFont);
+    return;
+  }
+  if (tableOn) {
+    kTextC("Scan with a phone on this Wi-Fi", W / 2, y, boldFont);
+    drawQR(url, y + 34, H - 200);
+    kTextC(url, W / 2, H - 190, stdFont);
+    kTextC("Everybody types a name and joins.", W / 2, H - 164, stdFont);
+    b = kAdd(B_WIFI, wifi[0] ? (wpass[0] ? "Show the Wi-Fi code" : "Wi-Fi code: type the password") : "Wi-Fi code", 24, H - 122, W - 48, 44);
+    kDrawButton(b, stdFont);
+  } else {
+    kTextC("Play with other people", W / 2, y + 10, boldFont);
+    kTextC("This Kindle is the table. Phones on", W / 2, y + 52, stdFont);
+    kTextC("the same Wi-Fi join with a code and", W / 2, y + 76, stdFont);
+    kTextC("play on a web page: Four in a Row,", W / 2, y + 100, stdFont);
+    kTextC("Tilewords (English and German).", W / 2, y + 124, stdFont);
+    if (note[0]) kTextC(note, W / 2, y + 170, boldFont);
+  }
+  if (playing() && codeView) { b = kAdd(B_CODE, "Back to the board", 24, H - 176, W - 48, 44); kDrawButton(b, stdFont); }
+  b = kAdd(B_POWER, tableOn ? "Stop the table" : "Start the table", 24, H - 64, W - 48, 48);
+  kDrawButton(b, boldFont);
+}
+
+static Boolean changed(void) {   // e-ink: draw again only when games.sh or the server wrote something new
+  char *st = readAll(BASE "/state"), *tb = readAll(BASE "/table"), sg[24];
+  Boolean diff = (st ? StrCompare(st, shown) : (shown[0] != 0)) != 0;
+  if (tb) StrPrintF(sg, "%lx", tableSig(tb)); else sg[0] = 0;
+  if (StrCompare(sg, shownTable)) diff = true;
+  if (st) MemPtrFree(st);
+  if (tb) MemPtrFree(tb);
+  return diff;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 prev;
+  UInt32 it = vfsIteratorStart;
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
+  load();
+  loadTable();
+  loadPass();
+  prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  FrmGotoForm(MainForm);
+  for (;;) {
+    kGetEvent(&e, 2 * SysTicksPerSecond());
+    if (kMenuOpen() && kMenu(&e)) continue;
+    if (e.eType == appStopEvent) break;
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
+      PINSetInputAreaState(pinInputAreaClosed);
+      FrmSetActiveForm(frm);
+      continue;
+    }
+    if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
+    if (e.eType == nilEvent) { if (changed()) { load(); loadTable(); draw(); } continue; }
+    if (e.eType == penDownEvent) {
+      KButton *b = kHit(e.screenX, e.screenY);
+      if (b && b->id == B_POWER) ask(tableOn ? "off\n" : "on\n");
+      else if (b && b->id == B_BACK) { wifiPage = false; draw(); }
+      else if (b && b->id == B_CODE) { codeView = !codeView; draw(); }
+      else if (b && b->id == B_WIFI && wifi[0]) {
+        if (!wpass[0]) {   // once: it is kept on this Kindle (PALM/Games/wifi) and nowhere else
+          char t[72] = "";
+          if (dialogText("Wi-Fi password", t, 63) && t[0]) { UInt32 n = StrLen(t); kWriteFile(BASE, BASE "/wifi", t, n); loadPass(); }
+        }
+        if (wpass[0]) wifiPage = true;
+        draw();
+      }
+      continue;
+    }
+    if (SysHandleEvent(&e)) continue;
+    if (kMenu(&e)) continue;
+    if (e.eType == menuEvent) {
+      if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
+      if (e.data.menu.itemID == forgetCmd) { VFSFileDelete(vol, BASE "/wifi"); wpass[0] = 0; wifiPage = false; }
+      draw();
+      continue;
+    }
+    FrmDispatchEvent(&e);
+  }
+  FrmCloseAllForms();
+  WinSetCoordinateSystem(prev);
+  return 0;
+}

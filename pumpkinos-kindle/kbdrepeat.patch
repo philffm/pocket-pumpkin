@@ -1,0 +1,36 @@
+Holding the delete key deletes on: after the long-press time (PALM/holdms, 450 ms by default) one character about every 110 ms, every 60 ms
+after two seconds. Goes on top of kbdholdnear.patch (patch -p1 from the PumpkinOS folder). Check: type a few letters, hold the delete key.
+
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -901,8 +901,21 @@
+ 
+ // kindle-palmos: a key held long enough. Called only when no input is waiting: on a busy Kindle the release of a
+ // short tap can still be in the queue long after the press was handled, and must not count as holding.
++static int hold_task = -1;   // kindle-palmos: the task the held key goes to (set when the key goes down)
+ void dia_hold(dia_t *dia) {
+-  if (dia->hidden || !dia->key_t0 || dia->sel == -1 || (dia->mode != DIA_MODE_LOWER && dia->mode != DIA_MODE_UPPER)) return;
++  static uint64_t bksp_next;
++  if (dia->hidden || !dia->key_t0 || dia->sel == -1) return;
++  // kindle-palmos: the delete key held down deletes on, one character about every 110 ms (every 60 ms after two seconds), as on a phone
++  if (dia->sel == 8 && dia->sent == 8 && (dia->mode == DIA_MODE_LOWER || dia->mode == DIA_MODE_UPPER || dia->mode == DIA_MODE_NUMBER)) {
++    uint64_t now = sys_get_clock();
++    if (now - dia->key_t0 <= hold_us()) { bksp_next = 0; return; }
++    if (now >= bksp_next) {
++      if (hold_task >= 0) pumpkin_forward_msg(hold_task, MSG_KEY, 8, 0, 0);
++      bksp_next = now + (now - dia->key_t0 > 2000000 ? 60000 : 110000);
++    }
++    return;
++  }
++  if (dia->mode != DIA_MODE_LOWER && dia->mode != DIA_MODE_UPPER) return;
+   if (sys_get_clock() - dia->key_t0 <= hold_us() || ++dia->hold_polls < 3) return;
+   dia->key_t0 = 0;
+   if (pumpkin_kbd_hold(dia->sel, dia->mode == DIA_MODE_UPPER)) {
+@@ -1465,6 +1478,7 @@
+             if (dia->mode != DIA_MODE_ALT && i != CODE_CAPS && i != CODE_SHIFT && i != CODE_NUM) {
+               dia->replace = 0;
+               dia->sent = i;
++              hold_task = current_task;
+               if (current_task >= 0) pumpkin_forward_msg(current_task, MSG_KEY, i, 0, 0);
+             }
+             break;

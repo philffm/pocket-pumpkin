@@ -1,0 +1,43 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Games"
+  BEGIN
+    MENUITEM "Forget the Wi-Fi password" forgetCmd
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+FORM ID TextForm AT (2 60 156 98)
+MODAL
+USABLE
+BEGIN
+  TITLE "Games"
+  FIELD ID TextField AT (6 18 144 52) USABLE LEFTALIGN FONT 0 EDITABLE UNDERLINED MULTIPLELINES MAXCHARS 63
+  GRAFFITISTATEINDICATOR AT (140 82)
+  BUTTON "OK" ID TextOK AT (6 80 40 12)
+  BUTTON "Cancel" ID TextCancel AT (52 80 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Games"
+  MESSAGE "Games for several players: this Kindle is the table, the phones on the same Wi-Fi play on a web page. Switch the table on, let everybody scan the code, then pick a game on the phone. docs/GAMES.md."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

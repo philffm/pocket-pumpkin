@@ -150,6 +150,10 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 
 `pumpkinos-kindle/kbdhold.patch` (after kbdfit) reads `PALM/holdms` for the long-press time of the keyboard (System > Accessibility and typing > Long press; 450 ms without the file).
 
+`pumpkinos-kindle/kbdholdnear.patch` (after kbdhold) puts the variants of a held key (umlauts and so on) above that key instead of across the whole keyboard, the most used one nearest to it (`dia_sel_center()` in dia.c says where the held key is).
+
+`pumpkinos-kindle/kbdrepeat.patch` (after kbdholdnear) makes the held delete key delete on, one character about every 110 ms after the long-press time.
+
 `pumpkinos-kindle/kbdfit.patch` makes the keyboard as much taller as the upright screen is wider than Retro (188 x width / 402), so the keys keep their shape when libkindle stretches the 320 columns across the screen (squeezed on Sharp, worst on the Paperwhite 2024: stretch 1.98 against the 1.26 the keys were drawn for). It needs the libkindle of the same version, which recognises the strip by its height (`kbd_alpha`). Only tried in the simulator at 1072 x 1448 and 1264 x 1680.
 
 `pumpkinos-kindle/puzzles.patch` goes last, after all of those (it applies with or without pixelstyle.patch). It changes libpumpkin only, so a rebuilt `libpumpkin.so` is all that changes in the package. The fixes were found with Puzzles. The display window keeps its bounds in standard coordinates, so an app that sizes its form from it fits the screen. `PINSetInputAreaState(pinInputAreaUser)` leaves the input area as it is. `dock_press` copies no more rows than the strip has. Without the last two, leaving Puzzles and tapping the bottom bar overflowed the heap and ended in SIGABRT.

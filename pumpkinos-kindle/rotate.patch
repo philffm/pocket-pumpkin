@@ -100,7 +100,7 @@
    update_area(dia, &all, dia->height - dia->graffiti_height);
  }
  
-+// kindle-palmos: on its side the keys are split, a half at each edge, for the thumbs. Where a row of pixels is cut is
++// kindle-palmos: on its side (the screen is then wider than tall) the keys are split, a half at each edge, for the thumbs. Where a row of pixels is cut is
 +// the gap between two keys closest to the middle; the driver (libkindle) reads the cuts from PALM/kbdsplit.
 +#define SPLIT_ROWS 256
 +static uint16_t split_at[SPLIT_ROWS];
@@ -109,7 +109,7 @@
 +  static int told = -1;
 +  int r, i, j, e, best, last = 160, rows = 0;
 +  FILE *f;
-+  if (dia->screen_width >= 600 && dia->state && dia->mode != DIA_MODE_GRAF && dia->mode != DIA_MODE_PANEL && dia->bounds) {
++  if (dia->screen_width >= 600 && dia->screen_width > dia->height && dia->state && dia->mode != DIA_MODE_GRAF && dia->mode != DIA_MODE_PANEL && dia->bounds) {
 +    rows = dia->alpha_height < SPLIT_ROWS ? dia->alpha_height : SPLIT_ROWS;
 +    for (r = 0; r < rows; r++) {
 +      best = -1;
