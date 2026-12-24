@@ -236,7 +236,8 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
     { FILE *lf = fopen("vfs/app_card/PALM/light", "r"); if (lf) { if (fscanf(lf, "%d", &f->light) != 1) f->light = -1; fclose(lf); } }
     f->warm = -1;   // same for the warm light; run.sh writes the file only on a Kindle that has the property
     { FILE *wf = fopen("vfs/app_card/PALM/warm", "r"); if (wf) { if (fscanf(wf, "%d", &f->warm) != 1) f->warm = -1; fclose(wf); } } }
-  { int y; for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, (f->inverted != f->dark) ? 0x00 : 0xff, f->stride); }
+  { int y, v = f->dark ? dark_lut[255] : 0xff; if (f->inverted) v = 255 - v;   // the dark paper token, not a plain 0
+    for (y = 0; y < f->sh; y++) xmemset(f->fbp + (size_t)y * f->stride, v, f->stride); }
   draw_bar(f);
   mark_dirty(f, 0, 0, f->sw, f->sh);
   return (window_t *)f;
