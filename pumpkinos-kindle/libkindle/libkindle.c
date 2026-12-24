@@ -511,7 +511,15 @@ static void flush(kfb_t *f) {
 // plain dock (the same 16-level picture dia.c draws), take the sharp pixel from dock_hi.h instead. Light bar,
 // pressed buttons and anything else drawn on top differ from the plain dock and stay as they are.
 #include "dock_img.h"
-#include "dock_hi.h"
+#include "dock_hi.h"    // the first panel: 1072 px wide (Retro), one strip row is 2.67 panel rows
+#include "dock_hi2.h"   // the Paperwhite 2024: 1264 px wide, one strip row is 2 panel rows (dockgen/gen.py PANEL=pw)
+// the sharp dock art that fits this panel (none: the stretched strip stays); set by dock_pick() at the start of a strip draw
+static struct { int w, cw, h; const unsigned char *const (*tab)[2][2][2]; } dh;
+static void dock_pick(int sw) {
+  if (abs(sw - DOCK_HI_W) <= 8) { dh.w = DOCK_HI_W; dh.cw = DOCK_HI_CW; dh.h = DOCK_HI_H; dh.tab = dock_hi_tab; }
+  else if (abs(sw - DOCK_HI2_W) <= 8) { dh.w = DOCK_HI2_W; dh.cw = DOCK_HI2_CW; dh.h = DOCK_HI2_H; dh.tab = dock_hi2_tab; }
+  else dh.w = 0;
+}
 static inline int nib(const unsigned char *img, int i) { return (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4); }
 static inline uint8_t dockRef(int level) {   // the gray dia.c leaves in the texture for a dock level (drawn inverted)
   int c = 255 - (level * 255) / 15;
@@ -543,7 +551,7 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
   int hidden = gray565(strip[chev[full]]) == dockRef(nib(hd, chev[full]));
   int pad = gray565(strip[sym[full]]) == dockRef(nib(hdp, sym[full])) && gray565(strip[sym[full]]) != dockRef(nib(hd, sym[full]));
   const unsigned char *lo = dock_tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
-  const unsigned char *hi = dock_hi_tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
+  const unsigned char *hi = dh.tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
   return g == dockRef(nib(lo, i)) ? nib(hi, hi_i) : -1;
 }
 
@@ -643,6 +651,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   // The dock (or, with the keyboard open, the slim bar) once stayed black on a Kindle while the strip itself was right, so
   // something else wrote those rows. Here: remember where they are, and log any draw of another texture that reaches them.
   if (t->invert) f->strip_at = now_ms();
+  if (t->invert) dock_pick(f->sw);
   if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_GRIP ? 10 : SLIM(t->height) ? KBD_BAR_H : DOCK_H)) * S) / 1024;
   else if (dock_band_top > 0 && py1 > dock_band_top) {
     snprintf(dock_last, sizeof(dock_last), "t=%p %dx%d tx %d ty %d w %d h %d at %d,%d rows %d..%d dark %d", (void *)t, t->width, t->height, tx, ty, w, h, x, y, py0, py1, f->dark);
@@ -690,10 +699,10 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       if (tr < ncuts && cuts[tr] <= DOCK_W) { cut = cuts[tr]; c0 = 0; c1 = f->sw; }
       // the sharp art is drawn for one width and one scale (Retro on a 1072 px panel); other scales, such as the
       // Sharp pixel style's 2, keep the stretched strip
-      if (!SLIM(t->height) && tr >= top && abs(f->sw - DOCK_HI_W) <= 8 && abs((DOCK_H * S) / 1024 - DOCK_HI_H) <= 2) {
+      if (!SLIM(t->height) && tr >= top && dh.w && abs((DOCK_H * S) / 1024 - dh.h) <= 2) {
         dockRow = tr - top;
         hy = py - f->oy - (((y - ty) + top) * S) / 1024;
-        if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
+        if (hy < 0 || hy >= dh.h) dockRow = -1;
       }
       for (c = c0; c < c1; c++) {
         int tc = (c * DOCK_W) / f->sw, hi = -1;
@@ -708,8 +717,8 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
           if (tc < 0) tc = 0; else if (tc >= DOCK_W) tc = DOCK_W - 1;
         }
         uint8_t g = gray565(trow[tc]);
-        if (dockRow >= 0 && c < DOCK_HI_W) {
-          hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * DOCK_HI_W + c);
+        if (dockRow >= 0 && c < dh.w) {
+          hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * dh.w + c);
         }
         g = hi >= 0 ? (uint8_t)(hi * 17) : (uint8_t)(255 - g);
         if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion
@@ -722,20 +731,20 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     }
     int dockRow = -1, hy = -1;
     // the sharp art is drawn for one scale (a 1072 px panel): on others the scaled-up strip stays as it is
-    if (!full && t->invert && !SLIM(t->height) && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && abs((DOCK_W * S) / 1024 - DOCK_HI_CW) <= 8) {
+    if (!full && t->invert && !SLIM(t->height) && t->width == DOCK_W && t->height >= DOCK_H && f->bpp == 8 && dh.w && abs((DOCK_W * S) / 1024 - dh.cw) <= 8) {
       int tr = ty + ly - y, top = t->height - DOCK_H;
       if (tr >= top) {
         dockRow = tr - top;
         hy = py - f->oy - (((y - ty) + top) * S) / 1024;
-        if (hy < 0 || hy >= DOCK_HI_H) dockRow = -1;
+        if (hy < 0 || hy >= dh.h) dockRow = -1;
       }
     }
     for (px = 0; px < n; px++) {
       uint8_t g = gray565(src[lxmap[px]]);
       if (dockRow >= 0) {
         int tc = tx + lxmap[px], hx = px0 + px - f->ox - ((x - tx) * S) / 1024;
-        if (tc >= 0 && tc < DOCK_W && hx >= 0 && hx < DOCK_HI_CW) {
-          int hi = dock_sharp(t->b16 + (size_t)(t->height - DOCK_H) * t->width, tc, dockRow, g, 0, hy * DOCK_HI_CW + hx);
+        if (tc >= 0 && tc < DOCK_W && hx >= 0 && hx < dh.cw) {
+          int hi = dock_sharp(t->b16 + (size_t)(t->height - DOCK_H) * t->width, tc, dockRow, g, 0, hy * dh.cw + hx);
           if (hi >= 0) {
             g = (uint8_t)(hi * 17);
             if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion
