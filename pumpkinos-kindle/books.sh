@@ -88,12 +88,12 @@ books() {
     # with encryption on, what waits in the private folder is not a book of the library
     case $f in */private-books/*) pv_on && continue ;; esac
     case $f in */.*|*.sdr/*|*/system/*|*/koreader/*|*/pumpkin/*|*/extensions/*|*/palm/*|*"/My Clippings.txt") continue ;; esac
-    case $f in *.[eE][pP][uU][bB]|*.[tT][xX][tT]|*.[mM][dD]|*.[hH][tT][mM]|*.[hH][tT][mM][lL]|*.[xX][hH][tT][mM][lL]) echo "$f" ;; esac
+    case $f in *.[eE][pP][uU][bB]|*.[pP][dD][fF]|*.[tT][xX][tT]|*.[mM][dD]|*.[hH][tT][mM]|*.[hH][tT][mM][lL]|*.[xX][hH][tT][mM][lL]) echo "$f" ;; esac
   done
 }
 
-# EPUB first, then text files, then web pages: a folder full of saved pages must not push the books off the list
-byType() { awk '{ l = tolower($0); p = l ~ /\.epub$/ ? 1 : l ~ /\.(txt|md)$/ ? 2 : 3; print p "\t" $0 }' | sort | cut -f2-; }
+# EPUB and PDF first, then text files, then web pages: a folder full of saved pages must not push the books off the list
+byType() { awk '{ l = tolower($0); p = l ~ /\.(epub|pdf)$/ ? 1 : l ~ /\.(txt|md)$/ ? 2 : 3; print p "\t" $0 }' | sort | cut -f2-; }
 
 # The list. On the Kindle every program started costs time (cksum, awk, date, a Lua for each book made 300 books take
 # about 20 s), so it is built with a few programs for all books together:
@@ -351,6 +351,11 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
       *.[eE][pP][uU][bB])
         epub "$f" > "$D/cache/text"; r=$?
         case $r in 2) status "error: this book is copy protected"; return ;; 3) status "error: no unzip on this Kindle"; return ;; 1) status "error: can't read this EPUB"; return ;; esac ;;
+      *.[pP][dD][fF])   # the text of the PDF (pdftext.lua: no layout, no pictures), then as a text book
+        [ "$(wc -c < "$f")" -le 30000000 ] || { status "error: the file is too big"; return; }
+        lua ./pdftext.lua "$f" "$T/title" > "$T/pdftext" 2>>./books.log; r=$?
+        case $r in 2) rm -f "$T/pdftext"; status "error: this PDF is protected"; return ;; 3) rm -f "$T/pdftext"; status "error: no text in this PDF (a scan or pictures)"; return ;; 0) ;; *) rm -f "$T/pdftext"; status "error: can't read this PDF"; return ;; esac
+        lu txt < "$T/pdftext" > "$D/cache/text"; rm -f "$T/pdftext" ;;
       *)
         [ "$(wc -c < "$f")" -le 4000000 ] || { status "error: the file is too big"; return; }
         case $f in *.[tT][xX][tT]) lu txt < "$f" > "$D/cache/text" ;; *.[mM][dD]) lu md "${f%/*}" < "$f" > "$D/cache/text" ;; *) lu html < "$f" > "$D/cache/text" ;; esac ;;

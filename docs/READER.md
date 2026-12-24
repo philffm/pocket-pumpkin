@@ -1,6 +1,8 @@
 # Reader
 
-Reader shows the books on the Kindle's drive (EPUB, TXT, HTML; not PDF, MOBI, KFX). The app asks its helper `pumpkinos-kindle/books.sh` (with `books.lua`) through files in `PALM/Reader/`; the books themselves are only read. The file list is at the top of `books.sh`.
+**PDF** (`pdftext.lua`, called by `books.sh`): only the text is read, in the order the file draws it. It follows the page tree, inflates the pages (with `gzip`), reads the text operators and turns each font's codes into Unicode with its ToUnicode table (Windows-1252 or MacRoman when there is none), joins the lines of a paragraph and words broken at a line end. No layout, no pictures, no columns. Scanned PDFs have no text and say so; protected ones are refused. `tools/pdftext_test.sh` tests it.
+
+Reader shows the books on the Kindle's drive (EPUB, PDF, TXT, HTML; not MOBI, KFX). The app asks its helper `pumpkinos-kindle/books.sh` (with `books.lua`) through files in `PALM/Reader/`; the books themselves are only read. The file list is at the top of `books.sh`.
 
 ## Markdown, links and notes
 
