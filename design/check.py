@@ -29,9 +29,27 @@ def header():
     lines.append('#endif')
     return '\n'.join(lines) + '\n'
 
+def hexv(h): return int(h[1:3], 16)   # a gray token: its red byte
+
+def dark_header():
+    c, d = tok['color'], tok['color_dark']
+    pts = {0: hexv(d['ink']), hexv(c['dimmed_arrow']): hexv(d['dimmed_arrow']), hexv(c['surface']): hexv(d['surface']), 255: hexv(d['paper'])}
+    pts[d['ink_plateau']] = hexv(d['ink'])      # the ink end stays flat up to here
+    pts[d['paper_plateau']] = hexv(d['paper'])  # the paper end stays flat from here
+    xs = sorted(pts)
+    lut = []
+    for g in range(256):
+        lo = max(x for x in xs if x <= g); hi = min(x for x in xs if x >= g)
+        lut.append(pts[lo] if lo == hi else int(round(pts[lo] + (pts[hi] - pts[lo]) * (g - lo) / (hi - lo))))
+    rows = [', '.join('%3d' % v for v in lut[i:i + 16]) for i in range(0, 256, 16)]
+    return ('// Generated from design/tokens.json color_dark (language %s). Do not edit; run: python3 design/check.py --write\n'
+            '// Dark mode: the gray a light-mode pixel gets when it is drawn dark.\n'
+            'static const uint8_t dark_lut[256] = {\n  ' % tok['version']) + ',\n  '.join(rows) + '\n};\n'
+
 out = os.path.join(root, 'apps', 'ktokens.h')
+dout = os.path.join(root, 'pumpkinos-kindle', 'libkindle', 'dark_lut.h')
 if '--write' in sys.argv:
-    open(out, 'w').write(header()); print('wrote', out); sys.exit(0)
+    open(out, 'w').write(header()); open(dout, 'w').write(dark_header()); print('wrote', out, dout); sys.exit(0)
 
 bad = 0
 kui = open(os.path.join(root, 'apps', 'kui.h')).read()
@@ -40,6 +58,8 @@ for macro, path in tok['kui_h'].items():
     want = dig(path)
     if not m: print('kui.h: %s not found' % macro); bad += 1
     elif int(m.group(1)) != want: print('kui.h: %s is %s, tokens say %s (%s)' % (macro, m.group(1), want, path)); bad += 1
+if not os.path.exists(dout) or open(dout).read() != dark_header():
+    print('libkindle/dark_lut.h is missing or out of date: run python3 design/check.py --write'); bad += 1
 if not os.path.exists(out) or open(out).read() != header():
     print('apps/ktokens.h is missing or out of date: run python3 design/check.py --write'); bad += 1
 dirs = sorted(d for d in os.listdir(os.path.join(root, 'apps')) if os.path.exists(os.path.join(root, 'apps', d, 'Makefile')))

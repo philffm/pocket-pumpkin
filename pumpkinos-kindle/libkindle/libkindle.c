@@ -22,6 +22,7 @@
 #include "xalloc.h"
 
 #include "fbink.h"
+#include "dark_lut.h"   // generated from design/tokens.json (python3 design/check.py --write)
 
 typedef struct {
   int fbfd, tfd;
@@ -671,7 +672,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
           hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * DOCK_HI_W + c);
         }
         g = hi >= 0 ? (uint8_t)(hi * 17) : (uint8_t)(255 - g);
-        if (f->dark) g = 255 - g;
+        if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion
         if (f->inverted) g = 255 - g;
         row[c] = g;
       }
@@ -697,7 +698,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
           int hi = dock_sharp(t->b16 + (size_t)(t->height - DOCK_H) * t->width, tc, dockRow, g, 0, hy * DOCK_HI_CW + hx);
           if (hi >= 0) {
             g = (uint8_t)(hi * 17);
-            if (f->dark) g = 255 - g;
+            if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion
             if (f->inverted) g = 255 - g;
             row[px0 + px] = g;
             continue;
@@ -705,7 +706,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
         }
       }
       if (t->invert) g = 255 - g;
-      if (f->dark) g = 255 - g;
+      if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion
       if (f->inverted) g = 255 - g;
       switch (f->bpp) {
         case 8:  row[px0 + px] = g; break;
@@ -982,7 +983,7 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
       int x, y;
       for (y = 0; y < f->sh; y++) {
         uint8_t *row = f->fbp + (size_t)y * f->stride;
-        for (x = 0; x < f->sw; x++) row[x] = 255 - row[x];
+        for (x = 0; x < f->sw; x++) row[x] = dark ? dark_lut[row[x]] : 255 - row[x];   // on: through the curve; off: back (the apps draw over it, and the flash below sends it all)
         if (f->shadow) xmemcpy(f->shadow + (size_t)y * f->sw, row, f->sw);   // the flash below sends it all
       }
       f->dark = dark;
