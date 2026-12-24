@@ -352,10 +352,11 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
         epub "$f" > "$D/cache/text"; r=$?
         case $r in 2) status "error: this book is copy protected"; return ;; 3) status "error: no unzip on this Kindle"; return ;; 1) status "error: can't read this EPUB"; return ;; esac ;;
       *.[pP][dD][fF])   # the text of the PDF (pdftext.lua: no layout, no pictures), then as a text book
-        [ "$(wc -c < "$f")" -le 30000000 ] || { status "error: the file is too big"; return; }
+        [ "$(wc -c < "$f")" -le 20000000 ] || { status "error: the file is too big"; return; }
         lua ./pdftext.lua "$f" "$T/title" > "$T/pdftext" 2>>./books.log; r=$?
         case $r in 2) rm -f "$T/pdftext"; status "error: this PDF is protected"; return ;; 3) rm -f "$T/pdftext"; status "error: no text in this PDF (a scan or pictures)"; return ;; 0) ;; *) rm -f "$T/pdftext"; status "error: can't read this PDF"; return ;; esac
-        lu txt < "$T/pdftext" > "$D/cache/text"; rm -f "$T/pdftext" ;;
+        # pdftext.lua made the pictures (cache/i<id>) and left "[[IMG:id w h]]" lines in the text: the Reader's picture line is \3 and the same words
+        lu txt < "$T/pdftext" | awk '/^\[\[IMG:/ { s = $0; sub(/^\[\[IMG:/, "", s); sub(/\]\]$/, "", s); printf "\003%s\n", s; next } { print }' > "$D/cache/text"; rm -f "$T/pdftext" ;;
       *)
         [ "$(wc -c < "$f")" -le 4000000 ] || { status "error: the file is too big"; return; }
         case $f in *.[tT][xX][tT]) lu txt < "$f" > "$D/cache/text" ;; *.[mM][dD]) lu md "${f%/*}" < "$f" > "$D/cache/text" ;; *) lu html < "$f" > "$D/cache/text" ;; esac ;;

@@ -10,6 +10,7 @@
 local args = { ... }
 local path, titlefile = args[1], args[2]
 local floor, char, byte, find, sub, gsub = math.floor, string.char, string.byte, string.find, string.sub, string.gsub
+local unpack = unpack or table.unpack
 
 local function fail(code, why) io.stderr:write("pdftext: " .. why .. "\n"); os.exit(code) end
 local f = io.open(path or "", "rb")
@@ -195,6 +196,106 @@ local function font_of(res, name)
   return ft
 end
 
+
+-- ---------------------------------------------------------------- pictures
+-- With BOOKS_TOOL (imgdither), BOOKS_CACHE and BOOKS_IMGBITS set by books.sh, each image of a page becomes a picture of the book:
+-- JPEGs go to imgdither as they are, FlateDecode bitmaps (gray or RGB, 8 bit, with a PNG predictor or none) are made into a BMP first.
+-- The text gets a line "[[IMG:id width height]]" where the picture is drawn; books.sh turns it into the Reader's picture line.
+local TOOL, CACHE, IMGBITS = os.getenv("BOOKS_TOOL"), os.getenv("BOOKS_CACHE"), os.getenv("BOOKS_IMGBITS") or "1"
+local IMGW, IMGH = os.getenv("BOOKS_IMGW") or "370", os.getenv("BOOKS_IMGH") or "330"
+local imgdone, nimg = {}, 0
+local function le32(v) return char(v % 256, floor(v / 256) % 256, floor(v / 65536) % 256, floor(v / 16777216) % 256) end
+local function bmp_of(w, h, comps, px)   -- px: the raw rows, comps 1 (gray) or 3 (RGB), no padding
+  local rows, pad = {}, (4 - (w * 3) % 4) % 4
+  local padding = string.rep("\0", pad)
+  for y = h - 1, 0, -1 do
+    local row = sub(px, y * w * comps + 1, (y + 1) * w * comps)
+    local o = {}
+    if comps == 1 then
+      for x = 1, w do local g = sub(row, x, x); o[x] = g .. g .. g end
+    else
+      for x = 0, w - 1 do o[x + 1] = sub(row, x * 3 + 3, x * 3 + 3) .. sub(row, x * 3 + 2, x * 3 + 2) .. sub(row, x * 3 + 1, x * 3 + 1) end
+    end
+    rows[#rows + 1] = table.concat(o) .. padding
+  end
+  local body = table.concat(rows)
+  return "BM" .. le32(54 + #body) .. "\0\0\0\0" .. le32(54) .. le32(40) .. le32(w) .. le32(h) .. "\1\0\24\0" .. le32(0) .. le32(#body) .. le32(2835) .. le32(2835) .. le32(0) .. le32(0) .. body
+end
+local function unpredict(t, w, comps, predictor)   -- PNG predictors 10..15: a filter byte before each row
+  if predictor < 10 then return t end
+  local rb = w * comps
+  local out, prev = {}, string.rep("\0", rb)
+  local pos = 1
+  while pos + rb <= #t do
+    local f = byte(t, pos); local row = {byte(t, pos + 1, pos + rb)}
+    local pr = {byte(prev, 1, rb)}
+    for i = 1, rb do
+      local a = i > comps and row[i - comps] or 0
+      local b = pr[i]
+      local c = i > comps and pr[i - comps] or 0
+      local v = row[i]
+      if f == 1 then v = v + a elseif f == 2 then v = v + b elseif f == 3 then v = v + floor((a + b) / 2)
+      elseif f == 4 then
+        local pa, pb, pc = math.abs(b - c), math.abs(a - c), math.abs(a + b - 2 * c)
+        v = v + ((pa <= pb and pa <= pc) and a or (pb <= pc and b or c))
+      end
+      row[i] = v % 256
+    end
+    local chunks = {}
+    for i = 1, rb, 4096 do chunks[#chunks + 1] = char(unpack(row, i, math.min(i + 4095, rb))) end
+    prev = table.concat(chunks); out[#out + 1] = prev
+    pos = pos + rb + 1
+  end
+  return table.concat(out)
+end
+local function image_line(res, name)
+  if not TOOL or not CACHE or IMGBITS == "0" or nimg >= 60 or not res then return nil end
+  local xd = dict_after(res, "XObject")
+  if not xd then local r = num_ref(res, "XObject"); xd = r and objs[r] and objs[r].body end
+  if not xd then return nil end
+  local n = xd:match("/" .. name:gsub("[%-%.%+]", "%%%0") .. "%s+(%d+)%s+%d+%s+R")
+  n = n and tonumber(n)
+  local o = n and objs[n]
+  if not o or not o.stream or not find(o.body, "/Subtype%s*/Image") then return nil end
+  if imgdone[n] ~= nil then return nil end   -- a logo on every page: once
+  imgdone[n] = false
+  local b = o.body
+  local w, h = tonumber(b:match("/Width%s+(%d+)")) or 0, tonumber(b:match("/Height%s+(%d+)")) or 0
+  if w < 24 or h < 24 or w * h > 2400000 then return nil end
+  local filt = b:match("/Filter%s*(%b[])") or b:match("/Filter%s*(/%w+)") or ""
+  local data
+  if find(filt, "DCTDecode", 1, true) or find(filt, "/DCT%f[%A]") then
+    if find(filt, "Flate", 1, true) then data = inflate(o.stream) else data = o.stream end
+    if sub(data, 1, 2) ~= "\255\216" then return nil end
+  elseif filt == "" or filt == "/FlateDecode" or filt == "[/FlateDecode]" or filt == "/Fl" then
+    local cs = b:match("/ColorSpace%s*(/%w+)") or ""
+    local bpc = tonumber(b:match("/BitsPerComponent%s+(%d+)")) or 8
+    local comps = cs == "/DeviceGray" and 1 or cs == "/DeviceRGB" and 3 or nil
+    if not comps or bpc ~= 8 then return nil end
+    local t = filt == "" and o.stream or inflate(o.stream)
+    local pred = tonumber(b:match("/Predictor%s+(%d+)")) or 1
+    local cols = tonumber(b:match("/Columns%s+(%d+)")) or w
+    if pred >= 10 then t = unpredict(t, cols, comps, pred) end
+    if #t < w * h * comps then return nil end
+    data = bmp_of(w, h, comps, t)
+  else return nil end
+  local tmpin = CACHE .. "/.pdfimg"
+  local f = io.open(tmpin, "wb"); if not f then return nil end
+  f:write(data); f:close()
+  local id = string.format("%x", 0xC0DE0000 + n)
+  local outp = CACHE .. "/i" .. id
+  local pr = io.popen("'" .. TOOL .. "' '" .. tmpin .. "' '" .. outp .. "' " .. IMGW .. " " .. IMGH .. " " .. IMGBITS .. " 2>/dev/null")
+  if pr then pr:read("*l"); pr:close() end
+  os.remove(tmpin)
+  local g = io.open(outp, "rb"); if not g then return nil end
+  local hd = g:read(10); g:close()
+  if not hd or #hd < 10 or sub(hd, 1, 4) ~= "KIM1" then os.remove(outp); return nil end
+  local pw, ph = byte(hd, 5) * 256 + byte(hd, 6), byte(hd, 7) * 256 + byte(hd, 8)
+  if pw < 24 or ph < 24 then os.remove(outp); return nil end
+  imgdone[n] = true; nimg = nimg + 1
+  return "[[IMG:" .. id .. " " .. pw .. " " .. ph .. "]]"
+end
+
 -- ---------------------------------------------------------------- content streams
 local out, line, lastY, lastSize, para = {}, {}, nil, 12, {}
 local function flush_line()
@@ -236,13 +337,15 @@ local function process(content, res)
   local i, n = 1, #content
   local stack, ft = {}, nil
   local y, lead, fs, scale = 0, 0, 12, 1   -- fs: the size of Tf, scale: of the text matrix; their product is the size drawn
+  local shown   -- the size of the last text drawn: a heading after a paragraph (or the other way) is a new paragraph
   local function newline(dy)
     if lastY and math.abs(dy) > 0.01 then
       flush_line()
-      if math.abs(dy) > lastSize * 1.9 and #para > 0 then flush_para() end
+      local changed = shown and math.abs(lastSize - shown) > 0.12 * shown
+      if (math.abs(dy) > lastSize * 1.9 or changed) and #para > 0 then flush_para() end
     end
   end
-  local function show(s) line[#line + 1] = decode_string(s, ft) end
+  local function show(s) line[#line + 1] = decode_string(s, ft); shown = lastSize end
   while i <= n do
     local c = sub(content, i, i)
     if c:find("%s") then i = i + 1
@@ -319,6 +422,10 @@ local function process(content, res)
             scale = sc; lastSize = fs * scale
             if lastY and math.abs(ny - lastY) > 0.01 then newline(ny - lastY) elseif not lastY then lastY = ny end
             y = ny; lastY = ny
+          elseif op == "Do" then
+            local nm = arg(0)
+            local il = type(nm) == "table" and nm.name and image_line(res, nm.name)
+            if il then flush_para(); out[#out + 1] = il end
           elseif op == "BT" then y = 0; scale = 1; lastSize = fs; if not lastY then lastY = 0 end
           end
           stack = {}
