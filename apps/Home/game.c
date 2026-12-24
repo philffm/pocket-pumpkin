@@ -1047,8 +1047,20 @@ static void weatherDialog(void) {
 }
 
 // ---- Set up: one checklist, any order (shown once after the intro at the first start; Home menu > Set up)
-#define NSETUP 6
+// The checklist has two pages of at most six lines (the screen has room for no more). Line numbers: 0 name, 1 weather, 2 PIN,
+// 3 encryption, 4 sync, 5 intro, 6 keyboard, 7 look (light or dark), 8 Family and Games, 9 the other page.
+#define NSETUP 9
+static const UInt8 setupIds[2][6] = { { 0, 1, 2, 3, 4, 9 }, { 6, 7, 8, 5, 9, 255 } };
+static UInt16 setupPage;
+static UInt16 setupLines(void) { return setupPage ? 5 : 6; }
 static Coord setupTop;
+static Boolean flagThere(const char *path) {
+  UInt16 vol = pinVol();
+  FileRef f;
+  if (vol == 0xffff || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
 
 static Boolean haveApp(UInt32 creator) {
   DmSearchStateType st;
@@ -1083,6 +1095,15 @@ static Boolean setupRow(UInt16 i, char *name, char *sub, char *state) {   // tru
             StrCopy(state, done ? "On" : "Set up"); break;
     case 4: StrCopy(name, "Sync"); StrCopy(sub, "Nextcloud: calendar, contacts, notes, Deck, files");
             done = readLine("/PALM/Nextcloud/account", buf, 40); StrCopy(state, done ? "On" : "Set up"); break;
+    case 6: StrCopy(name, "Keyboard"); StrCopy(sub, "Key press, long press, closed at start");
+            done = flagThere("/PALM/setup_keyboard"); StrCopy(state, "Open"); break;
+    case 7: StrCopy(name, "Look"); StrCopy(sub, "Light or dark, a tap switches");
+            done = flagThere("/PALM/setup_look"); StrCopy(state, flagThere("/PALM/dark") ? "Dark" : "Light"); break;
+    case 8: StrCopy(name, "Family and Games"); StrCopy(sub, "Calendars per person; games with phones");
+            done = flagThere("/PALM/setup_family"); StrCopy(state, haveApp('Kfam') ? "Open" : "Get"); break;
+    case 9: if (setupPage) { StrCopy(name, "Back"); StrCopy(sub, "The first steps"); StrCopy(state, "<"); }
+            else { StrCopy(name, "More"); StrCopy(sub, "Keyboard, look, Family and Games, intro"); StrCopy(state, ">"); }
+            break;
     default: StrCopy(name, "Intro"); StrCopy(sub, "One minute: how it all works");
             done = readLine("/PALM/intro_seen", buf, 8); StrCopy(state, "Watch"); break;
   }
@@ -1113,7 +1134,7 @@ static void setupDraw(FormType *frm) {
   RctSetRectangle(&r, 0, 0, gW, gH);
   WinEraseRectangle(&r, 0);
   FrmDrawForm(frm);
-  for (i = 0; i < NSETUP; i++) if (setupRow(i, name, sub, state)) done++;
+  for (i = 0; i < NSETUP; i++) if (setupRow(i, name, sub, state)) done++;   // lines 0 to 8 count; line 9 never is done
   StrPrintF(top, "%u of %u done", done, NSETUP);
   FntSetFont(stdFont);
   WinDrawChars(top, StrLen(top), gW - FntCharsWidth(top, StrLen(top)) - 3, 1);
@@ -1122,8 +1143,9 @@ static void setupDraw(FormType *frm) {
     WinDrawChars(t1, StrLen(t1), 4, y); WinDrawChars(t2, StrLen(t2), 4, y + 11); }
   y += 26;
   setupTop = y;
-  for (i = 0; i < NSETUP; i++) {
-    Boolean ok = setupRow(i, name, sub, state);
+  for (i = 0; i < setupLines(); i++) {
+    UInt16 id = setupIds[setupPage][i];
+    Boolean ok = setupRow(id, name, sub, state);
     RectangleType c;
     FntSetFont(boldFont);
     WinDrawChars(name, StrLen(name), 6, y + 2);
@@ -1133,7 +1155,7 @@ static void setupDraw(FormType *frm) {
     if (w > 62) w = 62;
     x = gW - w - 4;
     RctSetRectangle(&c, x, y + 7, w, 12);
-    if (ok && i != 5) {   // done: black chip, white text
+    if (ok && id != 5 && id != 8) {   // done: black chip, white text
       WinDrawRectangle(&c, 5);
       WinDrawInvertedChars(state, StrLen(state), x + 6, y + 8);
     } else {
@@ -1162,6 +1184,19 @@ static void setupAction(UInt16 i) {
       else { writeLine("/PALM/Shelf", "/PALM/Shelf/request", "get nextcloud"); launchCreator('Kshf'); }
       break; }
     case 5: writeLine(NULL, "/PALM/intro_seen", "1"); launchCreator('Kint'); break;
+    case 6: writeLine(NULL, "/PALM/setup_keyboard", "1"); launchCreator('Ksys'); break;   // System: Settings > Accessibility has the keyboard lines
+    case 7: {   // the same switch as the Home menu's dark mode
+      UInt16 vol = pinVol();
+      if (vol != 0xffff) {
+        if (flagThere("/PALM/dark")) VFSFileDelete(vol, "/PALM/dark"); else { VFSDirCreate(vol, "/PALM"); VFSFileCreate(vol, "/PALM/dark"); }
+      }
+      writeLine(NULL, "/PALM/setup_look", "1");
+      break; }
+    case 8:
+      writeLine(NULL, "/PALM/setup_family", "1");
+      if (haveApp('Kfam')) launchCreator('Kfam'); else { writeLine("/PALM/Shelf", "/PALM/Shelf/request", "get family"); launchCreator('Kshf'); }
+      break;
+    case 9: setupPage = setupPage ? 0 : 1; break;
   }
 }
 
@@ -1178,8 +1213,8 @@ static void setupScreen(void) {
     if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); break; }   // encryption closes Palm OS
     WinGetDisplayExtent(&dw, &dh);
     if (dw != gW || dh != gH) { setupDraw(frm); continue; }   // Graffiti opened or closed
-    if (e.eType == penUpEvent && e.screenY >= setupTop && e.screenY < setupTop + NSETUP * setupRowH() && e.screenY < gH - 15) {
-      setupAction((UInt16)((e.screenY - setupTop) / setupRowH()));
+    if (e.eType == penUpEvent && e.screenY >= setupTop && e.screenY < setupTop + setupLines() * setupRowH() && e.screenY < gH - 15) {
+      setupAction(setupIds[setupPage][(e.screenY - setupTop) / setupRowH()]);
       if (EvtEventAvail()) { EventType n; EvtGetEvent(&n, 0); if (n.eType == appStopEvent) { EvtAddEventToQueue(&n); break; } EvtAddEventToQueue(&n); }
       FrmSetActiveForm(frm);
       setupDraw(frm);
