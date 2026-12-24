@@ -150,6 +150,11 @@ function turnName(){var p=S.players.filter(function(x){return x.seat==S.turn})[0
 function mv(c){api('/api/move','id='+ME+'&col='+c).then(function(r){ERR=r.error||'';draw()})}
 var VAL={A:1,B:3,C:3,D:2,E:1,F:4,G:2,H:4,I:1,J:8,K:5,L:1,M:3,N:1,O:1,P:3,Q:10,R:1,S:1,T:1,U:1,V:4,W:4,X:8,Y:4,Z:10};
 var PREM=['W..l...W','.D...t..','..D...l.','l..D...l','....D...','.t...t..','..l...l.','W..l...D'],PN={l:'2L',t:'3L',D:'2W',W:'3W'};
+function blankCh(ch){   // a blank tile: ask which letter it shall be; played and shown as a small letter
+  if(ch!='?')return ch;
+  var a=(prompt('Which letter shall the blank be?')||'').trim().toLowerCase();
+  return /^[a-z]$/.test(a)?a:null
+}
 function pendAt(r,c){return pend.filter(function(p){return p.r==r&&p.c==c})[0]}
 function drawTW(){
   var mine=S.me==S.turn&&!S.over,h='',used={};
@@ -187,13 +192,14 @@ function dragEnd(e){
   if(!d.moved){if(d.kind=='rack')pick(d.i);else{pend=pend.filter(function(p){return !(p.r==d.r&&p.c==d.c)});draw();hintLater()}return}
   var t=document.elementFromPoint(e.clientX,e.clientY),q=t&&t.closest?t.closest('[data-r]'):null;
   if(d.kind=='cell')pend=pend.filter(function(p){return !(p.r==d.r&&p.c==d.c)});   // lifted off its square
-  if(q){var r=+q.dataset.r,c=+q.dataset.c;if(S.board[r][c]=='.'&&!pendAt(r,c))pend.push({r:r,c:c,i:d.i,ch:d.ch})}
+  if(q){var r=+q.dataset.r,c=+q.dataset.c;if(S.board[r][c]=='.'&&!pendAt(r,c)){var bc=d.kind=='cell'?d.ch:blankCh(d.ch);if(bc)pend.push({r:r,c:c,i:d.i,ch:bc})}}
   sel=-1;draw();hintLater()
 }
 function pick(i){var u=pend.some(function(p){return p.i==i});if(u)return;sel=sel==i?-1:i;draw()}
 function sq(r,c){
   if(sel<0||S.board[r][c]!='.'||pendAt(r,c))return;
-  pend.push({r:r,c:c,i:sel,ch:S.rack[sel]});sel=-1;draw();hintLater()
+  var bc=blankCh(S.rack[sel]);if(!bc){sel=-1;draw();return}
+  pend.push({r:r,c:c,i:sel,ch:bc});sel=-1;draw();hintLater()
 }
 var hintT=null;
 function hintLater(){   // tell the Kindle which letters lie on the board right now (once the hand has rested a moment)

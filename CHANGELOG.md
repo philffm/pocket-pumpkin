@@ -3,7 +3,7 @@
 ## 1.4.3: Games for the evening, world map
 
 - **Games: a jukebox for the evening.** Everybody can heart the games they would like on the phone page; the most liked is Next up, and its hearts are used up when it starts. Games has its own icon (two players and a dice).
-- **Tilewords is playable.** The phone page shows the whole board on one screen without scrolling, and the letters are dragged from the rack onto the squares. The board has the usual premium squares (double and triple letter and word, 2L 3L 2W 3W). The Kindle's screen shows the letters a player has laid down but not played yet.
+- **Tilewords is playable.** The phone page shows the whole board on one screen without scrolling, and the letters are dragged from the rack onto the squares. The board has the usual premium squares (double and triple letter and word, 2L 3L 2W 3W). Two blank tiles are in the bag: place one and the page asks which letter it shall be (it is worth nothing). The Kindle's screen shows the letters a player has laid down but not played yet.
 - **Two players on one phone.** Add a player on this phone in the game list; the page then hands over to whoever is to move, and Tilewords hides the letters behind "Pass the phone to ..." between turns.
 - **Starting the table is quick.** The Games screen says "Starting the table ..." at once, and the code follows within a moment (it took 5 seconds).
 - **Clock: a world map.** World time has a Map page: the coasts, the night as a dotted shade, the sun and its way across today, and the six cities with their times.

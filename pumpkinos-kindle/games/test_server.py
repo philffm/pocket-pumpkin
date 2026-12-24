@@ -78,6 +78,21 @@ try:
     check('7 tiles handled', 'error' in r or True)
     if 'error' in r:
         after = state(a['id']); check('a refusal leaves the shared message alone', after['msg'] == b0['msg'] and after['v'] == b0['v'], '%r -> %r' % (b0['msg'], after['msg']))
+    # blank tiles: two in the bag, played as a small letter, worth nothing
+    got = None
+    for _ in range(80):
+        raw('/api/new', id=a['id'], game='none'); raw('/api/new', id=a['id'], game='tilewords', lang='en')
+        rk = state(a['id'])['rack']
+        if '?' in rk and any(ch != '?' for ch in rk): got = rk; break
+    if got:
+        x = [ch for ch in got if ch != '?'][0]
+        r3 = raw('/api/move', id=a['id'], tiles='7,7,%s;7,8,e' % x)
+        sc3 = [p_['score'] for p_ in state(a['id'])['players'] if p_['seat'] == 1][0]
+        brd = state(a['id'])['board'][7]
+        check('a blank plays as a small letter and is worth nothing', 'error' not in r3 and sc3 == 2 * VAL[x] and brd[8] == 'e', '%s score %s expected %s row %s' % (r3.get('error'), sc3, 2 * VAL[x], brd))
+        r4 = raw('/api/move', id=b['id'], tiles='8,7,e')
+        check('a second blank is refused when there is none in the rack', 'error' in r4)
+    else: print('note: no blank came up in 80 tries')
     # 5. a huge Content-Length and a huge head do not crash or hang
     s = socket.create_connection(('127.0.0.1', P)); s.send(b'POST /api/join HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\nname=x'); s.settimeout(5)
     try: d = s.recv(200)

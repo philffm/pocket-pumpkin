@@ -111,7 +111,9 @@ static int is_word(const char *w, int lang) {
   for (i = 0; w[i] && i < TW; i++) lw[i] = (char)tolower((unsigned char)w[i]);
   lw[i] = 0;
   if (pk_idx[lang]) return pack_has(lang, lw);
-  return !nwords || bsearch(&w, words, nwords, sizeof *words, cmp_s) != NULL;
+  if (!nwords) return 1;
+  { char uw[TW + 1]; const char *k = uw; for (i = 0; lw[i]; i++) uw[i] = (char)toupper((unsigned char)lw[i]); uw[i] = 0;   // the list is in capitals; a blank is a small letter on the board
+    return bsearch(&k, words, nwords, sizeof *words, cmp_s) != NULL; }
 }
 
 // ------------------------------------------------------------------------------------------------ tiles
@@ -121,6 +123,7 @@ static const char *DE = "AAAAABBCCDDDDEEEEEEEEEEEEEEEFFGGGHHHHIIIIIIJKKLLLMMMMNN
 static void fill_bag(void) {
   const char *src = !strcmp(tw_lang, "de") ? DE : EN; int i, j; char t;
   nbag = (int)strlen(src); memcpy(bag, src, nbag);
+  bag[nbag++] = '?'; bag[nbag++] = '?';   // two blanks: a tile that is any letter, worth nothing; placed as a small letter
   for (i = nbag - 1; i > 0; i--) { j = rnd() % (i + 1); t = bag[i]; bag[i] = bag[j]; bag[j] = t; }
 }
 static void refill(player_t *p) {
@@ -204,7 +207,7 @@ static int word_at(int r, int c, int dr, int dc, char *out, int *score, const ti
   int r0 = r, c0 = c, n = 0, sum = 0, wmul = 1;
   while (r0 - dr >= 0 && c0 - dc >= 0 && tw[r0 - dr][c0 - dc] != '.') { r0 -= dr; c0 -= dc; }
   while (r0 >= 0 && r0 < TW && c0 >= 0 && c0 < TW && tw[r0][c0] != '.' && n < TW) {
-    int v = VAL[tw[r0][c0] - 'A'], k, isnew = 0;
+    int v = tw[r0][c0] >= 'A' && tw[r0][c0] <= 'Z' ? VAL[tw[r0][c0] - 'A'] : 0, k, isnew = 0;   // a blank (small letter) is worth nothing
     for (k = 0; k < nfresh; k++) if (fresh[k].r == r0 && fresh[k].c == c0) isnew = 1;
     if (isnew) { char pm = prem(r0, c0); if (pm == 'l') v *= 2; else if (pm == 't') v *= 3; else if (pm == 'D') wmul *= 2; else if (pm == 'W') wmul *= 3; }
     out[n++] = tw[r0][c0]; sum += v; r0 += dr; c0 += dc;
@@ -220,16 +223,17 @@ static const char *tw_move(player_t *p, char *spec) {
     int r, c, used = 0; char ch;
     if (nt >= RACK) return "too many tiles";
     if (sscanf(tok, "%d,%d,%c%n", &r, &c, &ch, &used) != 3 || tok[used] || r < 0 || r >= TW || c < 0 || c >= TW) return "bad tile";
-    ch = toupper((unsigned char)ch);
-    if (ch < 'A' || ch > 'Z') return "a tile is a letter";
+    if (ch >= 'a' && ch <= 'z') ch = (char)ch;   // a small letter: a blank tile played as that letter
+    else ch = (char)toupper((unsigned char)ch);
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) return "a tile is a letter";
     if (tw[r][c] != '.') return "that square is taken";
     t[nt].r = r; t[nt].c = c; t[nt].ch = ch; nt++;
   }
   if (nt == 0) return "no tiles";
   strcpy(rackcopy, p->rack);
   for (i = 0; i < nt; i++) {   // every tile comes from the rack (a blank is not in this version)
-    char *q = strchr(rackcopy, t[i].ch);
-    if (!q) return "you do not have that letter";
+    char *q = strchr(rackcopy, t[i].ch >= 'a' ? '?' : t[i].ch);
+    if (!q) return t[i].ch >= 'a' ? "you do not have a blank" : "you do not have that letter";
     memmove(q, q + 1, strlen(q));   // strlen(q) = the rest and its NUL (one more would read past the buffer)
     for (j = 0; j < i; j++) if (t[j].r == t[i].r && t[j].c == t[i].c) return "two tiles on one square";
     if (t[i].r != t[0].r) same_r = 0;
@@ -461,7 +465,7 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
         for (tok = strtok_r(t2, ";", &sv); tok && k < RACK; tok = strtok_r(NULL, ";", &sv), k++) {
           int r, c, used = 0; char ch;
           if (sscanf(tok, "%d,%d,%c%n", &r, &c, &ch, &used) != 3 || tok[used] || r < 0 || r >= TW || c < 0 || c >= TW) break;
-          ch = toupper((unsigned char)ch); if (ch < 'A' || ch > 'Z') break;
+          if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) break;
           n += (size_t)snprintf(out + n, sizeof out - n, "%s%d,%d,%c", n ? ";" : "", r, c, ch);
         }
         if (out[0]) { snprintf(hint, sizeof hint, "%s", out); hint_seat = p->seat; }
