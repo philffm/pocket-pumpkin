@@ -196,6 +196,7 @@ static int64_t mono_ms(void) {   // unlike the clock, this does not jump with a 
   return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+static int kb_wide = 402;   // the upright logical width, 0 when turned: the keyboard's height follows it (kbd_alpha below)
 static window_t *window_create(int encoding, int *width, int *height, int xfactor, int yfactor, int rotate, int fullscreen, int software, char *driver, void *data) {
   kfb_t *f = (kfb_t *)data;
   int s;
@@ -205,6 +206,7 @@ static window_t *window_create(int encoding, int *width, int *height, int xfacto
   f->lw = *width;
   f->lh = *height;
   f->lw0 = f->lw;
+  kb_wide = f->lw0;
   f->want_scale = f->scale;
   f->hw = f->fbp;
   f->hw_sw = f->sw;
@@ -252,8 +254,11 @@ static int window_render(window_t *window) {
 
 #define DOCK_TEX_H 206   // the DIA texture is 320 x (Graffiti 130 + dock 76): it is drawn inverted
 #define KBD_BAR_H 28   // with the keyboard open the dock is not under it: a slim bar of this height (dia.c)
-#define DOCK_TEX_H_TALL 264   // the panel (light, sound) is as tall as the keyboard, with the dock under it: alpha 188 + 76
-#define DOCK_TEX_H_KBD 216   // with the keyboard open: alpha 188 (dia.c KBD_ALPHA_HEIGHT 94) + the slim bar 28
+// The keyboard is as much taller than Retro's 188 as the (upright) screen is wider than Retro's 402, so its keys keep their shape
+// when the 320 columns are stretched across the screen (dia.c kbd_height does the same sum). kb_wide: the upright width, 0 when turned.
+static int kbd_alpha(void) { return kb_wide > 402 ? 188 * kb_wide / 402 : 188; }
+#define DOCK_TEX_H_TALL (kbd_alpha() + 76)   // the panel (light, sound) is as tall as the keyboard, with the dock under it: alpha 188 + 76
+#define DOCK_TEX_H_KBD (kbd_alpha() + 28)   // with the keyboard open: alpha 188 (dia.c KBD_ALPHA_HEIGHT 94) + the slim bar 28
 #define DOCK_TEX_H_LEAN 158   // a book is open: the flat area 130 + the reading bar 28 (only the bar shows)
 #define DOCK_TEX_H_GRIP 140   // the reading bar folded into its grip of 10
 #define DOCK_TEX_H_AWAY KBD_BAR_H   // a real keyboard: the input area is open but only the bar shows (alpha 0)

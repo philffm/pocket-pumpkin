@@ -1,0 +1,28 @@
+Long press (System > Accessibility > Long press): how long a key is held before its variants show. libpumpkin reads
+PALM/holdms (milliseconds, 200 to 3000) when a key is down; without the file it stays at the old 450 ms. Goes on top of kbdfit.patch
+(patch -p1 from the PumpkinOS folder).
+
+--- a/src/libpumpkin/dia.c	2026-12-24 00:12:00.074440646 +0100
++++ b/src/libpumpkin/dia.c	2026-12-24 00:12:00.078458867 +0100
+@@ -193,6 +193,12 @@
+   return v < 0 ? -1 : (v > max ? max : v);
+ }
+ 
++// kindle-palmos: how long a key is held before its variants show: PALM/holdms in milliseconds (System > Accessibility > Long press), 450 by default
++static uint64_t hold_us(void) {
++  int ms = number_in(PALM_DIR "/holdms", 3000);
++  return ms >= 200 ? (uint64_t)ms * 1000 : KBD_HOLD_US;
++}
++
+ static int exists(const char *path) {
+   FILE *f = fopen(path, "r");
+   if (f) fclose(f);
+@@ -881,7 +887,7 @@
+ // short tap can still be in the queue long after the press was handled, and must not count as holding.
+ void dia_hold(dia_t *dia) {
+   if (dia->hidden || !dia->key_t0 || dia->sel == -1 || (dia->mode != DIA_MODE_LOWER && dia->mode != DIA_MODE_UPPER)) return;
+-  if (sys_get_clock() - dia->key_t0 <= KBD_HOLD_US || ++dia->hold_polls < 3) return;
++  if (sys_get_clock() - dia->key_t0 <= hold_us() || ++dia->hold_polls < 3) return;
+   dia->key_t0 = 0;
+   if (pumpkin_kbd_hold(dia->sel, dia->mode == DIA_MODE_UPPER)) {
+     dia->replace = dia->sent != 0;

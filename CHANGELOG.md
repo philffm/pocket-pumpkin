@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.2: widget styles
+
+- **The keyboard is no longer squeezed** (Sharp, most on the Paperwhite 2024): it is as much taller as the screen is wider than Retro, so its keys keep their shape. Simulator only so far.
+- **Accessibility and typing** (System > Settings, the old Sound and typing): Bold text moved here from Look, **Touch size** (Normal rows of 48, Large 56; System and the shared rows of kui.h follow, other apps as they are converted), **Less flashing** (the old Key highlight, turned round: On means no highlight and no refresh for the key) and **Long press** (0.3, 0.5, 0.8 or 1.2 s before a key shows its variants; needs the new libpumpkin, kbdhold.patch). Text size and Handedness from the drawings are not built yet. Simulator only so far.
+- **Reset Palm OS** (System > About this device): for before the Kindle is given away. One page says what goes (accounts and passwords, mail, notes, contacts, calendar, logins, settings, favorites, history, the passphrase and the vault, logs) and what stays (Palm OS and its apps, books, the Kindle's Wi-Fi and Amazon account), and asks whether your own apps and offline music in palm/ go too. The next page asks you to type RESET on the keyboard; with encryption on, Palm OS asks the passphrase again before anything is erased (a cancelled passphrase changes nothing). Then Palm OS starts again like new. While it clears, the screen counts the steps (Clearing 5 of 9) and says not to turn the Kindle off. At the first start after it, System shows once what is still to do outside Palm OS (revoke tokens, remove Wi-Fi networks, deregister at Amazon), then the setup wizard follows. The pages and the erasing (new reset.sh, run by run.sh) are tested in the simulator and in a fake folder, not on a Kindle.
+- **Widgets have Style.** System > Look > Widgets has a Style button on Clock, Weather, Transit and Agents. The clock can say "about a quarter past seven" or only the part of the day, so it need not be right to the minute; weather and transit can stay quiet until there is rain, frost, a delay. Simulator-tested only, and only the session screen uses it so far ([docs/WIDGETS.md](docs/WIDGETS.md)).
+- **A lock screen clock that need not be right.** Look > Widgets > Lock clock: words ("about a quarter past seven"), a sun arc, one hand with quarter dots, a day bar of 24 blocks, the part of the day, or no clock. Apart from the digits the screen is drawn again only when the picture changes, every 15 or 30 minutes. Simulator-tested only.
+- **Agents.** The Claude widget is called Agents; its id and its data file stay as they were.
+
 ## 1.4.1: keep a web address offline
 
 - **Touches were off at the bottom of the Paperwhite 2024.** Since the screen inset the touch position was scaled to the shorter drawing area, not to the whole panel: up to 16 pixels too high at the bottom, so the keyboard typed the key above or beside the one you touched. Touches now count over the whole panel.

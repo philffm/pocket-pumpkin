@@ -9,6 +9,7 @@
 - [docs/PORTING.md](PORTING.md): other Kindle models and other e-readers (untested).
 - [docs/DEVICES.md](DEVICES.md): the device layer, `devices/*.conf` and `device.sh`; other panel sizes. [docs/PAPERWHITE-2024.md](PAPERWHITE-2024.md): the Kindle Paperwhite 2024, what is known (nothing tried).
 - [docs/SHARP.md](SHARP.md): the pixel styles Retro and Sharp.
+- [docs/WIDGETS.md](WIDGETS.md): the one-line widgets, their order and their Style looks.
 - [docs/DESIGN.md](DESIGN.md): the design system: background. The versioned source is [design/](../design/README.md) (language, tokens, which app complies, a check script).
 - [docs/NEW-APP.md](NEW-APP.md): a new app, step by step.
 - [docs/ARCHITECTURE.md](ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.

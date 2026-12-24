@@ -221,6 +221,132 @@ static void center(const char *s, FontID font, Coord w, Coord y) {
   WinDrawChars(s, StrLen(s), (w - FntCharsWidth(s, StrLen(s))) / 2, y);
 }
 
+
+// ------------------------------------------------------------------ the clock of the lock screen
+// PALM/Widgets/lockclock (System > Look > Widgets > Lock screen): one word. exact is the big digits, the default. The others do
+// not claim the minute: words says the time to the quarter, arc puts the sun on the day (to the half hour), hand has only an hour
+// hand and quarter dots, bar fills 24 blocks, part says early morning, noon, evening. none draws no clock. Apart from exact the
+// screen is only drawn again when the picture would change (every 15 or 30 minutes), so the e-ink panel rests.
+enum { LC_EXACT, LC_WORDS, LC_ARC, LC_HAND, LC_BAR, LC_PART, LC_NONE };
+static const char *const lcWord[] = { "exact", "words", "arc", "hand", "bar", "part", "none" };
+static UInt8 lockClock(void) {
+  char b[16];
+  UInt16 i, k;
+  if (!wqRead("/PALM/Widgets/lockclock", b, sizeof(b))) return LC_EXACT;
+  for (k = 0; b[k] && b[k] != '\n' && b[k] != ' '; k++) ;
+  b[k] = 0;
+  for (i = 0; i <= LC_NONE; i++) if (!StrCompare(b, lcWord[i])) return (UInt8)i;
+  return LC_EXACT;
+}
+static UInt32 lockSig(UInt8 st, UInt32 secs) {   // changes when the picture of that clock would change
+  if (st == LC_EXACT) return secs / 60;
+  if (st == LC_ARC) return secs / 1800;
+  return (secs + 450) / 900;
+}
+// sin of k * 7.5 degrees, times 1000 (the hands and ticks only stand on multiples of 7.5)
+static Int16 s75(Int16 k) {
+  static const Int16 tab[13] = { 0, 130, 259, 383, 500, 609, 707, 793, 866, 924, 966, 991, 1000 };
+  Int16 q, r;
+  k = (Int16)(((k % 48) + 48) % 48);
+  q = k / 12; r = k % 12;
+  return q == 0 ? tab[r] : q == 1 ? tab[12 - r] : q == 2 ? -tab[r] : -tab[12 - r];
+}
+static Int16 c75(Int16 k) { return s75((Int16)(k + 12)); }
+static void disc(Coord cx, Coord cy, Coord r, Boolean black) {   // a round one, in rows (a big corner radius of a rectangle gives an octagon)
+  RectangleType b;
+  Coord dy, half;
+  for (dy = -r; dy <= r; dy++) {
+    for (half = r; half > 0 && (Int32)half * half + (Int32)dy * dy > (Int32)r * r + r; half--) ;
+    RctSetRectangle(&b, cx - half, cy + dy, 2 * half + 1, 1);
+    if (black) WinDrawRectangle(&b, 0); else WinEraseRectangle(&b, 0);
+  }
+}
+static void ring(Coord cx, Coord cy, Coord r, Coord t) { disc(cx, cy, r, true); disc(cx, cy, r - t, false); }
+static void thick(Coord x1, Coord y1, Coord x2, Coord y2, Coord t) {   // a line t thick, as a row of small discs
+  Coord dx = x2 - x1, dy = y2 - y1, n = dx < 0 ? -dx : dx, i, m = dy < 0 ? -dy : dy;
+  if (m > n) n = m;
+  if (n == 0) n = 1;
+  for (i = 0; i <= n; i += (t > 2 ? t / 3 : 1)) disc(x1 + (Coord)((Int32)dx * i / n), y1 + (Coord)((Int32)dy * i / n), t / 2, true);
+}
+static const char *const hourWord[12] = { "twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven" };
+static void quarterOf(const DateTimeType *now, Int16 *hh, Int16 *q) {   // to the nearest quarter: 7:12 is a quarter past 7
+  *hh = now->hour; *q = (now->minute + 7) / 15;
+  if (*q == 4) { *q = 0; *hh = (Int16)(*hh + 1); }
+}
+static const char *partOf(UInt16 hour, UInt8 *idx) {
+  UInt8 p = hour < 5 ? 0 : hour < 9 ? 1 : hour < 12 ? 2 : hour < 14 ? 3 : hour < 18 ? 4 : hour < 22 ? 5 : 0;
+  static const char *const nm[6] = { "Night", "Early morning", "Morning", "Noon", "Afternoon", "Evening" };
+  *idx = p;
+  return nm[p];
+}
+// draws the clock between y0 and y0 + 112 (double coordinates), centred in w
+static void drawLockClock(UInt8 st, Coord w, Coord y0, const DateTimeType *now) {
+  Int16 hh, q, k;
+  Coord cx = w / 2, cy, r, i;
+  char s[40];
+  quarterOf(now, &hh, &q);
+  if (st == LC_WORDS) {
+    const char *h = hourWord[(hh + (q == 3 ? 1 : 0)) % 12];
+    if (now->minute % 15) center("ABOUT", stdFont, w, y0 + 2);
+    StrCopy(s, q == 0 ? "" : q == 1 ? "a quarter past" : q == 2 ? "half past" : "a quarter to");
+    if (s[0]) { center(s, largeBoldFont, w, y0 + 22); center(h, largeBoldFont, w, y0 + 58); }
+    else { StrPrintF(s, "%s o'clock", h); center(s, largeBoldFont, w, y0 + 42); }
+  } else if (st == LC_ARC) {
+    Int16 half = (Int16)((now->hour * 60 + now->minute) / 30);   // 0..47
+    Int16 pos = half < 12 ? 0 : half > 36 ? 24 : (Int16)(half - 12);   // 6:00 to 18:00 in half hours; at night it waits at an end
+    Boolean day = half >= 12 && half <= 36;
+    Coord R = (w - 80) / 2, sx, sy;
+    if (R > 84) R = 84;   // the arc must fit between the date and the weather
+    cy = y0 + 104;
+    thick(cx - R - 8, cy, cx + R + 8, cy, 3);
+    for (i = 0; i <= 12; i++) {   // a tick for every hour from 6 to 18, a long one at noon
+      Int16 a = (Int16)(24 - 2 * i);   // 180 degrees down to 0, in 7.5 steps
+      Coord l = i == 6 ? 18 : 9;
+      thick(cx + (Coord)((Int32)(R - l) * c75(a) / 1000), cy - (Coord)((Int32)(R - l) * s75(a) / 1000),
+            cx + (Coord)((Int32)(R + 4) * c75(a) / 1000), cy - (Coord)((Int32)(R + 4) * s75(a) / 1000), i == 6 ? 4 : 2);
+    }
+    k = (Int16)(24 - pos);
+    sx = cx + (Coord)((Int32)R * c75(k) / 1000); sy = cy - (Coord)((Int32)R * s75(k) / 1000);
+    if (day) { disc(sx, sy, 11, true); for (i = 0; i < 8; i++) thick(sx + (Coord)(17 * c75(i * 6) / 1000), sy - (Coord)(17 * s75(i * 6) / 1000), sx + (Coord)(25 * c75(i * 6) / 1000), sy - (Coord)(25 * s75(i * 6) / 1000), 3); }
+    else ring(sx, sy, 11, 3);   // the night: a ring waits at the end
+  } else if (st == LC_HAND) {
+    r = 46; cx = w / 2; cy = y0 + 50;
+    ring(cx, cy, r, 4);
+    for (i = 0; i < 12; i++) disc(cx + (Coord)((Int32)(r - 10) * c75(i * 4) / 1000), cy - (Coord)((Int32)(r - 10) * s75(i * 4) / 1000), i % 3 == 0 ? 4 : 2, true);
+    k = (Int16)((hh % 12) * 4 + q);   // a quarter of an hour is 7.5 degrees
+    thick(cx, cy, cx + (Coord)((Int32)(r - 18) * s75(k) / 1000), cy - (Coord)((Int32)(r - 18) * c75(k) / 1000), 8);
+    disc(cx, cy, 6, true);
+    for (i = 0; i < 3; i++) { disc(cx - 20 + i * 20, y0 + 106, 6, true); if (i >= q) disc(cx - 20 + i * 20, y0 + 106, 3, false); }   // lit: a full dot; the others are rings
+  } else if (st == LC_BAR) {
+    Coord bw = (w - 28) / 12, x, y;
+    FntSetFont(stdFont);
+    for (i = 0; i < 24; i++) {
+      RectangleType b;
+      x = 14 + (i % 12) * bw; y = y0 + 4 + (i / 12) * 58;
+      RctSetRectangle(&b, x, y, bw - 4, 30);
+      if (i < hh) WinDrawRectangle(&b, 3);   // the hours gone
+      else WinDrawRectangleFrame(rectangleFrame, &b);
+      if (i == hh && q > 0) { Int16 j; for (j = 0; j < q; j++) { RectangleType sl; RctSetRectangle(&sl, x + 1 + j * (bw - 6) / 4, y + 1, (bw - 6) / 4 - 1, 28); WinDrawRectangle(&sl, 0); } }
+    }
+    { static const UInt8 mark[4] = { 0, 6, 12, 18 };
+      for (i = 0; i < 4; i++) { StrPrintF(s, "%u", mark[i]); WinDrawChars(s, StrLen(s), 14 + (mark[i] % 12) * bw + 2, y0 + 4 + (mark[i] / 12) * 58 + 32); } }
+  } else if (st == LC_PART) {
+    UInt8 p;
+    const char *nm = partOf(now->hour, &p);
+    Coord hy = y0 + 66, lift = p == 3 ? 24 : (p == 2 || p == 4) ? 12 : 0;
+    thick(cx - 70, hy, cx + 70, hy, 3);
+    if (p == 0) { disc(cx, y0 + 34, 20, true); disc(cx + 9, y0 + 30, 17, false); }   // the night: a moon
+    else {
+      Coord sy = hy - lift;
+      disc(cx, sy, 20, true);
+      if (lift == 0) { RectangleType cut; RctSetRectangle(&cut, cx - 24, hy + 1, 48, 24); WinEraseRectangle(&cut, 0); }   // half a sun on the horizon
+      for (i = 0; i < 7; i++) { Int16 a = (Int16)(i * 4); if (lift == 0 && (a == 0 || a == 24)) continue;   // the rays above
+        thick(cx + (Coord)(28 * c75(a) / 1000), sy - (Coord)(28 * s75(a) / 1000), cx + (Coord)(38 * c75(a) / 1000), sy - (Coord)(38 * s75(a) / 1000), 3); }
+    }
+    center(nm, largeBoldFont, w, y0 + 78);
+  }
+}
+
 // ------------------------------------------------------------------ night stand: locked, lying on its side
 // PALM/nightstand: "1" the Kindle turned to the left, "2" to the right (System > Settings, or Turn here). The
 // picture is made sideways in an offscreen window and turned pixel by pixel. Not with power saving (no clock).
@@ -469,6 +595,8 @@ static void drawArtScreen(UInt16 art, Coord w, Coord h) {   // the pattern, and 
   slimFoot = false;
 }
 
+static UInt8 lockStyle;       // the clock look read at the last draw
+static UInt32 lockDrawnSig;   // what it showed
 static void draw(void) {   // with power saving the picture is made once and stays while the Kindle sleeps
   RectangleType r;
   Coord w, h, x, y, dw, dh, t, total, footY, quoteY, dayW, timeW;
@@ -495,6 +623,8 @@ static void draw(void) {   // with power saving the picture is made once and sta
   { UInt16 art = readCover() ? ART_COVER : readArt();
     if (art) { drawArtScreen(art, w, h); WinSetCoordinateSystem(prev); return; } }
   TimSecondsToDateTime(TimGetSeconds(), &now);
+  lockStyle = lockClock();
+  lockDrawnSig = lockSig(lockStyle, TimGetSeconds());
 
   // date
   StrPrintF(s, "%s, %u %s", dayName[DayOfWeek(now.month, now.day, now.year)], now.day, monthName[now.month]);
@@ -508,6 +638,9 @@ static void draw(void) {   // with power saving the picture is made once and sta
     StrPrintF(s, "Locked at %s", when);
     center(s, stdFont, w, 56);
     y = 96;
+  } else if (lockStyle != LC_EXACT) {   // an abstract clock, or none
+    if (lockStyle != LC_NONE) drawLockClock(lockStyle, w, 48, &now);
+    y = lockStyle == LC_NONE ? 60 : 168;
   } else {
     // time: big digits
     hour = now.hour;
@@ -719,7 +852,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       if (entering && TimGetSeconds() - lastTouch > 60) { entering = false; pad.entered[0] = 0; }   // no PIN typed: back to the clock
       if (entering) { if (waitUntil > TimGetSeconds() - 2) drawPad(); }
-      else if (!powerSave) draw();
+      else if (!powerSave) { if (lockSig(lockClock(), TimGetSeconds()) != lockDrawnSig) draw(); }   // only when the clock would look different
       else { char now[40]; indexing(now); if (StrCompare(now, indexShown)) draw(); }   // asleep: only when the count moved
       continue;
     }

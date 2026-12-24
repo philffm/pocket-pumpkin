@@ -1214,6 +1214,7 @@ static void firstStart(void) {
   if (readLine("/PALM/setup_done", buf, sizeof(buf))) return;
   writeLine(NULL, "/PALM/setup_done", "1");
   writeLine(NULL, "/PALM/intro_seen", "1");
+  if (readLine("/PALM/Reset/done", buf, sizeof(buf))) launchCreator('Ksys');   // after a Reset: what is still to do outside Palm OS, once
   launchCreator('Kint');
   setupScreen();
 }

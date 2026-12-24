@@ -39,6 +39,7 @@ static void turn_blit(kfb_t *f, int x0, int y0, int x1, int y1) {
 static void turn_fit(kfb_t *f) {
   int s;
   f->lw = f->rot == 90 || f->rot == 270 ? ((f->lh * f->lh) / f->lw0) & ~1 : f->lw0;   // as pumpkin.c turned_width()
+  kb_wide = f->rot == 90 || f->rot == 270 ? 0 : f->lw0;
   f->bar_y = f->sh - f->barh;
   s = (f->sw * 1024) / f->lw;
   if ((f->bar_y * 1024) / f->lh < s) s = (f->bar_y * 1024) / f->lh;

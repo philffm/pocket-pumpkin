@@ -1,4 +1,4 @@
-// Widgets: one list of one-line facts (clock, battery, weather, transit, mesh, music, Claude, node, session timer) that every
+// Widgets: one list of one-line facts (clock, battery, weather, transit, mesh, music, agents (id claude), node, session timer) that every
 // surface shows from the same place. This file is the only place that turns the data files into lines: once a minute it writes
 // PALM/Widgets/lines/<id> (one line each, empty or missing: nothing to show). The session screen (term.h) reads them here; the
 // lock screen and Home read the same files. "agenda" is written by the Palm apps (Lock, Home, Today): the Date Book is a Palm
@@ -70,6 +70,44 @@ static int wd_transit_from(const char *path, char *out, int max, int fresh) {
   }
   return 0;
 }
+// Styles: a token in the config may be "<id>:<style>" (clock:words, weather:number); System > Widgets > Style writes them. The id
+// alone is the default look. A style only changes how the same facts are put into the one line; "quiet" ones leave the line empty
+// until there is something to say, so the panel is not refreshed for nothing.
+static char wd_sty[WD_N][12];
+static int wd_idx(const char *id) { int i; for (i = 0; i < WD_N; i++) if (!strcmp(id, wd_ids[i])) return i; return -1; }
+static void wd_load_styles(void) {
+  static char buf[1024];
+  char *line, *save, *tok;
+  int i, k;
+  for (i = 0; i < WD_N; i++) wd_sty[i][0] = 0;
+  if (wd_read(WD_DIR "/config", buf, sizeof(buf)) <= 0) return;
+  for (line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+    char copy[256], *s2;
+    snprintf(copy, sizeof(copy), "%s", line);
+    strtok_r(copy, " ", &s2); strtok_r(NULL, " ", &s2);   // the surface and the minutes
+    while ((tok = strtok_r(NULL, " ", &s2)) != NULL) {
+      char *c = strchr(tok, ':');
+      if (!c) continue;
+      *c = 0;
+      k = wd_idx(tok);
+      if (k >= 0 && !wd_sty[k][0]) snprintf(wd_sty[k], sizeof(wd_sty[k]), "%s", c + 1);
+    }
+  }
+}
+static int wd_is(const char *id, const char *style) { int k = wd_idx(id); return k >= 0 && !strcmp(wd_sty[k], style); }
+static void wd_words(char *out, int max, int h, int m) {   // "ABOUT A QUARTER PAST SEVEN": to the nearest quarter
+  static const char *hw[12] = { "TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN" };
+  int q = (m + 7) / 15, hh = h;
+  const char *about = m % 15 ? "ABOUT " : "";
+  if (q == 4) { q = 0; hh = h + 1; }
+  if (q == 0) snprintf(out, max, "%s%s O'CLOCK", about, hw[hh % 12]);
+  else if (q == 1) snprintf(out, max, "%sA QUARTER PAST %s", about, hw[hh % 12]);
+  else if (q == 2) snprintf(out, max, "%sHALF PAST %s", about, hw[hh % 12]);
+  else snprintf(out, max, "%sA QUARTER TO %s", about, hw[(hh + 1) % 12]);
+}
+static const char *wd_part(int h) {
+  return h < 5 ? "NIGHT" : h < 9 ? "EARLY MORNING" : h < 12 ? "MORNING" : h < 14 ? "NOON" : h < 18 ? "AFTERNOON" : h < 22 ? "EVENING" : "NIGHT";
+}
 static void wd_make(void) {
   static char buf[8000];
   char line[160];
@@ -78,20 +116,33 @@ static void wd_make(void) {
   int h, m, v, a, b, c, d, e, f, n;
   char *p;
   wd_hm(now, &h, &m);
+  wd_load_styles();
   { static const char *dn[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" }, *mn[] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
     time_t tt = (time_t)now; struct tm *tm = localtime(&tt);
-    snprintf(line, sizeof(line), "%02d:%02d %s %d %s", h, m, tm ? dn[tm->tm_wday] : "", tm ? tm->tm_mday : 0, tm ? mn[tm->tm_mon] : ""); wd_put("clock", line); }
+    char date[24];
+    snprintf(date, sizeof(date), "%s %d %s", tm ? dn[tm->tm_wday] : "", tm ? tm->tm_mday : 0, tm ? mn[tm->tm_mon] : "");
+    if (wd_is("clock", "words")) { wd_words(line, sizeof(line) - 24, h, m); snprintf(line + strlen(line), sizeof(line) - strlen(line), "  %s", date); }
+    else if (wd_is("clock", "part")) snprintf(line, sizeof(line), "%s  %s", wd_part(h), date);
+    else snprintf(line, sizeof(line), "%02d:%02d %s", h, m, date);
+    wd_put("clock", line); }
   v = wd_battery();
   if (v >= 0) { snprintf(line, sizeof(line), "BATTERY %d %%", v); wd_put("battery", line); }
   if (wd_read("vfs/app_card/PALM/Weather/now", buf, sizeof(buf)) > 0 && sscanf(buf, "%d %d %d %d %d %d", &a, &b, &c, &d, &e, &f) == 6) {   // code temp max min rain-hour fetched
-    snprintf(line, sizeof(line), "WEATHER %d C  %d / %d", b, c, d);
-    if (e >= 0) snprintf(line + strlen(line), sizeof(line) - strlen(line), "  RAIN %d H", e);
+    if (wd_is("weather", "number")) snprintf(line, sizeof(line), "%d C", b);
+    else if (wd_is("weather", "today")) snprintf(line, sizeof(line), "TODAY %d C  HIGH %d  LOW %d", b, c, d);
+    else {
+      snprintf(line, sizeof(line), "WEATHER %d C  %d / %d", b, c, d);
+      if (e >= 0) snprintf(line + strlen(line), sizeof(line) - strlen(line), "  RAIN %d H", e);
+    }
+    if (wd_is("weather", "matters") && !(e >= 0 || b <= 0 || b >= 30)) line[0] = 0;   // only rain, frost or heat
     wd_put("weather", line);
   } else wd_put("weather", "");
   line[0] = 0;
   if (stat("vfs/app_card/PALM/Departures/quiet", &st) != 0) {
     if (!wd_transit_from("vfs/app_card/PALM/Departures/trip_next", line, sizeof(line), 1)) { line[0] = 0; wd_transit_from("vfs/app_card/PALM/Departures/trip_next.off", line, sizeof(line), 0); }
   }
+  if (wd_is("transit", "one") && (p = strstr(line, "  there")) != NULL) *p = 0;
+  if (wd_is("transit", "matters") && !strstr(line, " +") && !strstr(line, "cancelled")) line[0] = 0;   // only when late or cancelled
   wd_put("transit", line);
   n = 0;
   if (wd_read("vfs/app_card/PALM/Mesh/unread", buf, 16) > 0) n = atoi(buf);
@@ -107,16 +158,23 @@ static void wd_make(void) {
   wd_put("music", line);
   line[0] = 0;
   if (wd_read("vfs/app_card/PALM/Claude/feed.txt", buf, sizeof(buf)) > 0) {   // s|name|state|percent|text and u|label|percent|note
-    int needs = 0, running = 0, pct = -1;
+    int needs = 0, running = 0, pct = -1, nd = 0;
+    char dots[16] = "";
     for (p = buf; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) {
-      if (!strncmp(p, "s|", 2)) { char *q = strchr(p + 2, '|'); if (q) { if (!strncmp(q + 1, "needs", 5)) needs++; else if (!strncmp(q + 1, "running", 7)) running++; } }
+      if (!strncmp(p, "s|", 2)) { char *q = strchr(p + 2, '|'); if (q) { if (!strncmp(q + 1, "needs", 5)) needs++; else if (!strncmp(q + 1, "running", 7)) running++;
+        if (nd < 12) dots[nd++] = !strncmp(q + 1, "needs", 5) ? '*' : !strncmp(q + 1, "running", 7) ? 'o' : '-'; dots[nd] = 0; } }
       else if (!strncmp(p, "u|", 2) && pct < 0) { char *q = strchr(p + 2, '|'); if (q) pct = atoi(q + 1); }
     }
-    if (needs) snprintf(line, sizeof(line), "CLAUDE %d NEEDS YOU", needs);
-    else if (running) snprintf(line, sizeof(line), "CLAUDE %d RUNNING", running);
-    else snprintf(line, sizeof(line), "CLAUDE IDLE");
-    if (pct >= 0) snprintf(line + strlen(line), sizeof(line) - strlen(line), "  USED %d %%", pct);
-    if (stat("vfs/app_card/PALM/Claude/feed.txt", &st) == 0 && now - st.st_mtime > 3600) strcat(line, "  (OLD)");
+    if (wd_is("claude", "dots")) snprintf(line, sizeof(line), "AGENTS %s", nd ? dots : "-");
+    else if (wd_is("claude", "number")) { if (needs) snprintf(line, sizeof(line), "AGENTS %d", needs); }
+    else {
+      if (needs) snprintf(line, sizeof(line), needs == 1 ? "AGENTS 1 NEEDS YOU" : "AGENTS %d NEED YOU", needs);
+      else if (running) snprintf(line, sizeof(line), "AGENTS %d RUNNING", running);
+      else snprintf(line, sizeof(line), "AGENTS IDLE");
+      if (pct >= 0) snprintf(line + strlen(line), sizeof(line) - strlen(line), "  USED %d %%", pct);
+      if (stat("vfs/app_card/PALM/Claude/feed.txt", &st) == 0 && now - st.st_mtime > 3600) strcat(line, "  (OLD)");
+      if (wd_is("claude", "needs") && !needs) line[0] = 0;   // only when one waits for you
+    }
   }
   wd_put("claude", line);
   line[0] = 0;
@@ -148,7 +206,7 @@ static int wd_config(const char *surface, int *every, char ids[][16], int max) {
       if (!tok || strcmp(tok, surface)) continue;
       found = 1;
       if ((tok = strtok_r(NULL, " ", &s2)) != NULL) *every = atoi(tok);
-      while ((tok = strtok_r(NULL, " ", &s2)) != NULL && n < max) { snprintf(ids[n], 16, "%s", tok); n++; }
+      while ((tok = strtok_r(NULL, " ", &s2)) != NULL && n < max) { char *cs; snprintf(ids[n], 16, "%s", tok); if ((cs = strchr(ids[n], ':')) != NULL) *cs = 0; n++; }
     }
   }
   return n;

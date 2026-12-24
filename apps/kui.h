@@ -169,17 +169,18 @@ static void kCheckWord(Coord y, Boolean on) {   // the state in words, in bold, 
   WinDrawChars(w, StrLen(w), kValueRight - FntCharsWidth(w, StrLen(w)), y + 15);
   FntSetFont(old);
 }
+static Coord kRowH = KT_ROW;   // Touch size (System > Accessibility): 48, or 56 when it is Large; an app sets it from PALM/touchsize
 static KButton *kCheckRow(UInt16 id, const char *label, const char *sub, Coord y, Boolean on) {
-  KButton *b = kAdd(id, "", 0, y, W, KT_ROW);
+  KButton *b = kAdd(id, "", 0, y, W, kRowH);
   Coord room = kValueRight - FntCharsWidth("Off", 3) - KT_MARGIN - KT_GAP;
   FontID old = FntSetFont(sub ? boldFont : stdFont);
-  WinDrawTruncChars(label, StrLen(label), KT_MARGIN, sub ? y + 4 : y + 15, room);
-  if (sub) { FntSetFont(stdFont); WinDrawTruncChars(sub, StrLen(sub), KT_MARGIN, y + 24, room); }
+  WinDrawTruncChars(label, StrLen(label), KT_MARGIN, (sub ? y + 4 : y + 15) + (kRowH - KT_ROW) / 2, room);
+  if (sub) { FntSetFont(stdFont); WinDrawTruncChars(sub, StrLen(sub), KT_MARGIN, y + 24 + (kRowH - KT_ROW) / 2, room); }
   FntSetFont(old);
   b->on = on;
-  kCheckWord(y, on);
-  kCheck(W - KT_CHECK_RIGHT - KT_CHECK_BOX, y + KT_CHECK_TOP, on);
-  kDotRule(y + KT_ROW - KT_DOT);
+  kCheckWord(y + (kRowH - KT_ROW) / 2, on);
+  kCheck(W - KT_CHECK_RIGHT - KT_CHECK_BOX, y + KT_CHECK_TOP + (kRowH - KT_ROW) / 2, on);
+  kDotRule(y + kRowH - KT_DOT);
   return b;
 }
 static void kCheckSet(KButton *b, Boolean on) {

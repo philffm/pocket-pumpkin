@@ -39,6 +39,20 @@ static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
   B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
 #define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
+#define B_WDSTY 4300   // a widget row's Style button (4300+i), and the looks on the Style page (4400+j)
+#define B_WDPICK 4400
+#define B_TOUCH 4601   // Accessibility: Touch size (Normal, Large; PALM/touchsize) and Long press (PALM/holdms)
+#define B_HOLD 4602
+#define B_RESET 4610   // About > Reset Palm OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
+#define B_RNEXT 4611
+#define B_RKEEP 4612
+#define B_RDEL 4613
+#define B_RGO 4614
+#define B_RCANCEL 4615
+#define B_RDONE 4616   // the last page of a Reset (page 32): Set up now / Exit to Kindle
+#define B_REXIT 4617
+#define B_WDLOCK 4499   // Widgets: the Lock screen clock page
+#define B_WDLK 4500    // its looks (4500+j)
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -197,6 +211,9 @@ static void drawSettings(void);
 static void drawQuick(void);
 static void bar(Boolean exit_, const char *label);
 static void drawGroup(void);
+static void drawReset(void);
+static void drawResetSure(void);
+static void drawResetDone(void);
 static void drawDock(void);
 static void drawPick(void);
 static void drawShare(void);
@@ -205,6 +222,8 @@ static void drawNews(void);
 static void drawKbd(void);
 static void drawScreen(void);
 static void drawWidgets(void);
+static void drawWdStyle(void);
+static void drawWdLock(void);
 static void drawCast(void);
 static Boolean scLoad(void);
 static Boolean scOn;
@@ -217,6 +236,7 @@ static void drawPage(void) {
   KButton *b;
   Boolean avail = !StrNCompare(state, "available ", 10), ready = !StrNCompare(state, "ready ", 6);
   kScreen();
+  kRowH = fileThere("/PALM/touchsize") ? 56 : KT_ROW;
   kFill(0, 0, W, H, false);
   kClear();
   if (page == 1) { drawBT(); return; }
@@ -234,6 +254,11 @@ static void drawPage(void) {
   if (page == 18) { drawScreen(); return; }
   if (page == 19) { drawCast(); return; }
   if (page == 20) { drawWidgets(); return; }
+  if (page == 21) { drawWdStyle(); return; }
+  if (page == 22) { drawWdLock(); return; }
+  if (page == 30) { drawReset(); return; }
+  if (page == 31) { drawResetSure(); return; }
+  if (page == 32) { drawResetDone(); return; }
   kTitle("About this device", NULL);
   y = KTITLE + 4;
   head("SOFTWARE");
@@ -286,6 +311,8 @@ static void drawPage(void) {
   row("Battery", v);
   kAdd(B_SETUP, "", 0, y, W, 36);
   row("Set up, step by step  >", "");
+  kAdd(B_RESET, "", 0, y, W, 36);
+  row("Reset Palm OS  >", "");
   bar(true, "Back");
 }
 
@@ -356,7 +383,17 @@ static UInt16 pmNow(void) {
 }
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
-static Boolean isMenu(UInt16 id) { return id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
+static Boolean isMenu(UInt16 id) { return id == B_TOUCH || id == B_HOLD || id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
+// Accessibility. Touch size: Normal (rows 48) or Large (56), PALM/touchsize; the shared rows of kui.h follow kRowH. Long press: PALM/holdms,
+// the time a key is held before its variants show (libpumpkin dia.c reads it; 500 is the default, kbdhold.patch).
+static const char *const touchName[2] = { "Normal", "Large" };
+static const char *const holdName[4] = { "0.3 s", "0.5 s", "0.8 s", "1.2 s" }, *const holdVal[4] = { "300", "500", "800", "1200" };
+static UInt16 holdNow(void) {
+  char k[8]; UInt16 i;
+  firstLine("/PALM/holdms", k, sizeof(k));
+  for (i = 0; i < 4; i++) if (!StrCompare(k, holdVal[i])) return i;
+  return 1;
+}
 // Pixel style (PALM/pixelstyle, read by the start script when Palm OS starts; docs/SHARP.md): Sharp, the default, 2 x 2 panel pixels for each
 // (smaller controls, more on screen, no blur from scaling), or Retro, the older 402 x 544 grid. What runs now shows in the height: Retro's is 468 at most, Sharp's 648.
 static const char *const pxName[2] = { "Retro", "Sharp" };
@@ -393,35 +430,35 @@ static void item(UInt16 id, const char *label, const char *value) {
   while (n && (v[n - 1] == '>' || v[n - 1] == ' ')) n--;
   go = StrLen(value) && value[StrLen(value) - 1] == '>';
   v[n] = 0;
-  kAdd(id, "", 0, y, W, 48);
-  kText(label, 12, y + 15, stdFont, false);
+  kAdd(id, "", 0, y, W, kRowH);
+  kText(label, 12, y + 15 + (kRowH - 48) / 2, stdFont, false);
   fitInto(v, boldFont, W - (go ? 34 : 12) - 12 - kTextW(label, stdFont) - 12, t);   // the room the label leaves
-  kText(t, W - (go ? 34 : 12) - kTextW(t, boldFont), y + 15, boldFont, false);
-  if (go) chevron(W - 26, y + 22);
-  rule48(y + 46);
-  y += 48;
+  kText(t, W - (go ? 34 : 12) - kTextW(t, boldFont), y + 15 + (kRowH - 48) / 2, boldFont, false);
+  if (go) chevron(W - 26, y + 22 + (kRowH - 48) / 2);
+  rule48(y + kRowH - 2);
+  y += kRowH;
 }
 // a setting that is on or off: Palm's checkbox at the right (kui.h); the tap flips it and redraws only the box
 static void itemToggle(UInt16 id, const char *label, Boolean on) {
   kToggleRow(id, label, NULL, y, on);
-  y += 48;
+  y += kRowH;
 }
 static void itemMenu(UInt16 id, const char *label, const char *value) {   // like item, with the sign of a list
-  kAdd(id, "", 0, y, W, 48);
-  kText(label, 12, y + 15, stdFont, false);
-  kText(value, kValueRight - kTextW(value, boldFont), y + 15, boldFont, false);
-  triangle(W - KT_CHECK_RIGHT - KT_CHECK_BOX / 2 - 4, y + 22);   // centred in the checkbox's column
-  rule48(y + 46);
-  y += 48;
+  kAdd(id, "", 0, y, W, kRowH);
+  kText(label, 12, y + 15 + (kRowH - 48) / 2, stdFont, false);
+  kText(value, kValueRight - kTextW(value, boldFont), y + 15 + (kRowH - 48) / 2, boldFont, false);
+  triangle(W - KT_CHECK_RIGHT - KT_CHECK_BOX / 2 - 4, y + 22 + (kRowH - 48) / 2);   // centred in the checkbox's column
+  rule48(y + kRowH - 2);
+  y += kRowH;
 }
 // a group of the top page: the name in bold, under it a line of what is set
 static void groupRow(UInt16 id, const char *name, const char *what) {
-  kAdd(id, "", 0, y, W, 48);
-  kText(name, 12, y + 4, boldFont, false);
-  kText(what, 12, y + 24, stdFont, false);
-  chevron(W - 26, y + 22);
-  rule48(y + 46);
-  y += 48;
+  kAdd(id, "", 0, y, W, kRowH);
+  kText(name, 12, y + 4 + (kRowH - 48) / 2, boldFont, false);
+  kText(what, 12, y + 24 + (kRowH - 48) / 2, stdFont, false);
+  chevron(W - 26, y + 22 + (kRowH - 48) / 2);
+  rule48(y + kRowH - 2);
+  y += kRowH;
 }
 // the switch between System and Settings, top right: shows where you are, opens the list of the two
 static void viewButton(const char *now) {
@@ -486,20 +523,112 @@ static void drawSettings(void) {   // the top: six groups, each with a line of w
   groupRow(B_G4, "Connections", v);
   firstLine("/PALM/keyboard", k, sizeof(k));
   StrPrintF(v, "Keyboard: %s", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  groupRow(B_G5, "Sound and typing", v);
+  groupRow(B_G5, "Accessibility and typing", v);
   StrPrintF(v, "OS %s \x95 %s GB free", version[0] ? version : "...", storage[0] ? storage : "?");
   groupRow(B_G6, "About this device", v);
   bar(true, "Done");
 }
+// Reset Palm OS (design boards Reset 1 to 3): for before the Kindle is given away. Page 30 says what goes and what stays and asks about the
+// own apps and music in palm/; page 31 asks to type RESET. Then Palm OS closes with PALM/Kindle/launch = reset (or reset-all) and run.sh
+// does the rest (reset.sh; with encryption it asks the passphrase again there, before anything goes).
+static Boolean rAll;   // also delete palm/ (your own apps and offline music)
+static char rWord[8];
+static UInt8 rN;
+static void para(const char *t, FontID f, Coord x) {   // word-wrapped, from y down
+  FntSetFont(f);
+  while (*t) {
+    UInt16 n = FntWordWrap(t, W - x - 14), len;
+    if (!n) break;
+    len = n;
+    while (len && (t[len - 1] == ' ' || t[len - 1] == '\n')) len--;
+    WinDrawChars(t, len, x, y);
+    y += FntCharHeight() + 2;
+    t += n;
+  }
+}
+static void resetLine(const char *t, Boolean box, Boolean on, Coord rh) {   // a line of the lists: a tick box, or empty for what stays
+  if (box) { kFill(14, y + (rh - 24) / 2, 24, 24, false); kFrame(14, y + (rh - 24) / 2, 24, 24, 2); if (on) kFill(20, y + (rh - 24) / 2 + 6, 12, 12, true); }
+  kText(t, 50, y + (rh - 18) / 2, stdFont, false);
+  y += rh;
+}
+static void drawReset(void) {
+  Coord rh = H >= 660 ? 34 : 26;
+  kTitle("Reset Palm OS", NULL);
+  y = KTITLE + 6;
+  para("Use this before you give the Kindle away or sell it. Palm OS then starts again like new.", stdFont, 14);
+  y += 4;
+  head("CLEARED");
+  resetLine("Accounts and passwords", true, true, rh);
+  resetLine("Mail, notes, contacts, calendar", true, true, rh);
+  resetLine("Nextcloud, Mastodon, Bluesky logins", true, true, rh);
+  resetLine("Settings, favorites, history", true, true, rh);
+  resetLine("Passphrase and the encrypted vault", true, true, rh);
+  resetLine("Logs and caches", true, true, rh);
+  if (H >= 600) {
+    head("STAYS");
+    resetLine("Palm OS and its apps", false, false, rh);
+    resetLine("Books and files outside Palm OS", false, false, rh);
+    resetLine("The Kindle's Wi-Fi and Amazon account", false, false, rh);
+  } else { kText("Stays: Palm OS and its apps, your books, the Kindle's Wi-Fi", 14, y + 4, stdFont, false); y += 28; }
+  head("YOUR OWN APPS AND OFFLINE MUSIC (palm/)");
+  kAdd(B_RKEEP, "", 0, y, W, rh + 6); resetLine("Keep them", true, !rAll, rh + 6);
+  kAdd(B_RDEL, "", 0, y, W, rh + 6); resetLine("Delete them too", true, rAll, rh + 6);
+  { KButton *b = kAdd(B_RCANCEL, "Cancel", 6, H - 42, 120, 34); kDrawButton(b, boldFont);
+    b = kAdd(B_RNEXT, "Next", W - 126, H - 42, 120, 34); kDrawButton(b, boldFont); }
+}
+static void drawResetSure(void) {
+  KButton *b;
+  Boolean ok = rN == 5 && !StrCompare(rWord, "RESET");
+  kTitle("Reset Palm OS", NULL);
+  y = KTITLE + 10;
+  kText("Erase everything you made?", 14, y, boldFont, false); y += 30;
+  para("This cannot be undone. Everything on the list before is cleared.", stdFont, 14);
+  if (rAll) para("Your own apps and offline music in palm/ go too.", stdFont, 14); else para("Your own apps and offline music are kept.", stdFont, 14);
+  y += 8;
+  kText("Type RESET to continue", 14, y, boldFont, false); y += 26;
+  kFrame(14, y, W - 28, 44, 2);
+  kText(rWord, 24, y + 12, boldFont, false);
+  kFill(26 + kTextW(rWord, boldFont), y + 8, 2, 28, true);
+  y += 54;
+  if (fileThere("/PALM/Security/encrypted") && y < H - 110) para("Encryption is on: Palm OS asks for the passphrase next.", stdFont, 14);
+  b = kAdd(B_RCANCEL, "Cancel", 6, H - 42, 120, 34); kDrawButton(b, boldFont);
+  b = kAdd(B_RGO, "Reset", W - 126, H - 42, 120, 34); b->off = !ok; kDrawButton(b, boldFont);
+}
+
+// Reset 5: shown once at the first start after a Reset (reset.sh leaves PALM/Reset/done; Home opens System for it before the setup wizard)
+static void drawResetDone(void) {
+  Coord x;
+  KButton *b;
+  static const char *const todo[3] = {
+    "Revoke app passwords and tokens you made for Nextcloud, Mastodon, Bluesky and your mail. They stay valid on those services until you delete them there.",
+    "Remove your Wi-Fi networks in the Kindle's own settings.",
+    "Deregister the Kindle from your Amazon account, if you give it away." };
+  UInt16 i;
+  kTitle("Reset Palm OS", NULL);
+  y = KTITLE + 12;
+  kText("Palm OS is like new", 14, y, boldFont, false); y += 34;
+  para("The next start shows the setup wizard. Three things stay with you or with the Kindle, and Palm OS cannot do them:", stdFont, 14);
+  y += 6;
+  head("STILL TO DO");
+  for (i = 0; i < 3; i++) {
+    Coord y0 = y;
+    kFrame(14, y0, 26, 26, 2);
+    { char n[2]; n[0] = '1' + i; n[1] = 0; kText(n, 23, y0 + 4, boldFont, false); }
+    para(todo[i], stdFont, 52);
+    y += 8;
+  }
+  (void)x;
+  b = kAdd(B_REXIT, "Exit to Kindle", 6, H - 42, 160, 34); kDrawButton(b, boldFont);
+  b = kAdd(B_RDONE, "Set up now", W - 166, H - 42, 160, 34); kDrawButton(b, boldFont);
+}
 static void drawGroup(void) {
   char v[40], k[8];
-  static const char *const gname[6] = { "Look", "Battery and sleep", "Privacy", "Connections", "Sound and typing", "About this device" };
+  static const char *const gname[6] = { "Look", "Battery and sleep", "Privacy", "Connections", "Accessibility and typing", "About this device" };
   kTitle(gname[page - 10], NULL);
   y = KTITLE + 4;
   if (page == 10) {   // Look
-  lookN = 0; lookFit = (H - 44 - y) / 48;   // rows above the bottom bar (8 in Retro, all in Sharp)
+  lookN = 0; lookFit = (H - 44 - y) / kRowH;   // rows above the bottom bar (8 in Retro, all in Sharp)
   LOOK(itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark")));
-  LOOK(itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext")));   // the system reads it when an app starts
   LOOK({ UInt16 s = pxStyle(); StrCopy(v, pxName[s]); if ((s == 1) != (H > 480)) StrCat(v, ", next start"); itemMenu(B_PIXEL, "Pixel style", v); });
   LOOK(itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]));
   LOOK(itemMenu(B_START, "Home screen", startName[startScreen()]));
@@ -546,15 +675,20 @@ static void drawGroup(void) {
         pt[n] = 0;
         StrPrintF(sub, "root@%s  port %s", addr + 1, pt);
       }
-      kToggleRow(B_SSH, "SSH server", sub[0] ? sub : NULL, y, sshOn); y += 48;
+      kToggleRow(B_SSH, "SSH server", sub[0] ? sub : NULL, y, sshOn); y += kRowH;
     }
     else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
   }
   } else if (page == 14) {   // Sound and typing
+  itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext"));   // the system reads it when an app starts
+  itemMenu(B_TOUCH, "Touch size", touchName[fileThere("/PALM/touchsize") ? 1 : 0]);
+  itemToggle(B_KEYFX, "Less flashing", !fileThere("/PALM/keyfx"));   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
+  itemMenu(B_HOLD, "Long press", holdName[holdNow()]);
   item(B_SOUNDS, "Sounds", ">");
   firstLine("/PALM/keyboard", k, sizeof(k));
   itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  itemToggle(B_KEYFX, "Key highlight", fileThere("/PALM/keyfx"));   // Off: no refresh for the key, the letter comes sooner (libpumpkin reads the file)
+  kText("Touch size Large: rows 56 high instead of 48.", 12, y + 8, stdFont, false);
+  kText("Long press: how long a key is held for its variants.", 12, y + 28, stdFont, false);
   } else {   // About this Kindle
   item(B_SYS, "Palm OS for Kindle", version[0] ? version : "...");
   if (model[0]) item(B_SYS, "Device", model);
@@ -841,7 +975,7 @@ static void flag(UInt16 id, Boolean on) {
 static void flags(void) {
   flag(B_DARK, fileThere("/PALM/dark"));
   flag(B_BOLD, fileThere("/PALM/boldtext"));
-  flag(B_KEYFX, fileThere("/PALM/keyfx"));
+  flag(B_KEYFX, !fileThere("/PALM/keyfx"));   // shown as Less flashing
   flag(B_SAVE, fileThere("/PALM/powersave"));
   flag(B_SWIPE, fileThere("/PALM/touchwake"));
   flag(B_DEP, !fileThere("/PALM/Departures/quiet"));
@@ -902,6 +1036,8 @@ static void openMenu(UInt16 id, Coord rowY) {
     case B_START: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = startName[i]; ddCur = startScreen(); break;
     case B_ICONS: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = iconName[i]; ddCur = iconStyle(); break;
     case B_PIXEL: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = pxName[i]; ddCur = pxStyle(); break;
+    case B_TOUCH: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = touchName[i]; ddCur = fileThere("/PALM/touchsize") ? 1 : 0; break;
+    case B_HOLD: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = holdName[i]; ddCur = holdNow(); break;
     case B_STAND:
       ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
       firstLine("/PALM/nightstand", k, sizeof(k)); ddCur = k[0] == '1' ? 1 : k[0] == '2' ? 2 : 0; break;
@@ -936,6 +1072,8 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[n]); break;
     case B_PIXEL: writeText("/PALM", "/PALM/pixelstyle", n ? "sharp" : "retro"); break;   // the row then says "next start"
+    case B_TOUCH: if (n) writeText("/PALM", "/PALM/touchsize", "large"); else VFSFileDelete(vol, "/PALM/touchsize"); kRowH = n ? 56 : KT_ROW; break;
+    case B_HOLD: writeText("/PALM", "/PALM/holdms", holdVal[n]); break;
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
     case B_PMODE:   // the mode sets "Lock after" and Power saving too; they can be changed on their own afterwards
       writeText("/PALM", "/PALM/powermode", pmVal[n]);
@@ -1491,17 +1629,35 @@ static void drawScreen(void) {
 // Other surfaces' lines (lock, home) are kept as they are.
 #define WDN 10
 static const char *const wdId[WDN] = { "clock", "battery", "weather", "transit", "agenda", "mesh", "music", "claude", "node", "timer" };
-static const char *const wdName[WDN] = { "Clock and date", "Battery", "Weather", "Transit", "Next appointment", "Mesh messages", "Now playing", "Claude", "Node (pressure, temp)", "Session timer" };
+static const char *const wdName[WDN] = { "Clock and date", "Battery", "Weather", "Transit", "Next appointment", "Mesh messages", "Now playing", "Agents", "Node (pressure, temp)", "Session timer" };
 static UInt8 wdOrder[WDN];   // wdId index, in the order shown
 static Boolean wdOn[WDN];
 static Int16 wdEvery = 15;
+// Styles: how a widget puts its facts into its line. The config token is "<id>:<style>" (the first look has no suffix).
+// wdSty is indexed like wdId, not like the order on the screen. Which looks there are: widgets.h in libkindle.
+static const UInt8 wdNsty[WDN] = { 3, 1, 4, 3, 1, 1, 1, 4, 1, 1 };
+static const char *const wdStyId[WDN][4] = { { "", "words", "part", "" }, { "", "", "", "" }, { "", "today", "number", "matters" }, { "", "one", "matters", "" }, { "", "", "", "" },
+  { "", "", "", "" }, { "", "", "", "" }, { "", "dots", "number", "needs" }, { "", "", "", "" }, { "", "", "", "" } };
+static const char *const wdStyName[WDN][4] = { { "Exact", "Words", "Part of the day", "" }, { "", "", "", "" }, { "Line", "Today", "Number", "Only when it matters" }, { "Full", "One line", "Only when it matters", "" }, { "", "", "", "" },
+  { "", "", "", "" }, { "", "", "", "" }, { "Compact", "Dots", "Number", "Only when it needs me" }, { "", "", "", "" }, { "", "", "", "" } };
+static const char *const wdStyHelp[WDN][4] = { { "07:12 MON 21 DEC", "About a quarter past seven", "Early morning, noon, evening", "" }, { "", "", "", "" },
+  { "Now, what comes next", "Now, high, low", "Only the temperature", "Rain, frost or heat only" }, { "Line, time, delay, there", "Without the arrival", "Late or cancelled only" , "" }, { "", "", "", "" },
+  { "", "", "", "" }, { "", "", "", "" }, { "Counts of agents waiting, running", "One mark per agent: * waits, o runs", "How many wait for you", "Hidden until one waits" }, { "", "", "", "" }, { "", "", "", "" } };
+static UInt8 wdSty[WDN];
+static UInt8 wdStyOf;   // the widget (wdId index) whose Style page is open
+// The clock of the lock screen is one word in PALM/Widgets/lockclock (Lock reads it): exact, words, arc, hand, bar, part, none.
+#define LCN 7
+static const char *const lcId[LCN] = { "exact", "words", "arc", "hand", "bar", "part", "none" };
+static const char *const lcName[LCN] = { "Exact digits", "Words", "Sun arc", "One hand", "Day bar", "Part of the day", "No clock" };
+static const char *const lcHelp[LCN] = { "07:12, every minute", "About a quarter past 7", "The sun on the day", "Hour hand, 3 dots", "24 blocks, one per hour", "Early morning, noon", "The date only" };
+static UInt8 lcSel;
 static char wdRest[400];   // the lines of the other surfaces
 static void wdLoad(void) {
   char *p = readAll("/PALM/Widgets/config"), *q, tok[16];
   UInt16 i, n = 0;
   Boolean seen[WDN];
   wdRest[0] = 0; wdEvery = 15;
-  for (i = 0; i < WDN; i++) { seen[i] = false; wdOn[i] = false; }
+  for (i = 0; i < WDN; i++) { seen[i] = false; wdOn[i] = false; wdSty[i] = 0; }
   if (p) {
     for (q = p; *q; ) {
       char *e = StrChr(q, '\n');
@@ -1515,7 +1671,12 @@ static void wdLoad(void) {
           while (r < q + len && *r == ' ') r++;
           while (r < q + len && *r != ' ' && t < 15) tok[t++] = *r++;
           tok[t] = 0;
-          for (i = 0; i < WDN; i++) if (!seen[i] && !StrCompare(tok, wdId[i])) { seen[i] = true; wdOrder[n] = (UInt8)i; wdOn[n] = true; n++; break; }
+          { char *cs = StrChr(tok, ':'), *style = NULL; UInt16 j;
+            if (cs) { *cs = 0; style = cs + 1; }
+            for (i = 0; i < WDN; i++) if (!seen[i] && !StrCompare(tok, wdId[i])) {
+              seen[i] = true; wdOrder[n] = (UInt8)i; wdOn[n] = true; n++;
+              if (style) for (j = 1; j < wdNsty[i]; j++) if (!StrCompare(style, wdStyId[i][j])) wdSty[i] = (UInt8)j;
+              break; } }
         }
       } else if (len && StrLen(wdRest) + len + 2 < sizeof(wdRest)) { UInt16 at = StrLen(wdRest); MemMove(wdRest + at, q, len); wdRest[at + len] = '\n'; wdRest[at + len + 1] = 0; }
       q += len; if (*q) q++;
@@ -1530,7 +1691,11 @@ static void wdSave(void) {
   UInt16 i;
   StrCopy(out, wdRest);
   StrCat(out, "session "); StrPrintF(num, "%d", wdEvery); StrCat(out, num);
-  for (i = 0; i < WDN; i++) if (wdOn[i]) { StrCat(out, " "); StrCat(out, wdId[wdOrder[i]]); }
+  for (i = 0; i < WDN; i++) if (wdOn[i]) {
+    UInt8 w = wdOrder[i];
+    StrCat(out, " "); StrCat(out, wdId[w]);
+    if (wdSty[w] > 0 && wdSty[w] < wdNsty[w]) { StrCat(out, ":"); StrCat(out, wdStyId[w][wdSty[w]]); }
+  }
   StrCat(out, "\n");
   writeText("/PALM/Widgets", "/PALM/Widgets/config", out);
 }
@@ -1543,14 +1708,55 @@ static void drawWidgets(void) {
   kText("Update every", 12, ry + 8, stdFont, false);
   if (wdEvery == 0) StrCopy(t, "Never"); else StrPrintF(t, "%d min", wdEvery);
   b = kAdd(B_WDEVERY, t, W - 120, ry, 108, 30); kDrawButton(b, boldFont);
+  b = kAdd(B_WDLOCK, "Lock clock", 100, ry, W - 120 - 108, 30); kDrawButton(b, boldFont);   // the clock on the lock screen
   ry += 36;
   for (i = 0; i < WDN; i++, ry += 32) {
     kCheck(12, ry + 2, wdOn[i]);   // Palm's checkbox at the left: picking items of a list
-    kAdd((UInt16)(B_WDON + i), "", 0, ry, W - 100, 32);
+    kAdd((UInt16)(B_WDON + i), "", 0, ry, W - (wdNsty[wdOrder[i]] > 1 ? 180 : 100), 32);
     kText(wdName[wdOrder[i]], 52, ry + 8, stdFont, false);
+    if (wdNsty[wdOrder[i]] > 1) { b = kAdd((UInt16)(B_WDSTY + i), "Style", W - 172, ry + 1, 72, 30); kDrawButton(b, boldFont); }   // the looks of this one
     b = kAdd((UInt16)(B_WDON + 100 + i), "^", W - 92, ry + 1, 38, 30); kDrawButton(b, boldFont);
     b = kAdd((UInt16)(B_WDON + 200 + i), "v", W - 48, ry + 1, 38, 30); kDrawButton(b, boldFont);
   }
+  back();
+}
+
+// The Style page of one widget: its looks, the chosen one in black. A pick is written at once and the page goes back to the list.
+static void drawWdStyle(void) {
+  UInt16 j;
+  Coord ry = KTITLE + 8;
+  kTitle(wdName[wdStyOf], "Style");
+  for (j = 0; j < wdNsty[wdStyOf]; j++, ry += 58) {
+    Boolean on = wdSty[wdStyOf] == j;
+    kFill(8, ry, W - 16, 54, on);
+    kFrame(8, ry, W - 16, 54, 1);
+    kText(wdStyName[wdStyOf][j], 18, ry + 6, boldFont, on);
+    kText(wdStyHelp[wdStyOf][j], 18, ry + 26, stdFont, on);
+    kAdd((UInt16)(B_WDPICK + j), "", 8, ry, W - 16, 54);
+  }
+  kText("Quiet looks leave the line empty.", 12, ry + 4, stdFont, false);
+  back();
+}
+
+static void lcLoad(void) {
+  char *p = readAll("/PALM/Widgets/lockclock");
+  UInt16 j;
+  lcSel = 0;
+  if (p) { for (j = 0; j < LCN; j++) if (!StrNCompare(p, lcId[j], StrLen(lcId[j]))) lcSel = (UInt8)j; MemPtrFree(p); }
+}
+static void drawWdLock(void) {
+  UInt16 j;
+  Coord ry = KTITLE + 8;
+  kTitle("Lock screen", "Clock");
+  for (j = 0; j < LCN; j++, ry += 36) {
+    Boolean on = lcSel == j;
+    kFill(8, ry, W - 16, 34, on);
+    kFrame(8, ry, W - 16, 34, 1);
+    kText(lcName[j], 16, ry + 9, boldFont, on);
+    kText(lcHelp[j], 172, ry + 9, stdFont, on);
+    kAdd((UInt16)(B_WDLK + j), "", 8, ry, W - 16, 34);
+  }
+  kText("Not drawn every minute, except the digits.", 10, ry + 4, stdFont, false);
   back();
 }
 
@@ -1605,6 +1811,7 @@ static void drawCast(void) {
 
 static void openPage(UInt8 p) {
   page = p;
+  PINSetInputAreaState(p == 31 ? pinInputAreaOpen : pinInputAreaClosed);   // Reset: the word is typed
   if (p == 7) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Wifi"); VFSFileCreate(vol, "/PALM/Wifi/active"); wtop = 0; wpick[0] = 0; }
   else VFSFileDelete(vol, "/PALM/Wifi/active");
   if (p == 8) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Share"); VFSFileCreate(vol, "/PALM/Share/active"); shareInit = false; shareOld[0] = 0; }
@@ -1695,6 +1902,15 @@ static void tap(Coord x, Coord yy) {
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { ret = page >= 10 ? page : 4; openPage(7); draw(); return; }
+  if (b->id == B_RESET) { rAll = false; openPage(30); draw(); return; }
+  if (b->id == B_RKEEP || b->id == B_RDEL) { rAll = b->id == B_RDEL; draw(); return; }
+  if (b->id == B_RCANCEL) { openPage(0); draw(); return; }
+  if (b->id == B_RDONE) { VFSFileDelete(vol, "/PALM/Reset/done"); { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); } return; }   // back to Home, which goes on with the wizard
+  if (b->id == B_REXIT) { VFSFileDelete(vol, "/PALM/Reset/done"); closePalm(false); return; }
+  if (b->id == B_RNEXT) { rN = 0; rWord[0] = 0; openPage(31); draw(); return; }
+  if (b->id == B_RGO) {
+    if (rN == 5 && !StrCompare(rWord, "RESET")) { writeText("/PALM/Kindle", "/PALM/Kindle/launch", rAll ? "reset-all" : "reset"); closePalm(false); }
+    return; }
   if (b->id == B_SHARE) { openPage(8); draw(); return; }
   if (b->id == B_SSTART) {
     char *sp = readAll("/PALM/Share/status"); char st[16];
@@ -1718,6 +1934,10 @@ static void tap(Coord x, Coord yy) {
     }
     return;
   }
+  if (b->id >= B_WDSTY && b->id < B_WDSTY + WDN && page == 20) { wdStyOf = wdOrder[b->id - B_WDSTY]; openPage(21); draw(); return; }   // a widget's Style button
+  if (b->id >= B_WDPICK && b->id < B_WDPICK + 4 && page == 21) { wdSty[wdStyOf] = (UInt8)(b->id - B_WDPICK); wdSave(); openPage(20); draw(); return; }
+  if (b->id == B_WDLOCK && page == 20) { lcLoad(); openPage(22); draw(); return; }
+  if (b->id >= B_WDLK && b->id < B_WDLK + LCN && page == 22) { lcSel = (UInt8)(b->id - B_WDLK); writeText("/PALM/Widgets", "/PALM/Widgets/lockclock", lcId[lcSel]); draw(); return; }
   if (b->id >= B_CASTTO && b->id < B_CASTTO + NCAST) {   // a Chromecast: show this screen there
     if (b->id - B_CASTTO < ncast) { char line[32]; StrPrintF(line, "cast show %s", castAddr[b->id - B_CASTTO]); scSend(line); }
     return;
@@ -1744,6 +1964,7 @@ static void tap(Coord x, Coord yy) {
       else if (page == 18) openPage(13);
       else if (page == 19) openPage(18);
       else if (page == 20) openPage(10);
+      else if (page == 21 || page == 22) openPage(20);
       else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
       else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
       load(); draw(); break;
@@ -1816,6 +2037,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   closing = false;
   fromDock = fileThere("/PALM/quick");
   if (fromDock) { VFSFileDelete(vol, "/PALM/quick"); openPage(16); }
+  else if (fileThere("/PALM/Reset/done")) openPage(32);
   else { openPage(4); fromHome(); }
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -1850,6 +2072,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrHard6 && (e.data.keyDown.modifiers & commandKeyMask)) {
       if (page == 16 && fromDock) quickClose();   // the adjust icon again closes it
       else { openPage(page == 16 ? 4 : 16); draw(); }
+      continue;
+    }
+    if (page == 31 && e.eType == keyDownEvent && !(e.data.keyDown.modifiers & commandKeyMask)) {   // the word is typed on the system keyboard, drawn here
+      WChar c = e.data.keyDown.chr;
+      if (c == chrBackspace) { if (rN) rWord[--rN] = 0; draw(); }
+      else if (c >= 'a' && c <= 'z') { if (rN < 6) { rWord[rN++] = c - 32; rWord[rN] = 0; } draw(); }
+      else if (c >= 'A' && c <= 'Z') { if (rN < 6) { rWord[rN++] = c; rWord[rN] = 0; } draw(); }
       continue;
     }
     if (SysHandleEvent(&e)) continue;

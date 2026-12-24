@@ -111,7 +111,7 @@ The tarball holds two folders that unpack into `/mnt/us`:
 
 ```
 pumpkin/
-  run.sh  kual.sh  ncsync.sh  sync.conf.example  pumpkin
+  run.sh  reset.sh  kual.sh  ncsync.sh  sync.conf.example  pumpkin
   bin/      libpit.so libpumpkin.so libos.so libkindle.so libscriptlua.so libfbink.so.1 bootui usbask vault vaultui
   script/   pumpkin_kindle.lua
   vfs/app_install/   *.prc (apps), *.pdb (Vexed levels)
@@ -148,9 +148,13 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 
 `pumpkinos-kindle/pixelstyle.patch` goes on top of all of those: a taller screen than Palm's 480 + 64 for the pixel style Sharp ([SHARP.md](SHARP.md)). libos keeps a height other than 480 that the start script asks for, and the input area (dia.c) sits at the bottom of the window's full height. With Retro's 480 nothing changes.
 
+`pumpkinos-kindle/kbdhold.patch` (after kbdfit) reads `PALM/holdms` for the long-press time of the keyboard (System > Accessibility and typing > Long press; 450 ms without the file).
+
+`pumpkinos-kindle/kbdfit.patch` makes the keyboard as much taller as the upright screen is wider than Retro (188 x width / 402), so the keys keep their shape when libkindle stretches the 320 columns across the screen (squeezed on Sharp, worst on the Paperwhite 2024: stretch 1.98 against the 1.26 the keys were drawn for). It needs the libkindle of the same version, which recognises the strip by its height (`kbd_alpha`). Only tried in the simulator at 1072 x 1448 and 1264 x 1680.
+
 `pumpkinos-kindle/puzzles.patch` goes last, after all of those (it applies with or without pixelstyle.patch). It changes libpumpkin only, so a rebuilt `libpumpkin.so` is all that changes in the package. The fixes were found with Puzzles. The display window keeps its bounds in standard coordinates, so an app that sizes its form from it fits the screen. `PINSetInputAreaState(pinInputAreaUser)` leaves the input area as it is. `dock_press` copies no more rows than the strip has. Without the last two, leaving Puzzles and tapping the bottom bar overflowed the heap and ended in SIGABRT.
 
-The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles. Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
+The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles, kbdfit, kbdhold (crashtrace goes anywhere after the first). Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):
 
