@@ -6,6 +6,10 @@ How each part of Pocket Pumpkin looks and behaves, one page per screen or state.
 - **What is not:** boards that were never built (they stay sketches in the canvas) and 7 boards that show a photo of a real device (kept out on purpose).
 - **Rule:** a design becomes a specification here when it is decided. The ticket holds the goal, the priority (Must, Should, Could or Won't) and the acceptance criteria, and links to the page; the page shows what it should look like. From then on the file here is the truth: change it in a pull request, not in the sketch.
 
+## The areas
+
+The pages are grouped by what a person uses, not by when the sketch was drawn: 17 areas (Start and first run, Home and lock screen, System and keyboard, Reading, Audio, Games, Family, ...). The rules that sort a board into its area are in `tools/spec_areas.py`; a board that fits no rule lands on the page's default area, and `python3 tools/spec_areas.py <canvas.json>` prints the count per area and anything that fell through.
+
 ## Every page looks the same
 
 On the left the specification as running text, on the right the screen as HTML (wide boards are shown full width below the text). The text is the Markdown file next to the page (`<page>.md`). The exporter writes it **once**, with the texts that are on the screen as a start and an empty "Behaviour" part, and never overwrites it afterwards: write the description there, run the exporter again, and the page shows it. Most pages still have only the start text; `family-priorities.md` is an example of a finished one.

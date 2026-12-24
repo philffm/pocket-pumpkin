@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mainhattan C · event</title>
+<style>
+body{margin:0;background:#fff;color:#141519;font-family:Inter,system-ui,Arial,sans-serif;line-height:1.55}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+.top{background:#000;color:#fff;font-size:14px;padding:8px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.top a{color:#fff}.find{margin-left:auto}.find input{font:inherit;font-size:13px;padding:3px 8px;border-radius:6px;border:0;width:210px}
+.grid{display:grid;grid-template-columns:minmax(280px,34rem) 1fr;gap:32px;padding:24px 28px;align-items:start}
+.grid.wide{grid-template-columns:1fr}
+.text h1{font-size:26px;line-height:1.2;margin:0 0 8px}
+.text h2{font-size:18px;margin:22px 0 4px}.text h3{font-size:16px;margin:16px 0 2px}
+.text p,.text li{font-size:16px}.text ul{padding-left:20px}
+.chips{margin:0 0 14px;font-size:13px}.chips span{display:inline-block;border:2px solid #000;border-radius:6px;padding:1px 8px;margin:0 6px 4px 0}
+.meta{margin-top:26px;font-size:13px;color:#555;border-top:1px solid #ccc;padding-top:8px}
+.screen{position:sticky;top:12px;min-width:0}.wide .screen{position:static}
+#fit{transform-origin:0 0}
+@media (max-width:900px){.grid{grid-template-columns:1fr}.screen{position:static}}
+</style>
+</head>
+<body>
+<div class="top"><a href="../">All specifications</a> &rsaquo; Games<form action="../" method="get" class="find"><input type="search" name="q" placeholder="Search all specifications" aria-label="Search"></form></div>
+<div class="grid">
+<article class="text">
+<h1>Mainhattan C · event</h1>
+<p class="chips"><span>Built</span><span>Games</span></p>
+<p>This screen is part of <b>Games</b> and is built (checked against the code on 2026-12-24).</p>
+<h3>What is on the screen</h3>
+<p>Konstablerwache · Day 9 · /30 · Ordnungsamt! · Two officers want a look inside your Jutebeutel. 40 Ebbelwoi and 12 Grie Soß are in it. · Run: 60% you get away · Pay: €120 fine · Charm: only if Karma ≥ 5 · Cash €3.420 · Debt €9.740 · Run · Pay €120 · Charm</p>
+<h3>Behaviour</h3>
+<p><i>Not written yet.</i> Describe here, in running text, what the person sees first, what a tap does, which states there are (empty, loading, error) and what must be true for it to count as done.</p>
+<p class="meta">Exported 2026-12-24 from the design canvas board <b>MainhattanC</b>. This page, its text file <code>mainhattanc-mainhattan-c-event.md</code> and the screen are the specification; the canvas board is only a sketch. </p>
+</article>
+<section class="screen"><div id="wrap"><div id="fit">
+<div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px">
+<div style="display:flex;align-items:flex-end;justify-content:space-between;height:42px;border-bottom:3px solid #000;flex-shrink:0"><div style="background:#000;color:#fff;font-weight:700;font-size:21px;padding:6px 12px 5px;border-radius:0 9px 0 0">Konstablerwache</div><div style="padding:0 10px 6px;font-size:18px;display:flex;align-items:center;gap:6px"><b>Day 9</b>/30</div></div><div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 26px;gap:16px"><div style="border:3px solid #000;border-radius:12px;padding:20px 22px;display:flex;flex-direction:column;gap:12px"><div style="font-size:30px;font-weight:700;line-height:1.1">Ordnungsamt!</div><div style="font-size:18px;line-height:1.35">Two officers want a look inside your Jutebeutel. 40 Ebbelwoi and 12 Grie Soß are in it.</div><div style="display:flex;flex-direction:column;gap:6px;font-size:16px"><span>Run: 60% you get away</span><span>Pay: €120 fine</span><span>Charm: only if Karma ≥ 5</span></div></div><div style="font-size:15px;text-align:center">Cash €3.420 · Debt €9.740</div></div><div style="display:flex;gap:8px;align-items:center;padding:8px 10px 10px;flex-shrink:0"><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;background:#000;color:#fff;">Run</button><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;">Pay €120</button><button style="padding:4px 14px;border:2px solid #000;border-radius:14px;font-size:18px;font-weight:500;min-height:34px;">Charm</button></div></div>
+<div data-dock></div>
+</div>
+</div></div></section>
+</div>
+<script src="../dock.js"></script>
+<script>
+// the screen has a fixed width in pixels: scale it to its column (never up)
+(function () {
+  var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
+  var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
+  function go() {
+    var k = Math.min(1, wrap.parentNode.clientWidth / w);
+    fit.style.transform = 'scale(' + k + ')';
+    wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
+    wrap.style.overflow = 'hidden';
+  }
+  window.addEventListener('resize', go); go();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Departures B · Two lines on the lock screen</title>
+<style>
+body{margin:0;background:#fff;color:#141519;font-family:Inter,system-ui,Arial,sans-serif;line-height:1.55}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+.top{background:#000;color:#fff;font-size:14px;padding:8px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.top a{color:#fff}.find{margin-left:auto}.find input{font:inherit;font-size:13px;padding:3px 8px;border-radius:6px;border:0;width:210px}
+.grid{display:grid;grid-template-columns:minmax(280px,34rem) 1fr;gap:32px;padding:24px 28px;align-items:start}
+.grid.wide{grid-template-columns:1fr}
+.text h1{font-size:26px;line-height:1.2;margin:0 0 8px}
+.text h2{font-size:18px;margin:22px 0 4px}.text h3{font-size:16px;margin:16px 0 2px}
+.text p,.text li{font-size:16px}.text ul{padding-left:20px}
+.chips{margin:0 0 14px;font-size:13px}.chips span{display:inline-block;border:2px solid #000;border-radius:6px;padding:1px 8px;margin:0 6px 4px 0}
+.meta{margin-top:26px;font-size:13px;color:#555;border-top:1px solid #ccc;padding-top:8px}
+.screen{position:sticky;top:12px;min-width:0}.wide .screen{position:static}
+#fit{transform-origin:0 0}
+@media (max-width:900px){.grid{grid-template-columns:1fr}.screen{position:static}}
+</style>
+</head>
+<body>
+<div class="top"><a href="../">All specifications</a> &rsaquo; On the road<form action="../" method="get" class="find"><input type="search" name="q" placeholder="Search all specifications" aria-label="Search"></form></div>
+<div class="grid">
+<article class="text">
+<h1>Departures B · Two lines on the lock screen</h1>
+<p class="chips"><span>Partly built</span><span>On the road</span></p>
+<p>This screen is part of <b>On the road</b> and is only partly built (checked against the code on 2026-12-24).</p>
+<h3>What is on the screen</h3>
+<p>11:04 · ☁ 7° cloudy · ▲9° ▼3° · Mainz Hbf → work · S8 · in · 6 min · (+3) · then 21:58 · Next: Tomorrow 9:30 am · Team standup · Battery 72% · Synced 18:40</p>
+<h3>Behaviour</h3>
+<p><i>Not written yet.</i> Describe here, in running text, what the person sees first, what a tap does, which states there are (empty, loading, error) and what must be true for it to count as done.</p>
+<p class="meta">Exported 2026-12-24 from the design canvas board <b>DpB</b>. This page, its text file <code>dpb-departures-b-two-lines-on-the-lock-screen.md</code> and the screen are the specification; the canvas board is only a sketch. </p>
+</article>
+<section class="screen"><div id="wrap"><div id="fit">
+<div style="width:536px;height:724px;box-sizing:border-box;background:#FFFFFF;color:#141519;font-family:Inter,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;font-size:18px">
+<div style="text-align:center;font-family:'Courier New',monospace;font-weight:700;font-size:96px;line-height:1">11:04</div><div style="text-align:center;font-size:18px">☁ 7° cloudy · ▲9° ▼3°</div><div style="margin:14px 12px;border:2.5px solid #000;border-radius:12px;padding:10px 12px"><div style="padding:0 0 4px;font-weight:800;font-size:17px">Mainz Hbf → work</div><div style="font-size:18px"><b>S8</b> in <b>6 min</b> (+3) · then 21:58</div></div><div style="padding:6px 14px;font-size:14px">Next: Tomorrow 9:30 am · Team standup</div><div style="flex:1"></div><div style="text-align:center;font-size:16px;padding:4px">Battery 72% · Synced 18:40</div></div>
+
+</div>
+</div></div></section>
+</div>
+<script src="../dock.js"></script>
+<script>
+// the screen has a fixed width in pixels: scale it to its column (never up)
+(function () {
+  var fit = document.getElementById('fit'), wrap = document.getElementById('wrap');
+  var first = fit.firstElementChild, w = parseFloat(first && first.style.width) || fit.scrollWidth;
+  function go() {
+    var k = Math.min(1, wrap.parentNode.clientWidth / w);
+    fit.style.transform = 'scale(' + k + ')';
+    wrap.style.height = Math.ceil(fit.scrollHeight * k) + 'px';
+    wrap.style.overflow = 'hidden';
+  }
+  window.addEventListener('resize', go); go();
+})();
+</script>
+</body>
+</html>

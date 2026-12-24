@@ -19,6 +19,8 @@ Also dropped: the canvas wrapper, web-font links (no request leaves the reader's
 like a real person's are replaced (REDACT); boards that show a photo of a real device are skipped.
 """
 import html, json, os, re, shutil, sys, datetime
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from spec_areas import AREAS, area_of
 from html.parser import HTMLParser
 
 REDACT = [
@@ -292,7 +294,7 @@ def everything(argv):
         t = b['title']
         if t[:1] not in (OK, PART): continue
         name = re.sub(r'\.dc\.html$', '', fn)
-        area = pages.get(b['page'], b['page'])
+        area = area_of(pages.get(b['page'], b['page']), t)
         label = html.unescape(t[1:].strip())
         folder = slug(area)
         os.makedirs(os.path.join(outdir, folder), exist_ok=True)
@@ -310,9 +312,10 @@ def everything(argv):
         if os.path.exists(p): shutil.copy(p, imgdir)
     li = '<li><a href="family-priorities.html">Family: what we build, in what order</a></li>' if os.path.exists(os.path.join(outdir, 'family-priorities.html')) else ''
     parts = ['<h2>Decided</h2><ul>%s</ul>' % li]; total = 0
-    for area in sorted(groups, key=lambda a: a.lower()):
-        items = groups[area]; total += len(items)
-        parts.append('<h2 id="%s">%s <small>%d</small></h2><ul>%s</ul>' % (slug(area), html.escape(area), len(items), ''.join(
+    blurb = dict(AREAS)
+    for area in [a for a, _ in AREAS if a in groups]:
+        items = sorted(groups[area], key=lambda r: r[0].lower()); total += len(items)
+        parts.append('<h2 id="%s">%s <small>%d</small></h2><p class="n">%s</p><ul>%s</ul>' % (slug(area), html.escape(area), len(items), html.escape(blurb.get(area, '')), ''.join(
             '<li><a href="%s">%s</a>%s</li>' % (p, html.escape(l), ' <em>(partly built)</em>' if part else '') for l, p, part in items)))
     fam = {'t': 'Family: what we build, in what order', 'a': 'Decided', 'u': 'family-priorities.html', 'p': False, 's': FAMILY_TEXT}
     data = json.dumps([fam] + records, ensure_ascii=False).replace('</', '<\\/')

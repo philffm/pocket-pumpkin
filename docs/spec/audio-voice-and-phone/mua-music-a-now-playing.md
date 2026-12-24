@@ -1,0 +1,11 @@
+# Music A · Now playing
+
+This screen is part of **Audio, voice and phone** and is built (checked against the code on 2026-12-24).
+
+## What is on the screen
+
+Music · MPD · living room · Song title · Artist · Album · 1:42 / 4:15
+
+## Behaviour
+
+*Not written yet.* Describe here, in running text, what the person sees first, what a tap does, which states there are (empty, loading, error) and what must be true for it to count as done.
