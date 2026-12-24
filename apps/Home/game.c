@@ -328,7 +328,7 @@ static void drawUpdCard(Coord y) {   // a rounded box: arrow, text, and a black 
     G_Text(btn, gW - 6 - bw + 6, y + 3, boldFont, true);
   }
 }
-static Coord batX0 = -1, batX1 = -1;   // battery in the title bar: tap it for brightness
+static Coord batX0 = -1, batX1 = -1;   // battery in the title bar: tap it for Monitor's Battery page
 
 static void setTitle(void) {
   DateTimeType dt;
@@ -1284,7 +1284,11 @@ static Boolean MainHandler(EventType *e) {
         if (mode == L_DAILY) mpage = mpage ? 0 : 1; else { allApps = !allApps; s.page = 0; }
         draw(); downX = -1; netSwallow = true; return true; }
       if (e->screenY < 13 && netX0 >= 0 && e->screenX >= netX0 && e->screenX <= netX1) { netShow(true); return true; }
-      if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) { FrmPopupForm(LightForm); return true; }
+      if (e->screenY < 13 && batX0 >= 0 && e->screenX >= batX0 && e->screenX <= batX1) {
+        // the battery opens Monitor on its Battery page (time since the charge, use per day and night, the last 7 days); the brightness is in Quick settings
+        if (findCreator('Kbtm') >= 0) { writeLine("/PALM/Monitor", "/PALM/Monitor/start", "batt"); launchCreator('Kbtm'); }
+        else FrmPopupForm(LightForm);
+        return true; }
       if (mode == L_WRITE && !allApps && e->screenY >= 30 && e->screenY < 50) return false;   // the field itself
       if (e->screenY > 15) { downX = e->screenX; downY = e->screenY; }
       return e->screenY > 15;

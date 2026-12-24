@@ -675,6 +675,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSFileDelete(vol, BASE "/view");    // an old one would pass for now
   onProcs = onSens = week = byMemory = noHelper = false;
   sub = S_NOW;
+  { char w[8];   // Home's battery asks for the Battery page: PALM/Monitor/start says "batt"
+    if (readFile(BASE "/start", w, sizeof(w)) >= 4 && !StrNCompare(w, "batt", 4)) { onSens = true; sub = S_BATT; }
+    VFSFileDelete(vol, BASE "/start"); }
   loadPlaces();
   view[0] = shown[0] = 0;
   ask();
