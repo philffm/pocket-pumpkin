@@ -123,6 +123,8 @@ extensions/palmos/   config.xml menu.json   (KUAL)
 python3 pumpkinos-kindle/release.py <staging>
 ```
 
+Which number to choose and the release checklist: [VERSIONING.md](VERSIONING.md).
+
 `release.py` takes the version and the "What's new" lines from the first section of `CHANGELOG.md`, writes `pumpkin/VERSION`, builds `dist/pumpkin-kindle-armhf.tar.gz` and writes `dist/latest.txt` (version, size, SHA-256, notes). The System app on the Kindle reads `latest.txt` to offer the update (see [UPDATES.md](UPDATES.md)), so start a release with a new CHANGELOG section.
 
 PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` there updates the app.

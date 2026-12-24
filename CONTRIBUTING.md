@@ -27,6 +27,7 @@ The list of what is known is [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Und
 
 ## I want to fix or improve something
 
+- **Releases and version numbers:** [docs/VERSIONING.md](docs/VERSIONING.md).
 - **Build and test:** [docs/BUILDING.md](docs/BUILDING.md). Host tests exist for the games server (`pumpkinos-kindle/games/test_*.py`) and for Family's merge (`apps/Family/test_famsync.c`); add one where you can.
 - **Design:** [docs/DESIGN.md](docs/DESIGN.md) and the tokens in `design/tokens.json` (colors come from there, never typed into an app).
 - **Docs:** a wrong or old sentence is a good first pull request. The jailbreak page ages fastest.
