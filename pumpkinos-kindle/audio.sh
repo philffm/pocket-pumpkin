@@ -347,7 +347,7 @@ ncls() {  # ncls PATH [dirs]: the entries of a Nextcloud folder (1 when it isn't
   done
   rm -f /tmp/audio-dav.$$
 }
-ncready() { ncload; [ -n "$NC_URL" ] || { status "setup: Nextcloud isn't set up (get the Nextcloud app in Shelf)"; return 1; }; }
+ncready() { ncload; [ -n "$NC_URL" ] || { status "setup: Nextcloud isn't set up (get the Nextcloud app in App Shelf)"; return 1; }; }
 nclist() {  # nclist PATH: a Nextcloud folder; "" = your music folders
   ncready || return 1
   if [ -z "$1" ]; then

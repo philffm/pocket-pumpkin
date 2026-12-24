@@ -1,6 +1,6 @@
 # Versioning
 
-How a version number is chosen, what it is used for, and where the rule is weak. Short version: **the number is a counter that the updater and the Shelf compare; it is not a promise about size or quality.**
+How a version number is chosen, what it is used for, and where the rule is weak. Short version: **the number is a counter that the updater and the App Shelf compare; it is not a promise about size or quality.**
 
 ## What the number does
 

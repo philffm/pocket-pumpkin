@@ -160,10 +160,10 @@ Notes: [Note Pad](app:Note Pad)
 
 Books: [Reader](app:Reader)
 
-More apps: [Shelf](app:Shelf)
+More apps: [App Shelf](app:Shelf)
 
 > [!TIP]
-> Shelf has the apps that do not come with Pocket Pumpkin: games, Nextcloud, Deck, maps and more.
+> App Shelf has the apps that do not come with Pocket Pumpkin: games, Nextcloud, Deck, maps and more.
 
 <!-- page -->
 
