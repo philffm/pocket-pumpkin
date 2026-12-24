@@ -26,6 +26,8 @@ def header():
                       ('KT_CHECK_X0', k['tick_from'][0]), ('KT_CHECK_Y0', k['tick_from'][1]), ('KT_CHECK_X1', k['tick_turn'][0]), ('KT_CHECK_Y1', k['tick_turn'][1]),
                       ('KT_CHECK_X2', k['tick_to'][0]), ('KT_CHECK_Y2', k['tick_to'][1]), ('KT_CHECK_TOP', k['top_in_row']), ('KT_CHECK_RIGHT', k['right'])]:
         lines.append('#define %s %d' % (name, val))
+    for name, key in [('KT_GRAY_INK', 'ink'), ('KT_GRAY_PAPER', 'paper'), ('KT_GRAY_SURFACE', 'surface'), ('KT_GRAY_DIMMED', 'dimmed_arrow')]:
+        lines.append('#define %s 0x%02X   /* color.%s as one gray byte (red = green = blue) */' % (name, int(tok['color'][key][1:3], 16), key))
     lines.append('#endif')
     return '\n'.join(lines) + '\n'
 

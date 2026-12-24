@@ -27,4 +27,8 @@
 #define KT_CHECK_Y2 8
 #define KT_CHECK_TOP 10
 #define KT_CHECK_RIGHT 12
+#define KT_GRAY_INK 0x00   /* color.ink as one gray byte (red = green = blue) */
+#define KT_GRAY_PAPER 0xFF   /* color.paper as one gray byte (red = green = blue) */
+#define KT_GRAY_SURFACE 0xE6   /* color.surface as one gray byte (red = green = blue) */
+#define KT_GRAY_DIMMED 0xAA   /* color.dimmed_arrow as one gray byte (red = green = blue) */
 #endif

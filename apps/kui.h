@@ -118,7 +118,7 @@ static void kDrawButton(KButton *b, FontID f) {
   RectangleType r, rs;
   Boolean dark = b->on || b->inv;
   UInt16 prev;
-  RGBColorType grey = { 0, 0xAA, 0xAA, 0xAA }, fore, text;
+  RGBColorType grey = { 0, KT_GRAY_DIMMED, KT_GRAY_DIMMED, KT_GRAY_DIMMED }, fore, text;
   RctSetRectangle(&r, b->r.topLeft.x, b->r.topLeft.y, b->r.extent.x, b->r.extent.y);
   WinEraseRectangle(&r, 0);
   if (b->off) { WinSetForeColorRGB(&grey, &fore); WinSetTextColorRGB(&grey, &text); }
