@@ -622,7 +622,7 @@ static void drawDetail(void) {
   KButton *b;
   kText(a->name, 12, y, largeBoldFont, false);
   y += 30;
-  StrPrintF(t, "%s \xB7 %s KB%s", a->category, a->kb, s == stUpdate ? " \xB7 update ready" : s == stOpen ? " \xB7 installed" : "");
+  StrPrintF(t, "%s%s \xB7 %s KB%s", a->category, !StrCompare(a->creator, "Kgam") ? " \xB7 Multiplayer" : "", a->kb, s == stUpdate ? " \xB7 update ready" : s == stOpen ? " \xB7 installed" : "");
   kText(t, 12, y, stdFont, false);
   y += 30;
   y = wrapped(a->desc, StrLen(a->desc), y, stdFont);
