@@ -916,6 +916,13 @@ static void drawWeather(void) {
       y = gy + gh + 22;
     } else { kText("The line appears once samples are in (every 10 min).", 12, y, stdFont, false); y += 28; }
   }
+  {   // the time that radio, Mesh and the maps use: UTC next to the clock on the wall
+    char z[16];
+    UInt32 u = utcNow() % 86400UL, l = (u + (UInt32)(tzSecs() + 86400L)) % 86400UL;
+    zoneName(z);
+    StrPrintF(t, "Time  %02ld:%02ld (%s)   UTC %02ld:%02ld", (long)(l / 3600), (long)(l / 60 % 60), z, (long)(u / 3600), (long)(u / 60 % 60));
+    kText(t, 12, y, stdFont, false); y += 24;
+  }
   if (fix) {
     char z[16];
     zoneName(z);
