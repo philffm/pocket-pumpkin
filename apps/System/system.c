@@ -389,8 +389,8 @@ static Boolean isMenu(UInt16 id) { return id == B_KEYFX || id == B_TOUCH || id =
 // Accessibility. Touch size: Normal (rows 48) or Large (56), PALM/touchsize; the shared rows of kui.h follow kRowH. Long press: PALM/holdms,
 // the time a key is held before its variants show (libpumpkin dia.c reads it; 500 is the default, kbdhold.patch).
 static const char *const touchName[2] = { "Normal", "Large" };
-static const char *const keyName[3] = { "Nothing", "Outline", "Filled" };   // what a touched key shows: PALM/keyfx absent, "outline" or anything else (the old empty file)
-static UInt16 keyNow(void) { char k[10]; if (!fileThere("/PALM/keyfx")) return 0; firstLine("/PALM/keyfx", k, sizeof(k)); return k[0] == 'o' ? 1 : 2; }
+static const char *const keyName[3] = { "Nothing", "Outline", "Filled" };   // what a touched key shows: PALM/keyfx "none", "outline" (also when the file is absent) or anything else (the old empty file)
+static UInt16 keyNow(void) { char k[10]; if (!fileThere("/PALM/keyfx")) return 1; firstLine("/PALM/keyfx", k, sizeof(k)); return k[0] == 'o' ? 1 : k[0] == 'n' ? 0 : 2; }   // no file: the outline (libpumpkin keyfxdefault.patch)
 static const char *const holdName[4] = { "0.3 s", "0.5 s", "0.8 s", "1.2 s" }, *const holdVal[4] = { "300", "500", "800", "1200" };
 static UInt16 holdNow(void) {
   char k[8]; UInt16 i;
@@ -1082,7 +1082,7 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[n]); break;
     case B_PIXEL: writeText("/PALM", "/PALM/pixelstyle", n ? "sharp" : "retro"); break;   // the row then says "next start"
     case B_TOUCH: if (n) writeText("/PALM", "/PALM/touchsize", "large"); else VFSFileDelete(vol, "/PALM/touchsize"); kRowH = n ? 56 : KT_ROW; break;
-    case B_KEYFX: if (!n) VFSFileDelete(vol, "/PALM/keyfx"); else writeText("/PALM", "/PALM/keyfx", n == 1 ? "outline" : "fill"); break;
+    case B_KEYFX: writeText("/PALM", "/PALM/keyfx", n == 0 ? "none" : n == 1 ? "outline" : "fill"); break;
     case B_HOLD: writeText("/PALM", "/PALM/holdms", holdVal[n]); break;
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
     case B_PMODE:   // the mode sets "Lock after" and Power saving too; they can be changed on their own afterwards

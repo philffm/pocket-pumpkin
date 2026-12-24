@@ -1,0 +1,24 @@
+--- a/src/libpumpkin/dia.c	2026-12-24 16:04:19.055410331 +0100
++++ b/src/libpumpkin/dia.c	2026-12-24 16:04:19.067410070 +0100
+@@ -677,16 +677,17 @@
+   sharp_draw(dia, x0 / SHARP_HR, y0 / SHARP_HR, (x1 + SHARP_HR - 1) / SHARP_HR - x0 / SHARP_HR, (y1 + SHARP_HR - 1) / SHARP_HR - y0 / SHARP_HR);
+ }
+ 
+-// kindle-palmos: the key under the pen is shown inverted only when the file PALM/keyfx is there (Settings > Keyboard > Key highlight).
+-// Without it a touch makes no extra e-ink refresh, so the letter comes as fast as in the encryption passphrase screen.
++// kindle-palmos: the key under the pen shows an outline by default; PALM/keyfx changes that (System > Accessibility > Key press): content "none"
++// shows nothing (a touch then makes no extra e-ink refresh, so the letter comes as fast as in the encryption passphrase screen), "outline" the ring,
++// anything else (the old empty file, "x") the key inverted.
+ static int key_highlight(void) {   // 0: nothing, 1: the key inverted, 2: an outline (file content "outline"): a ring of pixels changes, not the whole key
+   static int on = 0;
+   static int64_t next = 0;
+   int64_t now = sys_get_clock();
+   if (now >= next) {
+     FILE *f = fopen("vfs/app_card/PALM/keyfx", "r");
+-    on = 0;
+-    if (f) { int c = fgetc(f); on = c == 'o' ? 2 : 1; fclose(f); }
++    on = 2;
++    if (f) { int c = fgetc(f); on = c == 'o' ? 2 : c == 'n' ? 0 : 1; fclose(f); }
+     next = now + 3000000;   // looked at again every 3 seconds
+   }
+   return on;
