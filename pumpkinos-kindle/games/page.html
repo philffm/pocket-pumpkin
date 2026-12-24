@@ -57,11 +57,29 @@ body.tw .row{flex:none}body.tw .row button{min-height:44px;padding:8px}
 <script>
 var S=null,ME=new URLSearchParams(location.search).get('id')||localStorage.gid||'',NAME=localStorage.gname||'',V=0,ERR='',sel=-1,pend=[];
 var app=document.getElementById('app');
+// two or more players can share one phone: they take turns on it, and the phone shows whoever is to move
+var LP=[];try{LP=JSON.parse(localStorage.glp||'[]')}catch(e){}
+if(ME&&!LP.some(function(p){return p.id==ME}))LP.unshift({id:ME,name:NAME,seat:0});
+var veil=false;
+function saveLP(){localStorage.glp=JSON.stringify(LP)}
+function hostId(){var h=LP.filter(function(p){return p.seat==1})[0];return h?h.id:ME}
+function addLocal(){
+  var n=document.getElementById('nm2').value.trim();if(!n)return;
+  api('/api/join','name='+encodeURIComponent(n)).then(function(r){if(r.error){ERR=r.error;draw();return}LP.push({id:r.id,name:n,seat:r.seat});saveLP();ERR='';V=0;draw()})
+}
 function el(h){var d=document.createElement('div');d.innerHTML=h;return d}
 function api(p,body){return fetch(p,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}).then(function(r){return r.json()})}
 function poll(){
+  var asked=ME;   // an answer for somebody else (we joined or handed over meanwhile) is thrown away: ask again at once
   fetch('/api/state?id='+encodeURIComponent(ME)+'&v='+V).then(function(r){return r.json()}).then(function(s){
-    S=s;V=s.v;if(s.me<0&&ME&&!s.players.length)ME='';draw();poll()
+    if(asked!=ME){V=0;poll();return}
+    S=s;V=s.v;if(s.me<0&&ME&&!s.players.length){ME='';LP=[];saveLP()}
+    var cur=LP.filter(function(p){return p.id==ME})[0];if(cur&&s.me>=0&&cur.seat!=s.me){cur.seat=s.me;saveLP()}
+    if(LP.length>1&&(s.game=='fourrow'||s.game=='tilewords')&&!s.over&&!s.winner){   // the other player on this phone is to move: hand over
+      var nx=LP.filter(function(p){return p.seat==s.turn})[0];
+      if(nx&&nx.id!=ME){ME=nx.id;V=0;if(s.game=='tilewords')veil=true;pend=[];sel=-1;ERR='';poll();return}
+    }
+    draw();poll()
   }).catch(function(){setTimeout(poll,1500)})
 }
 function seatDot(n){return '<span class="dot s'+n+'"></span>'}
@@ -74,9 +92,9 @@ function players(){
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function join(){
   var n=document.getElementById('nm').value.trim();if(!n)return;
-  api('/api/join','name='+encodeURIComponent(n)).then(function(r){if(r.error){ERR=r.error;draw();return}ME=r.id;NAME=n;localStorage.gid=ME;localStorage.gname=n;ERR='';V=0})
+  api('/api/join','name='+encodeURIComponent(n)).then(function(r){if(r.error){ERR=r.error;draw();return}ME=r.id;NAME=n;localStorage.gid=ME;localStorage.gname=n;LP=[{id:r.id,name:n,seat:r.seat}];saveLP();ERR='';V=0})
 }
-function start(g,l){api('/api/new','id='+ME+'&game='+g+'&lang='+(l||'en')).then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
+function start(g,l){api('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')).then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
 function draw(){
   if(!S){app.innerHTML='<h1>Pocket Pumpkin games</h1><p><small>Connecting…</small></p>';return}
   var tw=S.game=='tilewords'&&S.me>=0&&ME;document.body.className=tw?'tw':'';
@@ -87,6 +105,7 @@ function draw(){
     app.innerHTML=h;return
   }
   h+='<div class="bar">'+players()+'</div>';
+  if(tw&&veil&&LP.length>1){var me1=LP.filter(function(p){return p.id==ME})[0];app.innerHTML=h+'<div class="card" style="margin-top:40px;text-align:center"><h2 style="margin-top:0">Pass the phone</h2><p style="font-size:20px">to <b>'+esc(me1?me1.name:'the next player')+'</b></p><button onclick="veil=false;draw()">I am '+esc(me1?me1.name:'ready')+'</button></div>';return}
   if(S.game=='none'){
     h+=hub()
   }else if(S.game=='fourrow')h+=drawFR();
@@ -99,7 +118,7 @@ function draw(){
 var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'}];
 function like(g){api('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
 function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first
-  var order=[0,1].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1,h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
+  var order=[0,1].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
   order.forEach(function(i){
     var g=GAMES[i],on=S.mine&(1<<i),btns='';
     if(first)btns=g.id=='tilewords'?'<button onclick="start(\'tilewords\',\'en\')">EN</button><button onclick="start(\'tilewords\',\'de\')">DE</button>':'<button onclick="start(\'fourrow\')">Play</button>';
@@ -108,6 +127,7 @@ function hub(){   // the jukebox: everybody hearts what they would like to play,
   h+='</div>';
   if(S.next>=0)h+='<div class="next">Next up: <b>'+GAMES[S.next].name+'</b></div>';
   if(!first)h+='<p><small>The first player starts the game. Heart the ones you would like.</small></p>';
+  if(LP.length<4)h+='<div class="card" style="margin-top:12px"><b>Playing on this phone too?</b><small style="display:block;margin:2px 0 8px">'+(LP.length>1?'On this phone: '+LP.map(function(p){return esc(p.name)}).join(', ')+'. ':'')+'Add another player here and pass the phone between turns.</small><input id="nm2" placeholder="Name of the next player" maxlength="20" autocomplete="off"><div style="height:8px"></div><button class="ghost" onclick="addLocal()">Add a player on this phone</button></div>';
   return h
 }
 function nextBox(){   // under a running game: what the table wants after it
