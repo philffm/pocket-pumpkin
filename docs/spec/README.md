@@ -14,7 +14,7 @@ The pages are grouped by what a person uses, not by when the sketch was drawn: 1
 
 On the left the specification as running text, on the right the screen as HTML (wide boards are shown full width below the text). The text is the Markdown file next to the page (`<page>.md`). The exporter writes it **once**, with the texts that are on the screen as a start and an empty "Behaviour" part, and never overwrites it afterwards: write the description there, run the exporter again, and the page shows it. Most pages still have only the start text; `family-priorities.md` is an example of a finished one.
 
-**The dock is shared.** No page contains a dock of its own: where a board had one (152 boards, in three generations of the design), the page has `<div data-dock></div>` and [dock.js](dock.js) draws the newest dock. Change `dock.js` and every page changes; `data-level="0..10"` sets the brightness bar.
+**The dock is shared.** No page contains a dock of its own: where a board had one (152 boards, in three generations of the design), the page has `<div data-dock></div>` and [dock.js](dock.js) draws the newest dock. Change `dock.js` and every page changes; `data-level="0..10"` sets the brightness bar, `data-hand="left"` mirrors the dock for left-handed use (default: Home, Menu and Find on the left; brightness, settings and the keyboard chevron on the right).
 
 ## How the pages are made
 
