@@ -17,13 +17,13 @@ fi
 # is kept in a file (its own background loops also show up as "run.sh"; a software update keeps the number).
 RUNPID=${RUNPID:-/tmp/pumpkin-run.pid} JOBS=${JOBS:-/tmp/pumpkin-run.jobs}
 old=$(cat "$RUNPID" 2>/dev/null)
-if [ -n "$old" ] && [ "$old" != $$ ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' || pgrep -f '^\./pumpkin ' >/dev/null 2>&1; then
+if [ -n "$old" ] && [ "$old" != $$ ] && cat "/proc/$old/cmdline" 2>/dev/null | tr '\0' ' ' | grep -qE 'run\.sh|pumpkin-update\.sh' || pgrep -f '^\./pumpkin ' >/dev/null 2>&1; then
   echo "Palm OS is already running: not started again (to stop it: killall pumpkin)" >&2
   exit 1
 fi
 echo $$ > "$RUNPID"
 # what an earlier run left behind when it ended badly: its background loops, its helpers, its event listener
-for j in $(cat "$JOBS" 2>/dev/null); do tr '\0' ' ' < "/proc/$j/cmdline" 2>/dev/null | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
+for j in $(cat "$JOBS" 2>/dev/null); do cat "/proc/$j/cmdline" 2>/dev/null | tr '\0' ' ' | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
 rm -f "$JOBS"
 for h in accounts alarm audio bluesky books btvoice claude create departures dict ha highlights mail listen maps mastodon mesh monitor mpd ncsync offgrid phone \
          power quiet readlater ride route rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
