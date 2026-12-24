@@ -4,6 +4,7 @@
 // Kindle. Design: canvas page "Family, sleep screen, Alt-Tab". Nextcloud as an optional source comes later.
 #include "resource.h"
 #include "../kui.h"
+#include "famsync.h"
 
 #define CREATOR 'Kfam'
 #define DBNAME  "FamilyDB"
@@ -101,6 +102,80 @@ static void loadFam(void) {
 }
 static void saveFam(void) { PrefSetAppPreferences(CREATOR, 1, 1, &fam, sizeof(fam), true); writeToday(); }
 
+// ------------------------------------------------------------------ sync with the other Kindles (famsync.h)
+// Every change is also a line in /PALM/Family/ops-<id>.log; ncsync copies it to Nextcloud Files ("Palm Family") and puts the
+// other Kindles' logs together as /PALM/Family/remote.txt. reconcile() makes the entries here what the newest lines say.
+#define FSBUF 48000
+static char devId[9];
+static UInt32 remoteSeen = 0xffffffffUL;   // size of remote.txt at the last merge
+static Boolean fsVol(UInt16 *vol) { UInt32 it = vfsIteratorStart; return VFSVolumeEnumerate(vol, &it) == errNone; }
+static void hex8(UInt32 v, char *out) { static const char *d = "0123456789abcdef"; Int16 i; for (i = 7; i >= 0; i--) { out[i] = d[v & 15]; v >>= 4; } out[8] = 0; }
+static Boolean readAll(const char *path, char *buf, UInt32 max, UInt32 *len) {
+  UInt16 vol;
+  FileRef f;
+  UInt32 got = 0;
+  *len = 0;
+  if (!fsVol(&vol) || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileRead(f, max, buf, &got);
+  VFSFileClose(f);
+  *len = got;
+  return true;
+}
+static UInt32 fileSize(const char *path) {
+  UInt16 vol;
+  FileRef f;
+  UInt32 size = 0;
+  if (!fsVol(&vol) || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return 0;
+  VFSFileSize(f, &size);
+  VFSFileClose(f);
+  return size;
+}
+static void ownPath(char *out) { StrPrintF(out, "/PALM/Family/ops-%s.log", devId); }
+static void appendLine(const char *line) {
+  UInt16 vol;
+  FileRef f;
+  UInt32 size = 0;
+  char path[48];
+  if (!devId[0] || !fsVol(&vol)) return;
+  ownPath(path);
+  VFSDirCreate(vol, "/PALM");
+  VFSDirCreate(vol, "/PALM/Family");
+  if (VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileClose(f);
+}
+static void devInit(void) {
+  char buf[16];
+  UInt32 len;
+  if (readAll("/PALM/Family/dev", buf, 8, &len) && len == 8) { MemMove(devId, buf, 8); devId[8] = 0; return; }
+  hex8(TimGetSeconds() * 2654435761UL ^ TimGetTicks(), devId);
+  kWriteFile("/PALM/Family", "/PALM/Family/dev", devId, 8);
+}
+static void recKey(const Rec *r, const char *text, char *name, char *clean) {   // the cleaned name (events only) and text that make the identity
+  name[0] = 0;
+  if (r->kind == K_EVENT && r->who < fam.n) { StrNCopy(name, fam.names[r->who], 13); name[13] = 0; fsClean(name); }
+  StrNCopy(clean, text, 63); clean[63] = 0; fsClean(clean);
+}
+static void logOp(char op, const Rec *r, const char *text) {   // a: it exists, d: it is gone, c: its tick as it is in r
+  char name[14], clean[64], line[200], hx[9];
+  UInt32 hash;
+  recKey(r, text, name, clean);
+  hash = fsHash(r->kind, name, r->list, r->kind == K_EVENT ? r->day : 0, r->kind == K_EVENT ? r->mins : 0, r->kind == K_EVENT ? r->pad : 0, clean);
+  hex8(hash, hx);
+  if (op == 'a') StrPrintF(line, "%lu a %s %s|%u|%u|%lu|%u|%u|%s\n", TimGetSeconds(), hx, name, r->kind, r->list, r->kind == K_EVENT ? r->day : 0UL, r->kind == K_EVENT ? r->mins : 0, r->kind == K_EVENT ? r->pad : 0, clean);
+  else if (op == 'c') StrPrintF(line, "%lu c %s %u\n", TimGetSeconds(), hx, r->done ? 1 : 0);
+  else StrPrintF(line, "%lu d %s\n", TimGetSeconds(), hx);
+  appendLine(line);
+}
+static UInt32 recHash(const Rec *r, const char *text) {
+  char name[14], clean[64];
+  recKey(r, text, name, clean);
+  return fsHash(r->kind, name, r->list, r->kind == K_EVENT ? r->day : 0, r->kind == K_EVENT ? r->mins : 0, r->kind == K_EVENT ? r->pad : 0, clean);
+}
 static Boolean get(UInt16 i, Rec *r, char *t, UInt16 max) {
   MemHandle h = DmQueryRecord(db, i);
   UInt8 *p;
@@ -111,21 +186,110 @@ static Boolean get(UInt16 i, Rec *r, char *t, UInt16 max) {
   MemHandleUnlock(h);
   return true;
 }
-static void add(const Rec *r, const char *t) {
+static Boolean addRaw(const Rec *r, const char *t) {
   UInt16 at = dmMaxRecordIndex, len = StrLen(t) + 1;
   MemHandle h;
-  if ((h = DmNewRecord(db, &at, sizeof(Rec) + len)) == NULL) return;
+  if ((h = DmNewRecord(db, &at, sizeof(Rec) + len)) == NULL) return false;
   { UInt8 *p = MemHandleLock(h); DmWrite(p, 0, r, sizeof(Rec)); DmWrite(p, sizeof(Rec), t, len); MemHandleUnlock(h); }
   DmReleaseRecord(db, at, true);
+  return true;
+}
+static void add(const Rec *r, const char *t) {
+  if (!addRaw(r, t)) return;
+  logOp('a', r, t);
+  if (r->done) logOp('c', r, t);
   writeToday();
 }
-static void setDone(UInt16 i, UInt8 v) {
+static void setDoneRaw(UInt16 i, UInt8 v) {
   MemHandle h = DmGetRecord(db, i);
   if (!h) return;
   { UInt8 *p = MemHandleLock(h); DmWrite(p, 2, &v, 1); MemHandleUnlock(h); }   // Rec.done is the third byte
   DmReleaseRecord(db, i, true);
+}
+static void setDone(UInt16 i, UInt8 v) {
+  Rec r;
+  char t[64];
+  setDoneRaw(i, v);
+  if (get(i, &r, t, sizeof(t))) logOp('c', &r, t);
   writeToday();
 }
+static void removeLogged(UInt16 i) {   // a deletion the other Kindles must hear of
+  Rec r;
+  char t[64];
+  if (get(i, &r, t, sizeof(t))) logOp('d', &r, t);
+  DmRemoveRecord(db, i);
+}
+// A long own log is written again from what is known (every entry's newest lines, the others' too): nothing is lost, it is shorter.
+static void compactLog(const FsEnt *t, UInt16 n) {
+  UInt16 vol, i;
+  FileRef f;
+  char path[48], line[200], hx[9];
+  if (!devId[0] || !fsVol(&vol)) return;
+  ownPath(path);
+  VFSFileDelete(vol, path);
+  for (i = 0; i < n; i++) {
+    const FsEnt *e = &t[i];
+    hex8(e->hash, hx);
+    if (e->stampE) {
+      if (e->exist) StrPrintF(line, "%lu a %s %s|%u|%u|%lu|%u|%u|%s\n", e->stampE, hx, e->name, e->kind, e->list, e->day, e->mins, e->pad, e->text);
+      else StrPrintF(line, "%lu d %s\n", e->stampE, hx);
+      appendLine(line);
+    }
+    if (e->stampC) { StrPrintF(line, "%lu c %s %u\n", e->stampC, hx, e->done ? 1 : 0); appendLine(line); }
+  }
+  (void)f;
+}
+// Makes the entries here what the newest lines of all logs say: gone ones go, new ones come, ticks follow; what is here and
+// in no log yet is written to the own log (the first time, or after an older version).
+static void reconcile(void) {
+  FsEnt *t = (FsEnt *)MemPtrNew(sizeof(FsEnt) * FS_MAX);
+  char *buf = (char *)MemPtrNew(FSBUF + 1), path[48];
+  UInt16 n = 0, i;
+  UInt32 len, ownLen = 0;
+  Rec r;
+  char text[64];
+  Boolean changed = false;
+  if (!t || !buf) { if (t) MemPtrFree(t); if (buf) MemPtrFree(buf); return; }
+  remoteSeen = fileSize("/PALM/Family/remote.txt");
+  ownPath(path);
+  if (readAll(path, buf, FSBUF, &len)) { ownLen = len; fsParse(t, &n, buf, len); }
+  if (readAll("/PALM/Family/remote.txt", buf, FSBUF, &len)) fsParse(t, &n, buf, len);
+  for (i = DmNumRecords(db); i > 0; i--) {
+    FsEnt *e;
+    UInt32 hash;
+    if (!get(i - 1, &r, text, sizeof(text))) continue;
+    hash = recHash(&r, text);
+    e = fsFind(t, &n, hash, false);
+    if (!e || !e->stampE) {   // in no log yet
+      logOp('a', &r, text);
+      if (r.done) logOp('c', &r, text);
+      if ((e = fsFind(t, &n, hash, true)) != NULL) { e->stampE = TimGetSeconds(); e->exist = 1; e->inDb = 1; }
+    } else if (!e->exist) {
+      DmRemoveRecord(db, i - 1); changed = true;
+    } else {
+      e->inDb = 1;
+      if (e->stampC && e->done != r.done) { setDoneRaw(i - 1, e->done); changed = true; }
+    }
+  }
+  for (i = 0; i < n; i++) {   // what the others have and this one has not
+    FsEnt *e = &t[i];
+    UInt16 p;
+    if (!e->exist || e->inDb) continue;
+    MemSet(&r, sizeof(r), 0);
+    r.kind = e->kind; r.list = e->list; r.done = e->done;
+    if (e->kind == K_EVENT) {
+      for (p = 0; p < fam.n && StrCompare(fam.names[p], e->name); p++) ;
+      if (p >= fam.n) continue;   // a person this one does not have
+      r.who = (UInt8)p; r.day = e->day; r.mins = e->mins; r.pad = e->pad;
+    }
+    if (addRaw(&r, e->text)) changed = true;
+  }
+  if (ownLen > 40000) compactLog(t, n);
+  MemPtrFree(buf);
+  MemPtrFree(t);
+  if (changed) writeToday();
+}
+
 // the events of one person on one day, by time (without a time last); the list items of one list, open first
 static void collectEvents(UInt16 p, UInt32 day) {
   UInt16 i, n = DmNumRecords(db), j;
@@ -327,7 +491,7 @@ static void addItem(void) {
 static void clearTicked(UInt16 l) {
   UInt16 i;
   Rec r;
-  for (i = DmNumRecords(db); i > 0; i--) if (get(i - 1, &r, NULL, 0) && r.kind == K_ITEM && (l == 0xffff || r.list == l) && r.done) DmRemoveRecord(db, i - 1);
+  for (i = DmNumRecords(db); i > 0; i--) if (get(i - 1, &r, NULL, 0) && r.kind == K_ITEM && (l == 0xffff || r.list == l) && r.done) removeLogged(i - 1);
 }
 
 // ------------------------------------------------------------------ screens
@@ -461,7 +625,7 @@ static void tap(Coord x, Coord y) {
     else if (id == 10) off--;
     else if (id == 11) off++;
     else if (id >= 100 && id < 100 + nidx && get(idx[id - 100], &r, t, sizeof(t))) {
-      if (kCustomAlert(DeleteAlert, t, NULL, NULL) == 0) DmRemoveRecord(db, idx[id - 100]);
+      if (kCustomAlert(DeleteAlert, t, NULL, NULL) == 0) removeLogged(idx[id - 100]);
     }
   } else {
     if (id == 1) mode = M_TODAY;
@@ -478,6 +642,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   openDB();
   loadFam();
+  devInit();
+  reconcile();
   writeToday();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -493,7 +659,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
-    if (e.eType == nilEvent) { if (todayDays() != shownDay) draw(); continue; }   // a new day on e-ink: only then
+    if (e.eType == nilEvent) {
+      if (fileSize("/PALM/Family/remote.txt") != remoteSeen) { reconcile(); draw(); continue; }   // the other Kindles wrote something
+      if (todayDays() != shownDay) draw();
+      continue;
+    }   // a new day on e-ink: only then
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;

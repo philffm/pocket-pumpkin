@@ -110,11 +110,11 @@ read_settings() {
 # Called by every sync, and on its own every 30 seconds when there is something new (see the loop below).
 push_files() {
   [ "${NC_FILES:-1}" != 0 ] || return 0
-  for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv" "Family:Palm Family:ics"; do
+  for spec in "Sketches:Palm Sketches:svg" "Expense:Palm Expense:csv" "Family:Palm Family:ics log"; do
     src=./vfs/app_card/PALM/${spec%%:*}; rest=${spec#*:}; folder=${rest%:*}; ext=${rest#*:}
     [ -d "$src" ] || continue
     mark="$src/.uploaded"; made=0; bad=0
-    for f in "$src"/*.$ext; do
+    for f in $(for e in $ext; do ls "$src"/*.$e 2>/dev/null; done); do
       [ -e "$f" ] || continue
       [ -e "$mark" ] && [ ! "$f" -nt "$mark" ] && continue
       enc=$(echo "$folder" | sed 's/ /%20/g')
@@ -127,12 +127,31 @@ push_files() {
   return 0
 }
 
+# Family on several Kindles: the other Kindles' op logs (Palm Family/ops-<id>.log) put together as PALM/Family/remote.txt, which the
+# Family app merges (see apps/Family/famsync.h). Our own log (named in PALM/Family/dev) is not fetched. remote.txt is only replaced when it changed.
+pull_family() {
+  [ "${NC_FILES:-1}" != 0 ] || return 0
+  d=./vfs/app_card/PALM/Family
+  me=$(cat "$d/dev" 2>/dev/null); [ -n "$me" ] || return 0
+  base="$NC_URL/remote.php/dav/files/$NC_USER/Palm%20Family"
+  names=$(dav PROPFIND "$base/" -H "Depth: 1" 2>/dev/null | grep -o 'ops-[0-9a-f]*\.log' | sort -u)
+  [ -n "$names" ] || return 0
+  : > "$d/remote.new"
+  for n in $names; do
+    [ "$n" = "ops-$me.log" ] && continue
+    dav GET "$base/$n" -f -o "$d/.got" 2>/dev/null || { log "download of $n failed"; fail=$((fail+1)); rm -f "$d/remote.new" "$d/.got"; return 0; }
+    cat "$d/.got" >> "$d/remote.new"; rm -f "$d/.got"
+  done
+  cmp -s "$d/remote.new" "$d/remote.txt" 2>/dev/null && rm -f "$d/remote.new" || { mv "$d/remote.new" "$d/remote.txt"; log "Family: other Kindles' changes received"; }
+  return 0
+}
+
 # files changed since the last upload? (cheap: no network)
 files_pending() {
   for d in ./vfs/app_card/PALM/Sketches ./vfs/app_card/PALM/Expense ./vfs/app_card/PALM/Family; do
     [ -d "$d" ] || continue
-    if [ ! -e "$d/.uploaded" ]; then [ -n "$(ls "$d" 2>/dev/null | grep -E '\.(svg|csv|ics)$' | head -1)" ] && return 0
-    elif [ -n "$(find "$d" -newer "$d/.uploaded" -type f \( -name '*.svg' -o -name '*.csv' -o -name '*.ics' \) 2>/dev/null | head -1)" ]; then return 0; fi
+    if [ ! -e "$d/.uploaded" ]; then [ -n "$(ls "$d" 2>/dev/null | grep -E '\.(svg|csv|ics|log)$' | head -1)" ] && return 0
+    elif [ -n "$(find "$d" -newer "$d/.uploaded" -type f \( -name '*.svg' -o -name '*.csv' -o -name '*.ics' -o -name '*.log' \) 2>/dev/null | head -1)" ]; then return 0; fi
   done
   return 1
 }
@@ -342,6 +361,7 @@ do_sync() {
   fi
 
   push_files
+  pull_family
   rm -f "$DIR/hdr.tmp"
 
   t=$(date '+%H:%M')
