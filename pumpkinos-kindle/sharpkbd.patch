@@ -1,0 +1,200 @@
+The keyboard picture at the panel's own resolution (file PALM/sharpkbd, off by default): pumpkin.c draws each page again with kbd_sharp() (khires.h and kbd_font_w.h, in pumpkinos-kindle/kbd/, go next to pumpkin.c), dia.c keeps the pictures (dia_set_sharp) and shows them over the stretched strip, libkindle draws a texture made in panel pixels 1:1 (draw_hires). Apply after kbdclosed, keyfx and keyoutline; copy khires.h and kbd_font_w.h into src/libpumpkin.
+
+--- a/src/libpumpkin/dia.h
++++ b/src/libpumpkin/dia.h
+@@ -13,6 +13,7 @@
+ void dia_set_height(dia_t *dia, int height);
+ dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl);
+ void dia_set_wh(dia_t *dia, int mode, WinHandle wh, RectangleType *bounds);
++void dia_set_sharp(dia_t *dia, int mode, uint16_t *img, int w, int h);   // kindle-palmos: the keyboard page again at the panel's resolution (RGB565, w x h); dia.c owns img
+ void dia_refresh(dia_t *dia);
+ int dia_update(dia_t *dia);
+ int dia_stroke(dia_t *dia, int x, int y);
+
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -97,6 +97,9 @@
+   int panel_mode, panel_state;     // kindle-palmos: what to go back to when the panel closes
+   int panel_swallow;               // the tap that closed it is not for the app
+   int marks_drawn;                 // dock_marks_state() when the outlines were last drawn
++  uint16_t *hi_img[3];             // kindle-palmos: the sharp keyboard, one picture per page (lower, upper, number) at the panel's resolution
++  int hi_w, hi_h;
++  texture_t *hi_tex;
+ };
+ // kindle-palmos: the dock button of the app in front (ICON_HOME or ICON_HARD1..4), -1: none of them
+ #define ACTIVE_HOME 100
+@@ -597,6 +600,82 @@
+   update_area(dia, &rect, dia->height - dia->graffiti_height);
+ }
+ 
++// kindle-palmos: the sharp keyboard (file PALM/sharpkbd). pumpkin.c draws each page again at the panel's resolution (dia_set_sharp); the window
++// provider shows it 1:1 over the stretched strip (a texture as wide as the panel, libkindle draw_hires), so round corners stay round and the
++// letters keep their width. Only for the upright keyboard of a wide screen; the strip under it stays as it was (touch, press feedback, variants).
++#define SHARP_HR 2      // panel pixels per logical pixel
++#define SHARP_GAP 5     // the gap inside a key's cell (khires.h)
++static int sharp_file(void) {
++  static int on = 0;
++  static int64_t next = 0;
++  int64_t now = sys_get_clock();
++  if (now >= next) {
++    FILE *f = fopen("vfs/app_card/PALM/sharpkbd", "r");
++    on = f != NULL;
++    if (f) fclose(f);
++    next = now + 3000000;
++  }
++  return on;
++}
++static int sharp_page(dia_t *dia) { return dia->mode == DIA_MODE_LOWER ? 0 : dia->mode == DIA_MODE_UPPER ? 1 : dia->mode == DIA_MODE_NUMBER ? 2 : -1; }
++static int sharp_on(dia_t *dia) {
++  int p = sharp_page(dia);
++  return p >= 0 && dia->hi_img[p] && dia->dbl && dia->state && !keys_away && dia->bounds && dia->screen_width > dia->width &&
++         dia->screen_width < dia->height && dia->hi_w == dia->screen_width * SHARP_HR && dia->hi_h == dia->alpha_height * SHARP_HR &&
++         dia->alpha_height == kbd_height(dia) && sharp_file();
++}
++// a rectangle of the picture (logical pixels: x in 0..screen width, y in rows from the top of the keyboard) to the texture and the screen
++static void sharp_draw(dia_t *dia, int x0, int y0, int w, int h) {
++  int p = sharp_page(dia), mw = dia->hi_w / SHARP_HR, mh = dia->hi_h / SHARP_HR;
++  if (p < 0 || !dia->hi_img[p]) return;
++  if (x0 < 0) { w += x0; x0 = 0; }
++  if (y0 < 0) { h += y0; y0 = 0; }
++  if (x0 + w > mw) w = mw - x0;
++  if (y0 + h > mh) h = mh - y0;
++  if (w <= 0 || h <= 0) return;
++  if (!dia->hi_tex) dia->hi_tex = dia->wp->create_texture(dia->w, dia->hi_w, dia->hi_h);
++  if (!dia->hi_tex) return;
++  dia->wp->update_texture_rect(dia->w, dia->hi_tex, (uint8_t *)dia->hi_img[p], x0 * SHARP_HR, y0 * SHARP_HR, w * SHARP_HR, h * SHARP_HR);
++  dia->wp->draw_texture_rect(dia->w, dia->hi_tex, x0, y0, w, h, x0, dia->height - dia->graffiti_height + y0);
++}
++void dia_set_sharp(dia_t *dia, int mode, uint16_t *img, int w, int h) {
++  int p = mode == DIA_MODE_LOWER ? 0 : mode == DIA_MODE_UPPER ? 1 : mode == DIA_MODE_NUMBER ? 2 : -1, q;
++  if (!dia || p < 0 || !img) { if (img) xfree(img); return; }
++  if (dia->hi_w != w || dia->hi_h != h) {   // another screen or keyboard height: the other pages and the texture are of the old size
++    for (q = 0; q < 3; q++) if (dia->hi_img[q]) { xfree(dia->hi_img[q]); dia->hi_img[q] = NULL; }
++    if (dia->hi_tex) { dia->wp->destroy_texture(dia->w, dia->hi_tex); dia->hi_tex = NULL; }
++    dia->hi_w = w; dia->hi_h = h;
++  }
++  if (dia->hi_img[p]) xfree(dia->hi_img[p]);
++  dia->hi_img[p] = img;
++  dia->first = 1;
++}
++#define SHARP_RADIUS 14   // the corner radius of a key (khires.h), panel pixels
++static int sharp_in(int x, int y, int x0, int y0, int x1, int y1, int r) {   // is the pixel inside the rounded rectangle
++  int cx, cy;
++  if (x < x0 || x >= x1 || y < y0 || y >= y1) return 0;
++  cx = x < x0 + r ? x0 + r : x >= x1 - r ? x1 - r - 1 : x;
++  cy = y < y0 + r ? y0 + r : y >= y1 - r ? y1 - r - 1 : y;
++  return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
++}
++// the pressed key: its picture inverted (key highlight 1) or a ring just inside its edge (2), in the sharp picture; called on touch and again on release
++static void sharp_key(dia_t *dia, int i, int fx) {
++  int p = sharp_page(dia), hw = dia->hi_w, hh = dia->hi_h, x, y, t = 6;
++  RectangleType *b = &dia->bounds[i];
++  int x0 = b->topLeft.x * hw / dia->width + SHARP_GAP, x1 = (b->topLeft.x + b->extent.x) * hw / dia->width - SHARP_GAP;
++  int y0 = b->topLeft.y * SHARP_HR + SHARP_GAP, y1 = (b->topLeft.y + b->extent.y) * SHARP_HR - SHARP_GAP;
++  uint16_t *img = dia->hi_img[p];
++  if (x0 < 0) x0 = 0;
++  if (y0 < 0) y0 = 0;
++  if (x1 > hw) x1 = hw;
++  if (y1 > hh) y1 = hh;
++  if (x1 <= x0 || y1 <= y0) return;
++  for (y = y0; y < y1; y++) for (x = x0; x < x1; x++)   // inside the key's rounded shape (the corners stay as they are); fx 2: only a ring of t pixels
++    if (sharp_in(x, y, x0, y0, x1, y1, SHARP_RADIUS) && (fx != 2 || !sharp_in(x, y, x0 + t, y0 + t, x1 - t, y1 - t, SHARP_RADIUS - t)))
++      img[y * hw + x] ^= 0xFFFF;
++  sharp_draw(dia, x0 / SHARP_HR, y0 / SHARP_HR, (x1 + SHARP_HR - 1) / SHARP_HR - x0 / SHARP_HR, (y1 + SHARP_HR - 1) / SHARP_HR - y0 / SHARP_HR);
++}
++
+ // kindle-palmos: the key under the pen is shown inverted only when the file PALM/keyfx is there (Settings > Keyboard > Key highlight).
+ // Without it a touch makes no extra e-ink refresh, so the letter comes as fast as in the encryption passphrase screen.
+ static int key_highlight(void) {   // 0: nothing, 1: the key inverted, 2: an outline (file content "outline"): a ring of pixels changes, not the whole key
+@@ -619,6 +698,7 @@
+ 
+   if (key_skipped == i) { key_skipped = -1; return; }
+   if (!key_highlight()) { key_skipped = i; return; }
++  if (sharp_on(dia)) { sharp_key(dia, i, key_highlight()); return; }
+ 
+   prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+@@ -1066,6 +1146,7 @@
+     if (dia->state) {
+       // show whole DIA
+       dia->wp->draw_texture(dia->w, dia->graffiti, dia->xoff, dia->height - dia->graffiti_height);
++      if (sharp_on(dia)) sharp_draw(dia, 0, 0, dia->screen_width, dia->alpha_height);   // the keyboard again, sharp
+     } else {
+       // show only taskbar
+       dia->wp->draw_texture_rect(dia->w, dia->graffiti, 0, dia->graffiti_height - dia->taskbar_height, dia->width, dia->taskbar_height, dia->xoff, dia->height - dia->taskbar_height);
+
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -1274,6 +1274,56 @@
+   WinSetDrawWindow(prev);
+ }
+ 
++// kindle-palmos: the sharp keyboard (file PALM/sharpkbd, read at the time the keyboards are made): the same keys again at the panel's resolution
++// (khires.h), for dia.c to show 1:1 over the stretched strip. The layout and the hit areas stay those of the strip: a key's cell comes from
++// bounds[], which pumpkin_kbd_draw filled, only turned into panel pixels.
++#define KHR_HAVE_KBD_FONT
++#include "khires.h"
++static void kbd_sharp(const kbd_key_t *keys, Boolean shifted, const RectangleType *bounds, int mode) {
++  int sw = 0, mh = 0, dw = 0, dh = 0, hw, hh, n = 0, nl = 0, i;
++  static char chars[96][2];
++  static khr_key_t out[96];
++  const kbd_key_t *k, *row;
++  khr_t r;
++  uint8_t *g;
++  uint16_t *img;
++  vfs_file_t *f;
++  if (!pumpkin_module.dia) return;
++  if ((f = vfs_open(pumpkin_module.session, "/app_card/PALM/sharpkbd", VFS_READ)) == NULL) return;
++  vfs_close(f);
++  dia_get_main_dimension(pumpkin_module.dia, &sw, &mh);
++  dia_get_keyboard_dimension(pumpkin_module.dia, &dw, &dh);
++  if (sw <= dw || dw <= 0 || dh <= 0) return;
++  hw = sw * 2; hh = dh * 2;
++  for (row = keys; row->code != 0 || row->weight != 0; row = k + 1) {
++    for (k = row; k->code != -1; k++) {
++      Boolean on, mod;
++      const RectangleType *b;
++      if (k->code < 0 || k->code > 255 || n >= 96) continue;
++      b = &bounds[k->code];
++      if (b->extent.x <= 0) continue;
++      on = (k->code == KBD_CODE_SHIFT && shifted) || k->code == KBD_ENTER || k->code == KBD_CODE_LAYOUT + kbd_layout;
++      mod = k->code == KBD_CODE_SHIFT || k->code == KBD_BKSP || k->code == KBD_CODE_NUM;
++      out[n].x0 = b->topLeft.x * hw / dw; out[n].x1 = (b->topLeft.x + b->extent.x) * hw / dw;
++      out[n].y0 = b->topLeft.y * 2; out[n].y1 = (b->topLeft.y + b->extent.y) * 2;
++      if (k->label) out[n].label = k->label;
++      else { chars[nl][0] = (char)k->code; chars[nl][1] = 0; out[n].label = chars[nl++]; }
++      out[n].style = on ? 2 : mod ? 1 : 0;
++      n++;
++    }
++  }
++  g = (uint8_t *)xcalloc(1, (size_t)hw * hh);
++  img = (uint16_t *)xcalloc(2, (size_t)hw * hh);
++  if (!g || !img) { if (g) xfree(g); if (img) xfree(img); return; }
++  r.img = g; r.w = hw; r.h = hh;
++  r.paper = 230; r.edge = 175; r.key = 255; r.mod = 215; r.ink = 20;   // light-paper grays; libkindle applies the dark tokens
++  r.radius = 14; r.gap = 5; r.edgew = 2;
++  khr_render(&r, out, n);
++  for (i = 0; i < hw * hh; i++) img[i] = (uint16_t)(((g[i] >> 3) << 11) | ((g[i] >> 2) << 5) | (g[i] >> 3));
++  xfree(g);
++  dia_set_sharp(pumpkin_module.dia, mode, img, hw, hh);
++}
++
+ static void pumpkin_dia_kbd(void) {
+   WinHandle lower_wh, upper_wh, number_wh;
+   UInt16 prev;
+@@ -1293,12 +1343,15 @@
+   kbd_build(&kbd_layouts[kbd_layout], true, kbd_upper);
+   pumpkin_kbd_draw(kbd_lower, false, lower_wh, bounds);
+     dia_set_wh(pumpkin_module.dia, DIA_MODE_LOWER, lower_wh, bounds);
++    kbd_sharp(kbd_lower, false, bounds, DIA_MODE_LOWER);
+ 
+   pumpkin_kbd_draw(kbd_upper, true, upper_wh, bounds);
+     dia_set_wh(pumpkin_module.dia, DIA_MODE_UPPER, upper_wh, bounds);
++    kbd_sharp(kbd_upper, true, bounds, DIA_MODE_UPPER);
+ 
+   pumpkin_kbd_draw(kbd_number, false, number_wh, bounds);
+     dia_set_wh(pumpkin_module.dia, DIA_MODE_NUMBER, number_wh, bounds);
++    kbd_sharp(kbd_number, false, bounds, DIA_MODE_NUMBER);
+ 
+ }
+ 

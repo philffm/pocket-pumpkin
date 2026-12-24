@@ -125,6 +125,7 @@ static void draw_bar(kfb_t *f) {
 
 struct texture_t {
   int width, height, size, invert;
+  int hr;               // 1: a texture in logical pixels; 2 or more: in panel pixels, hr per logical one (the sharp keyboard, dia.c)
   uint16_t *b16;
 };
 
@@ -274,6 +275,8 @@ static texture_t *window_create_texture(window_t *window, int width, int height)
     t->height = height;
     t->size = width * height * 2;
     t->b16 = xcalloc(1, t->size);
+    t->hr = 1;
+    { kfb_t *f = (kfb_t *)window; if (f && f->lw > 0 && width > f->lw && width % f->lw == 0) t->hr = width / f->lw; }   // wider than the screen: made for the panel
     // the Palm DIA (Graffiti + icon strip, 320x224) is dark artwork: draw it inverted, dark-on-light suits e-ink
     t->invert = (width == 320 && (height == DOCK_TEX_H || SLIM(height) || height == DOCK_TEX_H_TALL));
   }
@@ -573,6 +576,41 @@ static int bar_column(int c, const int *e, int n, int sw, double kx) {
   return (c * DOCK_W) / sw;
 }
 
+// A texture made in panel pixels (hr per logical pixel): the rectangle is given in logical pixels as for every texture, but each panel pixel
+// takes its own pixel from the texture, no stretching. dia.c uses it for the keyboard picture (the 320 column strip made keys look twice as wide).
+// The picture is in plain light-paper grays; the dark tokens and the inverted mode are applied as for the strip.
+static int draw_hires(kfb_t *f, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
+  int S = f->scale, hr = t->hr, px0, px1, py0, py1, px, py;
+  if (f->bpp != 8) return 0;   // the stretched strip under it stays
+  if (x < 0) { tx -= x; w += x; x = 0; }
+  if (y < 0) { ty -= y; h += y; y = 0; }
+  if (x + w > f->lw) w = f->lw - x;
+  if (y + h > f->lh) h = f->lh - y;
+  if (w <= 0 || h <= 0 || tx < 0 || ty < 0 || (tx + w) * hr > t->width || (ty + h) * hr > t->height) return -1;
+  px0 = f->ox + (x * S) / 1024; px1 = f->ox + ((x + w) * S) / 1024;
+  py0 = f->oy + (y * S) / 1024; py1 = f->oy + ((y + h) * S) / 1024;
+  if (px1 > f->sw) px1 = f->sw;
+  if (py1 > f->sh) py1 = f->sh;
+  for (py = py0; py < py1; py++) {
+    int sy = ty * hr + ((py - py0) * hr * 1024) / S, sx;
+    uint16_t *src;
+    uint8_t *row = f->fbp + (size_t)py * f->stride;
+    if (sy >= (ty + h) * hr) sy = (ty + h) * hr - 1;
+    src = &t->b16[(size_t)sy * t->width];
+    for (px = px0; px < px1; px++) {
+      uint8_t g;
+      sx = tx * hr + ((px - px0) * hr * 1024) / S;
+      if (sx >= (tx + w) * hr) sx = (tx + w) * hr - 1;
+      g = gray565(src[sx]);
+      if (f->dark) g = dark_lut[g];
+      if (f->inverted) g = 255 - g;
+      row[px] = g;
+    }
+  }
+  mark_dirty(f, px0, py0, px1, py1);
+  return 0;
+}
+
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
   int S, px0, px1, py0, py1, px, py, lx, ly, n;
@@ -581,6 +619,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   uint8_t *row;
 
   if (!t || !f->fbp) return -1;
+  if (t->hr > 1) return draw_hires(f, t, tx, ty, w, h, x, y);
   if (x < 0) { tx -= x; w += x; x = 0; }
   if (y < 0) { ty -= y; h += y; y = 0; }
   if (x + w > f->lw) w = f->lw - x;
