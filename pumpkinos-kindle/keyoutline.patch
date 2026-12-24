@@ -1,0 +1,40 @@
+A touched key can show an outline instead of being filled: when PALM/keyfx contains the word outline, four bands just inside the key edge are inverted on touch and again on release (fewer pixels change, so less flashing than the filled key). Any other content (the old empty file) keeps the filled key, no file: no highlight. System > Accessibility > Key press writes the file. Goes on top of kbdclosed.patch (patch -p1 from the PumpkinOS folder). Check: set Key press to Outline, type: a ring shows on the key and goes away on release.
+
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -599,11 +599,16 @@
+ 
+ // kindle-palmos: the key under the pen is shown inverted only when the file PALM/keyfx is there (Settings > Keyboard > Key highlight).
+ // Without it a touch makes no extra e-ink refresh, so the letter comes as fast as in the encryption passphrase screen.
+-static int key_highlight(void) {
++static int key_highlight(void) {   // 0: nothing, 1: the key inverted, 2: an outline (file content "outline"): a ring of pixels changes, not the whole key
+   static int on = 0;
+   static int64_t next = 0;
+   int64_t now = sys_get_clock();
+-  if (now >= next) { on = access("vfs/app_card/PALM/keyfx", 0) == 0; next = now + 3000000; }   // looked at again every 3 seconds
++  if (now >= next) {
++    FILE *f = fopen("vfs/app_card/PALM/keyfx", "r");
++    on = 0;
++    if (f) { int c = fgetc(f); on = c == 'o' ? 2 : 1; fclose(f); }
++    next = now + 3000000;   // looked at again every 3 seconds
++  }
+   return on;
+ }
+ static int key_skipped = -1;   // the key whose inversion was left out on touch: left out on release too
+@@ -618,7 +623,15 @@
+   prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+   MemMove(&rect, &dia->bounds[i], sizeof(RectangleType));
+-  WinInvertRectangle(&rect, 0);
++  if (key_highlight() == 2) {   // kindle-palmos: an outline, as on the Kindle itself: four bands just inside the key's edge, inverted on touch and again on release
++    RectangleType b;
++    Coord t = dia->dbl ? 6 : 3, w = rect.extent.x, h = rect.extent.y;
++    if (t * 2 >= w || t * 2 >= h) t = 1;
++    RctSetRectangle(&b, rect.topLeft.x, rect.topLeft.y, w, t); WinInvertRectangle(&b, 0);
++    RctSetRectangle(&b, rect.topLeft.x, rect.topLeft.y + h - t, w, t); WinInvertRectangle(&b, 0);
++    RctSetRectangle(&b, rect.topLeft.x, rect.topLeft.y + t, t, h - 2 * t); WinInvertRectangle(&b, 0);
++    RctSetRectangle(&b, rect.topLeft.x + w - t, rect.topLeft.y + t, t, h - 2 * t); WinInvertRectangle(&b, 0);
++  } else WinInvertRectangle(&rect, 0);
+   WinSetDrawWindow(old);
+   WinSetCoordinateSystem(prev);
+   update_area(dia, &rect, dia->height - dia->graffiti_height);

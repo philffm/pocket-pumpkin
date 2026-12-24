@@ -384,10 +384,12 @@ static UInt16 pmNow(void) {
 }
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
-static Boolean isMenu(UInt16 id) { return id == B_TOUCH || id == B_HOLD || id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
+static Boolean isMenu(UInt16 id) { return id == B_KEYFX || id == B_TOUCH || id == B_HOLD || id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
 // Accessibility. Touch size: Normal (rows 48) or Large (56), PALM/touchsize; the shared rows of kui.h follow kRowH. Long press: PALM/holdms,
 // the time a key is held before its variants show (libpumpkin dia.c reads it; 500 is the default, kbdhold.patch).
 static const char *const touchName[2] = { "Normal", "Large" };
+static const char *const keyName[3] = { "Nothing", "Outline", "Filled" };   // what a touched key shows: PALM/keyfx absent, "outline" or anything else (the old empty file)
+static UInt16 keyNow(void) { char k[10]; if (!fileThere("/PALM/keyfx")) return 0; firstLine("/PALM/keyfx", k, sizeof(k)); return k[0] == 'o' ? 1 : 2; }
 static const char *const holdName[4] = { "0.3 s", "0.5 s", "0.8 s", "1.2 s" }, *const holdVal[4] = { "300", "500", "800", "1200" };
 static UInt16 holdNow(void) {
   char k[8]; UInt16 i;
@@ -683,7 +685,7 @@ static void drawGroup(void) {
   } else if (page == 14) {   // Sound and typing
   itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext"));   // the system reads it when an app starts
   itemMenu(B_TOUCH, "Touch size", touchName[fileThere("/PALM/touchsize") ? 1 : 0]);
-  itemToggle(B_KEYFX, "Less flashing", !fileThere("/PALM/keyfx"));   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
+  itemMenu(B_KEYFX, "Key press", keyName[keyNow()]);   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   itemMenu(B_HOLD, "Long press", holdName[holdNow()]);
   itemToggle(B_KBCLOSED, "Keyboard closed at start", fileThere("/PALM/kbclosed"));   // On: no open keyboard at the start that closes a moment later (one refresh less); takes effect at the next start
   item(B_SOUNDS, "Sounds", ">");
@@ -977,7 +979,6 @@ static void flag(UInt16 id, Boolean on) {
 static void flags(void) {
   flag(B_DARK, fileThere("/PALM/dark"));
   flag(B_BOLD, fileThere("/PALM/boldtext"));
-  flag(B_KEYFX, !fileThere("/PALM/keyfx"));   // shown as Less flashing
   flag(B_KBCLOSED, fileThere("/PALM/kbclosed"));
   flag(B_SAVE, fileThere("/PALM/powersave"));
   flag(B_SWIPE, fileThere("/PALM/touchwake"));
@@ -988,7 +989,6 @@ static void setting(UInt16 id) {
   switch (id) {
     case B_DARK: toggle("/PALM/dark", NULL); flags(); return;
     case B_BOLD: toggle("/PALM/boldtext", NULL); flags(); return;
-    case B_KEYFX: toggle("/PALM/keyfx", NULL); flags(); return;
     case B_KBCLOSED: toggle("/PALM/kbclosed", NULL); flags(); return;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
@@ -1041,6 +1041,7 @@ static void openMenu(UInt16 id, Coord rowY) {
     case B_ICONS: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = iconName[i]; ddCur = iconStyle(); break;
     case B_PIXEL: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = pxName[i]; ddCur = pxStyle(); break;
     case B_TOUCH: ddN = 2; for (i = 0; i < 2; i++) ddOpt[i] = touchName[i]; ddCur = fileThere("/PALM/touchsize") ? 1 : 0; break;
+    case B_KEYFX: ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = keyName[i]; ddCur = keyNow(); break;
     case B_HOLD: ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = holdName[i]; ddCur = holdNow(); break;
     case B_STAND:
       ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = standOpt[i];
@@ -1077,6 +1078,7 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[n]); break;
     case B_PIXEL: writeText("/PALM", "/PALM/pixelstyle", n ? "sharp" : "retro"); break;   // the row then says "next start"
     case B_TOUCH: if (n) writeText("/PALM", "/PALM/touchsize", "large"); else VFSFileDelete(vol, "/PALM/touchsize"); kRowH = n ? 56 : KT_ROW; break;
+    case B_KEYFX: if (!n) VFSFileDelete(vol, "/PALM/keyfx"); else writeText("/PALM", "/PALM/keyfx", n == 1 ? "outline" : "fill"); break;
     case B_HOLD: writeText("/PALM", "/PALM/holdms", holdVal[n]); break;
     case B_STAND: if (!n) VFSFileDelete(vol, "/PALM/nightstand"); else writeText("/PALM", "/PALM/nightstand", n == 1 ? "1" : "2"); break;
     case B_PMODE:   // the mode sets "Lock after" and Power saving too; they can be changed on their own afterwards
