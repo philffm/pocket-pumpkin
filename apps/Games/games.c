@@ -80,10 +80,12 @@ static void line(char **p, char *out, UInt16 max) {   // the next line of the st
   out[i] = 0;
   while (**p == '\n' || **p == '\r') (*p)++;
 }
+static char hintStr[96];   // the letters being laid down now ("r,c,L;..."), and whose they are
+static UInt16 hintSeat;
 static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
 static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
   char *data, *p, ln[80];
-  game[0] = tmsg[0] = 0; turn = over = 0; nbrows = npers = 0;
+  game[0] = tmsg[0] = 0; turn = over = 0; nbrows = npers = 0; hintStr[0] = 0; hintSeat = 0;
   StrCopy(shownTable, "");
   if ((data = readAll(BASE "/table")) == NULL) return;
   StrPrintF(shownTable, "%lx", tableSig(data));
@@ -93,6 +95,7 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     if (!StrNCompare(ln, "game ", 5)) StrNCopy(game, ln + 5, sizeof game - 1);
     else if (!StrNCompare(ln, "turn ", 5)) turn = StrAToI(ln + 5);
     else if (!StrNCompare(ln, "over ", 5)) over = StrAToI(ln + 5);
+    else if (!StrNCompare(ln, "hint ", 5)) { char *q = ln + 5; hintSeat = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; StrNCopy(hintStr, q, sizeof hintStr - 1); hintStr[sizeof hintStr - 1] = 0; }
     else if (!StrNCompare(ln, "msg ", 4)) { StrNCopy(tmsg, ln + 4, sizeof tmsg - 1); tmsg[sizeof tmsg - 1] = 0; }
     else if (!StrNCompare(ln, "b ", 2) && nbrows < 15) { StrNCopy(brows[nbrows], ln + 2, 17); brows[nbrows++][17] = 0; }
     else if (!StrNCompare(ln, "p ", 2) && npers < 6) {
@@ -191,9 +194,28 @@ static void drawBoard(void) {
       else if (r == 7 && c == 7) kFill(cx + cell / 2 - 3, cy + cell / 2 - 3, 6, 6, true);
       else kFill(cx + cell / 2 - 1, cy + cell / 2 - 1, 2, 2, true);
     }
+    if (hintStr[0]) {   // letters laid down but not played yet: a thick frame, no fill
+      const char *q = hintStr;
+      while (*q) {
+        Int16 hr = 0, hc = 0;
+        char hl[2] = { 0, 0 };
+        while (*q >= '0' && *q <= '9') hr = hr * 10 + (*q++ - '0');
+        if (*q == ',') q++;
+        while (*q >= '0' && *q <= '9') hc = hc * 10 + (*q++ - '0');
+        if (*q == ',') q++;
+        hl[0] = *q ? *q++ : 0;
+        if (*q == ';') q++;
+        if (hr < 15 && hc < 15 && hl[0]) {
+          Coord cx = gx + hc * cell, cy = top + hr * cell;
+          kFill(cx, cy, cell, cell, true); kFill(cx + 3, cy + 3, cell - 6, cell - 6, false);
+          kText(hl, cx + (cell - kTextW(hl, boldFont)) / 2, cy + (cell - 22) / 2, boldFont, false);
+        }
+      }
+    }
     if (nbrows > 0) { UInt16 n = 0; for (r = 0; r < nbrows; r++) for (c = 0; brows[r][c]; c++) if (brows[r][c] != '.') n++; if (!n) kTextC("The first word covers the star.", W / 2, top + cell * 15 + 10, stdFont); }
   }
-  kTextC(over ? (tmsg[0] ? tmsg : "Game over") : (tmsg[0] ? tmsg : "Waiting for the next move"), W / 2, H - 98, stdFont);
+  if (hintStr[0] && !over) { StrPrintF(t, "%s is laying letters ...", seatName(hintSeat)); kTextC(t, W / 2, H - 98, stdFont); }
+  else kTextC(over ? (tmsg[0] ? tmsg : "Game over") : (tmsg[0] ? tmsg : "Waiting for the next move"), W / 2, H - 98, stdFont);
   b = kAdd(B_CODE, "Join code", 24, H - 64, W - 48, 48);
   kDrawButton(b, boldFont);
 }

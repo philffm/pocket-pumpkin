@@ -130,9 +130,10 @@ static void refill(player_t *p) {
 }
 
 // ------------------------------------------------------------------------------------------------ rules
+static char hint[96]; static int hint_seat;   // the letters the player to move has laid down so far, not played yet: the Kindle's screen shows them
 static void reset(int kind) {
   int r, c, i;
-  game = kind; msg[0] = 0; ver++;
+  game = kind; msg[0] = 0; ver++; hint[0] = 0;
   memset(fr, 0, sizeof fr); fr_turn = 1; fr_win = 0;
   for (r = 0; r < TW; r++) { for (c = 0; c < TW; c++) tw[r][c] = '.'; tw[r][TW] = 0; }
   tw_turn = 1; tw_over = 0; tw_first = 1; tw_passes = 0;
@@ -367,6 +368,7 @@ static void snapshot(void) {
           game == G_FOURROW ? fr_turn : tw_turn, game == G_FOURROW ? fr_win : tw_over, msg);
   for (i = 0; i < np; i++) { char nm[24]; int k; for (k = 0; pl[i].name[k] && k < 23; k++) nm[k] = (pl[i].name[k] == '\n' || pl[i].name[k] == '\r') ? ' ' : pl[i].name[k]; nm[k] = 0; fprintf(f, "p %d %d %s\n", pl[i].seat, pl[i].score, nm); }
   fprintf(f, "likes %d %d\nnext %d\n", like_count(0), like_count(1), next_game());
+  if (hint[0] && game == G_TILEWORDS) fprintf(f, "hint %d %s\n", hint_seat, hint);
   if (game == G_FOURROW) for (r = 0; r < 6; r++) { for (c = 0; c < 7; c++) row[c] = (char)('0' + fr[r][c]); row[7] = 0; fprintf(f, "b %s\n", row); }
   else if (game == G_TILEWORDS) for (r = 0; r < TW; r++) fprintf(f, "b %s\n", tw[r]);
   fclose(f);
@@ -442,8 +444,22 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
     } else if (!strcmp(path, "/api/like")) {   // a heart on a game toggles; it is used up when that game starts
       param(body, "game", t1, sizeof t1);
       if (!strcmp(t1, "fourrow")) p->likes ^= 1; else if (!strcmp(t1, "tilewords")) p->likes ^= 2; else err = "unknown game";
+    } else if (!strcmp(path, "/api/hint")) {   // the phone shows the Kindle which letters are laid down right now (no new version: nobody else is woken)
+      char *tok, *sv, out[96]; size_t n = 0; int k = 0;
+      hint[0] = 0;
+      if (game == G_TILEWORDS && p->seat == tw_turn && !tw_over && param(body, "tiles", t2, sizeof t2)) {
+        out[0] = 0;
+        for (tok = strtok_r(t2, ";", &sv); tok && k < RACK; tok = strtok_r(NULL, ";", &sv), k++) {
+          int r, c, used = 0; char ch;
+          if (sscanf(tok, "%d,%d,%c%n", &r, &c, &ch, &used) != 3 || tok[used] || r < 0 || r >= TW || c < 0 || c >= TW) break;
+          ch = toupper((unsigned char)ch); if (ch < 'A' || ch > 'Z') break;
+          n += (size_t)snprintf(out + n, sizeof out - n, "%s%d,%d,%c", n ? ";" : "", r, c, ch);
+        }
+        if (out[0]) { snprintf(hint, sizeof hint, "%s", out); hint_seat = p->seat; }
+      }
     } else if (!strcmp(path, "/api/pass")) err = game == G_TILEWORDS ? tw_pass(p) : "no passing here";
     else err = "unknown request";
+    if (!err && (!strcmp(path, "/api/move") || !strcmp(path, "/api/pass") || !strcmp(path, "/api/new"))) hint[0] = 0;   // played: no longer a draft
     if (err) reply_err(fd, err); else { state_json(p); reply_json(fd, "200 OK"); }
     close(fd); wake();
   }
