@@ -7,6 +7,7 @@ say() { printf '%s: %s\n' "$1" "$2"; }
 say "firmware" "$(cat /etc/prettyversion.txt 2>/dev/null || cat /etc/version.txt 2>/dev/null || echo unknown)"
 say "cpu" "$(uname -m), $(sed -n 's/^Hardware[^:]*: *//p' /proc/cpuinfo | head -n 1)"
 say "kernel" "$(uname -r)"
+say "memory" "$(awk '/^MemTotal:/ { printf "%d MB total", $2 / 1024 }' /proc/meminfo 2>/dev/null), $(awk '/^MemAvailable:/ { printf "%d MB free now", $2 / 1024 }' /proc/meminfo 2>/dev/null)"
 if [ -e /lib/ld-linux-armhf.so.3 ]; then say "userland" "hard-float (the package here can run)"
 elif [ -e /lib/ld-linux.so.3 ]; then say "userland" "soft-float (needs a rebuild)"
 else say "userland" "other: $(ls /lib/ld-* /lib64/ld-* 2>/dev/null | tr '\n' ' ')"; fi

@@ -26,19 +26,25 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 
 You are the first on your model: expect problems, and have a way back before you start.
 
-1. **Jailbreak** your Kindle and install KUAL, following [kindlemodding.org](https://kindlemodding.org). Note your firmware version first.
+1. **Jailbreak** your Kindle, following [JAILBREAK.md](JAILBREAK.md) (one way for every model: the wizard on [kindlemodding.org](https://kindlemodding.org) picks the method, and the page says what you need after it). Note your firmware version first.
 2. **Set up SSH** (KOReader has a server) and check that you can log in. It is your way in if the screen freezes.
 3. **Check your device.** It only reads and changes nothing:
    ```sh
-   cd /mnt/us && curl -fsSLO https://raw.githubusercontent.com/philffm/kindle-palmos/main/tools/device-report.sh && sh device-report.sh
+   cd /mnt/us && curl -fsSLO https://raw.githubusercontent.com/philffm/pocket-pumpkin/main/tools/device-report.sh && sh device-report.sh
    ```
 4. **If it says hard-float**, install the package as in the [README](../README.md) and start it from KUAL. **If it says soft-float**, the package won't run: build it yourself ([PORTING.md](PORTING.md), [BUILDING.md](BUILDING.md)).
 5. **Check in this order:** the screen draws; taps land where you tap; the power button locks and unlocks; **Exit to Kindle** (in the ☰ menu) brings the Kindle screen back.
-6. **Report what happened**, also if it failed: open a [device report](https://github.com/philffm/kindle-palmos/issues/new?template=device-report.md).
+6. **Report what happened**, also if it failed: open a [device report](https://github.com/philffm/pocket-pumpkin/issues/new?template=device-report.md).
 
 **If it hangs:** over SSH run `killall pumpkin; killall -CONT cvm awesome`, or hold the power button until the Kindle restarts.
 
 **To remove it:** delete the folders `pumpkin` and `extensions/palmos` from the Kindle. That also deletes your Palm data.
+
+## Memory
+
+Amazon does not publish the RAM of its Kindles, and the specification tables found (Wikipedia's article on the Kindle, read on 2026-12-24) state it for only a few: **Voyage 512 MB, Scribe (2022) 1 GB, Colorsoft (2026) 1 GB, Scribe Colorsoft (2025) 4 GB**. For every other model in the table above it is **not published**; we do not guess it.
+
+What Pocket Pumpkin needs was measured only in the simulator (a 64-bit build): about **80 MB** resident with Home open. The 32-bit Kindle build is smaller, and "Start (quit Kindle UI)" stops the Kindle's own interface and frees most of its memory. Expect 512 MB devices to be fine. **Under 512 MB is untried**: if you have such a Kindle, `tools/device-report.sh` prints its total memory, and a [device report](https://github.com/philffm/pocket-pumpkin/issues/new?template=device-report.md) with that line is the most useful thing you can send.
 
 ## Other e-readers
 
@@ -54,4 +60,4 @@ None of these has been tried, and **the Kindle package does not run on any of th
 
 ## Tried it on something else?
 
-Please open a [device report](https://github.com/philffm/kindle-palmos/issues/new?template=device-report.md), with the output of `tools/device-report.sh`. Look through logs before posting them: they can contain names of your files and places. Don't turn on encryption until the passphrase screen works on your device.
+Please open a [device report](https://github.com/philffm/pocket-pumpkin/issues/new?template=device-report.md), with the output of `tools/device-report.sh`. Look through logs before posting them: they can contain names of your files and places. Don't turn on encryption until the passphrase screen works on your device.

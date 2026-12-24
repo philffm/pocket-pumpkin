@@ -18,7 +18,7 @@
 ## Before you try it
 
 - **Tested on two devices:** the Kindle 11th gen (2022, the basic model) and the Paperwhite 12th gen (2024, firmware 5.17.0). Others may work, none has been tried ([compatibility table](docs/COMPATIBILITY.md), [porting notes](docs/PORTING.md)).
-- **You need a jailbroken Kindle** with KUAL (see [kindlemodding.org](https://kindlemodding.org)), or on Véra, which has no KUAL, the scriptlets under [Start and stop](#start-and-stop) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. Install at your own risk; see the [disclaimer](#disclaimer).
+- **You need a jailbroken Kindle** with KUAL ([which jailbreak for which Kindle: docs/JAILBREAK.md](docs/JAILBREAK.md), the wizard is at [kindlemodding.org](https://kindlemodding.org)), or on Véra, which has no KUAL, the scriptlets under [Start and stop](#start-and-stop) on **firmware 5.16.3 or later**, Wi-Fi, and about 10 MB free (more for apps and music). On older firmware Palm OS does not start; `pumpkin/kual.log` says why. Install at your own risk; see the [disclaimer](#disclaimer).
 - **New releases are often not yet tried on a device**; the [changelog](CHANGELOG.md) says what changed.
 - **Experimental:** Phone (SIP calls) and everything that uses a Bluetooth headset's microphone. Our own Bluetooth program `kbt` is in the package and does sound, a keyboard, calls and the link to a mesh node; the headset's microphone also needs two kernel modules built for your firmware, which are not shipped ([docs/BLUETOOTH.md](docs/BLUETOOTH.md)).
 

@@ -6,6 +6,10 @@ title: "Device report: <model>"
 
 **Model and year** (for example Kindle Paperwhite 5, 2021):
 
+**Jailbreak you used** (its name from kindlemodding.org, and your firmware version):
+
+**Memory** (the `memory` line of the report; it is what decides whether small Kindles can run this):
+
 **Output of `tools/device-report.sh`** (look through it before posting):
 
 ```
