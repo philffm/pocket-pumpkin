@@ -533,11 +533,11 @@ static inline uint8_t dockRef(int level) {   // the gray dia.c leaves in the tex
 // (bar_hi2.h). Which one the strip holds is found by comparing its 28 rows; none (a button pressed, ...): the stretched bar stays.
 #include "bar_img.h"
 #include "bar_hi2.h"
-static const unsigned char *const bar_lo[5] = { bar_keys, bar_pad, bar_hw_off, bar_hw_keys, bar_hw_pad };
-static const unsigned char *const bar_hi[5] = { bar_hi2_keys, bar_hi2_pad, bar_hi2_hw_off, bar_hi2_hw_keys, bar_hi2_hw_pad };
+static const unsigned char *const bar_lo[6] = { bar_keys, bar_pad, bar_hw_off, bar_hw_keys, bar_hw_pad, bar_read };
+static const unsigned char *const bar_hi[6] = { bar_hi2_keys, bar_hi2_pad, bar_hi2_hw_off, bar_hi2_hw_keys, bar_hi2_hw_pad, bar_hi2_read };
 static int bar_which(const uint16_t *rows) {
   int v, i, best = -1, bestd = BAR_W * BAR_H / 8;
-  for (v = 0; v < 5; v++) {
+  for (v = 0; v < 6; v++) {
     int d = 0;
     for (i = 0; i < BAR_W * BAR_H && d < bestd; i++) if (gray565(rows[i]) != dockRef(nib(bar_lo[v], i))) d++;
     if (d < bestd) { bestd = d; best = v; }
@@ -730,7 +730,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
     else { cells = cells_keys; ncells = 4; }
   }
   int barv = -1;   // the sharp slim bar to show, -1: none
-  if (t->invert && !cells && dh.bar && f->bpp == 8 && (t->height == DOCK_TEX_H_KBD || t->height == DOCK_TEX_H_AWAY) &&
+  if (t->invert && !cells && dh.bar && f->bpp == 8 && (t->height == DOCK_TEX_H_KBD || t->height == DOCK_TEX_H_AWAY || t->height == DOCK_TEX_H_LEAN) &&
       abs((KBD_BAR_H * S) / 1024 - BAR_HI2_H) <= 2)
     barv = bar_which(t->b16 + (size_t)(t->height - KBD_BAR_H) * t->width);
   for (py = py0; py < py1; py++) {

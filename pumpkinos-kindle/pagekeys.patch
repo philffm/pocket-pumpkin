@@ -25,7 +25,7 @@
    prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
    WinHandle old = WinSetDrawWindow(dia->wh);
 -  if (dia->dbl) RctSetRectangle(&rect, dock_center(dia, ICON_UPDOWN) - 15, dia->alpha_height + dia->taskbar_height - dia->button_height + 20 + i * 12, 30, 12);
-+  if (page_keys(dia)) RctSetRectangle(&rect, PK_X0 + 4, dia->alpha_height + 6 + i * (DOCK_H / 2 - 1), PK_X1 - PK_X0 - 8, DOCK_H / 2 - 7);   // one of the two tall keys
++  if (page_keys(dia)) RctSetRectangle(&rect, PK_X0 + 20, dia->alpha_height + 12 + i * (DOCK_H / 2 - 1), PK_X1 - PK_X0 - 40, DOCK_H / 2 - 19);   // the inside of one of the two stadium keys (not its rounded ends)
 +  else if (dia->dbl) RctSetRectangle(&rect, dock_center(dia, ICON_UPDOWN) - 15, dia->alpha_height + dia->taskbar_height - dia->button_height + 20 + i * 12, 30, 12);
    else RctSetRectangle(&rect, 3 * dia->button_width, dia->alpha_height + dia->taskbar_height - dia->button_height + i * dia->button_height / 2, dia->button_width, dia->button_height / 2);
    WinInvertRectangle(&rect, 0);

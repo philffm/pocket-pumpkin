@@ -50,6 +50,49 @@ for name, on in (('keys', 1), ('pad', 2)):
     out.append(f'static const unsigned char bar_{name}[{len(data)}] = {{')
     out += [', '.join(map(str, data[i:i + 32])) + ',' for i in range(0, len(data), 32)]
     out.append('};')
+# The reading bar (a book is open in Reader: Home, Menu, light, back, forward, fold away) and the grip it folds into
+RX = [4, 56, 108, 160, 212, 264, 316]
+def reading():
+    im = Image.new('L', (HW, HH), BG)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, HW, px(4) - 1], fill=0)
+    down = icon('chev-down')
+    def glyph(draw):   # drawn large and scaled down, the size of the other icons
+        g = Image.new('L', (160, 160), BG)
+        draw(ImageDraw.Draw(g))
+        return g.resize((34, 34), Image.LANCZOS)
+    def book(d):       # an open book: Books
+        d.line([(80, 36), (80, 136)], fill=0, width=13)
+        for x, sx in ((14, 1), (146, -1)):
+            d.line([(x, 24), (x, 124), (80, 136)], fill=0, width=13, joint='curve')
+            d.line([(x, 24), (x + 34 * sx, 22), (80, 36)], fill=0, width=13, joint='curve')
+    def contents(d):   # a list with its marks: Chapters
+        for y in (38, 80, 122):
+            d.rectangle([16, y - 9, 34, y + 9], fill=0)
+            d.line([(56, y), (146, y)], fill=0, width=14)
+    def size(d):       # a small and a large letter: text size
+        f1 = ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 130)
+        f2 = ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 92)
+        d.text((4, 132), 'A', font=f1, fill=0, anchor='ls')
+        d.text((100, 132), 'a', font=f2, fill=0, anchor='ls')
+    pics = [icon('home'), glyph(book), glyph(contents), glyph(size), icon('sun'), down]   # the reading bar of Reader
+    for i, ic in enumerate(pics):
+        x0, x1 = round(RX[i] * HW / W) + 5, round(RX[i + 1] * HW / W) - 5
+        box = (x0, 7, x1, HH - 5)
+        cell = Image.new('L', (box[2] - box[0], box[3] - box[1]), BG)
+        cd = ImageDraw.Draw(cell)
+        ic = ic.resize((round(ic.width * 0.9 * KS), round(ic.height * 0.9 * KS)), Image.LANCZOS)
+        cell.paste(ic, ((cell.width - ic.width) // 2, (cell.height - ic.height) // 2))
+        cd.rectangle([0, 0, cell.width - 1, cell.height - 1], outline=0, width=px(3))
+        im.paste(cell, box[:2])
+    return im
+
+if PANEL: HI.append(('read', pack(reading())))
+else:
+    data = pack(reading().resize((W, H), Image.LANCZOS))
+    out.append(f'static const unsigned char bar_read[{len(data)}] = {{')
+    out += [', '.join(map(str, data[i:i + 32])) + ',' for i in range(0, len(data), 32)]
+    out.append('};')
 if not PANEL: open(f'{HERE}/bar_img.h', 'w').write('\n'.join(out) + '\n')
 if os.environ.get('PREVIEW'):
     pv = Image.new('L', (HW, HH * 2 + 10), 255); pv.paste(bar(1), (0, 0)); pv.paste(bar(2), (0, HH + 10)); pv.save(os.environ['PREVIEW'])
@@ -105,43 +148,6 @@ if PANEL:   # bar_hi2.h: what libkindle draws instead of the stretched bar on th
     if os.environ.get('PREVIEW'):
         pv = Image.new('L', (HW, HH * 2 + 10), 255); pv.paste(bar(1), (0, 0)); pv.paste(hw(2), (0, HH + 10)); pv.save(os.environ['PREVIEW'])
     raise SystemExit(0)
-
-# The reading bar (a book is open in Reader: Home, Menu, light, back, forward, fold away) and the grip it folds into
-RX = [4, 56, 108, 160, 212, 264, 316]
-def reading():
-    im = Image.new('L', (HW, HH), BG)
-    d = ImageDraw.Draw(im)
-    d.rectangle([0, 0, HW, px(4) - 1], fill=0)
-    down = icon('chev-down')
-    def glyph(draw):   # drawn large and scaled down, the size of the other icons
-        g = Image.new('L', (160, 160), BG)
-        draw(ImageDraw.Draw(g))
-        return g.resize((34, 34), Image.LANCZOS)
-    def book(d):       # an open book: Books
-        d.line([(80, 36), (80, 136)], fill=0, width=13)
-        for x, sx in ((14, 1), (146, -1)):
-            d.line([(x, 24), (x, 124), (80, 136)], fill=0, width=13, joint='curve')
-            d.line([(x, 24), (x + 34 * sx, 22), (80, 36)], fill=0, width=13, joint='curve')
-    def contents(d):   # a list with its marks: Chapters
-        for y in (38, 80, 122):
-            d.rectangle([16, y - 9, 34, y + 9], fill=0)
-            d.line([(56, y), (146, y)], fill=0, width=14)
-    def size(d):       # a small and a large letter: text size
-        f1 = ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 130)
-        f2 = ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 92)
-        d.text((4, 132), 'A', font=f1, fill=0, anchor='ls')
-        d.text((100, 132), 'a', font=f2, fill=0, anchor='ls')
-    pics = [icon('home'), glyph(book), glyph(contents), glyph(size), icon('sun'), down]   # the reading bar of Reader
-    for i, ic in enumerate(pics):
-        x0, x1 = round(RX[i] * HW / W) + 5, round(RX[i + 1] * HW / W) - 5
-        box = (x0, 7, x1, HH - 5)
-        cell = Image.new('L', (box[2] - box[0], box[3] - box[1]), BG)
-        cd = ImageDraw.Draw(cell)
-        ic = ic.resize((round(ic.width * 0.9 * KS), round(ic.height * 0.9 * KS)), Image.LANCZOS)
-        cell.paste(ic, ((cell.width - ic.width) // 2, (cell.height - ic.height) // 2))
-        cd.rectangle([0, 0, cell.width - 1, cell.height - 1], outline=0, width=px(3))
-        im.paste(cell, box[:2])
-    return im
 
 def table(name, data):
     return [f'static const unsigned char {name}[{len(data)}] = {{'] + [', '.join(map(str, data[i:i + 32])) + ',' for i in range(0, len(data), 32)] + ['};']

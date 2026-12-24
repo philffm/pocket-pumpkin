@@ -92,7 +92,7 @@ def page_keys(im, hw):
     x0, x1 = (PK0 + 4) * sx, (PK1 - 4) * sx
     for j in range(2):
         y0 = (6 + j * (H / 2 - 1)) * sy; y1 = y0 + (H / 2 - 7) * sy
-        d.rounded_rectangle([x0 * K, y0 * K, x1 * K, y1 * K], radius=14 * KS * K, fill=255, outline=0, width=round(3.4 * KS * K))
+        d.rounded_rectangle([x0 * K, y0 * K, x1 * K, y1 * K], radius=(y1 - y0) / 2 * K, fill=255, outline=0, width=round(5.0 * KS * K))   # a stadium, the rim as heavy as a round button's
         cx, cy, w, h = (x0 + x1) / 2 * K, (y0 + y1) / 2 * K, 17 * KS * K, 11 * KS * K
         d.polygon([(cx, cy - h), (cx - w, cy + h), (cx + w, cy + h)] if j == 0 else [(cx, cy + h), (cx - w, cy - h), (cx + w, cy - h)], fill=0)
     im.paste(big.resize((hw, HH), Image.BOX))
