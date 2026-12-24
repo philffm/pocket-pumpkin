@@ -19,7 +19,7 @@
 
 typedef struct { char id[16], name[24], category[12], kb[8], files[96], shas[336], creator[5], desc[100], changed[12], needs[10], news[260], source[20]; } App;
 static App apps[MAXAPPS];
-static UInt16 napps, page;
+static UInt16 napps, nstore, page;   // nstore: the apps of the store's list; after them, on the Installed tab, the other apps on this Kindle
 // the list on screen: heads (Installed, More to get) and apps, paged by height
 typedef struct { UInt16 app; UInt8 head; UInt16 n; } Item;   // head 0: an app, 1: Installed, 2: More to get, 3: Matches
 static Item items[MAXAPPS + 3];
@@ -101,6 +101,39 @@ static void loadIndex(void) {
     if (a->id[0] && a->files[0]) napps++;
   }
   MemPtrFree(data);
+  nstore = napps;
+}
+
+// the Installed tab also lists the apps that are not in the store's list (created, from USB, Palm's own), so any of them can be removed.
+// Home, Shelf, System, the launcher, Lock, Preferences, Palm's four PIM apps and the boot app are left out: the Kindle needs them.
+static const char *const keep[] = { "Khom", "Kshf", "Ksys", "lnch", "Klck", "psys", "date", "addr", "memo", "todo", "BOOT", "boot", "pref", NULL };
+static UInt32 creatorOf(const App *a);
+static void addOthers(void) {
+  DmSearchStateType st;
+  UInt16 card, i;
+  LocalID id;
+  Boolean first = true;
+  napps = nstore;
+  while (napps < MAXAPPS && DmGetNextDatabaseByTypeCreator(first, &st, sysFileTApplication, 0, true, &card, &id) == errNone && id) {
+    char name[dmDBNameLength], cr[5];
+    UInt32 c = 0;
+    App *a;
+    Boolean skip = false;
+    first = false;
+    if (DmDatabaseInfo(card, id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &c) != errNone) continue;
+    cr[0] = (char)(c >> 24); cr[1] = (char)(c >> 16); cr[2] = (char)(c >> 8); cr[3] = (char)c; cr[4] = 0;
+    for (i = 0; keep[i]; i++) if (!StrNCompare(cr, keep[i], 4)) skip = true;
+    for (i = 0; !skip && i < napps; i++) if (creatorOf(&apps[i]) == c) skip = true;   // in the store's list, or listed already
+    if (skip) continue;
+    a = &apps[napps];
+    MemSet(a, sizeof(App), 0);
+    StrPrintF(a->id, "x%u", napps);
+    StrNCopy(a->name, name, sizeof(a->name) - 1);
+    StrCopy(a->category, "Installed");
+    MemMove(a->creator, cr, 5);
+    StrCopy(a->desc, "On this Kindle, not from the store.");
+    napps++;
+  }
 }
 
 static UInt32 creatorOf(const App *a) {
@@ -622,7 +655,8 @@ static void drawDetail(void) {
   KButton *b;
   kText(a->name, 12, y, largeBoldFont, false);
   y += 30;
-  StrPrintF(t, "%s%s \xB7 %s KB%s", a->category, !StrCompare(a->creator, "Kgam") ? " \xB7 Multiplayer" : "", a->kb, s == stUpdate ? " \xB7 update ready" : s == stOpen ? " \xB7 installed" : "");
+  if (a->kb[0]) StrPrintF(t, "%s%s \xB7 %s KB%s", a->category, !StrCompare(a->creator, "Kgam") ? " \xB7 Multiplayer" : "", a->kb, s == stUpdate ? " \xB7 update ready" : s == stOpen ? " \xB7 installed" : "");
+  else StrPrintF(t, "%s \xB7 installed", a->category);   // an app that is not in the store
   kText(t, 12, y, stdFont, false);
   y += 30;
   y = wrapped(a->desc, StrLen(a->desc), y, stdFont);
@@ -717,6 +751,8 @@ static void draw(void) {
   char top[48];
   kScreen();
   kFill(0, 0, W, H, false);
+  napps = nstore;
+  if (cat == 4) addOthers();
   findUpdates();
   if (allUpd && !nupd) { allUpd = false; page = 0; }
   if (checked[0]) StrPrintF(top, "checked %s", checked); else StrCopy(top, "");
@@ -780,7 +816,7 @@ static void draw(void) {
     } else {
       App *a = &apps[it->app];
       char sub[130];
-      StrPrintF(sub, "%s \xB7 %s KB", a->desc, a->kb);
+      if (a->kb[0]) StrPrintF(sub, "%s \xB7 %s KB", a->desc, a->kb); else StrCopy(sub, a->desc);
       kText(a->name, 12, y + 6, boldFont, false);
       textFit(sub, 12, y + 32, W - 130);
       actionButton(it->app, W - 104, y + 14);
