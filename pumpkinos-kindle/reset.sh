@@ -1,4 +1,4 @@
-# reset.sh: "Reset Palm OS" (System > About this device > Reset Palm OS, design boards Reset 1 to 3). Sourced by run.sh
+# reset.sh: "Reset OS" (System > About this device > Reset OS, design boards Reset 1 to 3). Sourced by run.sh
 # after Palm OS closed with PALM/Kindle/launch = reset or reset-all. Needs $P, and vault.sh when encryption is on.
 #
 # do_reset MODE (MODE: reset, or reset-all which also empties /mnt/us/palm, your own apps and offline music)
@@ -35,7 +35,7 @@ do_reset() {
   cd "$P" || return 1
   # Reset 4: the steps, one screen each (vaultui msg); nine with palm/, eight without
   n=0; total=8; [ "$mode" = reset-all ] && total=9
-  reset_step() { n=$((n + 1)); [ -z "$RESET_DRY" ] && [ -x "${VUI:-/nonexistent}" ] && "$VUI" msg "Reset Palm OS" "Clearing $n of $total: $1. Do not turn the Kindle off. This takes about a minute." -1 2>/dev/null; return 0; }
+  reset_step() { n=$((n + 1)); [ -z "$RESET_DRY" ] && [ -x "${VUI:-/nonexistent}" ] && "$VUI" msg "Reset OS" "Clearing $n of $total: $1. Do not turn the Kindle off. This takes about a minute." -1 2>/dev/null; return 0; }
   reset_step "saved data of every app";        reset_rm vfs/app_storage
   reset_step "settings, favorites, history";   reset_rm vfs/app_card
   reset_step "accounts and passwords";         reset_rm vfs/accounts vfs/sync.conf vfs/nextcloud.conf

@@ -3,6 +3,7 @@
 #define AboutAlert    1000
 #define RestartAlert  1001
 #define ExitAlert2    1002
+#define PixelAlert    1006
 #define aboutCmd      1
 #define checkCmd      2
 #define ForgetAlert   1003

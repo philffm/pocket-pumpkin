@@ -33,6 +33,14 @@ BEGIN
   BUTTONS "Restart now" "Later"
 END
 
+ALERT ID PixelAlert
+CONFIRMATION
+BEGIN
+  TITLE "Restart needed"
+  MESSAGE "The pixel style applies after Palm OS restarts. Restart now? It takes about a minute and your data stays as it is."
+  BUTTONS "Restart now" "Later"
+END
+
 ALERT ID ExitAlert2
 CONFIRMATION
 BEGIN

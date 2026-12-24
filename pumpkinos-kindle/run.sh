@@ -622,7 +622,7 @@ DEVEOF
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
   [ -n "$BACKED" ] && break   # BACK on the start screen: the Kindle comes back (cleanup)
-  # System > Reset Palm OS (reset.sh): after the passphrase, everything you made goes; 2 = the passphrase was cancelled, nothing changed
+  # System > Reset OS (reset.sh): after the passphrase, everything you made goes; 2 = the passphrase was cancelled, nothing changed
   case "$LAUNCH" in reset|reset-all) . "$P/reset.sh"; do_reset "$LAUNCH"; [ $? = 2 ] && break; continue ;; esac
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again

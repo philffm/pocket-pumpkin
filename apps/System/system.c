@@ -17,6 +17,7 @@ static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[M
 static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
+static void closePalm(Boolean install);
 static char ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
 static char model[40];             // the device (device.sh: "model NAME" in PALM/System/info), empty when not known
 static Boolean noBT, noLight;      // PALM/System/caps says "bluetooth 0" / "frontlight 0": that part is left out (no file: all shown)
@@ -46,7 +47,7 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_KBCLOSED 4603   // Accessibility: Keyboard closed at start (PALM/kbclosed; libpumpkin reads it when Palm OS starts)
 #define B_HAND 4605   // Dock: Hand (PALM/lefthand: the icon row mirrored; libpumpkin and libkindle read it on every redraw)
 #define B_SHARPKBD 4604   // Accessibility: Sharp keyboard (PALM/sharpkbd; libpumpkin makes the sharp pictures when the keyboard is next opened)
-#define B_RESET 4610   // About > Reset Palm OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
+#define B_RESET 4610   // About > Reset OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
 #define B_RNEXT 4611
 #define B_RKEEP 4612
 #define B_RDEL 4613
@@ -315,7 +316,7 @@ static void drawPage(void) {
   kAdd(B_SETUP, "", 0, y, W, 36);
   row("Set up, step by step  >", "");
   kAdd(B_RESET, "", 0, y, W, 36);
-  row("Reset Palm OS  >", "");
+  row("Reset OS  >", "");
   bar(true, "Back");
 }
 
@@ -533,7 +534,7 @@ static void drawSettings(void) {   // the top: six groups, each with a line of w
   groupRow(B_G6, "About this device", v);
   bar(true, "Done");
 }
-// Reset Palm OS (design boards Reset 1 to 3): for before the Kindle is given away. Page 30 says what goes and what stays and asks about the
+// Reset OS (design boards Reset 1 to 3): for before the Kindle is given away. Page 30 says what goes and what stays and asks about the
 // own apps and music in palm/; page 31 asks to type RESET. Then Palm OS closes with PALM/Kindle/launch = reset (or reset-all) and run.sh
 // does the rest (reset.sh; with encryption it asks the passphrase again there, before anything goes).
 static Boolean rAll;   // also delete palm/ (your own apps and offline music)
@@ -558,7 +559,7 @@ static void resetLine(const char *t, Boolean box, Boolean on, Coord rh) {   // a
 }
 static void drawReset(void) {
   Coord rh = H >= 660 ? 34 : 26;
-  kTitle("Reset Palm OS", NULL);
+  kTitle("Reset OS", NULL);
   y = KTITLE + 6;
   para("Use this before you give the Kindle away or sell it. Palm OS then starts again like new.", stdFont, 14);
   y += 4;
@@ -584,7 +585,7 @@ static void drawReset(void) {
 static void drawResetSure(void) {
   KButton *b;
   Boolean ok = rN == 5 && !StrCompare(rWord, "RESET");
-  kTitle("Reset Palm OS", NULL);
+  kTitle("Reset OS", NULL);
   y = KTITLE + 10;
   kText("Erase everything you made?", 14, y, boldFont, false); y += 30;
   para("This cannot be undone. Everything on the list before is cleared.", stdFont, 14);
@@ -609,7 +610,7 @@ static void drawResetDone(void) {
     "Remove your Wi-Fi networks in the Kindle's own settings.",
     "Deregister the Kindle from your Amazon account, if you give it away." };
   UInt16 i;
-  kTitle("Reset Palm OS", NULL);
+  kTitle("Reset OS", NULL);
   y = KTITLE + 12;
   kText("Palm OS is like new", 14, y, boldFont, false); y += 34;
   para("The next start shows the setup wizard. Three things stay with you or with the Kindle, and Palm OS cannot do them:", stdFont, 14);
@@ -1084,7 +1085,9 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
     case B_VIEW: if ((n == 1) != (page == 4 || page >= 10)) openPage(n == 1 ? 4 : 0); return;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[n]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[n]); break;
-    case B_PIXEL: writeText("/PALM", "/PALM/pixelstyle", n ? "sharp" : "retro"); break;   // the row then says "next start"
+    case B_PIXEL: writeText("/PALM", "/PALM/pixelstyle", n ? "sharp" : "retro");   // the row then says "next start"
+      if ((n == 1) != (H > 480) && kAlert(PixelAlert) == 0) { closePalm(true); return; }   // the change needs a restart: ask now (closePalm(true) comes back to Palm OS when there is no update)
+      break;
     case B_TOUCH: if (n) writeText("/PALM", "/PALM/touchsize", "large"); else VFSFileDelete(vol, "/PALM/touchsize"); kRowH = n ? 56 : KT_ROW; break;
     case B_KEYFX: writeText("/PALM", "/PALM/keyfx", n == 0 ? "none" : n == 1 ? "outline" : "fill"); break;
     case B_HOLD: writeText("/PALM", "/PALM/holdms", holdVal[n]); break;
