@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5: Pocket Pumpkin quits the Kindle UI when it starts (not yet released, not yet tried on a device)
+
+- **Start quits the Kindle UI.** KUAL > Pocket Pumpkin > Start Pocket Pumpkin now stops the Kindle UI while Palm OS runs, so it can no longer glitch through, and its memory is free. The old way (the UI only paused) is the second entry, "keep the Kindle UI paused". The start question on the boot screen has START (QUIT KINDLE UI) chosen first; `pumpkin/start` with `pause` brings the old default back. The Kindle UI comes back when you leave Palm OS (about half a minute).
+
 ## 1.4.3: Games for the evening, world map
 
 - **Games: a jukebox for the evening.** Everybody can heart the games they would like on the phone page; the most liked is Next up, and its hearts are used up when it starts. Games has its own icon (two players and a dice).

@@ -26,7 +26,7 @@ When Palm OS starts, the start screen asks after "LOADING APPLICATIONS", with th
 - **START (QUIT KINDLE UI)** stops it (more memory for Palm OS; the Kindle UI starts again when Palm OS ends, which takes up to a minute).
 - **BACK** ends the run; the Kindle comes back at once.
 - A tap on another chip moves the cross there and counts again; a tap on the chip with the cross goes now.
-- `pumpkin/start` (one line) says which chip is chosen at first: `pause` (default) or `stop`. Add `now` (for example `stop now`) to skip the question. KUAL's "stop the Kindle UI" entry never asks.
+- `pumpkin/start` (one line) says which chip is chosen at first: `stop` (default: quit the Kindle UI) or `pause` (keep it paused). Add `now` (for example `pause now`) to skip the question. KUAL's two entries never ask: "Start Pocket Pumpkin" quits the Kindle UI, "keep the Kindle UI paused" does not.
 
 It needs the new `run.sh` and `bin/bootui` together (stop Palm OS first, see above). Tried on the Paperwhite 2024 on 23 December 2026: the screen came up and Palm OS started with the default; BACK and "stop" on the real Kindle are not confirmed yet.
 

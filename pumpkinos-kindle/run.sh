@@ -91,7 +91,7 @@ if [ -n "$KO" ]; then
   if [ -n "$SSHCMD" ] && ! pgrep dropbear >/dev/null; then (cd "$SSHCWD" && $SSHCMD); fi
   echo "$(date '+%F %T') closed KOReader in $KODIR; ssh: ${SSHCMD:-none}" >> kual.log
 fi
-# PUMPKIN_STOPFW=1 (KUAL: "Start Pocket Pumpkin, stop Kindle UI"): the Kindle framework is stopped, not just frozen, which
+# PUMPKIN_STOPFW=1 (KUAL: "Start Pocket Pumpkin", the default; PUMPKIN_KEEPFW=1 is "keep the Kindle UI paused"): the Kindle framework is stopped, not just frozen, which
 # frees its memory; it is started again when Palm OS ends (about half a minute until the Kindle home shows).
 # If it is ever missing after a crash:  start lab126_gui   (older firmware: /etc/init.d/framework start)
 fw_stop() {
@@ -554,15 +554,16 @@ DEVEOF
   BOOTARGS=
   [ -e "$P/.touchtested" ] || BOOTARGS=-t
   [ -e vfs/app_card/PALM/dark ] && BOOTARGS="$BOOTARGS -d"
-  # The start question (bootui -q): START keeps the Kindle UI paused (as before), START (QUIT KINDLE UI) stops it for
-  # more memory, BACK ends this run. pumpkin/start holds the chip that starts chosen, "pause" (default) or "stop",
+  # The start question (bootui -q): START (QUIT KINDLE UI) stops it, the default (no Kindle UI glitching through, more memory),
+  # START keeps the Kindle UI paused, BACK ends this run. pumpkin/start holds the chip that starts chosen, "stop" (default) or "pause",
   # and "now" after it to skip the question ("stop now" always stops, "pause now" always pauses). Asked once per run
   # (not again after an update or an encryption change), and not when KUAL asked for "stop the Kindle UI" already.
   rm -f /tmp/bootui.choice
   if [ -z "$ASKED" ] && [ "$PUMPKIN_STOPFW" != 1 ] && [ ! -f /tmp/pumpkin-fw-stopped ]; then
-    ASKDEF=pause; ASKNOW=
+    ASKDEF=stop; ASKNOW=
     [ -r "$P/start" ] && read ASKDEF ASKNOW < "$P/start"
-    case "$ASKDEF" in stop) ;; *) ASKDEF=pause ;; esac
+    case "$ASKDEF" in pause) ;; *) ASKDEF=stop ;; esac
+    [ "$PUMPKIN_KEEPFW" = 1 ] && { ASKDEF=pause; ASKNOW=now; }   # KUAL "keep the Kindle UI paused": no question
     if [ "$ASKNOW" = now ]; then echo "$ASKDEF" > /tmp/bootui.choice; else BOOTARGS="$BOOTARGS -q $ASKDEF"; fi
   fi
   ASKED=1
