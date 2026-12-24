@@ -22,6 +22,7 @@ static char game[12], tmsg[100], brows[15][18], shownTable[24];
 static Int16 turn, over, nbrows, npers;
 static Person pers[6];
 static Boolean tableOn, wifiPage, codeView;
+static UInt32 startedAt;   // ticks when "Start the table" was tapped, 0 when not waiting: the screen says so until the state file answers
 static char wpass[72];   // the Wi-Fi password, typed once here; it stays in PALM/Games/wifi on this Kindle and goes nowhere else
 
 static char *readAll(const char *path) {
@@ -224,6 +225,11 @@ static void draw(void) {
     kDrawButton(b, boldFont);
     return;
   }
+  if (startedAt && !tableOn) {   // asked, games.sh has not answered yet: say so at once, the answer follows in a moment
+    kTextC("Starting the table ...", W / 2, y + 90, boldFont);
+    kTextC("The code appears in a moment.", W / 2, y + 126, stdFont);
+    return;
+  }
   if (tableOn) {
     kTextC("Scan with a phone on this Wi-Fi", W / 2, y, boldFont);
     drawQR(url, y + 34, H - 200);
@@ -266,7 +272,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, 2 * SysTicksPerSecond());
+    kGetEvent(&e, startedAt ? SysTicksPerSecond() / 4 : 2 * SysTicksPerSecond());   // quick polls while a start is on its way
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -277,10 +283,17 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
-    if (e.eType == nilEvent) { if (changed()) { load(); loadTable(); draw(); } continue; }
+    if (e.eType == nilEvent) {
+      if (startedAt && TimGetTicks() - startedAt > 20 * SysTicksPerSecond()) { startedAt = 0; if (!changed()) { draw(); continue; } }   // nothing came: stop waiting
+      if (changed()) { load(); loadTable(); if (tableOn || note[0]) startedAt = 0; draw(); }
+      continue;
+    }
     if (e.eType == penDownEvent) {
       KButton *b = kHit(e.screenX, e.screenY);
-      if (b && b->id == B_POWER) ask(tableOn ? "off\n" : "on\n");
+      if (b && b->id == B_POWER) {
+        if (tableOn) ask("off\n");
+        else { ask("on\n"); startedAt = TimGetTicks(); if (!startedAt) startedAt = 1; draw(); }
+      }
       else if (b && b->id == B_BACK) { wifiPage = false; draw(); }
       else if (b && b->id == B_CODE) { codeView = !codeView; draw(); }
       else if (b && b->id == B_WIFI && wifi[0]) {

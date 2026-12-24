@@ -58,5 +58,5 @@ while :; do
     elif [ $(( $(date +%s) - STARTED )) -gt 10800 ]; then stop   # three hours: somebody forgot it
     fi
   fi
-  sleep 1
+  usleep 400000 2>/dev/null || sleep 1   # a start asked in the app should show within a moment (busybox on the Kindle has no fractional sleep)
 done
