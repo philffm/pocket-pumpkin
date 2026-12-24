@@ -5,6 +5,9 @@
 // until the screen is tapped.
 #include "resource.h"
 #include "../kui.h"
+#include "../sunpos.h"
+#define KTZ_DELTA 2082844800UL   // Palm seconds (since 1904) to unix seconds
+#include "worldmap.h"
 
 #define CREATOR 'Kclk'
 typedef struct { UInt32 start, end, left; Boolean running, paused; UInt16 minutes; } Prefs;   // left: seconds, while paused
@@ -20,8 +23,8 @@ static Boolean speakerView;           // choosing the alarm's speakers
 static char btText[1024], favText[200], devLabel[MAXDEV][40], favLabel[40];
 static char *devMac[MAXDEV], *devName[MAXDEV];
 static UInt16 ndev;
-static Boolean worldView;             // the world time list
-enum { B_WORLD = 150, W_BACK = 151, W_ROW = 160 };
+static Boolean worldView, mapView;    // the world time list, or its map with the night and the sun
+enum { B_WORLD = 150, W_BACK = 151, W_MAP = 152, W_LIST = 153, W_ROW = 160 };
 enum { B_5 = 5, B_10 = 10, B_25 = 25, B_30 = 30, B_45 = 45, B_PLUS = 100, B_PAUSE, B_END, B_ALARM,
   A_HM, A_HP, A_MM, A_MP, A_DAYS, A_ONOFF, A_TRY, A_DONE, A_SPEAKERS, A_BACK, A_DEV };
 
@@ -201,8 +204,96 @@ static void drawWorld(void) {
   }
   kText("Tap a city to change it", 12, y + 8, stdFont, false);
   kAdd(W_BACK, "Back", 12, H - 46, 90, 38);
-  { UInt16 k; for (k = 0; k < nkb; k++) if (kb[k].id == W_BACK) kDrawButton(&kb[k], boldFont); }
+  kAdd(W_MAP, "Map", W - 12 - 90, H - 46, 90, 38);
+  { UInt16 k; for (k = 0; k < nkb; k++) if (kb[k].id == W_BACK || kb[k].id == W_MAP) kDrawButton(&kb[k], boldFont); }
 }
+
+// The map: the coasts, the night as a dotted shade, the sun over the place where it is noon, and the six cities.
+// The same six as the list; where they are lies in cityPos (longitude and latitude in tenths of a degree, as cities[]).
+static const Int16 cityPos[][2] = {
+  { 134, 525 }, { 49, 524 }, { -37, 404 }, { -1, 515 }, { -91, 387 }, { 237, 380 }, { 290, 410 }, { 376, 558 }, { 312, 300 }, { 368, -13 },
+  { 184, -339 }, { 553, 253 }, { 772, 286 }, { 1005, 138 }, { 1038, 14 }, { 1215, 312 }, { 1397, 357 }, { 1270, 376 }, { 1512, -339 }, { 1748, -369 },
+  { -1579, 213 }, { -1499, 612 }, { -1182, 341 }, { -1050, 397 }, { -876, 419 }, { -991, 194 }, { -740, 407 }, { -466, -235 }, { -219, 641 }
+};
+#define MAP_N 85
+#define MAP_S -60
+static void mapXY(Coord mx, Coord my, Coord mw, Coord mh, Int32 lon10, Int32 lat10, Coord *x, Coord *y) {
+  *x = mx + (Coord)(((lon10 + 1800) * (Int32)mw) / 3600);
+  *y = my + (Coord)(((MAP_N * 10 - lat10) * (Int32)mh) / ((MAP_N - MAP_S) * 10));
+}
+static void drawMap(void) {
+  static double cx[800];                 // cos of the longitude distance to the sun, one per two columns
+  Coord mx = 8, mw = W - 16, mh, my = KTITLE + 6, x, y, sx, sy;
+  UInt32 utc = utcNow();
+  double decl, slon, sd, cd;
+  UInt16 i;
+  Int32 offHome = offsetMin(&cities[wd.home], utc);
+  Int32 dayHome = (Int32)((utc + (UInt32)(offHome * 60)) / 86400);
+  Coord cellW = W / 2, cy0;
+  if (mw > 1500) mw = 1500;
+  mh = (Coord)((Int32)mw * (MAP_N - MAP_S) / 360);
+  kScreen(); kClear(); kFill(0, 0, W, H, false);
+  kTitle("World map", "");
+  kspSunPoint(utc - KTZ_DELTA, &decl, &slon);
+  sd = kspSin(decl); cd = kspCos(decl);
+  for (x = 0; x < mw; x += 2) cx[x / 2] = kspCos((x * 360.0 / mw - 180) - slon);
+  for (y = 0; y < mh; y += 2) {   // night: the sun is below the horizon there; every other pixel of every other row
+    double lat = MAP_N - y * (double)(MAP_N - MAP_S) / mh, sp = kspSin(lat), cp = kspCos(lat);
+    for (x = 0; x < mw; x += 2) if (sp * sd + cp * cd * cx[x / 2] < 0) WinDrawPixel(mx + x, my + y);
+  }
+  kFrame(mx - 1, my - 1, mw + 2, mh + 2, 1);
+  {   // the coasts
+    const Int16 *t = mapWorld;
+    while (*t) {
+      Int16 n = *t++, k;
+      Int32 ax = 0, ay = 0, bx, by, pl = 0, pa = 0;
+      for (k = 0; k < n; k++, t += 2, ax = bx, ay = by, pl = t[-2], pa = t[-1]) {
+        bx = mx + (Int32)(t[0] + 18000) * mw / 36000;
+        by = my + (Int32)(MAP_N * 100 - t[1]) * mh / ((MAP_N - MAP_S) * 100);
+        if (!k || t[1] < MAP_S * 100 || t[1] > MAP_N * 100 || pa < MAP_S * 100 || pa > MAP_N * 100) continue;
+        if (t[0] - pl > 18000 || pl - t[0] > 18000) continue;   // across the date line
+        WinDrawLine(ax, ay, bx, by);
+      }
+    }
+  }
+  {   // the sun: its way today is the line at the declination, the sun is where it is noon now
+    Coord lx;
+    mapXY(mx, my, mw, mh, (Int32)(slon * 10), (Int32)(decl * 10), &sx, &sy);
+    for (lx = mx; lx < mx + mw; lx += 8) WinDrawPixel(lx, sy);
+    kBar(sx - 6, sy - 6, 13, 13);
+    { RectangleType r; RctSetRectangle(&r, sx - 4, sy - 4, 9, 9); WinEraseRectangle(&r, 4); }
+    kBar(sx - 2, sy - 2, 5, 5);
+    WinDrawLine(sx - 10, sy, sx - 7, sy); WinDrawLine(sx + 7, sy, sx + 10, sy);
+    WinDrawLine(sx, sy - 10, sx, sy - 7); WinDrawLine(sx, sy + 7, sx, sy + 10);
+  }
+  for (i = 0; i < 6; i++) {   // the cities: the home one as a ring, the others filled, numbered like the list below
+    UInt8 ci = i == 0 ? wd.home : wd.city[i - 1];
+    Coord px, py;
+    char nb[4];
+    mapXY(mx, my, mw, mh, cityPos[ci][0], cityPos[ci][1], &px, &py);
+    { RectangleType r; RctSetRectangle(&r, px - 6, py - 6, 13, 13); WinEraseRectangle(&r, 0); }
+    if (i == 0) kFrame(px - 5, py - 5, 11, 11, 2); else kBar(px - 4, py - 4, 9, 9);
+    StrPrintF(nb, "%d", i + 1);
+    kText(nb, px + 8, py - 9, stdFont, false);
+  }
+  cy0 = my + mh + 12;
+  for (i = 0; i < 6; i++) {   // the cities and their times, two columns
+    const City *c = &cities[i == 0 ? wd.home : wd.city[i - 1]];
+    Int32 off = offsetMin(c, utc), dd = (Int32)((utc + (UInt32)(off * 60)) / 86400) - dayHome;
+    Coord cx0 = (i % 2) * cellW + 12, cy = cy0 + (i / 2) * 46;
+    DateTimeType d;
+    char t[40];
+    TimSecondsToDateTime(utc + (UInt32)(off * 60), &d);
+    StrPrintF(t, "%d %s", i + 1, c->name);
+    kText(t, cx0, cy, boldFont, false);
+    StrPrintF(t, "%02d:%02d %s", d.hour, d.minute, dd < 0 ? "yesterday" : dd > 0 ? "tomorrow" : "today");
+    kText(t, cx0, cy + 22, stdFont, false);
+  }
+  kAdd(W_BACK, "Back", 12, H - 46, 90, 38);
+  kAdd(W_LIST, "List", W - 12 - 90, H - 46, 90, 38);
+  { UInt16 k; for (k = 0; k < nkb; k++) if (kb[k].id == W_BACK || kb[k].id == W_LIST) kDrawButton(&kb[k], boldFont); }
+}
+static void drawWorldPage(void) { if (mapView) drawMap(); else drawWorld(); }
 
 // ------------------------------------------------------------------ screen
 static Coord clockY = 42, ruleY = 114, labelY = 122, timerY = 150, leftY = 258, barY = 286, chipY = 342;
@@ -352,7 +443,7 @@ static void drawAll(void) {
     kTextC("tap to stop", W / 2, 200, stdFont);
     return;
   }
-  if (worldView) { drawWorld(); return; }
+  if (worldView) { drawWorldPage(); return; }
   if (speakerView) { drawSpeakers(); return; }
   if (alarmView) { drawAlarm(); return; }
   layout();
@@ -380,6 +471,8 @@ static void tap(Coord x, Coord y) {
   if ((b = kHit(x, y)) == NULL) return;
   if (worldView) {
     if (b->id == W_BACK) worldView = false;
+    else if (b->id == W_MAP) mapView = true;
+    else if (b->id == W_LIST) mapView = false;
     else if (b->id == W_ROW) wd.home = (wd.home + 1) % NCITY;
     else if (b->id > W_ROW && b->id < W_ROW + 6) { UInt8 *c = &wd.city[b->id - W_ROW - 1]; *c = (*c + 1) % NCITY; }
     saveWorld(); drawAll(); return;
@@ -466,7 +559,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         Int32 key;
         TimSecondsToDateTime(now(), &d);
         key = d.minute + 100 * ((remaining() + 59) / 60);
-        if (worldView) { if (key != shown) { shown = key; drawWorld(); } continue; }
+        if (worldView) { if (key != shown) { shown = key; drawWorldPage(); } continue; }
         if (key != shown || (s.running && !s.paused && remaining() <= 61)) { shown = key; drawClock(); drawTimer(); }
       }
       continue;
