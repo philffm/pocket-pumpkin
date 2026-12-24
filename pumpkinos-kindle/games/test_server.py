@@ -42,6 +42,14 @@ try:
     a = raw('/api/join', name='Ann'); b = raw('/api/join', name='Ben')
     # reclaim: the same name after a quiet moment gives the same seat (10 s: just check the table does not grow)
     st = state(a['id']); check('two players', len(st['players']) == 2)
+    # likes: a jukebox, the most liked game is next; a game that starts uses its likes up
+    st = state(a['id']); check('no likes at first', st['likes'] == [0, 0] and st['next'] == -1, str(st['likes']))
+    raw('/api/like', id=a['id'], game='tilewords'); raw('/api/like', id=b['id'], game='tilewords'); raw('/api/like', id=b['id'], game='fourrow')
+    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2] and st['next'] == 1 and st['mine'] == 2, str(st))
+    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1], str(st['likes']))
+    check('unknown game refused', raw('/api/like', id=a['id'], game='chess').get('error') == 'unknown game')
+    raw('/api/new', id=a['id'], game='fourrow'); st = state(a['id']); check('starting uses the likes up; the running game is not next', st['likes'][0] == 0 and st['next'] == 1, str(st['likes']) + str(st['next']))
+    raw('/api/new', id=a['id'], game='none')
     # 3. Four in a Row strict columns
     raw('/api/new', id=a['id'], game='fourrow')
     for c in ('abc', '', '1abc', ' 2', '+3', '-1', '7', '99999999999999999999'):

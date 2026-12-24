@@ -7,10 +7,15 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,sans-serif;min-height:100vh}
 main{max-width:520px;margin:0 auto;padding:14px 14px 40px}
-h1{font-size:19px;margin:6px 0 2px}h2{font-size:15px;margin:18px 0 8px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+h1{font-size:19px;margin:6px 0 2px;color:var(--p2)}h2{font-size:15px;margin:18px 0 8px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--p2);border-radius:14px;padding:14px}
+.g{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.g:first-of-type{border-top:0}
+.g .n{flex:1}.g b{display:block}.g small{display:block}
+.g button{flex:none;min-height:40px;padding:8px 12px}
+button.heart{background:#fff;color:var(--p1);border-color:var(--line)}button.heart.on{background:#fbe9e2;border-color:var(--p1)}
+.next{background:#e7f1f0;border-radius:10px;padding:8px 12px;margin:10px 0;font-size:14px;color:var(--p2)}
 input{font:inherit;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
-button{font:inherit;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;padding:12px 16px;min-height:46px}
+button{font:inherit;border:1px solid var(--p1);background:var(--p1);color:#fff;border-radius:10px;padding:12px 16px;min-height:46px}
 button.ghost{background:#fff;color:var(--ink);border-color:var(--line)}
 button:disabled{opacity:.35}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
@@ -71,12 +76,33 @@ function draw(){
   }
   h+='<div class="bar">'+players()+'</div>';
   if(S.game=='none'){
-    h+='<div class="card"><h2 style="margin-top:0">What shall we play?</h2><div class="row"><button onclick="start(\'fourrow\')">Four in a Row</button></div><div style="height:8px"></div><div class="row"><button class="ghost" onclick="start(\'tilewords\',\'en\')">Tilewords · English</button><button class="ghost" onclick="start(\'tilewords\',\'de\')">Tilewords · Deutsch</button></div>'+(S.players.length<2?'<p><small>Waiting for a second player. Everyone opens this page and joins.</small></p>':'')+'</div>'
+    h+=hub()
   }else if(S.game=='fourrow')h+=drawFR();
   else h+=drawTW();
   h+='<div class="msg'+(ERR?' err':'')+'">'+esc(ERR||S.msg||'')+'</div>';
+  if(S.game!='none')h+=nextBox();
   if(S.game!='none'&&S.me==1)h+='<div class="row"><button class="ghost" onclick="start(\'none\')">Back to the games</button></div>';
   app.innerHTML=h
+}
+var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'}];
+function like(g){api('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
+function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first
+  var order=[0,1].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1,h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
+  order.forEach(function(i){
+    var g=GAMES[i],on=S.mine&(1<<i),btns='';
+    if(first)btns=g.id=='tilewords'?'<button onclick="start(\'tilewords\',\'en\')">EN</button><button onclick="start(\'tilewords\',\'de\')">DE</button>':'<button onclick="start(\'fourrow\')">Play</button>';
+    h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" onclick="like(\''+g.id+'\')">&#9829; '+S.likes[i]+'</button>'+btns+'</div>'
+  });
+  h+='</div>';
+  if(S.next>=0)h+='<div class="next">Next up: <b>'+GAMES[S.next].name+'</b></div>';
+  if(!first)h+='<p><small>The first player starts the game. Heart the ones you would like.</small></p>';
+  return h
+}
+function nextBox(){   // under a running game: what the table wants after it
+  var h='';
+  if(S.next>=0){var g=GAMES[S.next];h='<div class="next">Next up: <b>'+g.name+'</b> &#9829; '+S.likes[S.next]+'<button class="heart'+(S.mine&(1<<S.next)?' on':'')+'" style="margin-left:10px;min-height:34px;padding:4px 10px" onclick="like(\''+g.id+'\')">&#9829;</button></div>'}
+  else if(S.players.length>1){var o=S.game=='fourrow'?1:0;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:34px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
+  return h
 }
 function drawFR(){
   var mine=S.me==S.turn&&!S.winner,h='<div class="cols">';

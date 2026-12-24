@@ -135,6 +135,12 @@ def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced
         d.line(L(6, 15, 12.5, 6, 19.5, 14), fill=0, width=w); d.line(L(6, 15, 19.5, 14), fill=0, width=w)
         d.ellipse(L(3.5, 12.5, 8.5, 17.5), fill=0); d.ellipse(L(10, 3.5, 15, 8.5), fill=0); d.ellipse(L(17, 11.5, 22, 16.5), fill=0)
         d.line(L(12.5, 8.5, 12.5, 19.5), fill=0, width=max(1, w // 2)); d.ellipse(L(11, 18, 14, 21), outline=0, width=max(1, w // 2))
+    elif kind == 'games':   # two players side by side, a dice (pips) between their heads: play together
+        for cx in (7, 18):
+            d.ellipse(L(cx - 3, 10, cx + 3, 16), outline=0, width=w)
+            d.pieslice(L(cx - 5.5, 17, cx + 5.5, 29), 180, 360, outline=0, fill=None, width=w)
+        d.rounded_rectangle(L(8.5, 0.8, 16.5, 8.8), radius=1.2 * k, outline=0, width=w)
+        for x, y in ((11.3, 3.6), (13.7, 6.0)): d.ellipse(L(x - 1.0, y - 1.0, x + 1.0, y + 1.0), fill=0)
     elif kind == 'dict':   # a dictionary: a book with its spine and an A on the cover
         d.rounded_rectangle(L(5, 2, 20.5, 20.5), radius=1.5 * k, outline=0, width=w)
         d.line(L(8.5, 2, 8.5, 20.5), fill=0, width=w)

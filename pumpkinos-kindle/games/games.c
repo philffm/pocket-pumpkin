@@ -30,7 +30,7 @@
 #define RACK 7
 
 // ------------------------------------------------------------------------------------------------ state
-typedef struct { char id[17]; char name[24]; int seat; time_t seen; int score; char rack[RACK + 1]; } player_t;
+typedef struct { char id[17]; char name[24]; int seat; time_t seen; int score; char rack[RACK + 1]; int likes; } player_t;   // likes: bit 0 Four in a Row, bit 1 Tilewords
 static player_t pl[MAXP];
 static int np;
 static unsigned ver = 1;
@@ -293,6 +293,13 @@ static void J(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #include <stdarg.h>
 static void J(const char *fmt, ...) { va_list ap; va_start(ap, fmt); jlen += vsnprintf(json + jlen, sizeof json - jlen, fmt, ap); va_end(ap); }
 static void jstr(const char *s) { J("\""); for (; *s; s++) { if (*s == '"' || *s == '\\') J("\\%c", *s); else if ((unsigned char)*s >= 32) J("%c", *s); } J("\""); }
+// the games the table can play, and who wants which next (a collaborative jukebox: the most liked goes first)
+static int like_count(int g) { int i, n = 0; for (i = 0; i < np; i++) if (pl[i].likes & (1 << g)) n++; return n; }
+static int next_game(void) {   // 0 Four in a Row, 1 Tilewords, -1: nobody asked; the game that is on now does not count, the next one is asked for
+  int g, best = -1, bn = 0, now = game == G_FOURROW ? 0 : game == G_TILEWORDS ? 1 : -1;
+  for (g = 0; g < 2; g++) if (g != now && like_count(g) > bn) { best = g; bn = like_count(g); }
+  return best;
+}
 static void state_json(player_t *me) {
   int i, r, c;
   jlen = 0;
@@ -300,7 +307,7 @@ static void state_json(player_t *me) {
   jstr(msg);
   J(",\"me\":%d,\"words\":%d,\"players\":[", me ? me->seat : -1, (nwords || pk_idx[0]) ? (pk_idx[!strcmp(tw_lang, "de")] || nwords ? 1 : 0) : 0);
   for (i = 0; i < np; i++) { if (i) J(","); J("{\"name\":"); jstr(pl[i].name); J(",\"seat\":%d,\"score\":%d}", pl[i].seat, pl[i].score); }
-  J("]");
+  J("],\"likes\":[%d,%d],\"mine\":%d,\"next\":%d", like_count(0), like_count(1), me ? me->likes : 0, next_game());
   if (game == G_FOURROW) {
     J(",\"turn\":%d,\"winner\":%d,\"board\":[", fr_turn, fr_win);
     for (r = 0; r < 6; r++) for (c = 0; c < 7; c++) J("%s%d", r || c ? "," : "", fr[r][c]);
@@ -359,6 +366,7 @@ static void snapshot(void) {
   fprintf(f, "game %s\nturn %d\nover %d\nmsg %s\n", game == G_FOURROW ? "fourrow" : game == G_TILEWORDS ? "tilewords" : "none",
           game == G_FOURROW ? fr_turn : tw_turn, game == G_FOURROW ? fr_win : tw_over, msg);
   for (i = 0; i < np; i++) { char nm[24]; int k; for (k = 0; pl[i].name[k] && k < 23; k++) nm[k] = (pl[i].name[k] == '\n' || pl[i].name[k] == '\r') ? ' ' : pl[i].name[k]; nm[k] = 0; fprintf(f, "p %d %d %s\n", pl[i].seat, pl[i].score, nm); }
+  fprintf(f, "likes %d %d\nnext %d\n", like_count(0), like_count(1), next_game());
   if (game == G_FOURROW) for (r = 0; r < 6; r++) { for (c = 0; c < 7; c++) row[c] = (char)('0' + fr[r][c]); row[7] = 0; fprintf(f, "b %s\n", row); }
   else if (game == G_TILEWORDS) for (r = 0; r < TW; r++) fprintf(f, "b %s\n", tw[r]);
   fclose(f);
@@ -419,8 +427,8 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
       if (p->seat < 1) { reply_err(fd, "watchers cannot start a game"); close(fd); return; }
       param(body, "game", t1, sizeof t1); param(body, "lang", t2, 8);
       if (game != G_NONE && p->seat != 1) err = "only the first player can start another game";
-      else if (!strcmp(t1, "fourrow")) { if (seats() < 2) err = "Four in a Row needs two players"; else reset(G_FOURROW); }
-      else if (!strcmp(t1, "tilewords")) { if (seats() < 2) err = "Tilewords needs at least two players"; else { tw_lang = !strcmp(t2, "de") ? "de" : "en"; reset(G_TILEWORDS); } }
+      else if (!strcmp(t1, "fourrow")) { if (seats() < 2) err = "Four in a Row needs two players"; else { reset(G_FOURROW); { int k; for (k = 0; k < np; k++) pl[k].likes &= ~1; } } }
+      else if (!strcmp(t1, "tilewords")) { if (seats() < 2) err = "Tilewords needs at least two players"; else { tw_lang = !strcmp(t2, "de") ? "de" : "en"; reset(G_TILEWORDS); { int k; for (k = 0; k < np; k++) pl[k].likes &= ~2; } } }
       else if (!strcmp(t1, "none")) reset(G_NONE);
       else err = "unknown game";
     } else if (!strcmp(path, "/api/move")) {
@@ -431,6 +439,9 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
       }
       else if (game == G_TILEWORDS) err = param(body, "tiles", t2, sizeof t2) ? tw_move(p, t2) : "no tiles";
       else err = "no game";
+    } else if (!strcmp(path, "/api/like")) {   // a heart on a game toggles; it is used up when that game starts
+      param(body, "game", t1, sizeof t1);
+      if (!strcmp(t1, "fourrow")) p->likes ^= 1; else if (!strcmp(t1, "tilewords")) p->likes ^= 2; else err = "unknown game";
     } else if (!strcmp(path, "/api/pass")) err = game == G_TILEWORDS ? tw_pass(p) : "no passing here";
     else err = "unknown request";
     if (err) reply_err(fd, err); else { state_json(p); reply_json(fd, "200 OK"); }
