@@ -39,6 +39,53 @@ static void dayLabel(UInt32 days, char *out) {   // "Wed 23 Dec"
   DateDaysToDate(days, &d);
   StrPrintF(out, "%s %d %s", dayName[DayOfWeek(d.month, d.day, d.year + 1904)], d.day, monName[(d.month + 11) % 12]);
 }
+static UInt8 dowOf(UInt32 days) {   // 0 Sunday ... 6 Saturday
+  DateType d;
+  DateDaysToDate(days, &d);
+  return (UInt8)DayOfWeek(d.month, d.day, d.year + 1904);
+}
+// A weekly event: the days come first, "Tue Thu 15:30 Piano", "Mon-Fri 8:00 School", "daily", "weekdays", "weekends".
+// The days are bits of Rec.pad (bit 0 Sunday ... bit 6 Saturday); 0 is an event of one day. The start day (Rec.day) is today.
+static Int16 dayWord(const char *p, UInt16 *len) {   // the weekday a word names (0 Sunday ...), -1 none; the length of the word
+  UInt16 i, k;
+  for (i = 0; i < 7; i++) {
+    for (k = 0; k < 3 && p[k] && (p[k] | 0x20) == (dayName[i][k] | 0x20); k++) ;
+    if (k == 3) {   // "Tue", or the whole name ("Tuesday"); "Sunny" is no Sunday
+      static const char *tail[7] = { "day", "day", "sday", "nesday", "rsday", "day", "urday" };
+      UInt16 tl = StrLen(tail[i]);
+      if (!StrNCaselessCompare(p + 3, tail[i], tl) && !(((p[3 + tl]) | 0x20) >= 'a' && ((p[3 + tl]) | 0x20) <= 'z')) { *len = 3 + tl; return (Int16)i; }
+      if (!(((p[3]) | 0x20) >= 'a' && ((p[3]) | 0x20) <= 'z')) { *len = 3; return (Int16)i; }
+    }
+  }
+  return -1;
+}
+static UInt16 parseDays(char *t) {
+  char *p = t;
+  UInt16 mask = 0, len;
+  for (;;) {
+    Int16 a;
+    while (*p == ' ' || *p == ',') p++;
+    if (!StrNCaselessCompare(p, "daily", 5)) { mask |= 0x7F; p += 5; continue; }
+    if (!StrNCaselessCompare(p, "weekdays", 8)) { mask |= 0x3E; p += 8; continue; }
+    if (!StrNCaselessCompare(p, "weekends", 8)) { mask |= 0x41; p += 8; continue; }
+    if ((a = dayWord(p, &len)) < 0) break;
+    p += len;
+    if (*p == '-' && dayWord(p + 1, &len) >= 0) {   // Mon-Fri: from a to b, round the week
+      Int16 b = dayWord(p + 1, &len), k;
+      p += 1 + len;
+      for (k = a; ; k = (k + 1) % 7) { mask |= 1 << k; if (k == b) break; }
+    } else mask |= 1 << a;
+  }
+  if (mask) MemMove(t, p, StrLen(p) + 1);
+  return mask;
+}
+static void daysText(UInt16 mask, char *out) {   // "daily", "Mon-Fri", "Tue Thu"
+  UInt16 i;
+  out[0] = 0;
+  if (mask == 0x7F) { StrCopy(out, "daily"); return; }
+  if (mask == 0x3E) { StrCopy(out, "Mon-Fri"); return; }
+  for (i = 0; i < 7; i++) { UInt16 d = (i + 1) % 7; if (mask & (1 << d)) { if (out[0]) StrCat(out, " "); StrCat(out, dayName[d]); } }   // Monday first
+}
 static void timeText(UInt16 m, char *out) { if (m == NOTIME) out[0] = 0; else StrPrintF(out, "%u:%02u", m / 60, m % 60); }
 
 // ------------------------------------------------------------------ data
@@ -83,9 +130,11 @@ static void setDone(UInt16 i, UInt8 v) {
 static void collectEvents(UInt16 p, UInt32 day) {
   UInt16 i, n = DmNumRecords(db), j;
   Rec r, o;
+  UInt8 dow = dowOf(day);
   nidx = 0;
   for (i = 0; i < n && nidx < MAXROWS; i++) {
-    if (!get(i, &r, NULL, 0) || r.kind != K_EVENT || r.who != p || r.day != day) continue;
+    if (!get(i, &r, NULL, 0) || r.kind != K_EVENT || r.who != p) continue;
+    if (r.pad ? (day < r.day || !((r.pad >> dow) & 1)) : r.day != day) continue;   // weekly: on its days from the start day on
     for (j = nidx; j > 0; j--) { if (get(idx[j - 1], &o, NULL, 0) && o.mins <= r.mins) break; idx[j] = idx[j - 1]; }
     idx[j] = i; nidx++;
   }
@@ -215,13 +264,13 @@ static void editNote(void) {
 static void addEvent(void) {
   char t[60], title[40];
   Rec r;
-  StrPrintF(title, "%s: 15:30 Piano", fam.names[who]);
+  StrPrintF(title, "%s: 15:30 Piano, or Tue Thu 15:30 Piano", fam.names[who]);
   t[0] = 0;
   if (!dialogText(title, t, 59)) return;
   trim(t);
   if (!t[0]) return;
   MemSet(&r, sizeof(r), 0);
-  r.kind = K_EVENT; r.who = (UInt8)who; r.day = todayDays() + off; r.mins = parseTime(t);
+  r.kind = K_EVENT; r.who = (UInt8)who; r.day = todayDays() + off; r.pad = parseDays(t); r.mins = parseTime(t);
   if (!t[0]) StrCopy(t, "Event");   // only a time was typed
   add(&r, t);
 }
@@ -323,6 +372,7 @@ static void drawPerson(void) {
     kAdd(100 + k, "", 0, y, W, 50);
     kText(tm[0] ? tm : "all day", 16, y + 12, boldFont, false);
     kText(t, 150, y + 12, stdFont, false);
+    if (r.pad) { char dt[40]; daysText(r.pad, dt); kText(dt, 150, y + 30, stdFont, false); }   // a weekly event says which days
     kDotRule(y + 50);
   }
   bottom("Back", 1, NULL, 0, "Add", 2);

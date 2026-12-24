@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.3: Games for the evening, world map
+
+- **Games: a jukebox for the evening.** Everybody can heart the games they would like on the phone page; the most liked is Next up, and its hearts are used up when it starts. Games has its own icon (two players and a dice).
+- **Tilewords is playable.** The phone page shows the whole board on one screen without scrolling, and the letters are dragged from the rack onto the squares. The board has the usual premium squares (double and triple letter and word, 2L 3L 2W 3W). The Kindle's screen shows the letters a player has laid down but not played yet.
+- **Two players on one phone.** Add a player on this phone in the game list; the page then hands over to whoever is to move, and Tilewords hides the letters behind "Pass the phone to ..." between turns.
+- **Starting the table is quick.** The Games screen says "Starting the table ..." at once, and the code follows within a moment (it took 5 seconds).
+- **Clock: a world map.** World time has a Map page: the coasts, the night as a dotted shade, the sun and its way across today, and the six cities with their times.
+- **Family: weekly events.** Type the days first: "Tue Thu 15:30 Piano", "Mon-Fri 8:00 School", "daily", "weekdays" or "weekends". They show on those days from today on.
+- **Offgrid** shows the time with UTC next to it, above the sun and moon.
+- The Games server: tests with the address sanitizer found nine faults (a silent connection held up the others, a name could break the page for everybody, taps beyond the seventh tile were ignored, and more); all are fixed.
+
 ## 1.4.2: Games, Family on the charger, widget styles
 
 - **Games for several players (new app Games).** The Kindle is the table: switch it on, everybody on the same Wi-Fi scans the QR code and plays on a web page on the phone, no app needed. **Four in a Row** and **Tilewords** (English and German, 2 to 4 players). A second QR code joins the Wi-Fi: the Kindle does not keep that password where it can be read, so the app asks for it once and keeps it on this Kindle only (menu: Forget the Wi-Fi password). The helper is `bin/pumpkin-games` with `games.sh`; see docs/GAMES.md. Simulator and computer only so far, not tried on a Kindle; Tilewords checks words against the installed Dict pack (English `eng-deu`, German `deu-eng`), else every word counts; the Kindle's own screen shows the board; no hub with likes yet.
