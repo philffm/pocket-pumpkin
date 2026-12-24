@@ -8,6 +8,7 @@
 - **World map in Clock** is the upper third of the World time page (no page of its own), cities numbered like on the map.
 - **Search has its icon in all four styles** (Classic had it; Line, Tile and Two-tone are new).
 - **Left-handed dock.** System > Settings > Dock buttons > Hand: Left mirrors the icon row (Keys and Settings left, Find, Menu and Home right); taps, the open-app marks and the sharp dock follow.
+- **Tall page keys at the full width.** In the gap of the split icon row Page up stands above Page down, 18.7 mm wide and each about 6.4 mm tall (the old pill: 9.5 × 3.9 mm); the keys reach up into the icon row. The compact dock keeps the pill.
 - **Split dock at the full width.** With the dock at the full screen width the icon row is split: Home, Menu and Find at the left edge, Settings and the keyboard key at the right edge; the round buttons below stay spread over the whole width. The compact dock is as before.
 - **Sharp dock and slim bar on the Paperwhite 2024.** The dock and the slim bar under the open keyboard are drawn at the panel's own resolution (1264 px), like the keyboard.
 - **A touched key shows only its outline** (no fill) by default; System > Accessibility > Key press: Nothing, Outline, Filled.

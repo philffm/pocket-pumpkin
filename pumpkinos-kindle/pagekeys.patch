@@ -1,0 +1,46 @@
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -582,7 +582,10 @@
+   update_area(dia, &rect, dia->height - dia->graffiti_height);
+ }
+ 
++#define PK_X0 128   // the page keys: strip columns, the same as the art in dockgen/gen.py
++#define PK_X1 192
+ static void dock_release(dia_t *dia, int i) {   // one of the round buttons
++  if (i == ICON_UPDOWN && dock_full && dia->dbl && dia->width == DOCK_W && dia->taskbar_height == DOCK_H) { dock_restore(dia, PK_X0, 2, PK_X1 - PK_X0, DOCK_H - 2); return; }   // the tall page keys
+   dock_restore(dia, dock_center(dia, i) - 22, DOCK_ROW, 44, DOCK_H - DOCK_ROW);
+ }
+ 
+@@ -623,6 +626,8 @@
+   WinSetCoordinateSystem(prev);
+   update_area(dia, &rect, dia->height - dia->graffiti_height);
+ }
++
++static int page_keys(dia_t *dia) { return dock_full && dia->dbl && dia->width == DOCK_W && dia->taskbar_height == DOCK_H && !dia->state; }
+ 
+ static void dia_invert_updown_button(dia_t *dia, int i) {
+   RectangleType rect;
+@@ -630,7 +635,8 @@
+ 
+   prev = WinSetCoordinateSystem(dia->dbl ? kCoordinatesDouble : kCoordinatesStandard);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+-  if (dia->dbl) RctSetRectangle(&rect, dock_center(dia, ICON_UPDOWN) - 15, dia->alpha_height + dia->taskbar_height - dia->button_height + 20 + i * 12, 30, 12);
++  if (page_keys(dia)) RctSetRectangle(&rect, PK_X0 + 4, dia->alpha_height + 6 + i * (DOCK_H / 2 - 1), PK_X1 - PK_X0 - 8, DOCK_H / 2 - 7);   // one of the two tall keys
++  else if (dia->dbl) RctSetRectangle(&rect, dock_center(dia, ICON_UPDOWN) - 15, dia->alpha_height + dia->taskbar_height - dia->button_height + 20 + i * 12, 30, 12);
+   else RctSetRectangle(&rect, 3 * dia->button_width, dia->alpha_height + dia->taskbar_height - dia->button_height + i * dia->button_height / 2, dia->button_width, dia->button_height / 2);
+   WinInvertRectangle(&rect, 0);
+   WinSetDrawWindow(old);
+@@ -1279,6 +1285,13 @@
+     x = (x + dia->xoff) * dia->width / dia->screen_width;
+   }
+ 
++  // kindle-palmos: at the full width the page keys stand one above the other in the gap of the split icon row and reach up into it:
++  // a touch there is the page button; the upper half is Page up, the lower half Page down (it goes on as a touch of the button row)
++  if (page_keys(dia) && x >= PK_X0 && x < PK_X1 && y >= (dia->height - DOCK_H) && y < dia->height) {
++    y = y >= (dia->height - DOCK_H / 2) ? dia->height - 2 : dia->height - dia->button_height + 1;
++    x = (int)dock_cx[2];
++  }
++
+   // kindle-palmos: the pen lifted outside the pad ends the stroke that began in it, as if it had lifted at the edge
+   if (!down && dia->state && dia->mode == DIA_MODE_GRAF && dia->graffiti_alpha != -1 &&
+       !(y >= (dia->height - dia->graffiti_height) && y < (dia->height - dia->taskbar_height) && x >= 0 && x < dia->width)) {

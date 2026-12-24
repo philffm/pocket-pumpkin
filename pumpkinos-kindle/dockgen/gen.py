@@ -72,6 +72,21 @@ def regions(full=False):   # x, y, w, h and a pixel that is light when plain and
         r.append((x - 22, ROW, 44, H - ROW, x, ROW + 8))
     return r
 
+PK0, PK1 = 128, 192   # the page keys' columns, strip units (PK_X0, PK_X1 in dia.c); one above the other, up and down
+
+def page_keys(im, hw):
+    """Page up above Page down, each a white key with a black rim, in the gap of the split icon row and down into the button row."""
+    K = 4; sx, sy = hw / W, HH / H
+    big = im.resize((hw * K, HH * K), Image.LANCZOS)
+    d = ImageDraw.Draw(big)
+    x0, x1 = (PK0 + 4) * sx, (PK1 - 4) * sx
+    for j in range(2):
+        y0 = (6 + j * (H / 2 - 1)) * sy; y1 = y0 + (H / 2 - 7) * sy
+        d.rounded_rectangle([x0 * K, y0 * K, x1 * K, y1 * K], radius=14 * KS * K, fill=255, outline=0, width=round(3.4 * KS * K))
+        cx, cy, w, h = (x0 + x1) / 2 * K, (y0 + y1) / 2 * K, 17 * KS * K, 11 * KS * K
+        d.polygon([(cx, cy - h), (cx - w, cy + h), (cx + w, cy + h)] if j == 0 else [(cx, cy + h), (cx - w, cy - h), (cx + w, cy - h)], fill=0)
+    im.paste(big.resize((hw, HH), Image.BOX))
+
 def strip(shown, hw, pad=False):
     im = Image.new('L', (hw, HH), BG)
     ImageDraw.Draw(im).rectangle([0, 0, hw, round(4 * KS) - 1], fill=0)
@@ -83,7 +98,9 @@ def strip(shown, hw, pad=False):
         else:
             paste(im, n, cx, cy, 1.2)
     for x, n in zip(CENTERS, ['date', 'contacts', 'updown', 'todo', 'memo']):
+        if n == 'updown' and hw == HW: continue   # the full width: two tall keys in the gap of the split row, below
         paste(im, n, x * hw / W, HROW + (HH - HROW) / 2)
+    if hw == HW: page_keys(im, hw)
     return im
 
 def pack(im):
