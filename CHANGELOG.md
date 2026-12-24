@@ -7,6 +7,12 @@
 - **Sharp keyboard** (System > Accessibility > Sharp keyboard, off by default, tried on the Paperwhite 2024). The keys are drawn at the panel's own resolution instead of a 320 column strip stretched across the screen: round corners stay round, letters keep their width, the keys are nearly square. Touch, key press and the variants are those of the strip.
 - **World map in Clock** is the upper third of the World time page (no page of its own), cities numbered like on the map.
 - **Search has its icon in all four styles** (Classic had it; Line, Tile and Two-tone are new).
+- **Left-handed dock.** System > Settings > Dock buttons > Hand: Left mirrors the icon row (Keys and Settings left, Find, Menu and Home right); taps, the open-app marks and the sharp dock follow.
+- **Sharp dock and slim bar on the Paperwhite 2024.** The dock and the slim bar under the open keyboard are drawn at the panel's own resolution (1264 px), like the keyboard.
+- **A touched key shows only its outline** (no fill) by default; System > Accessibility > Key press: Nothing, Outline, Filled.
+- **Umlaut menu on the sharp keyboard.** Holding a key shows its variants on the sharp keyboard too; the plain one no longer shows through, and no ring stays on the held key.
+- **App Shelf lists every app on the Installed tab** (also those not from the store: created, USB, Palm's own) so each can be removed; the apps the Kindle needs are left out.
+
 
 ## 1.4.3: Games for the evening, world map
 

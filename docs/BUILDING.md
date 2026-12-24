@@ -164,6 +164,10 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/keyfxdefault.patch` (after sharpkbd) makes the outline the default look of a touched key: without `PALM/keyfx` the key shows its ring, the file containing `none` shows nothing, anything else (the old files) the filled key. System > Accessibility > Key press writes `none`, `outline` or `fill`.
 
+`pumpkinos-kindle/lefthand.patch` (after keyfxdefault) mirrors the dock's icon row when the file `PALM/lefthand` exists (System > Settings > Dock buttons > Hand): Keys and Settings left, Find, Menu and Home right. The art is the same: dia.c reads each cell from the cell on the other side, libkindle does the same for its sharp pictures.
+
+`pumpkinos-kindle/sharpalt.patch` (after lefthand) gives the sharp keyboard a fourth picture, the page with a held key's variants (umlauts) or the layouts, so the plain keyboard no longer shows through; the pressed key's ring comes off the page it was put on.
+
 `pumpkinos-kindle/kbdfit.patch` makes the keyboard as much taller as the upright screen is wider than Retro (188 x width / 402), so the keys keep their shape when libkindle stretches the 320 columns across the screen (squeezed on Sharp, worst on the Paperwhite 2024: stretch 1.98 against the 1.26 the keys were drawn for). It needs the libkindle of the same version, which recognises the strip by its height (`kbd_alpha`). Only tried in the simulator at 1072 x 1448 and 1264 x 1680.
 
 `pumpkinos-kindle/puzzles.patch` goes last, after all of those (it applies with or without pixelstyle.patch). It changes libpumpkin only, so a rebuilt `libpumpkin.so` is all that changes in the package. The fixes were found with Puzzles. The display window keeps its bounds in standard coordinates, so an app that sizes its form from it fits the screen. `PINSetInputAreaState(pinInputAreaUser)` leaves the input area as it is. `dock_press` copies no more rows than the strip has. Without the last two, leaving Puzzles and tapping the bottom bar overflowed the heap and ended in SIGABRT.

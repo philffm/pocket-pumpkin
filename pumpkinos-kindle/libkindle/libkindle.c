@@ -514,8 +514,9 @@ static void flush(kfb_t *f) {
 #include "dock_hi.h"    // the first panel: 1072 px wide (Retro), one strip row is 2.67 panel rows
 #include "dock_hi2.h"   // the Paperwhite 2024: 1264 px wide, one strip row is 2 panel rows (dockgen/gen.py PANEL=pw)
 // the sharp dock art that fits this panel (none: the stretched strip stays); set by dock_pick() at the start of a strip draw
-static struct { int w, cw, h, bar; const unsigned char *const (*tab)[2][2][2]; } dh;   // bar: the slim bar under the keyboard has sharp art for this panel too
+static struct { int w, cw, h, bar, left; const unsigned char *const (*tab)[2][2][2]; } dh;   // left: the icon row is mirrored (PALM/lefthand)   // bar: the slim bar under the keyboard has sharp art for this panel too
 static void dock_pick(int sw) {
+  { struct stat st; dh.left = stat("vfs/app_card/PALM/lefthand", &st) == 0; }
   if (abs(sw - DOCK_HI_W) <= 8) { dh.w = DOCK_HI_W; dh.cw = DOCK_HI_CW; dh.h = DOCK_HI_H; dh.tab = dock_hi_tab; dh.bar = 0; }
   else if (abs(sw - DOCK_HI2_W) <= 8) { dh.w = DOCK_HI2_W; dh.cw = DOCK_HI2_CW; dh.h = DOCK_HI2_H; dh.tab = dock_hi2_tab; dh.bar = 1; }
   else dh.w = 0;
@@ -544,12 +545,22 @@ static int bar_which(const uint16_t *rows) {
   return best;
 }
 
-static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int full, int hi_i) {
-  int r, on = 0, i = dockRow * DOCK_W + tc;
+// Left-handed: the icon row (the rows above DOCK_ROW) has its five cells in the other order, as dia.c draws them from the same art: a column of
+// the strip is looked up where the same picture is in the art, 64 strip columns (or a fifth of the sharp picture) per cell.
+#define HAND_X(x) ((x) + (DOCK_CELLS - 1 - 2 * ((x) / (DOCK_W / DOCK_CELLS))) * (DOCK_W / DOCK_CELLS))
+static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int full, int hi_i, int hiw) {
+  int left = dh.left && dockRow < DOCK_ROW;
+  int r, on = 0, i, tcs = tc;   // tcs: the strip's own column, tc: where the art has it
+  if (left) {
+    int c = hi_i % hiw, k = c * DOCK_CELLS / hiw;
+    tc = HAND_X(tc);
+    hi_i += ((DOCK_CELLS - 1 - 2 * k) * hiw) / DOCK_CELLS;
+  }
+  i = dockRow * DOCK_W + tc; (void)tcs;
   for (r = 0; r < DOCK_REGIONS; r++) {
     const short *q = dock_region[r];
     if (tc >= q[0] && tc < q[0] + q[2] && dockRow >= q[1] && dockRow < q[1] + q[3]) {
-      on = gray565(strip[q[5] * DOCK_W + q[4]]) > 127;   // the strip is kept inverted
+      on = gray565(strip[q[5] * DOCK_W + (left && r < DOCK_CELLS ? HAND_X(q[4]) : q[4])]) > 127;   // the strip is kept inverted (the probe of a cell: where the strip has it)
       break;
     }
   }
@@ -564,8 +575,13 @@ static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int
     best = -1; sym[full] = 0;
     for (k = 0; k < DOCK_W * DOCK_ROW; k++) if (abs(nib(hd, k) - nib(hdp, k)) > best) { best = abs(nib(hd, k) - nib(hdp, k)); sym[full] = k; }
   }
-  int hidden = gray565(strip[chev[full]]) == dockRef(nib(hd, chev[full]));
-  int pad = gray565(strip[sym[full]]) == dockRef(nib(hdp, sym[full])) && gray565(strip[sym[full]]) != dockRef(nib(hd, sym[full]));
+  int cs = chev[full], ss = sym[full];   // (art positions; where the strip has them)
+  if (dh.left) {
+    if (cs / DOCK_W < DOCK_ROW) cs = cs / DOCK_W * DOCK_W + HAND_X(cs % DOCK_W);
+    if (ss / DOCK_W < DOCK_ROW) ss = ss / DOCK_W * DOCK_W + HAND_X(ss % DOCK_W);
+  }
+  int hidden = gray565(strip[cs]) == dockRef(nib(hd, chev[full]));
+  int pad = gray565(strip[ss]) == dockRef(nib(hdp, sym[full])) && gray565(strip[ss]) != dockRef(nib(hd, sym[full]));
   const unsigned char *lo = dock_tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
   const unsigned char *hi = dh.tab[full ? 0 : 1][hidden ? 1 : 0][on][pad];
   return g == dockRef(nib(lo, i)) ? nib(hi, hi_i) : -1;
@@ -743,7 +759,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
         }
         uint8_t g = gray565(trow[tc]);
         if (dockRow >= 0 && c < dh.w) {
-          hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * dh.w + c);
+          hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * dh.w + c, dh.w);
         }
         if (barRow >= 0 && c < BAR_HI2_W) hi = nib(bar_hi[barv], barRow * BAR_HI2_W + c);
         g = hi >= 0 ? (uint8_t)(hi * 17) : (uint8_t)(255 - g);
@@ -770,7 +786,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       if (dockRow >= 0) {
         int tc = tx + lxmap[px], hx = px0 + px - f->ox - ((x - tx) * S) / 1024;
         if (tc >= 0 && tc < DOCK_W && hx >= 0 && hx < dh.cw) {
-          int hi = dock_sharp(t->b16 + (size_t)(t->height - DOCK_H) * t->width, tc, dockRow, g, 0, hy * dh.cw + hx);
+          int hi = dock_sharp(t->b16 + (size_t)(t->height - DOCK_H) * t->width, tc, dockRow, g, 0, hy * dh.cw + hx, dh.cw);
           if (hi >= 0) {
             g = (uint8_t)(hi * 17);
             if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion

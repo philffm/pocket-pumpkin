@@ -44,6 +44,7 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_TOUCH 4601   // Accessibility: Touch size (Normal, Large; PALM/touchsize) and Long press (PALM/holdms)
 #define B_HOLD 4602
 #define B_KBCLOSED 4603   // Accessibility: Keyboard closed at start (PALM/kbclosed; libpumpkin reads it when Palm OS starts)
+#define B_HAND 4605   // Dock: Hand (PALM/lefthand: the icon row mirrored; libpumpkin and libkindle read it on every redraw)
 #define B_SHARPKBD 4604   // Accessibility: Sharp keyboard (PALM/sharpkbd; libpumpkin makes the sharp pictures when the keyboard is next opened)
 #define B_RESET 4610   // About > Reset Palm OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
 #define B_RNEXT 4611
@@ -940,8 +941,10 @@ static void drawDock(void) {
   y = KTITLE + 4;
   for (i = 0; i < 4; i++) { StrPrintF(label, "Button %d", i + 1); item(800 + i, label, appName(dockNow(i))); }
   item(B_WIDTH, "Width", fileThere("/PALM/dockfull") ? "Full screen" : "Compact");
+  item(B_HAND, "Hand", fileThere("/PALM/lefthand") ? "Left" : "Right");
   kText("Left to right; the page keys sit between.", 14, y + 8, stdFont, false);
-  kText("The buttons keep their pictures for now.", 14, y + 28, stdFont, false);
+  kText("Left hand: Home, Menu and Find move to the", 14, y + 28, stdFont, false);
+  kText("right, Settings and the keyboard to the left.", 14, y + 48, stdFont, false);
   { KButton *b = kAdd(B_STANDARD, "Standard", W - 116, H - 42, 110, 34); kDrawButton(b, boldFont); }
   back();
 }
@@ -995,6 +998,7 @@ static void setting(UInt16 id) {
     case B_KBCLOSED: toggle("/PALM/kbclosed", NULL); flags(); return;
     case B_SHARPKBD: toggle("/PALM/sharpkbd", NULL); flags(); return;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
+    case B_HAND: toggle("/PALM/lefthand", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[(iconStyle() + 1) % 4]); break;
     case B_STAND:
@@ -1909,7 +1913,7 @@ static void tap(Coord x, Coord yy) {
     draw(); return; }
   if (b->id >= 700 && b->id < 705) { evOn[b->id - 700] = !evOn[b->id - 700]; saveSounds(); draw(); return; }
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
-  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_KBCLOSED || b->id == B_SHARPKBD || b->id == B_WIDTH || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
+  if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_KBCLOSED || b->id == B_SHARPKBD || b->id == B_WIDTH || b->id == B_HAND || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { ret = page >= 10 ? page : 4; openPage(7); draw(); return; }
   if (b->id == B_RESET) { rAll = false; openPage(30); draw(); return; }

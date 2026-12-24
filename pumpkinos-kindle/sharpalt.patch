@@ -1,0 +1,61 @@
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -97,7 +97,7 @@
+   int panel_mode, panel_state;     // kindle-palmos: what to go back to when the panel closes
+   int panel_swallow;               // the tap that closed it is not for the app
+   int marks_drawn;                 // dock_marks_state() when the outlines were last drawn
+-  uint16_t *hi_img[3];             // kindle-palmos: the sharp keyboard, one picture per page (lower, upper, number) at the panel's resolution
++  uint16_t *hi_img[4];             // kindle-palmos: the sharp keyboard, one picture per page (lower, upper, number) at the panel's resolution
+   int hi_w, hi_h;
+   texture_t *hi_tex;
+   int sharp_shown;                 // the sharp keyboard was drawn the last time (a change draws the strip again)
+@@ -635,7 +635,8 @@
+   }
+   return on;
+ }
+-static int sharp_page(dia_t *dia) { return dia->mode == DIA_MODE_LOWER ? 0 : dia->mode == DIA_MODE_UPPER ? 1 : dia->mode == DIA_MODE_NUMBER ? 2 : -1; }
++// (the fourth picture is the page with a held key's variants, or the layouts: pumpkin.c draws it each time one opens)
++static int sharp_page(dia_t *dia) { return dia->mode == DIA_MODE_LOWER ? 0 : dia->mode == DIA_MODE_UPPER ? 1 : dia->mode == DIA_MODE_NUMBER ? 2 : dia->mode == DIA_MODE_ALT ? 3 : -1; }
+ static int sharp_on(dia_t *dia) {
+   int p = sharp_page(dia);
+   return p >= 0 && dia->hi_img[p] && dia->dbl && dia->state && !keys_away && dia->bounds && dia->screen_width > dia->width &&
+@@ -657,10 +658,10 @@
+   dia->wp->draw_texture_rect(dia->w, dia->hi_tex, x0, y0, w, h, x0, dia->height - dia->graffiti_height + y0);
+ }
+ void dia_set_sharp(dia_t *dia, int mode, uint16_t *img, int w, int h) {
+-  int p = mode == DIA_MODE_LOWER ? 0 : mode == DIA_MODE_UPPER ? 1 : mode == DIA_MODE_NUMBER ? 2 : -1, q;
++  int p = mode == DIA_MODE_LOWER ? 0 : mode == DIA_MODE_UPPER ? 1 : mode == DIA_MODE_NUMBER ? 2 : mode == DIA_MODE_ALT ? 3 : -1, q;
+   if (!dia || p < 0 || !img) { if (img) xfree(img); return; }
+   if (dia->hi_w != w || dia->hi_h != h) {   // another screen or keyboard height: the other pages and the texture are of the old size
+-    for (q = 0; q < 3; q++) if (dia->hi_img[q]) { xfree(dia->hi_img[q]); dia->hi_img[q] = NULL; }
++    for (q = 0; q < 4; q++) if (dia->hi_img[q]) { xfree(dia->hi_img[q]); dia->hi_img[q] = NULL; }
+     if (dia->hi_tex) { dia->wp->destroy_texture(dia->w, dia->hi_tex); dia->hi_tex = NULL; }
+     dia->hi_w = w; dia->hi_h = h;
+   }
+@@ -677,9 +678,14 @@
+   return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+ }
+ // the pressed key: its picture inverted (key highlight 1) or a ring just inside its edge (2), in the sharp picture; called on touch and again on release
++static int sk_p = -1, sk_i = -1;   // the page and key the ring was put on at touch: it comes off the same one on release (the page may have become the variants' by then)
+ static void sharp_key(dia_t *dia, int i, int fx) {
+-  int p = sharp_page(dia), hw = dia->hi_w, hh = dia->hi_h, x, y, t = 6;
+-  RectangleType *b = &dia->bounds[i];
++  int p, hw = dia->hi_w, hh = dia->hi_h, x, y, t = 6;
++  RectangleType *b;
++  if (sk_p >= 0) { p = sk_p; i = sk_i; sk_p = -1; }
++  else { p = sharp_page(dia); sk_p = p; sk_i = i; }
++  if (p < 0 || !dia->hi_img[p]) { sk_p = -1; return; }
++  b = &dia->bounds[i];
+   int x0 = b->topLeft.x * hw / dia->width + SHARP_GAP, x1 = (b->topLeft.x + b->extent.x) * hw / dia->width - SHARP_GAP;
+   int y0 = b->topLeft.y * SHARP_HR + SHARP_GAP, y1 = (b->topLeft.y + b->extent.y) * SHARP_HR - SHARP_GAP;
+   uint16_t *img = dia->hi_img[p];
+--- a/src/libpumpkin/pumpkin.c
++++ b/src/libpumpkin/pumpkin.c
+@@ -1424,6 +1424,7 @@
+   if (!wh) return 0;
+   pumpkin_kbd_draw(alt, shifted, wh, bounds);
+   dia_set_wh(pumpkin_module.dia, DIA_MODE_ALT, wh, bounds);
++  kbd_sharp(alt, shifted, bounds, DIA_MODE_ALT);   // the sharp keyboard shows this page too, or the plain one would show through
+   return 1;
+ }
+ 
