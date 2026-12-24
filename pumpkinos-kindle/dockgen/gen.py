@@ -44,32 +44,42 @@ def cell_box(k, full=False):   # strip units: x, y, w, h (as dia.c counts them)
 def negative(im):   # the gray background to black, the black picture to white
     return im.point(lambda v: 255 - min(255, v * 255 // BG))
 
+# The "active" look (pressed, or the app is open) is an outline, like a pressed key of the keyboard: a ring round the icon cell,
+# and a thicker ring on a round button (its plain ring is 5.5 px at KS 1). The picture inside stays as it is.
+RING_CELL = 6.0      # the cell's ring, px at KS 1
+RING_BTN = 11.0      # a round button's ring: from its outer edge inwards (plain: 5.5)
+OUT_R = 51.0         # a round button's outer radius, px at KS 1
+
 def activate(im, hw):
-    plain, neg = im.copy(), negative(im)
+    K = 4
+    mask = Image.new('L', (hw * K, HH * K), 0)
+    d = ImageDraw.Draw(mask)
     for k in range(len(CELLS)):
         x, y, w, h = cell_box(k, hw == HW)
-        box = (round(x * hw / W), round(y * HH / H), round((x + w) * hw / W), round((y + h) * HH / H))
-        im.paste(neg.crop(box), box)
+        x0, y0, x1, y1 = x * hw / W, y * HH / H, (x + w) * hw / W, (y + h) * HH / H
+        d.rounded_rectangle([x0 * K, y0 * K, x1 * K - 1, y1 * K - 1], radius=10 * KS * K, outline=255, width=round(RING_CELL * KS * K))
     for x, n in zip(CENTERS, ['date', 'contacts', None, 'todo', 'memo']):
         if not n: continue
         cx = round(x * hw / W) - 53 + 52.5
         cy = round(HROW + (HH - HROW) / 2) - 53 + 52.5
-        def disc(r):
-            m = Image.new('L', (hw * 4, HH * 4), 0)
-            ImageDraw.Draw(m).ellipse([(cx - r) * 4, (cy - r) * 4, (cx + r) * 4, (cy + r) * 4], fill=255)
-            return m.resize((hw, HH), Image.BOX)
-        im.paste(0, (0, 0), disc(51.0 * KS))
-        glyph = plain.point(lambda v: 255 - min(255, v * 255 // BG))
-        im.paste(glyph, (0, 0), disc(40.0 * KS))
+        r = OUT_R * KS
+        d.ellipse([(cx - r) * K, (cy - r) * K, (cx + r) * K, (cy + r) * K], fill=255)
+        r2 = r - RING_BTN * KS
+        d.ellipse([(cx - r2) * K, (cy - r2) * K, (cx + r2) * K, (cy + r2) * K], fill=0)
+    m = mask.resize((hw, HH), Image.BOX)
+    # the plain picture inside a button is left alone: the ring only covers the outer part, so paste black where the ring is
+    im.paste(0, (0, 0), m)
     return im
 
 def regions(full=False):   # x, y, w, h and a pixel that is light when plain and black when active: six cells, four buttons
     r = []
     for k in range(len(CELLS)):
         x, y, w, h = cell_box(k, full)
-        r.append((x, y, w, h, x + 1, y + 1))
+        r.append((x, y, w, h, x + w // 2, y + 1))   # on the top of the ring
+    cy = round(HROW + (HH - HROW) / 2) - 53 + 52.5
+    probe = int((cy - (OUT_R - RING_BTN * 0.75) * KS) / (HH / H))   # between the plain ring and the thick one, at the top
     for x in (CENTERS[0], CENTERS[1], CENTERS[3], CENTERS[4]):
-        r.append((x - 22, ROW, 44, H - ROW, x, ROW + 8))
+        r.append((x - 22, ROW, 44, H - ROW, x, probe))
     return r
 
 PK0, PK1 = 128, 192   # the page keys' columns, strip units (PK_X0, PK_X1 in dia.c); one above the other, up and down
