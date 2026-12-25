@@ -420,7 +420,7 @@ static void wake(void) {   // the game changed: everybody waiting gets the new s
   for (i = 0; i < nwait; i++) { if (waiting[i].v != ver) { answer_state(waiting[i].fd, waiting[i].id); close(waiting[i].fd); waiting[i--] = waiting[--nwait]; } }
 }
 
-static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole request (read by the main loop)
+static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one whole request (read by the main loop)
   char *body, *path, *q, id[24], t1[64], t2[1024];
   int post;
   buf[n] = 0;
@@ -439,6 +439,13 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
   }
   if (!post) { reply(fd, "404 Not Found", "text/plain", "no", 2); close(fd); return; }
   param(body, "id", id, sizeof id);
+  if (local && !strcmp(path, "/api/kstart")) {   // the Games app on the Kindle starts a game for the table (games.sh posts it from 127.0.0.1)
+    int k;
+    for (k = 0; k < np; k++) if (pl[k].seat == 1) break;
+    if (k == np) { reply_err(fd, "nobody at the table yet"); close(fd); return; }
+    snprintf(id, sizeof id, "%s", pl[k].id);
+    path = "/api/new";
+  }
   if (!strcmp(path, "/api/join")) {
     player_t *p; int s, used[8] = {0}, i;
     char nm[24]; time_t now = time(NULL);
@@ -547,7 +554,7 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
 
 // connections that have not sent a whole request yet: never waited for in a blocking read, so a silent socket costs nothing
 #define MAXC 24
-static struct { int fd; ssize_t n; time_t t; char buf[BUF + 1]; } cn[MAXC];
+static struct { int fd; ssize_t n; time_t t; int local; char buf[BUF + 1]; } cn[MAXC];   // local: the other end is this Kindle (127.0.0.1)
 static int ncn;
 static int complete(const char *buf, ssize_t n) {   // 1: a whole request, 0: more to come, -1: too big
   const char *he = strstr(buf, "\r\n\r\n"), *cl;
@@ -599,15 +606,16 @@ int main(int argc, char **argv) {
         else { int c; cn[i].n += k; cn[i].buf[cn[i].n] = 0; c = complete(cn[i].buf, cn[i].n); done = c > 0 ? 1 : c < 0 ? 2 : 0; }
       } else if (now - cn[i].t >= 3) done = -1;
       if (!done) continue;
-      if (done == 1) serve(cn[i].fd, cn[i].buf, cn[i].n);   // answers and closes, or keeps the socket for a long poll
+      if (done == 1) serve(cn[i].fd, cn[i].buf, cn[i].n, cn[i].local);   // answers and closes, or keeps the socket for a long poll
       else if (done == 2) { reply(cn[i].fd, "431 Request Header Fields Too Large", "text/plain", "too big", 7); close(cn[i].fd); }
       else close(cn[i].fd);
       if (i != ncn - 1) memcpy(&cn[i], &cn[ncn - 1], sizeof cn[0]);
       ncn--;
     }
     if (pf[0].revents & POLLIN) {
-      int fd = accept(s, NULL, NULL);
-      if (fd >= 0) { if (ncn < MAXC) { cn[ncn].fd = fd; cn[ncn].n = 0; cn[ncn].t = now; ncn++; } else close(fd); }
+      struct sockaddr_in pa; socklen_t pl2 = sizeof pa;
+      int fd = accept(s, (struct sockaddr *)&pa, &pl2);
+      if (fd >= 0) { if (ncn < MAXC) { cn[ncn].fd = fd; cn[ncn].n = 0; cn[ncn].t = now; cn[ncn].local = pl2 >= sizeof pa && pa.sin_addr.s_addr == htonl(INADDR_LOOPBACK); ncn++; } else close(fd); }
     }
     for (i = 0; i < nwait; i++) if (now - waiting[i].t >= 25) { answer_state(waiting[i].fd, waiting[i].id); close(waiting[i].fd); waiting[i--] = waiting[--nwait]; }
   }

@@ -126,7 +126,6 @@ function draw(){
   else h+=drawTW();
   if(S.game!='tilewords')h+='<div class="msg'+(ERR?' err':'')+'">'+esc(ERR||S.msg||'')+'</div>';
   if(S.game!='none'&&(S.game!='tilewords'||S.over))h+=nextBox();
-  if(S.game!='none'&&S.me==1&&(S.game!='tilewords'||S.over))h+='<div class="row"><button class="ghost" onclick="start(\'none\')">Back to the games</button></div>';
   app.innerHTML=h
 }
 var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'}];
@@ -135,12 +134,11 @@ function hub(){   // the jukebox: everybody hearts what they would like to play,
   var order=[0,1,2].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
   order.forEach(function(i){
     var g=GAMES[i],on=S.mine&(1<<i),btns='';
-    if(first)btns=g.id=='tilewords'||g.id=='talk'?'<button onclick="start(\''+g.id+'\',\'en\')">EN</button><button onclick="start(\''+g.id+'\',\'de\')">DE</button>':'<button onclick="start(\'fourrow\')">Play</button>';
     h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" onclick="like(\''+g.id+'\')">&#9829; '+S.likes[i]+'</button>'+btns+'</div>'
   });
   h+='</div>';
   if(S.next>=0)h+='<div class="next">Next up: <b>'+GAMES[S.next].name+'</b></div>';
-  if(!first)h+='<p><small>The first player starts the game. Heart the ones you would like.</small></p>';
+  h+='<p><small>The Kindle starts the game (and asks which language). Heart the ones you would like.</small></p>';
   if(LP.length<4)h+='<div class="card" style="margin-top:12px"><b>Playing on this phone too?</b><small style="display:block;margin:2px 0 8px">'+(LP.length>1?'On this phone: '+LP.map(function(p){return esc(p.name)}).join(', ')+'. ':'')+'Add another player here and pass the phone between turns.</small><input id="nm2" placeholder="Name of the next player" maxlength="20" autocomplete="off"><div style="height:8px"></div><button class="ghost" onclick="addLocal()">Add a player on this phone</button></div>';
   return h
 }

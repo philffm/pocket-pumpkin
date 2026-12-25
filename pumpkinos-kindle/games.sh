@@ -1,7 +1,7 @@
 #!/bin/sh
 # The games table: the Kindle hosts multiplayer games, phones on the same Wi-Fi play on a web page (docs/GAMES.md).
 # Off unless switched on (the Games app); off again when Palm OS ends, and after 3 hours with nobody at the table.
-# Reads PALM/Games/request ("on" / "off"). Writes PALM/Games/state: "off", or "on", the page address, the Wi-Fi name.
+# Reads PALM/Games/request ("on" / "off" / "game NAME LANG": start a game for the table from the Kindle). Writes PALM/Games/state: "off", or "on", the page address, the Wi-Fi name.
 # Words for Tilewords: the Dict packs eng-deu / deu-eng if installed, else PALM/Games/words.txt, else every word counts.
 cd "$(dirname "$0")" || exit 1
 D=vfs/app_card/PALM/Games
@@ -51,7 +51,13 @@ stop
 while :; do
   if [ -f "$D/request" ]; then
     R=$(head -1 "$D/request"); rm -f "$D/request"
-    case "$R" in on) start ;; off) stop ;; esac
+    case "$R" in
+      on) start ;;
+      off) stop ;;
+      game\ *)   # "game tilewords en" / "game none": the Games app on the Kindle starts (or ends) a game for the table; only 127.0.0.1 may
+        set -- $R
+        [ -n "$PID" ] && curl -s -m 5 -d "game=$2&lang=${3:-en}&deck=4" "http://127.0.0.1:$PORT/api/kstart" > /dev/null 2>&1 ;;
+    esac
   fi
   if [ -n "$PID" ]; then
     if ! kill -0 "$PID" 2>/dev/null; then stop

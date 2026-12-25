@@ -15,12 +15,17 @@
 #define B_WIFI  2
 #define B_BACK  3
 #define B_CODE  4
+#define B_END   5
+#define B_GAME  10   // + 0..2: Start a game from the lobby
+#define B_EN    20
+#define B_DE    21
+#define B_LBACK 22
 
 static UInt16 vol = 0xffff;
 static char url[96], wifi[40], note[40], shown[160];
 typedef struct { Int16 seat, score; char name[22]; } Person;
 static char game[12], tmsg[100], brows[15][18], shownTable[24], card[160], deckName[24];   // card, deckName, cardNo: Tell me more
-static Int16 cardNo;
+static Int16 cardNo, likes[3], pickGame = -1;   // likes: the hearts of the phones, per game (Four in a Row, Tilewords, Tell me more); pickGame: the language question is open for this one
 static Int16 turn, over, nbrows, npers;
 static Person pers[6];
 static Boolean tableOn, wifiPage, codeView;
@@ -87,7 +92,7 @@ static UInt16 hintSeat;
 static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
 static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
   char *data, *p, ln[200];   // a card line is "card " and up to 140 bytes of question
-  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; nbrows = npers = 0; hintStr[0] = 0; hintSeat = 0;
+  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = likes[0] = likes[1] = likes[2] = 0; nbrows = npers = 0; hintStr[0] = 0; hintSeat = 0;
   StrCopy(shownTable, "");
   if ((data = readAll(BASE "/table")) == NULL) return;
   StrPrintF(shownTable, "%lx", tableSig(data));
@@ -101,6 +106,7 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     else if (!StrNCompare(ln, "card ", 5)) { StrNCopy(card, ln + 5, sizeof card - 1); card[sizeof card - 1] = 0; }
     else if (!StrNCompare(ln, "deck ", 5)) { StrNCopy(deckName, ln + 5, sizeof deckName - 1); deckName[sizeof deckName - 1] = 0; }
     else if (!StrNCompare(ln, "cardno ", 7)) cardNo = StrAToI(ln + 7);
+    else if (!StrNCompare(ln, "likes ", 6)) { char *q = ln + 6; Int16 k; for (k = 0; k < 3; k++) { likes[k] = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; } }
     else if (!StrNCompare(ln, "msg ", 4)) { StrNCopy(tmsg, ln + 4, sizeof tmsg - 1); tmsg[sizeof tmsg - 1] = 0; }
     else if (!StrNCompare(ln, "b ", 2) && nbrows < 15) { StrNCopy(brows[nbrows], ln + 2, 17); brows[nbrows++][17] = 0; }
     else if (!StrNCompare(ln, "p ", 2) && npers < 6) {
@@ -139,23 +145,30 @@ static void load(void) {
   MemPtrFree(data);
 }
 
-static void drawQR(const char *text, Coord top, Coord bottom) {   // a QR code, as big as fits, centred; dark on light also in dark mode
+static void fitText(const char *s, Coord x, Coord y, Coord w, FontID f) {   // one line, cut to the width
+  FontID old = FntSetFont(f);
+  WinDrawTruncChars(s, StrLen(s), x, y, w);
+  FntSetFont(old);
+}
+static void drawQRIn(const char *text, Coord left, Coord right, Coord top, Coord bottom) {   // a QR code, as big as fits in this column, centred; dark on light also in dark mode
   static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(12)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(12)];
   Boolean dk = fileThere("/PALM/dark");   // dark mode inverts the whole screen: draw the code inverted so a phone sees black on white
   Coord size, mod, side, x0, y0, x, y;
   if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, 1, 12, qrcodegen_Mask_AUTO, true)) return;
   size = qrcodegen_getSize(qr);
   mod = (bottom - top) / (size + 4);
-  if (mod > (W - 32) / (size + 4)) mod = (W - 32) / (size + 4);
+  if (mod > (right - left - 24) / (size + 4)) mod = (right - left - 24) / (size + 4);
   if (mod < 1) mod = 1;
   side = (size + 4) * mod;
-  x0 = (W - side) / 2 + 2 * mod;
+  x0 = left + (right - left - side) / 2 + 2 * mod;
   y0 = top + ((bottom - top) - side) / 2 + 2 * mod;
   kFill(x0 - 2 * mod, y0 - 2 * mod, side, side, dk);   // the quiet zone
   for (y = 0; y < size; y++)
     for (x = 0; x < size; x++)
       if (qrcodegen_getModule(qr, x, y)) kFill(x0 + x * mod, y0 + y * mod, mod, mod, !dk);
 }
+
+static void drawQR(const char *text, Coord top, Coord bottom) { drawQRIn(text, 0, W, top, bottom); }
 
 static char premAt(Int16 r, Int16 c) {   // the premium squares of Tilewords (same layout as the server): l, t double and triple letter, D, W double and triple word
   static const char Q[8][9] = { "W..l...W", ".D...t..", "..D...l.", "l..D...l", "....D...", ".t...t..", "..l...l.", "W..l...D" };
@@ -202,8 +215,10 @@ static void drawTalk(void) {   // Tell me more: whose turn it is and the questio
     if (x > W - 120) { x = 16; y += 28; }
   }
   kTextC(tmsg[0] ? tmsg : "The phones hold the buttons: Next person, Swap.", W / 2, H - 98, stdFont);
-  b = kAdd(B_CODE, "Join code", 24, H - 64, W - 48, 48);
+  b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 64) / 2, 48);
   kDrawButton(b, boldFont);
+  b = kAdd(B_END, over ? "Back to the games" : "End game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48);
+  b->on = over; kDrawButton(b, boldFont);
 }
 static void drawBoard(void) {
   KButton *b;
@@ -275,8 +290,72 @@ static void drawBoard(void) {
   }
   if (hintStr[0] && !over) { StrPrintF(t, "%s is laying letters ...", seatName(hintSeat)); kTextC(t, W / 2, H - 98, stdFont); }
   else kTextC(over ? (tmsg[0] ? tmsg : "Game over") : (tmsg[0] ? tmsg : "Waiting for the next move"), W / 2, H - 98, stdFont);
-  b = kAdd(B_CODE, "Join code", 24, H - 64, W - 48, 48);
+  b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 64) / 2, 48);
   kDrawButton(b, boldFont);
+  b = kAdd(B_END, over ? "Back to the games" : "End game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48);
+  b->on = over; kDrawButton(b, boldFont);
+}
+
+// the lobby: the join code on the left (on top when the screen is upright), who is at the table, and the games, the ones the phones
+// voted for most first. Start asks for the language here; the phones only join and vote.
+static const char *GNAME[3] = { "Four in a Row", "Tilewords", "Tell me more" };
+static const char *GSUB[3] = { "two players", "2 to 4 players", "2 to 6 players" };
+static const char *GKEY[3] = { "fourrow", "tilewords", "talk" };
+static void drawLanguage(void) {
+  Coord y = KTITLE + (H - KTITLE) / 2 - 130, bw = (W - 72) / 2;
+  KButton *b;
+  kTextC("Which language do we play in?", W / 2, y, largeBoldFont);
+  kTextC(GNAME[pickGame], W / 2, y + 44, boldFont);
+  kTextC("The phones show the letters and words in it.", W / 2, y + 74, stdFont);
+  b = kAdd(B_EN, "English", 24, y + 120, bw, 96); b->on = true; kDrawButton(b, largeBoldFont);
+  b = kAdd(B_DE, "Deutsch", 48 + bw, y + 120, bw, 96); kDrawButton(b, largeBoldFont);
+  b = kAdd(B_LBACK, "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
+}
+static void drawLobby(Boolean running) {
+  Boolean wide = W > H;
+  Coord y = KTITLE + 10, lw = wide ? W * 2 / 5 : W, rx = wide ? lw + 14 : 16, rw = W - rx - 14, qb = wide ? H - 140 : y + (H - KTITLE) * 3 / 8;
+  Int16 ord[3] = { 0, 1, 2 }, i, j;
+  char t[100];
+  KButton *b;
+  kTextC("Scan to join", lw / 2, y, boldFont);
+  drawQRIn(url, 0, lw, y + 28, qb);
+  kTextC(!StrNCompare(url, "http://", 7) ? url + 7 : url, lw / 2, qb + 4, stdFont);   // without http://: it has to fit under the code
+  if (wide) { Coord d; for (d = KTITLE + 8; d < H - 80; d += 8) kFill(lw, d, 1, 4, true); y = KTITLE + 10; } else y = qb + 34;
+  kText("At the table", rx, y, boldFont, false);
+  y += 26;
+  if (npers) {
+    StrCopy(t, "");
+    for (i = 0; i < npers; i++) {
+      char c[100];
+      StrPrintF(c, "%s%s%s", t, i ? ", " : "", pers[i].name);
+      if (kTextW(c, largeFont) > rw) { StrPrintF(c, "%s +%d", t, (Int16)(npers - i)); StrCopy(t, c); break; }
+      StrCopy(t, c);
+    }
+    kText(t, rx, y, largeFont, false);
+  } else kText("Nobody yet: scan the code, type a name.", rx, y, stdFont, false);
+  y += 36;
+  if (running) {
+    kText("A game is running.", rx, y, stdFont, false);
+    b = kAdd(B_CODE, "Back to the board", rx, y + 34, rw, 48); kDrawButton(b, boldFont);
+    return;
+  }
+  kText("Most wanted first", rx, y, boldFont, false);
+  y += 28;
+  for (i = 1; i < 3; i++) for (j = i; j > 0 && likes[ord[j]] > likes[ord[j - 1]]; j--) { Int16 k = ord[j]; ord[j] = ord[j - 1]; ord[j - 1] = k; }
+  for (i = 0; i < 3; i++) {
+    Int16 g = ord[i];
+    Coord rh = 54, bwid = 84;
+    fitText(GNAME[g], rx, y + 2, rw - bwid - 92, boldFont);
+    StrPrintF(t, "%s, %d vote%s", GSUB[g], likes[g], likes[g] == 1 ? "" : "s");
+    fitText(t, rx, y + 26, rw - bwid - 8, stdFont);
+    b = kAdd(B_GAME + g, "Start", rx + rw - bwid, y + 4, bwid, 42);
+    b->on = i == 0; b->off = npers < 2;
+    kDrawButton(b, boldFont);
+    kFill(rx, y + rh - 2, rw, 1, true);
+    y += rh;
+  }
+  if (npers < 2) kText("Needs two at the table.", rx, y + 4, stdFont, false);
+  else kText("Phones heart what they want to play.", rx, y + 4, stdFont, false);
 }
 
 static void draw(void) {
@@ -312,23 +391,7 @@ static void draw(void) {
     return;
   }
   if (tableOn) {
-    kTextC("Scan with a phone on this Wi-Fi", W / 2, y, boldFont);
-    drawQR(url, y + 34, H - 226);
-    kTextC(url, W / 2, H - 216, stdFont);
-    if (npers) {   // who has joined so far: names as far as they fit, then "+N"
-      char t[100]; UInt16 i;
-      StrCopy(t, "At the table: ");
-      for (i = 0; i < npers; i++) {
-        char c[100];
-        StrPrintF(c, "%s%s%s", t, i ? ", " : "", pers[i].name);
-        if (kTextW(c, stdFont) > W - 24) { StrPrintF(c, "%s +%d", t, (Int16)(npers - i)); StrCopy(t, c); break; }
-        StrCopy(t, c);
-      }
-      kTextC(t, W / 2, H - 190, stdFont);
-    } else kTextC("Everybody types a name and joins.", W / 2, H - 190, stdFont);
-    kTextC("The first one picks the game.", W / 2, H - 166, stdFont);
-    b = kAdd(B_WIFI, wifi[0] ? (wpass[0] ? "Show the Wi-Fi code" : "Wi-Fi code: type the password") : "Wi-Fi code", 24, H - 122, W - 48, 44);
-    kDrawButton(b, stdFont);
+    if (pickGame >= 0 && !playing()) drawLanguage(); else drawLobby(playing() && codeView);
   } else {
     kTextC("Play with other people", W / 2, y + 10, boldFont);
     kTextC("This Kindle is the table. Phones on", W / 2, y + 52, stdFont);
@@ -337,9 +400,14 @@ static void draw(void) {
     kTextC("Tilewords and Tell me more.", W / 2, y + 124, stdFont);
     if (note[0]) kTextC(note, W / 2, y + 170, boldFont);
   }
-  if (playing() && codeView) { b = kAdd(B_CODE, "Back to the board", 24, H - 176, W - 48, 44); kDrawButton(b, stdFont); }
-  b = kAdd(B_POWER, tableOn ? "Stop the table" : "Start the table", 24, H - 64, W - 48, 48);
-  kDrawButton(b, boldFont);
+  if (tableOn && pickGame >= 0 && !playing()) return;   // the language question has its own back button
+  if (tableOn) {   // two buttons in a row: the Wi-Fi code and Stop
+    b = kAdd(B_WIFI, wifi[0] ? (wpass[0] ? "Wi-Fi code" : "Wi-Fi: password") : "Wi-Fi code", 24, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
+    b = kAdd(B_POWER, "Stop the table", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
+  } else {
+    b = kAdd(B_POWER, "Start the table", 24, H - 64, W - 48, 48);
+    kDrawButton(b, boldFont);
+  }
 }
 
 static Boolean changed(void) {   // e-ink: draw again only when games.sh or the server wrote something new
@@ -388,6 +456,17 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         else { ask("on\n"); startedAt = TimGetTicks(); if (!startedAt) startedAt = 1; draw(); }
       }
       else if (b && b->id == B_BACK) { wifiPage = false; draw(); }
+      else if (b && b->id == B_END) { ask("game none\n"); pickGame = -1; }   // the table answers with the lobby
+      else if (b && b->id >= B_GAME && b->id < B_GAME + 3) {
+        Int16 g = b->id - B_GAME;
+        if (npers >= 2) { if (g == 0) ask("game fourrow en\n"); else { pickGame = g; draw(); } }   // the others ask which language
+      }
+      else if (b && (b->id == B_EN || b->id == B_DE) && pickGame >= 0) {
+        char l[40];
+        StrPrintF(l, "game %s %s\n", GKEY[pickGame], b->id == B_EN ? "en" : "de");
+        ask(l); pickGame = -1;
+      }
+      else if (b && b->id == B_LBACK) { pickGame = -1; draw(); }
       else if (b && b->id == B_CODE) { codeView = !codeView; draw(); }
       else if (b && b->id == B_WIFI && wifi[0]) {
         if (!wpass[0]) {   // once: it is kept on this Kindle (PALM/Games/wifi) and nowhere else
