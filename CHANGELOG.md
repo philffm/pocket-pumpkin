@@ -2,6 +2,7 @@
 
 ## 1.6: free books in Reader
 
+- **The start question is back.** KUAL > Pocket Pumpkin > Start Pocket Pumpkin (and the scriptlet) asks again on the start screen, with START (QUIT KINDLE UI) chosen first; it ran without asking in 1.5. The two other KUAL entries start without a question: "quit the Kindle UI" and "keep the Kindle UI paused".
 - **Free books from Project Gutenberg.** Reader > Free books: Search by title or author (or look at the most read), tap a book, and its EPUB comes to `/mnt/us/books`, where Reader lists it. Over Wi-Fi, with the certificate check; about 70,000 public-domain books in many languages. `books.sh` does the work (`find`, `get`), tested with a fake server (`tools/books_get_test.sh`); not yet tried on a Kindle.
 
 ## 1.5.1: the message comes first

@@ -4,9 +4,10 @@
       "name": "Pocket Pumpkin",
       "priority": 1,
       "items": [
-        { "name": "Start Pocket Pumpkin (quits the Kindle UI)", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
-        { "name": "Start Pocket Pumpkin, keep the Kindle UI paused", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh keep", "exitmenu": true },
-        { "name": "Stop Pocket Pumpkin", "priority": 3, "action": "killall pumpkin", "exitmenu": true }
+        { "name": "Start Pocket Pumpkin", "priority": 1, "action": "/mnt/us/pumpkin/kual.sh", "exitmenu": true },
+        { "name": "Start Pocket Pumpkin, quit the Kindle UI (no question)", "priority": 2, "action": "/mnt/us/pumpkin/kual.sh stop", "exitmenu": true },
+        { "name": "Start Pocket Pumpkin, keep the Kindle UI paused (no question)", "priority": 3, "action": "/mnt/us/pumpkin/kual.sh keep", "exitmenu": true },
+        { "name": "Stop Pocket Pumpkin", "priority": 4, "action": "killall pumpkin", "exitmenu": true }
       ]
     }
   ]

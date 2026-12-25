@@ -1,5 +1,6 @@
 version 1.6
 file pumpkin-kindle-armhf.tar.gz
-size 6090785
-sha256 11fa90d6b200936c8d6d3f75edfae3d79e011b5577b885d3e885411401cf88c7
+size 6091099
+sha256 3a68ad8d54e80a16d52ed09d8a7b5ca3a289e532e3b54070d3a6aa9b4bc4e651
+- The start question is back. KUAL > Pocket Pumpkin > Start Pocket Pumpkin (and the scriptlet) asks again on the start screen, with START (QUIT KINDLE UI) chosen first; it ran without asking in 1.5
 - Free books from Project Gutenberg. Reader > Free books: Search by title or author (or look at the most read), tap a book, and its EPUB comes to /mnt/us/books, where Reader lists it
