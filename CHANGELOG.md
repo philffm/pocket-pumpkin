@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Departures: Live from the Map.** The Map view has a **Live** button in the middle of the bottom row: it opens the live map for the place you are at (else the last place looked at, else the first with a position), and Back returns to the Map.
+
 - **Games: who has joined.** The table screen on the Kindle lists the players at the table (names as far as they fit, then "+N") and says that the first one to join picks the game on the phone.
 - **Tilewords on a phone: dragging letters back.** The page no longer redraws while a letter is in the hand (the squares under the finger were replaced and the drag was lost) and a touch the phone cancels leaves the letter where it was. The coloured top edge of the cards is gone.
 

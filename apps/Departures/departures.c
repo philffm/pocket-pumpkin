@@ -521,6 +521,7 @@ static void loadRoute(void) {
 #define MAXVEH 80
 typedef struct { float lat, lon; char line[8], kind, flag; } Veh;
 static Veh veh[MAXVEH];
+static UInt16 liveFrom = V_BOARD;   // the view the live map was opened from: Back goes there
 static UInt16 nveh, liveLvl = 1;   // liveLvl: 0 close, 1, 2 far (the map's levels, or 1.2, 2.5 and 5 km without a map)
 static UInt32 liveFetched;
 static void loadLive(void) {
@@ -1097,6 +1098,7 @@ static void drawMap(void) {
   { Coord fy = H - 64; ring(16, fy + 8); kText("here", 28, fy, stdFont, false);
     kFrame(74, fy + 1, 14, 14, 3); kText("in your calendar", 94, fy, stdFont, false); }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
+  if (n) button(B_LIVE, "Live", (W - 92) / 2, H - 40, 92, 34);   // what moves around the place you are at
   button(B_PLACES, "Places", W - 100, H - 40, 92, 34);
 }
 
@@ -1405,12 +1407,20 @@ static void tap(Coord x, Coord y) {
       else if (view == V_LABELS) open(addN ? V_FOUND : V_PLACE);
       else if (view == V_FOUND) { if (going) show(V_MAIN); else open(V_PLACES); }
       else if (view == V_BOARD) open(V_PLACE);
-      else if (view == V_ROUTE || view == V_LIVE) open(V_BOARD);
+      else if (view == V_ROUTE) open(V_BOARD);
+      else if (view == V_LIVE) open(liveFrom);
       else show(V_MAIN);
       break;
     case B_FROMHERE: if ((Int16)sel != here()) { pick = P_FAV; pickN = sel; show(V_MAIN); } break;
     case B_DEPS: MemSet(&board, sizeof(board), 0); show(V_BOARD); break;
-    case B_LIVE: MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
+    case B_LIVE:
+      if (view == V_MAP) {   // from the map: the place you are at, else the last one looked at, else the first with a position
+        Int16 h = here(); UInt16 i;
+        if (h >= 0 && fav[h].placed) sel = h;
+        else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
+        liveFrom = V_MAP;
+      } else liveFrom = V_BOARD;
+      MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
     case B_ZIN: if (liveLvl > 0) liveLvl--; refreshScreen(true); break;
     case B_ZOUT: if (liveLvl < 2) liveLvl++; refreshScreen(true); break;
     case B_IAMHERE: setHere(sel); pick = P_NONE; open(V_MAIN); break;
