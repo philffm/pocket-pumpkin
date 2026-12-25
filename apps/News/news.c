@@ -6,6 +6,7 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+#include "../khtml.h"   // the shared HTML reader: headings, lists, quotes, links on a page
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define CREATOR 'Knws'
@@ -66,38 +67,6 @@ static const char *jstr(const char *p, char *out, UInt32 max) {
   if (max) out[n] = 0;
   return *p == '"' ? p + 1 : p;
 }
-// HTML to plain text in place: tags dropped, paragraphs and line breaks as blank lines, entities decoded
-static void htmlText(char *s) {
-  char *r = s, *w = s;
-  Boolean nl = true;
-  while (*r) {
-    if (*r == '<') {
-      Boolean block = !StrNCaselessCompare(r, "<p", 2) || !StrNCaselessCompare(r, "<br", 3) || !StrNCaselessCompare(r, "</p", 3) ||
-                      !StrNCaselessCompare(r, "<li", 3) || !StrNCaselessCompare(r, "<h", 2) || !StrNCaselessCompare(r, "</h", 3) || !StrNCaselessCompare(r, "<div", 4);
-      if (!StrNCaselessCompare(r, "<li", 3)) { if (!nl) *w++ = '\n'; if (u8) { *w++ = '\xC2'; *w++ = '\xB7'; } else *w++ = '\x95'; *w++ = ' '; nl = false; }
-      else if (block && !nl) { *w++ = '\n'; nl = true; }
-      while (*r && *r != '>') r++;
-      if (*r) r++;
-      continue;
-    }
-    if (*r == '&') {
-      const char *e = r + 1;
-      char c = 0;
-      if (!StrNCompare(e, "amp;", 4)) { c = '&'; r += 5; } else if (!StrNCompare(e, "lt;", 3)) { c = '<'; r += 4; }
-      else if (!StrNCompare(e, "gt;", 3)) { c = '>'; r += 4; } else if (!StrNCompare(e, "quot;", 5)) { c = '"'; r += 6; }
-      else if (!StrNCompare(e, "nbsp;", 5)) { c = ' '; r += 6; } else if (!StrNCompare(e, "#39;", 4)) { c = '\''; r += 5; }
-      else if (*e == '#') { UInt32 u = 0; e++; if (*e == 'x') { e++; while ((*e >= '0' && *e <= '9') || (*e >= 'a' && *e <= 'f')) { u = u * 16 + (*e >= 'a' ? *e - 'a' + 10 : *e - '0'); e++; } }
-                            else while (*e >= '0' && *e <= '9') u = u * 10 + (*e++ - '0');
-                            if (*e == ';') { UInt16 k = putU(w, u); w += k; if (k) nl = false; r = (char *)e + 1; continue; } }
-      if (c) { *w++ = c; nl = false; continue; }
-    }
-    if (*r == '\n' || *r == '\r' || *r == '\t') { if (!nl && w > s && w[-1] != ' ') *w++ = ' '; r++; continue; }
-    *w++ = *r++;
-    nl = false;
-  }
-  *w = 0;
-}
-
 // ------------------------------------------------------------------ files
 static char *readAll(const char *path) {
   FileRef f;
@@ -297,29 +266,22 @@ static void drawList(void) {
 }
 
 // ------------------------------------------------------------------ reader
-static char *text;            // the open article as plain text
+static KHtml *kd;             // the open article, parsed (khtml.h)
 static Item *openItem;
-static UInt16 rpage, rpages, rstart[200];
+static UInt16 rpage, rpages, rstart[200], linkPage;
+static char linkMsg[64];      // the address of the link last tapped, shown above the buttons
 
 static void paginate(Coord top) {
-  const char *p = text;
-  Coord y = top, lh;
-  FntSetFont(largeFont);
-  lh = FntLineHeight();
+  UInt16 at;
   rpages = 1; rstart[0] = 0;
-  while (*p && rpages < 200) {
-    UInt16 n = FntWordWrap(p, W - 32);
-    if (n == 0) n = 1;
-    if (y + lh > H - 50) { rstart[rpages++] = (UInt16)(p - text); y = KTITLE + 12; }
-    y += lh;
-    p += n;
-    while (*p == ' ') p++;
-  }
+  if (!kd) return;
+  khtmlLayout(kd, W - 32, largeFont);
+  at = khtmlFit(kd, 0, H - 70 - top);   // the first page starts lower, under the title
+  while (at < kd->nl && rpages < 200) { rstart[rpages++] = at; at += khtmlFit(kd, at, H - 70 - (KTITLE + 12)); }
 }
 
 static void drawReader(void) {
-  const char *p;
-  Coord y, lh, end;
+  Coord y;
   char top[16], meta[64], a[12];
   KButton *b;
   kScreen();
@@ -337,18 +299,9 @@ static void drawReader(void) {
     kText(meta, 16, y + 4, stdFont, false);
     y += 34;
   }
-  FntSetFont(largeFont);
-  lh = FntLineHeight();
-  p = text + rstart[rpage];
-  end = rpage + 1 < rpages ? rstart[rpage + 1] : StrLen(text);
-  while (*p && p < text + end && y + lh <= H - 50) {
-    UInt16 n = FntWordWrap(p, W - 32), k = n;
-    while (k > 0 && (p[k - 1] == '\n' || p[k - 1] == ' ')) k--;
-    WinDrawChars(p, k, 16, y);
-    y += lh;
-    p += n ? n : 1;
-    while (*p == ' ') p++;   // a wrapped line starts at its word
-  }
+  if (kd) khtmlDraw(kd, rstart[rpage], (rpage + 1 < rpages ? rstart[rpage + 1] : kd->nl) - rstart[rpage], 16, y);
+  if (linkPage != rpage) linkMsg[0] = 0;
+  if (linkMsg[0]) kText(linkMsg, 16, H - 70, stdFont, false);
   b = kAdd(300, "Back", 8, H - 42, 80, 34); kDrawButton(b, boldFont);
   b = kAdd(301, openItem->saved ? "Starred" : "Star", 96, H - 42, 100, 34); b->inv = openItem->saved; kDrawButton(b, boldFont);
   b = kAdd(302, "<", W - 130, H - 42, 50, 34); kDrawButton(b, boldFont);
@@ -357,18 +310,17 @@ static void drawReader(void) {
 
 static void openArticle(Item *it) {
   UInt32 n;
-  char *tmp;
+  char *raw;
   const char *q;
   openItem = it;
   if (!it->html) return;
   for (q = it->html, n = 0; *q && *q != '"'; q++, n++) if (*q == '\\' && q[1]) { q++; n++; }   // its JSON length
-  if (text) MemPtrFree(text);
-  if ((text = MemPtrNew(n + 2)) == NULL) return;
-  jstr(it->html, text, n + 1);
-  htmlText(text);
-  tmp = text;
-  while (*tmp == '\n' || *tmp == ' ') tmp++;
-  if (tmp != text) MemMove(text, tmp, StrLen(tmp) + 1);
+  if (kd) { khtmlFree(kd); kd = NULL; }
+  linkMsg[0] = 0;
+  if ((raw = MemPtrNew(n + 2)) == NULL) return;
+  { Boolean was = u8; u8 = true; jstr(it->html, raw, n + 1); u8 = was; }   // khtml.h reads UTF-8
+  kd = khtmlNew(raw, StrLen(raw), u8);
+  MemPtrFree(raw);
   rpage = 0;
   paginate(KTITLE + 12 + 120);   // the first page starts lower, under the title (an estimate is enough)
   if (!it->read) { it->read = true; mark(it, "read"); }
@@ -473,6 +425,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (openItem) {   // reader: buttons, or a tap on the right / left half turns the page
         if (b && b->id == 300) { openItem = NULL; drawList(); continue; }
         if (b && b->id == 301) { openItem->saved = !openItem->saved; mark(openItem, openItem->saved ? "saved" : "unsaved"); drawReader(); continue; }
+        if (!b && kd) { const char *u = khtmlLinkAt(kd, e.screenX, e.screenY); if (u) { StrNCopy(linkMsg, u, sizeof(linkMsg) - 1); linkMsg[sizeof(linkMsg) - 1] = 0; linkPage = rpage; drawReader(); continue; } }
         if ((b && b->id == 303) || (!b && e.screenX > W / 2)) { if (rpage + 1 < rpages) { rpage++; drawReader(); } continue; }
         if ((b && b->id == 302) || (!b && e.screenX <= W / 2)) { if (rpage) { rpage--; drawReader(); } continue; }
         continue;
@@ -510,7 +463,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   PrefSetAppPreferences(CREATOR, 0, 1, &tab, sizeof(tab), true);
-  if (text) MemPtrFree(text);
+  khtmlFree(kd);
   for (i = 0; i < 3; i++) if (bufs[i]) MemPtrFree(bufs[i]);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);

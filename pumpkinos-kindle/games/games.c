@@ -465,6 +465,26 @@ static void serve(int fd, char *buf, ssize_t n) {   // buf holds one whole reque
     player_t *p = by_id(id); const char *err = NULL;
     if (!p) { reply_err(fd, "join first"); close(fd); return; }
     p->seen = time(NULL);
+    if (!strcmp(path, "/api/remove")) {   // take a player off the table (also yourself): someone who goes to their own phone, or left
+      int i, idx = -1, rs;
+      char nm[24];
+      param(body, "name", t2, 100);
+      if (!clean_name(t2, nm, sizeof nm)) { reply_err(fd, "who?"); close(fd); return; }
+      for (i = 0; i < np; i++) if (!strcmp(pl[i].name, nm)) idx = i;
+      if (idx < 0) { reply_err(fd, "no such player"); close(fd); return; }
+      if (p->seat < 1 && &pl[idx] != p) { reply_err(fd, "watchers can only remove themselves"); close(fd); return; }
+      rs = pl[idx].seat;
+      drop_player(idx);
+      if (rs > 0) {
+        for (i = 0; i < np; i++) if (pl[i].seat > rs) pl[i].seat--;   // the seats close up
+        if (game != G_NONE && (seats() < 2 || (game == G_FOURROW && rs <= 2))) { reset(G_NONE); snprintf(msg, sizeof msg, "%s left, the game ended.", nm); }
+        else {
+          if (game == G_TILEWORDS) { if (tw_turn > rs) tw_turn--; else if (tw_turn == rs && tw_turn > (seats() > 4 ? 4 : seats())) tw_turn = 1; }
+          if (game == G_TALK) { if (tk_turn > rs) tk_turn--; else if (tk_turn == rs && tk_turn > seats()) tk_turn = 1; }
+        }
+      }
+      ver++; jlen = 0; J("{\"ok\":1}"); reply_json(fd, "200 OK"); close(fd); wake(); return;
+    }
     if (!strcmp(path, "/api/new")) {
       if (p->seat < 1) { reply_err(fd, "watchers cannot start a game"); close(fd); return; }
       param(body, "game", t1, sizeof t1); param(body, "lang", t2, 8);
