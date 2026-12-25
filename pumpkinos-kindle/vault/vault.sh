@@ -467,6 +467,9 @@ vault_saver() {   # every 5 minutes, when something changed. Stopped (kill), it 
     sleep "${VAULT_EVERY:-300}" & _sv_sl=$!
     wait $_sv_sl; kill $_sv_sl 2>/dev/null
     [ -n "$_sv_stop" ] && break
+    # pumpkin.log lives in the RAM disk and has no end: at about 60 MB an hour it filled the disk (2026-12-25), and Palm OS froze on a full one.
+    # Palm OS does not append, so emptying it leaves a hole in front of the new lines: that costs no memory (du counts blocks, not size).
+    [ -f "$RAM/pumpkin.log" ] && [ "$(du -k "$RAM/pumpkin.log" 2>/dev/null | cut -f1)" -gt 20000 ] && { : > "$RAM/pumpkin.log"; vlog "pumpkin.log was over 20 MB in the RAM disk: emptied"; }
     [ -n "$(find "$RUN/vfs/app_storage" "$RUN/vfs/app_card" "$RUN/vfs/accounts" -newer "$RAM/sealed" -type f 2>/dev/null | head -1)" ] && vault_seal 0 && vlog "saved"
   done
 }
