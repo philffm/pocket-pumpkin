@@ -331,6 +331,92 @@ build() {
   views
 }
 
+# area LAT LON: a map of the place, fetched when it is needed (a box of about 8 km from the Overpass API, OpenStreetMap data) and
+# made into a pack on the Kindle at once; the pack stays, so the place is offline from then on. The centre is rounded to 0.01 degree
+# (about 1 km): the id is a<n|s><lat*100><e|w><lon*100>, so a place near one already got finds its pack and nothing is fetched again.
+# The same pack as from an extract (mapbuild), named "Around LAT,LON"; a download of 3 to 15 MB (gzip on the wire), a minute or two.
+OVERPASS="${MAPS_OVERPASS:-https://overpass-api.de/api/interpreter https://overpass.kumi.systems/api/interpreter}"
+astream() {   # astream SERVER [-k]: the answer of one Overpass server into mapbuild; the percent in the status; like stream
+  { curl -fsS $2 --compressed -m 300 -A "$UA" --data-urlencode "data@$aq" -o - "$1" 2>"$meter" &
+    echo $! > "$cpid"; wait $!; echo $? > "$cst"; } |
+    "$MB" "$new" "$work" --name "$NAME" --date "$(date +%Y-%m-%d)" --source "OpenStreetMap data from the Overpass API" --progress "$prog" 2>"$err" & bp=$!
+  while kill -0 $bp 2>/dev/null; do
+    sleep 1
+    s=$(sed -n 1p "$prog" 2>/dev/null)
+    case $s in tiles*|places*|graph\ *|done*) p=$(bpct);; *) p=10;; esac
+    status "busy get $ID $((p / 5 * 5)) build"
+    if [ -f "$REQ" ] && grep -q '^stop' "$REQ"; then
+      halt
+      grep -v '^stop' "$REQ" > "$REQ.tmp"; mv "$REQ.tmp" "$REQ"
+      return 100
+    fi
+    if [ ! -s "$cst" ] && ! wifi; then halt; return 101; fi
+  done
+  wait $bp; r=$?; bp=
+  [ $r != 0 ] && halt
+  return $r
+}
+area() {
+  la=$1 lo=$2 km=${3:-4}
+  num "$km" && [ "$km" -ge 1 ] && [ "$km" -le 8 ] || km=4
+  set -- $(awk -v la="$la" -v lo="$lo" -v km="$km" 'BEGIN {
+    if (la !~ /^-?[0-9]+(\.[0-9]+)?$/ || lo !~ /^-?[0-9]+(\.[0-9]+)?$/ || la < -85 || la > 85 || lo < -180 || lo > 180) exit
+    a = la < 0 ? -la : la; o = lo < 0 ? -lo : lo
+    ca = int(a * 100 + 0.5); co = int(o * 100 + 0.5)
+    cla = (la < 0 ? -1 : 1) * ca / 100; clo = (lo < 0 ? -1 : 1) * co / 100
+    dl = km / 111; r = cla * 0.0174533; c = 1 - r * r / 2 + r * r * r * r / 24; dn = km / (111 * c)
+    printf "a%s%d%s%d %.4f %.4f %.4f %.4f %.2f %.2f\n", (la < 0 ? "s" : "n"), ca, (lo < 0 ? "w" : "e"), co, cla - dl, clo - dn, cla + dl, clo + dn, cla, clo }')
+  [ $# = 7 ] || { status "error: That place has no usable position."; return; }
+  ID=$1 s=$2 w=$3 n=$4 e=$5 NAME="Around $6,$7"
+  okid "$ID" || { status "error: That place has no usable position."; return; }
+  if [ -f "$MD/$ID/info" ]; then status "ok $NAME is on the Kindle already."; views; return; fi
+  wifi || { status "error: No Wi-Fi. Maps come only over Wi-Fi."; return; }
+  [ -x "$MB" ] || { log "area $ID: no mapbuild"; status "error: The map builder is missing (bin/mapbuild). Install Palm OS again."; return; }
+  mkdir -p "$MD" "$MK"
+  need=$(( 60 * 1024 )) free=$(freekb)
+  if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough room on the Kindle for a map (60 MB needed)."; return; fi
+  new=$MK/.$ID.new work=$MK/.$ID.work prog=$MK/.$ID.prog meter=$MK/.$ID.meter cpid=$MK/.$ID.cpid cst=$MK/.$ID.cst gzs=$MK/.$ID.gzst err=$MK/.$ID.err aq=$MK/.$ID.q
+  clean() { rm -rf "$MK/.$ID.part" "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq"; }
+  clean
+  # what a map draws: roads, rails, water, woods, parks and so on (ways, with the nodes they run along), places and the points
+  # of the places list (amenities, shops, tourism, natural points), and the water and land use areas that are relations
+  b="($s,$w,$n,$e)"
+  { echo '[out:xml][timeout:120];('
+    for k in highway railway waterway natural landuse leisure; do echo "way[\"$k\"]$b;"; done
+    for k in place amenity shop tourism natural; do echo "node[\"$k\"]$b;"; done
+    for k in natural landuse leisure; do echo "relation[\"$k\"]$b;"; done
+    echo ');(._;>;);out;'; } > "$aq"
+  log "area $ID"
+  status "busy get $ID 0 build"
+  echo 0 > "$gzs"
+  for srv in $OVERPASS; do
+    for k in "" -k; do   # the Kindle's certificates are old: once more without checking them, as get and build do
+      rm -rf "$new" "$work" "$prog" "$cst"
+      astream "$srv" $k; r=$?
+      case $r in
+        100) clean; log "area $ID: stopped"; status "ok Stopped."; return;;
+        101) clean; log "area $ID: Wi-Fi gone"; status "error: Wi-Fi went away while getting the map. Nothing was changed. Try again."; return;;
+      esac
+      c=$(cat "$cst" 2>/dev/null)
+      if [ -z "$k" ] && { [ "$c" = 60 ] || [ "$c" = 77 ] || [ "$c" = 35 ]; }; then log "area $ID: curl $c, again with -k"; continue; fi
+      break
+    done
+    [ "$c" = 0 ] && [ $r = 0 ] && [ -f "$new/info" ] && break
+    log "area $ID: server failed (curl ${c:-?}, mapbuild $r)"
+  done
+  cat "$err" >> "$LOG" 2>/dev/null
+  if [ $r != 0 ] || [ "$c" != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/l0.idx" ]; then
+    clean
+    case $c in 22) status "error: The map server is busy or does not answer. Try again in a minute.";; 0|'') status "error: The map for this place could not be made. Nothing was installed.";; *) status "error: Getting the map stopped (curl $c). Nothing was installed.";; esac
+    return
+  fi
+  rm -rf "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq"
+  putpack "$ID" || return
+  log "area $ID: installed"
+  status "ok $NAME is on the Kindle."
+  views
+}
+
 remove() {
   okid "$1" && { [ -d "$MD/$1" ] || [ -d "$MK/$1" ]; } || { status "error: No such map on the Kindle."; views; return; }
   # on the drive (encryption on): out of the way at once, then the link, then the files
@@ -342,11 +428,12 @@ remove() {
   status "ok Removed."
 }
 
-handle() {
+handle() {   # handle VERB ARG [ARG2 [ARG3]]
   case $1 in
     list) list;;
     get) get "$2";;
     build) build "$2";;
+    area) area "$2" "$3" "$4";;
     remove) remove "$2";;
     stop) ;;   # no download runs
   esac
@@ -364,7 +451,7 @@ views
 while :; do
   if [ -s "$REQ" ]; then
     mv "$REQ" "$REQ.run"
-    while read -r verb a _ <&3; do handle "$verb" "$a"; done 3< "$REQ.run"   # on 3: curl does not read it
+    while read -r verb a b2 c2 _ <&3; do handle "$verb" "$a" "$b2" "$c2"; done 3< "$REQ.run"   # on 3: curl does not read it
     rm -f "$REQ.run"
   fi
   [ -n "${MAPS_ONCE:-}" ] && break

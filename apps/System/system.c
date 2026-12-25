@@ -57,6 +57,13 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_REXIT 4617
 #define B_WDLOCK 4499   // Widgets: the Lock screen clock page
 #define B_WDLK 4500    // its looks (4500+j)
+#define B_MAPS 4701   // Connections > Maps (page 23): the offline map packs of every app
+#define B_MPGET 4710   // + i: Get or Update that pack of the list
+#define B_MPDEL 4730   // + i: Remove it (asks once more)
+#define B_MPREF 4750
+#define B_MPSTOP 4751
+#define B_MPMORE 4752
+#define B_MPHERE 4753   // a map around the last known position
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -227,6 +234,10 @@ static void drawNews(void);
 static void drawKbd(void);
 static void drawScreen(void);
 static void drawWidgets(void);
+static void drawMaps(void);
+static Boolean mapsTap(UInt16 id);
+static Boolean mpPoll(void);
+static void mpEnter(void);
 static void drawWdStyle(void);
 static void drawWdLock(void);
 static void drawCast(void);
@@ -261,6 +272,7 @@ static void drawPage(void) {
   if (page == 20) { drawWidgets(); return; }
   if (page == 21) { drawWdStyle(); return; }
   if (page == 22) { drawWdLock(); return; }
+  if (page == 23) { drawMaps(); return; }
   if (page == 30) { drawReset(); return; }
   if (page == 31) { drawResetSure(); return; }
   if (page == 32) { drawResetDone(); return; }
@@ -681,6 +693,7 @@ static void drawGroup(void) {
   item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >");
   if (!noBT) item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >");
   scLoad();
+  item(B_MAPS, "Maps", "offline  >");
   item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >");
   if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
     if (ssh[0] && StrCompare(ssh, "...")) {
@@ -1914,12 +1927,144 @@ static void quickTap(UInt16 id, Coord x) {
       return; }
   }
 }
+// ------------------------------------------------------------------ Maps (page 23)
+// The packs are Offgrid's (PALM/Offgrid/maps/<id>, made by maps.sh in pumpkinos-kindle) and every app that draws a map reads them:
+// Offgrid, Departures, Mesh. Here they are got and removed once. A request is a line appended to PALM/Offgrid/mapreq ("list",
+// "get <id>", "area <lat> <lon>", "remove <id>", "stop"); maps.sh answers in PALM/Offgrid/mapstatus (one line) and maplist ("id|Name|bytes|state").
+#define MPMAX 8
+static char mpId[MPMAX][32], mpName[MPMAX][40], mpState[MPMAX][8], mpStatus[160];
+static UInt32 mpBytes[MPMAX], mpSum;
+static UInt16 mpN, mpTop;
+static Int16 mpSure = -1;   // the Remove that was tapped once
+static void mpAsk(const char *line) {
+  FileRef f;
+  UInt32 size = 0;
+  VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Offgrid");
+  if (VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, "/PALM/Offgrid/mapreq") != errNone || VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileClose(f);
+}
+static char *mpField(char *p, char *out, UInt16 max) {   // up to a | or the end of the line; past it
+  UInt16 n = 0;
+  while (*p && *p != '|' && *p != '\n' && *p != '\r') { if (n < max - 1) out[n++] = *p; p++; }
+  out[n] = 0;
+  if (*p == '|') p++;
+  return p;
+}
+static Boolean mpPoll(void) {   // reads the two files; true when they changed
+  char *st = readAll("/PALM/Offgrid/mapstatus"), *l = readAll("/PALM/Offgrid/maplist"), *p;
+  UInt32 sum = 5381;
+  mpStatus[0] = 0;
+  if (st) { for (p = st; *p && *p != '\n' && *p != '\r' && p - st < (Int32)sizeof(mpStatus) - 1; p++) mpStatus[p - st] = *p; mpStatus[p - st] = 0; MemPtrFree(st); }
+  mpN = 0;
+  for (p = l; p && *p && mpN < MPMAX; ) {
+    char b[16];
+    p = mpField(p, mpId[mpN], sizeof(mpId[0])); p = mpField(p, mpName[mpN], sizeof(mpName[0]));
+    p = mpField(p, b, sizeof(b)); p = mpField(p, mpState[mpN], sizeof(mpState[0]));
+    mpBytes[mpN] = (UInt32)StrAToI(b);
+    if (mpId[mpN][0] && mpName[mpN][0]) mpN++;
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+  }
+  if (l) { for (p = l; *p; p++) sum = sum * 33 + (UInt8)*p; MemPtrFree(l); }
+  for (p = mpStatus; *p; p++) sum = sum * 33 + (UInt8)*p;
+  if (mpTop >= mpN) mpTop = 0;
+  if (sum == mpSum) return false;
+  mpSum = sum;
+  return true;
+}
+static void mpEnter(void) {
+  mpTop = 0; mpSure = -1; mpSum = 0; mpPoll();
+  if (StrNCompare(mpStatus, "busy", 4)) mpAsk("list\n");
+}
+static UInt16 mpRows(void) { return (UInt16)((H - 100 - (KTITLE + 44)) / 50); }
+static const char *mpNameOf(const char *id) { UInt16 i; for (i = 0; i < mpN; i++) if (!StrCompare(mpId[i], id)) return mpName[i]; return id; }
+static void drawMaps(void) {
+  KButton *bt;
+  Coord yy = KTITLE + 10, ey = 0;
+  UInt16 i, rows = mpRows();
+  Boolean busy = !StrNCompare(mpStatus, "busy", 4), getting = !StrNCompare(mpStatus, "busy get ", 9), here = fileThere("/PALM/Offgrid/last");
+  char t[96];
+  kTitle("Maps", "offline");
+  if (getting) {   // "busy get <id> <percent> [build]"
+    char id[32], *p = mpStatus + 9;
+    UInt16 k = 0, pc;
+    while (*p && *p != ' ' && k < sizeof(id) - 1) id[k++] = *p++;
+    id[k] = 0;
+    pc = (UInt16)StrAToI(p); if (pc > 100) pc = 100;
+    StrPrintF(t, "Getting %s: %u%%", mpNameOf(id), pc);
+    kText(t, 12, yy, stdFont, false);
+    kFrame(12, yy + 24, W - 24, 14, 2); kFill(14, yy + 26, (Coord)((Int32)(W - 28) * pc / 100), 10, true);
+    ey = yy + 44;
+  } else {
+    const char *m = mpStatus;
+    if (!m[0]) m = "Waiting for the map helper. If this stays, start Palm OS again.";
+    else if (!StrCompare(m, "idle")) m = "A map is fetched when an app needs one, and kept.";
+    else if (!StrCompare(m, "busy list")) m = "Fetching the list of maps ...";
+    else if (!StrNCompare(m, "ok ", 3)) m += 3;
+    else if (!StrNCompare(m, "error: ", 7)) m += 7;
+    kText(m, 12, yy, stdFont, false);
+    ey = yy + 30;
+  }
+  yy = ey;
+  if (!mpN) kText("No list yet. Connect to Wi-Fi, then tap Refresh.", 12, yy, stdFont, false);
+  for (i = mpTop; i < mpN && i < mpTop + rows; i++, yy += 50) {
+    Boolean have = mpState[i][0] == 'h' || mpState[i][0] == 'u' || mpState[i][0] == 'l';
+    UInt32 by = mpBytes[i];
+    kFill(12, yy - 4, W - 24, 1, true);
+    kText(mpName[i], 12, yy, boldFont, false);
+    if (!by) StrCopy(t, "size unknown"); else if (by >= 1048576) StrPrintF(t, "%lu.%lu MB", by / 1048576, by % 1048576 * 10 / 1048576); else StrPrintF(t, "%lu KB", (by + 1023) / 1024);
+    StrCat(t, mpState[i][0] == 'u' ? "   Installed, newer in the list" : have ? "   On the Kindle" : "");
+    kText(t, 12, yy + 22, stdFont, false);
+    if (have) { bt = kAdd((UInt16)(B_MPDEL + i), mpSure == (Int16)i ? "Sure?" : "Remove", W - 112, yy + 2, 100, 36); bt->off = busy; bt->inv = mpSure == (Int16)i; kDrawButton(bt, boldFont); }
+    if (!have || mpState[i][0] == 'u') { bt = kAdd((UInt16)(B_MPGET + i), have ? "Update" : "Get", have ? W - 220 : W - 112, yy + 2, 100, 36); bt->off = busy; kDrawButton(bt, boldFont); }
+  }
+  kText("Map data \xA9 OpenStreetMap contributors, ODbL", 12, H - 86, stdFont, false);
+  bt = kAdd(B_BACK, "Done", 12, H - 42, 90, 34); kDrawButton(bt, boldFont);
+  if (here) { bt = kAdd(B_MPHERE, "Around me", 110, H - 42, 120, 34); bt->off = busy; kDrawButton(bt, boldFont); }
+  if (mpN > rows) { bt = kAdd(B_MPMORE, "More", 238, H - 42, 70, 34); kDrawButton(bt, boldFont); }
+  if (getting) bt = kAdd(B_MPSTOP, "Stop", W - 110, H - 42, 98, 34);
+  else { bt = kAdd(B_MPREF, "Refresh", W - 110, H - 42, 98, 34); bt->off = busy; }
+  kDrawButton(bt, boldFont);
+}
+static Boolean mapsTap(UInt16 id) {
+  char line[64];
+  if (page != 23) return false;
+  if (id >= B_MPGET && id < B_MPGET + MPMAX) { StrPrintF(line, "get %s\n", mpId[id - B_MPGET]); mpAsk(line); mpSure = -1; }
+  else if (id >= B_MPDEL && id < B_MPDEL + MPMAX) {
+    Int16 k = id - B_MPDEL;
+    if (mpSure == k) { StrPrintF(line, "remove %s\n", mpId[k]); mpAsk(line); mpSure = -1; } else mpSure = k;
+  }
+  else if (id == B_MPREF) mpAsk("list\n");
+  else if (id == B_MPSTOP) mpAsk("stop\n");
+  else if (id == B_MPMORE) mpTop = mpTop + mpRows() < mpN ? mpTop + mpRows() : 0;
+  else if (id == B_MPHERE) {   // PALM/Offgrid/last: "lat lon altitude time"; only digits, dot and minus go to the helper
+    char *d = readAll("/PALM/Offgrid/last"), la[24], lo[24];
+    UInt16 n = 0, m = 0;
+    if (d) {
+      char *p = d;
+      while (*p && *p != ' ' && n < 23) { if ((*p >= '0' && *p <= '9') || *p == '.' || *p == '-') la[n++] = *p; p++; }
+      la[n] = 0; while (*p == ' ') p++;
+      while (*p && *p != ' ' && *p != '\n' && m < 23) { if ((*p >= '0' && *p <= '9') || *p == '.' || *p == '-') lo[m++] = *p; p++; }
+      lo[m] = 0;
+      if (n && m) { StrPrintF(line, "area %s %s\n", la, lo); mpAsk(line); }
+      MemPtrFree(d);
+    }
+  }
+  else return false;
+  return true;
+}
 static void goBack(void) {   // Done, the Esc key, a swipe to the right and a tap on the title all come here
   if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } return; }
   if (page == 1 && callerCr) { goCaller(); return; }
+  if (page == 23 && callerCr) { goCaller(); return; }
   if (page == 2) { audio("bt done"); openPage(1); }
   else if (page == 17) openPage(1);
-  else if (page == 18) openPage(13);
+  else if (page == 18 || (page == 23 && !callerCr)) openPage(13);
   else if (page == 19) openPage(18);
   else if (page == 20) openPage(10);
   else if (page == 21 || page == 22) openPage(20);
@@ -1938,6 +2083,7 @@ static void tap(Coord x, Coord yy) {
     else ddFor = 0;
     draw(); return; }
   if (!b) return;
+  if (mapsTap(b->id)) { draw(); return; }
   if (page == 16 && b->id >= 1200 && b->id < 1230) { quickTap(b->id, x); draw(); return; }
   if (page == 16 && b->id == B_BACK + 2000) { fromDock = false; openPage(4); draw(); return; }
   if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
@@ -2025,6 +2171,7 @@ static void tap(Coord x, Coord yy) {
     case B_KBPAGE: openPage(17); draw(); break;
     case B_SCREEN: openPage(18); draw(); break;
     case B_WIDGETS: wdLoad(); openPage(20); draw(); break;
+    case B_MAPS: ret = 13; openPage(23); mpEnter(); draw(); break;
     case B_WDEVERY: wdEvery = wdEvery == 0 ? 5 : wdEvery == 5 ? 15 : wdEvery == 15 ? 60 : 0; wdSave(); draw(); break;
     case B_CAST: scSend("cast find"); openPage(19); draw(); break;
     case B_CASTFIND: scSend("cast find"); break;
@@ -2088,6 +2235,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   fromDock = fileThere("/PALM/quick");
   if (fromDock) { VFSFileDelete(vol, "/PALM/quick"); openPage(16); }
   else if (fileThere("/PALM/Reset/done")) openPage(32);
+  else if (fileThere("/PALM/mapsopen")) {   // a link from an app (Departures): the Maps page, and Done goes back to it
+    char c[8];
+    firstLine("/PALM/mapsopen", c, sizeof(c));
+    VFSFileDelete(vol, "/PALM/mapsopen");
+    callerCr = StrLen(c) >= 4 ? ((UInt32)(UInt8)c[0] << 24) | ((UInt32)(UInt8)c[1] << 16) | ((UInt32)(UInt8)c[2] << 8) | (UInt8)c[3] : 0;
+    ret = 4; openPage(23); mpEnter();
+  }
   else if (fileThere("/PALM/bluetooth")) {   // a link from an app (Listen): the Bluetooth page, and Done goes back to it
     char c[8];
     firstLine("/PALM/bluetooth", c, sizeof(c));
@@ -2116,8 +2270,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if ((page == 17 || page == 1) && kbLoad()) draw();
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
+      if (page == 23 && mpPoll()) draw();
       if (page == 16 && qInfo) { qInfo--; request("info"); }   // the radio after a tap on Wi-Fi or Flight mode
-      if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && load()) {
+      if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && page != 23 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart && page != 9) askRestart();   // on the page of what is new the Install button is there

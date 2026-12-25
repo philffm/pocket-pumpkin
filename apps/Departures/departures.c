@@ -58,12 +58,12 @@ static UInt16 addN;                    // the thing found being added (0: the la
 static Boolean nearest;                // waiting for the stops near a chosen address
 static char editLabels[64], filter[20];
 static UInt16 bySug;
-static UInt32 asked, sent, scanned;   // when data was last asked for, a request sent, the calendar read
+static UInt32 asked, sent, scanned, lastTap;   // when data was last asked for, a request sent, the calendar read
 static UInt32 shownHash;
 
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_CHIP = 22, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_CHIP = 22, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
@@ -519,9 +519,11 @@ static void loadRoute(void) {
 }
 // the vehicles moving around the place now: "#fetched<TAB>lat<TAB>lon", then "lat lon line kind flag" (departures.sh: live)
 #define MAXVEH 80
-typedef struct { float lat, lon; char line[8], kind, flag; } Veh;
+typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22]; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
 static Veh veh[MAXVEH];
 static UInt16 liveFrom = V_BOARD;   // the view the live map was opened from: Back goes there
+static Coord vsx[MAXVEH], vsy[MAXVEH];   // where each vehicle was drawn (kept out of veh: that is hashed to see what changed)
+static Int16 vsel = -1;   // the vehicle whose card is open
 static UInt16 nveh, liveLvl = 1;   // liveLvl: 0 close, 1, 2 far (the map's levels, or 1.2, 2.5 and 5 km without a map)
 static UInt32 liveFetched;
 static void loadLive(void) {
@@ -551,6 +553,9 @@ static void loadLive(void) {
           StrNCopy(v->line, field(&line), sizeof(v->line) - 1);
           v->kind = field(&line)[0];
           v->flag = field(&line)[0];
+          v->late = (Int16)StrAToI(field(&line)); v->kmh = (Int16)StrAToI(field(&line));
+          v->dep = (UInt32)StrAToI(field(&line)); v->arr = (UInt32)StrAToI(field(&line));
+          StrNCopy(v->from, field(&line), sizeof(v->from) - 1); StrNCopy(v->to, field(&line), sizeof(v->to) - 1);
           nveh++;
         }
       }
@@ -1108,6 +1113,50 @@ static Boolean liveInPack(double la, double lo) {
   toMap(la, lo, &x, &y);
   return x >= 0 && y >= 0 && x <= (Int32)mapNx[0] * mapT[0] * 10 && y <= (Int32)mapNy[0] * mapT[0] * 10;
 }
+// No pack covers the place: Get map asks maps.sh for one ("area <lat> <lon>" in PALM/Offgrid/mapreq: the OpenStreetMap data of about 8 km
+// around it, fetched once and kept as an offline pack that every app's map uses). The status line shows how far it is; when it is done the
+// map is there.
+static UInt32 mapWait;   // when Get map was tapped, 0 when nothing is asked
+static char mapMsg[80];
+static void fmtDeg(double v, char *out) {   // -12.3456: Palm's StrPrintF has no floating point
+  Int32 n = (Int32)(v * 10000.0 + (v < 0 ? -0.5 : 0.5)), a = n < 0 ? -n : n;
+  StrPrintF(out, "%s%ld.%04ld", n < 0 ? "-" : "", a / 10000, a % 10000);
+}
+static void mapAsk(double la, double lo) {
+  FileRef f;
+  UInt32 size = 0;
+  char line[64], a[16], b[16];
+  fmtDeg(la, a); fmtDeg(lo, b);
+  StrPrintF(line, "area %s %s\n", a, b);
+  VFSDirCreate(vol, "/PALM/Offgrid");
+  if (VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, "/PALM/Offgrid/mapreq") != errNone || VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileClose(f);
+  mapWait = now(); if (!mapWait) mapWait = 1;
+  StrCopy(mapMsg, "Asking for the map ...");
+}
+static void liveEnter(void);
+static Boolean mapPoll(void) {   // while a map is asked for: the helper's status as one line; true when the line changed or the map came
+  char st[160], old[80];
+  if (!mapWait) return false;
+  StrCopy(old, mapMsg);
+  readFile("/PALM/Offgrid/mapstatus", st, sizeof st);
+  { char *p; for (p = st; *p; p++) if (*p == '\n' || *p == '\r') { *p = 0; break; } }
+  if (!StrNCompare(st, "busy get ", 9)) {
+    char *q = st + 9; UInt16 pc;
+    while (*q && *q != ' ') q++;
+    pc = (UInt16)StrAToI(q); if (pc > 100) pc = 100;
+    StrPrintF(mapMsg, "Getting the map: %u%%", pc);
+  } else if (!StrNCompare(st, "ok ", 3)) { mapWait = 0; mapMsg[0] = 0; liveEnter(); return true; }
+  else if (!StrNCompare(st, "error: ", 7)) { mapWait = 0; StrNCopy(mapMsg, st + 7, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
+  else if (now() - mapWait > 30 && !StrNCompare(st, "idle", 4)) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
+  else if (!StrNCompare(st, "busy", 4)) StrCopy(mapMsg, "Getting the map ...");
+  return StrCompare(old, mapMsg) != 0;
+}
 static void liveEnter(void) {   // the pack that holds the place, if there is one
   UInt16 i;
   mapFind();
@@ -1119,13 +1168,51 @@ static void liveEnter(void) {   // the pack that holds the place, if there is on
   }
   mapHave = false;
 }
-static void vehMark(Coord x, Coord y, const Veh *v) {   // the line in a box: black when its position is live, a frame when it is the timetable's
+static void vehMark(Coord x, Coord y, Veh *v) {   // the line in a box: black when its position is live, a frame when it is the timetable's
   char s[8];
   Coord w;
+  vsx[v - veh] = x; vsy[v - veh] = y;
   StrCopy(s, v->line[0] ? v->line : "?");
   w = kTextW(s, boldFont) + 8;
   if (v->flag == 'L') { kFill(x - w / 2, y - 11, w, 22, true); kText(s, x - w / 2 + 4, y - 10, boldFont, true); }
   else { kFill(x - w / 2, y - 11, w, 22, false); kFrame(x - w / 2, y - 11, w, 22, 2); kText(s, x - w / 2 + 4, y - 10, boldFont, false); }
+  if (v == &veh[vsel] && vsel >= 0) kFrame(x - w / 2 - 4, y - 15, w + 8, 30, 2);   // the one whose card is open
+}
+static const char *kindName(char k) {
+  switch (k) { case 'T': return "tram"; case 'U': return "underground"; case 'B': return "bus"; case 'S': return "suburban train"; case 'R': return "regional train"; case 'F': return "fast train"; case 'C': return "coach"; case 'W': return "boat"; }
+  return "vehicle";
+}
+static void refreshScreen(Boolean always);
+static void selectVeh(Coord x, Coord y) {   // a tap on the map: the nearest vehicle within a finger's width opens its card, else the card closes
+  Int16 i, best = -1; Int32 bd = 40L * 40L;
+  for (i = 0; i < (Int16)nveh; i++) {
+    Int32 dx = x - vsx[i], dy = y - vsy[i], d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best == vsel) best = -1;
+  vsel = best;
+  refreshScreen(true);
+}
+static void drawVehCard(void) {   // what the answer knows about the vehicle: the line, how fast on this stretch, how late, where to
+  const Veh *v = &veh[vsel];
+  char t[96], hm[8];
+  Coord y = mB - 104;
+  kFill(mL, y - 2, mR - mL, 106, true); kFill(mL, y, mR - mL, 104, false);
+  StrPrintF(t, "%s  %s", v->line[0] ? v->line : "?", kindName(v->kind));
+  kText(t, 10, y + 4, boldFont, false);
+  if (v->kmh > 0) StrPrintF(t, "about %d km/h on this stretch", v->kmh); else StrCopy(t, "speed not known");
+  if (v->flag == 'L') {
+    if (v->late > 0) StrPrintF(t + StrLen(t), ", %d min late", v->late);
+    else if (v->late < 0) StrPrintF(t + StrLen(t), ", %d min early", -v->late);
+    else StrCat(t, ", on time");
+  } else StrCat(t, " (timetable)");
+  trunc(t, 10, y + 28, W - 20, stdFont);
+  hhmm(v->arr, hm);
+  StrPrintF(t, "next stop %s, %s", v->to, hm);
+  trunc(t, 10, y + 52, W - 20, stdFont);
+  hhmm(v->dep, hm);
+  StrPrintF(t, "from %s, %s", v->from, hm);
+  trunc(t, 10, y + 76, W - 20, stdFont);
 }
 static void drawLive(void) {
   char t[48], hm[8];
@@ -1169,18 +1256,22 @@ static void drawLive(void) {
   // the line on top
   hhmm(liveFetched, hm);
   if (!f->placed) StrCopy(t, "This place has no position yet.");
+  else if (mapMsg[0]) StrCopy(t, mapMsg);
   else if (busy() && !nveh) StrCopy(t, "asking...");
   else if (!liveFetched) StrCopy(t, !StrNCompare(statusText, "offline", 7) ? "No connection" : "No answer yet");
   else if (!nveh) StrPrintF(t, "Nothing moving here, %s", hm);
   else StrPrintF(t, "%u moving, live %s", nveh, hm);
   kFill(mL, mT, mR - mL, 26, false); kFill(mL, mT + 26, mR - mL, 2, true);
   trunc(t, 8, mT + 3, W - 16, stdFont);
-  if (f->placed && mapHave) scaleBar(H - 68);
+  if (vsel >= (Int16)nveh) vsel = -1;
+  if (vsel >= 0) drawVehCard();
+  if (f->placed && mapHave && vsel < 0) scaleBar(H - 68);
   WinSetClip(&old);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   button(B_ZOUT, "-", 108, H - 40, 52, 34);
   button(B_ZIN, "+", 168, H - 40, 52, 34);
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
+  if (f->placed && !mapHave && !mapWait) button(B_GETMAP, "Get map", 228, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
 }
 
 static void drawPlace(void) {
@@ -1265,7 +1356,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h);
+  h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1315,7 +1406,7 @@ static void search(const char *text, Boolean toGo) {
 static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
-  if (!k) return;
+  if (!k) { if (view == V_LIVE) selectVeh(x, y); return; }
   if (k->id == B_CAL) { addToCalendar(); refreshScreen(true); return; }
   if (k->id >= B_CONN) {
     UInt16 i = k->id - B_CONN;
@@ -1420,7 +1511,8 @@ static void tap(Coord x, Coord y) {
         else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
         liveFrom = V_MAP;
       } else liveFrom = V_BOARD;
-      MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
+      MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; mapMsg[0] = 0; vsel = -1; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
+    case B_GETMAP: if (sel < nfav && fav[sel].placed) { mapAsk(fav[sel].lat, fav[sel].lon); refreshScreen(true); } break;
     case B_ZIN: if (liveLvl > 0) liveLvl--; refreshScreen(true); break;
     case B_ZOUT: if (liveLvl < 2) liveLvl++; refreshScreen(true); break;
     case B_IAMHERE: setHere(sel); pick = P_NONE; open(V_MAIN); break;
@@ -1451,7 +1543,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, (busy() ? 1 : 10) * SysTicksPerSecond());
+    kGetEvent(&e, (busy() || mapWait ? 1 : view == V_LIVE ? 5 : 10) * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -1463,10 +1555,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == frmOpenEvent) { scanCalendar(); load(); ask(); refreshScreen(true); continue; }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { refreshScreen(true); continue; }
-    if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
+    if (e.eType == penDownEvent) { lastTap = now(); tap(e.screenX, e.screenY); continue; }
     if (e.eType == nilEvent) {
       if (view == V_BOARD && now() - asked >= 120) ask();
-      if (view == V_LIVE && now() - asked >= 30) ask();
+      if (mapWait && mapPoll()) refreshScreen(true);
+      if (view == V_LIVE && now() - asked >= 15 && now() - lastTap < 600) ask();   // every 15 s while the map is looked at; ten minutes after the last tap it stops until the next one
       refreshScreen(false);
       continue;
     }

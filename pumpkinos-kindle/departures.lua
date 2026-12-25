@@ -155,8 +155,10 @@ elseif mode == "route" then
   end
 elseif mode == "live" then
   -- (the answer of /v1/map/trips; arg 3: now, Unix seconds; arg 4-7: the box, south west north east) -> the vehicles that are
-  -- moving now, each placed on its way by the time: "lat<TAB>lon<TAB>line<TAB>kind<TAB>flag" (kind: T tram, U underground, B bus,
-  -- S suburban, R regional, F fast, C coach, W boat; flag L live, - timetable), the nearest to the box's centre first, up to 80
+  -- moving now, each placed on its way by the time: "lat<TAB>lon<TAB>line<TAB>kind<TAB>flag<TAB>late<TAB>kmh<TAB>dep<TAB>arr<TAB>from<TAB>to"
+  -- (kind: T tram, U underground, B bus, S suburban, R regional, F fast, C coach, W boat; flag L live, - timetable; late: minutes behind
+  -- the timetable at the end of this stretch, negative when ahead; kmh: the average of this stretch from its length and time, 0 when not
+  -- known; dep, arr: Unix seconds of the stretch; from, to: its stops), the nearest to the box's centre first, up to 80
   local now = tonumber(arg[3]) or os.time()
   local la0, lo0, la1, lo1 = tonumber(arg[4]), tonumber(arg[5]), tonumber(arg[6]), tonumber(arg[7])
   local kinds = { TRAM = "T", SUBWAY = "U", METRO = "U", BUS = "B", SUBURBAN = "S", REGIONAL_RAIL = "R", RAIL = "R", HIGHSPEED_RAIL = "F",
@@ -202,8 +204,12 @@ elseif mode == "live" then
       end
       if (not la0 or la >= la0 and la <= la1) and (not lo0 or lo >= lo0 and lo <= lo1) then
         local name = t.trips and t.trips[1] and t.trips[1].routeShortName or ""
-        out[#out + 1] = { d = (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\n", la, lo,
-          palm(name):sub(1, 7), kinds[t.mode] or "?", t.realTime and "L" or "-") }
+        local sarr = epoch(t.scheduledArrival)
+        local late = sarr and math.floor((arr - sarr) / 60 + 0.5) or 0
+        local kmh = arr > dep and math.floor(len * 111195 / (arr - dep) * 3.6 + 0.5) or 0   -- the length of the polyline of this stretch (t.distance is the whole trip's)
+        local from, to = t.from and t.from.name or "", t.to and t.to.name or ""
+        out[#out + 1] = { d = (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\n", la, lo,
+          palm(name):sub(1, 7), kinds[t.mode] or "?", t.realTime and "L" or "-", late, kmh, dep, arr, palm(from):sub(1, 30), palm(to):sub(1, 30)) }
       end
     end
   end
