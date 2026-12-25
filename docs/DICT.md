@@ -50,6 +50,13 @@ names it only once one has been tried.
 | `dicts.txt` | dict.sh | the catalog as last fetched |
 | `dictsurl` | you | another catalog address (one line); default: `store/dicts.txt` of this repo on GitHub |
 
+### Cards: your word list as a deck
+
+Cards makes a deck **My words** from `PALM/Dict/words` when it starts: each word you kept in Dict becomes a card, the word in front and its first
+translations (up to three, without the grammar notes) from the dictionary in use at the back. Only words that are not in the deck yet are added, at
+the end, so the progress on the others stays. A word the dictionary does not have (its base form is tried too) is left until it has. The reader of the
+pack for other apps is `apps/dictlook.h` (`dlOpen`, `dlLookup`, `dlClose`).
+
 ### Opening a word from another app
 
 Write one line to `PALM/Dict/lookup` and launch Dict (creator `Kdic`, e.g. `SysUIAppSwitch`):

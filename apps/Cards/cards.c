@@ -6,6 +6,7 @@
 #include "../kui.h"
 #include "cards_logic.h"
 #include "cards_decks.h"
+#include "../dictlook.h"
 
 #define BASE "/PALM/Cards"
 #define MAXD 24
@@ -76,6 +77,38 @@ static void writeStarters(void) {
     StrPrintF(path, BASE "/%s", starters[i].file);
     writeText(path, starters[i].text, StrLen(starters[i].text));
   }
+}
+// "My words": the words you kept in Dict (PALM/Dict/words) become a deck, each with its first translations from the dictionary in use. Only
+// words not in the deck yet are added (at the end, so the progress of the others stays); a word the dictionary does not have is left for later.
+static void syncWords(void) {
+  char *words = readAll("/PALM/Dict/words"), *deck, *out, *p, *line;
+  UInt32 dl, wl, lines = 1;
+  Boolean added = false;
+  if (!words) return;
+  if (!dlOpen(vol)) { MemPtrFree(words); return; }
+  deck = readAll(BASE "/mywords.txt");
+  dl = deck ? StrLen(deck) : 0; wl = StrLen(words);
+  for (p = words; *p; p++) if (*p == '\n') lines++;
+  if (dl + 260UL * lines + 64 > 90000UL) { dlClose(); MemPtrFree(words); if (deck) MemPtrFree(deck); return; }
+  if ((out = MemPtrNew(dl + 260UL * lines + 64)) == NULL) { dlClose(); MemPtrFree(words); if (deck) MemPtrFree(deck); return; }
+  if (deck && dl) StrCopy(out, deck); else StrCopy(out, "# My words\n");
+  if (out[StrLen(out) - 1] != '\n') StrCat(out, "\n");
+  (void)wl;
+  for (p = words; (line = p) && *p; ) {
+    char *e = StrChr(p, '\n'), *bar, front[80], head[80], gloss[160], probe[90];
+    if (e) { *e = 0; p = e + 1; } else p += StrLen(p);
+    if ((bar = StrChr(line, '|')) != NULL) *bar = 0;
+    if (!line[0]) continue;
+    dlPalm(line, StrLen(line), front, sizeof(front));
+    StrPrintF(probe, "\n%s|", front);
+    if (StrStr(out, probe)) continue;
+    if (!dlLookup(front, head, sizeof(head), gloss, sizeof(gloss))) continue;
+    StrCat(out, front); StrCat(out, "|"); StrCat(out, gloss); StrCat(out, "\n");
+    added = true;
+  }
+  if (added) writeText(BASE "/mywords.txt", out, StrLen(out));
+  dlClose();
+  MemPtrFree(out); MemPtrFree(words); if (deck) MemPtrFree(deck);
 }
 static void sortDecks(void) {   // by title, a simple insertion sort
   UInt16 i, j;
@@ -292,6 +325,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   clSeed = TimGetSeconds() | 1;
   cur = -1;
+  syncWords();
   scan(false);
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
