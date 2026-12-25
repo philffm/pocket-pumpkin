@@ -18,14 +18,19 @@
 #define BUFSZ 66000
 
 typedef struct { char key[16], name[40]; UInt16 unread; UInt32 last; char line[60]; } Chat;
-typedef struct { char key[16], name[40], shrt[8]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr, hasPos; double lat, lon; } Node;
+typedef struct { char key[16], name[40], shrt[8]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr, hasPos; double lat, lon; UInt8 fav, ign; char nick[24]; } Node;   // fav, ign, nick: your own marks (PALM/Mesh/marks)
+typedef struct { char key[16], nick[24]; UInt8 fav, ign; } NMark;
 typedef struct { UInt32 id, time; char *chat, *from, *state, *text; } Msg;
 
-enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN, V_SENSE, V_MAP };
+enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN, V_SENSE, V_MAP, V_NODE };
 static UInt8 view = V_LIST;
 static Chat chats[MAXCH + 32];
 static UInt16 nchats;
 static Node *nodes;
+static NMark nMarks[MAXND];
+static UInt16 nnMarks, vis[MAXND], nvis, nign;   // vis: the nodes the list shows (ignored ones are hidden unless showIgn)
+static Boolean showIgn;
+static char selKey[16];
 static UInt16 nnodes, nmsg, page, pages, vol = 0xffff;
 static Msg msgs[MAXMS];
 static char *msgbuf;
@@ -143,9 +148,44 @@ static Chat *chatGet(const char *key, const char *name) {
 }
 static const char *nodeName(const char *key) {
   UInt16 i;
-  for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, key)) return nodes[i].name;
+  for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, key)) return nodes[i].nick[0] ? nodes[i].nick : nodes[i].name;
   return NULL;
 }
+static const char *niceName(const char *key, const char *name) {   // your own name for a node, when you gave one
+  UInt16 i;
+  for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, key) && nodes[i].nick[0]) return nodes[i].nick;
+  return name;
+}
+// your marks on nodes: a star (favourites first), hidden, your own name for it. Only on this Kindle, never sent to the mesh.
+static void marksLoad(void) {
+  static char mb[12000];
+  char *p, *f[4];
+  nnMarks = 0;
+  readFile("marks", mb, sizeof(mb));
+  for (p = mb; nnMarks < MAXND && fields(&p, f, 4);) {
+    NMark *m = &nMarks[nnMarks++];
+    copy(m->key, f[0], 16); m->fav = f[1][0] == '1'; m->ign = f[2][0] == '1'; copy(m->nick, f[3], 24);
+  }
+}
+static void marksSave(void) {
+  static char mb[12000];
+  UInt16 i, k = 0;
+  for (i = 0; i < nnMarks && k < sizeof(mb) - 90; i++) {
+    NMark *m = &nMarks[i];
+    if (!m->fav && !m->ign && !m->nick[0]) continue;
+    k += StrPrintF(mb + k, "%s|%d|%d|%s\n", m->key, m->fav, m->ign, m->nick);
+  }
+  mb[k] = 0;
+  writeFile("marks", mb);
+}
+static NMark *markOf(const char *key, Boolean make) {
+  UInt16 i;
+  for (i = 0; i < nnMarks; i++) if (!StrCompare(nMarks[i].key, key)) return &nMarks[i];
+  if (!make || nnMarks >= MAXND) return NULL;
+  copy(nMarks[nnMarks].key, key, 16); nMarks[nnMarks].fav = nMarks[nnMarks].ign = 0; nMarks[nnMarks].nick[0] = 0;
+  return &nMarks[nnMarks++];
+}
+
 
 static void load(void) {
   static char buf[14000];
@@ -178,7 +218,11 @@ static void load(void) {
     n->hops = f[5][0] ? StrAToI(f[5]) : -1;
     n->hasSnr = f[6][0] != 0; n->snr = StrAToI(f[6]);
     n->batt = f[7][0] ? StrAToI(f[7]) : -1;
+    { NMark *m = markOf(n->key, false); n->fav = m ? m->fav : 0; n->ign = m ? m->ign : 0; copy(n->nick, m ? m->nick : "", 24); }
   }
+  { UInt16 a, b;   // favourites first, the rest keep their order
+    for (a = 1; a < nnodes; a++) for (b = a; b > 0 && nodes[b].fav > nodes[b - 1].fav; b--) { Node t = nodes[b]; nodes[b] = nodes[b - 1]; nodes[b - 1] = t; } }
+  for (nvis = nign = 0, i = 0; i < nnodes; i++) { if (nodes[i].ign) nign++; if (!nodes[i].ign || showIgn) vis[nvis++] = i; }
   { static char pb[8000];   // positions: "key|lat|lon", "me|lat|lon"
     UInt32 h = 5381;
     myHave = false;
@@ -315,7 +359,7 @@ static void drawList(void) {
       kText(t, W - 8 - kTextW(t, boldFont), y + 6, boldFont, false);
       room -= 70;
     }
-    fit(c->name[0] ? c->name : c->key, 8, y + 2, room, c->unread ? boldFont : largeFont, false);
+    fit(niceName(c->key, c->name[0] ? c->name : c->key), 8, y + 2, room, c->unread ? boldFont : largeFont, false);
     fit(c->line[0] ? c->line : c->key[0] == 'c' ? "Channel" : "", 8, y + 29, W - 16, stdFont, false);
     kFill(0, y + ROWH - 1, W, 1, true);
   }
@@ -424,17 +468,25 @@ static void drawNodes(void) {
   char t[96], when[16];
   UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / ROWH;
   Coord y = KTITLE + 34;
-  StrPrintF(t, "%u nodes known to yours. Tap one to write.", nnodes);
+  if (nign) StrPrintF(t, "%u nodes known to yours, %u hidden. Tap one to write.", nvis, showIgn ? 0 : nign);
+  else StrPrintF(t, "%u nodes known to yours. Tap one to write.", nvis);
   statusLine(t);
   if (!per) per = 1;
-  for (i = page * per; i < nnodes && i < (page + 1) * per; i++, y += ROWH) {
-    Node *n = &nodes[i];
+  for (i = page * per; i < nvis && i < (page + 1) * per; i++, y += ROWH) {
+    Node *n = &nodes[vis[i]];
     UInt16 k = 0;
-    kAdd(100 + i, "", 0, y, W, ROWH);
+    kAdd(3000 + i, "", 0, y, 44, ROWH);                 // the star: a favourite
+    kAdd(100 + i, "", 44, y, W - 44 - 64, ROWH);       // the row: write
+    kAdd(3300 + i, "", W - 64, y, 64, ROWH);           // the dots: the node's page
+    kFill(13, y + 16, 18, 18, true);
+    if (!n->fav) kFill(15, y + 18, 14, 14, false);
+    kFill(W - 64, y + 6, 1, ROWH - 12, true);
+    kText("...", W - 64 + (64 - kTextW("...", boldFont)) / 2, y + 12, boldFont, false);
     ago(n->heard, when);
-    kText(when, W - 8 - kTextW(when, stdFont), y + 6, stdFont, false);
-    fit(n->name, 8, y + 2, W - 90, largeFont, false);
+    kText(when, W - 72 - kTextW(when, stdFont), y + 6, stdFont, false);
+    fit(n->nick[0] ? n->nick : n->name, 52, y + 2, W - 52 - 72 - 90, n->ign ? stdFont : largeFont, false);
     t[0] = 0;
+    if (n->ign) k += StrPrintF(t + k, "hidden  ");
     if (n->type == 2) k += StrPrintF(t + k, "repeater  ");
     if (n->type == 3) k += StrPrintF(t + k, "room  ");
     if (n->hops == 0) k += StrPrintF(t + k, "direct  ");
@@ -442,12 +494,58 @@ static void drawNodes(void) {
     if (n->hasSnr) k += StrPrintF(t + k, "SNR %d  ", n->snr);
     if (n->batt > 100) k += StrPrintF(t + k, "on power");
     else if (n->batt >= 0) k += StrPrintF(t + k, "battery %d%%", n->batt);
-    fit(t, 8, y + 29, W - 16, stdFont, false);
+    fit(t, 52, y + 29, W - 52 - 72, stdFont, false);
     kFill(0, y + ROWH - 1, W, 1, true);
   }
   btn(2000, "Back", 8, 78, false);
-  pager(nnodes, per);
+  if (nign) btn(2007, showIgn ? "Hide hidden" : "Show hidden", 94, 150, showIgn);
+  pager(nvis, per);
   btn(2006, "Map", W - 90, 82, false);
+}
+static Node *selNode(void) {
+  UInt16 i;
+  for (i = 0; i < nnodes; i++) if (!StrCompare(nodes[i].key, selKey)) return &nodes[i];
+  return NULL;
+}
+static void drawNodeSheet(void) {   // one node: what is known, a name of your own, star and hide
+  Node *n = selNode();
+  char t[96], when[16];
+  Coord y = KTITLE + 12;
+  UInt16 k;
+  if (!n) { kText("This node is gone.", 8, y, stdFont, false); btn(2000, "Back", 8, 78, false); return; }
+  fit(n->nick[0] ? n->nick : n->name, 8, y, W - 16, largeBoldFont, false);
+  y += 34;
+  if (n->nick[0]) { StrPrintF(t, "Calls itself %s", n->name); fit(t, 8, y, W - 16, stdFont, false); y += 26; }
+  StrPrintF(t, "Short name %s   id %s", n->shrt[0] ? n->shrt : "-", n->key);
+  fit(t, 8, y, W - 16, stdFont, false); y += 26;
+  ago(n->heard, when);
+  k = StrPrintF(t, "%s   heard %s", n->type == 2 ? "Repeater" : n->type == 3 ? "Room" : "Node", when);
+  fit(t, 8, y, W - 16, stdFont, false); y += 26;
+  t[0] = 0; k = 0;
+  if (n->hops == 0) k += StrPrintF(t + k, "direct  ");
+  else if (n->hops > 0) k += StrPrintF(t + k, "%d hop%s  ", n->hops, n->hops > 1 ? "s" : "");
+  if (n->hasSnr) k += StrPrintF(t + k, "SNR %d  ", n->snr);
+  if (n->batt > 100) k += StrPrintF(t + k, "on power");
+  else if (n->batt >= 0) k += StrPrintF(t + k, "battery %d%%", n->batt);
+  if (t[0]) { fit(t, 8, y, W - 16, stdFont, false); y += 26; }
+  fit(n->hasPos ? "Has told its position (see the Map)." : "No position known.", 8, y, W - 16, stdFont, false);
+  y += 40;
+  kText("Your own name for it (only on this Kindle)", 8, y, boldFont, false);
+  y += 28;
+  { KButton *b = kAdd(2010, "", 8, y, W - 124, 44); kDrawButton(b, stdFont);
+    b = kAdd(3501, "Save", W - 108, y, 100, 44); kDrawButton(b, boldFont);
+    { RectangleType r; FormType *frm = FrmGetActiveForm();
+      RctSetRectangle(&r, 20, y + 10, W - 148, 26);
+      FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+      FldDrawField(field()); } }
+  y += 62;
+  kText(n->fav ? "A star: it is at the top of the list." : "Tap Star to keep it at the top of the list.", 8, y, stdFont, false);
+  y += 26;
+  kText(n->ign ? "Hidden: not in the list unless you ask for it." : "Hide a node you do not want to see in the list.", 8, y, stdFont, false);
+  btn(2000, "Back", 8, 78, false);
+  btn(3500, "Write", 94, 84, false);
+  btn(3502, "Star", 186, 100, n->fav);
+  btn(3503, "Hide", 294, 100, n->ign);
 }
 
 #define KBD "/PALM/Keyboard"
@@ -835,12 +933,13 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle(view == V_CHAT ? curName : view == V_SENSE ? "Sensors" : view == V_NODES ? "Nodes" : view == V_MAP ? "Map" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
+  kTitle(view == V_CHAT ? curName : view == V_NODE ? "Node" : view == V_SENSE ? "Sensors" : view == V_NODES ? "Nodes" : view == V_MAP ? "Map" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
   FrmHideObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
-  if (view == V_CHAT || view == V_PIN || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
+  if (view == V_CHAT || view == V_PIN || view == V_NODE || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
   if (view == V_LIST) drawList();
   else if (view == V_CHAT) drawChat();
   else if (view == V_NODES) drawNodes();
+  else if (view == V_NODE) drawNodeSheet();
   else if (view == V_PIN) drawPin();
   else if (view == V_SENSE) drawSense();
   else if (view == V_MAP) drawMap();
@@ -931,10 +1030,12 @@ static Boolean tap(Coord x, Coord y) {
   if (!b) { if (view == V_MAP) mapTap(x, y); return false; }
   id = b->id;
   if (id == 2000 && view == V_PIN) cancelPair();
+  else if (id == 2000 && view == V_NODE) go(V_NODES);
   else if (id == 2000) { if (view == V_LIST) return true; if (view == V_SETUP) request("reload"); go(V_LIST); }
   else if (id == 2001) { if (page) page--; draw(); }
   else if (id == 2002) { if (page + 1 < pages) page++; draw(); }
   else if (id == 2003) go(V_NODES);
+  else if (id == 2007 && view == V_NODES) { showIgn = !showIgn; page = 0; load(); draw(); }
   else if (id == 2006) go(V_MAP);
   else if (id == 2080 && view == V_MAP) { if (mapLvl < 2) mapLvl++; mapAuto = false; draw(); }
   else if (id == 2081 && view == V_MAP) { if (mapLvl > 0) mapLvl--; mapAuto = false; draw(); }
@@ -956,7 +1057,12 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2030 || id == 2031) { useBle = id == 2031 && !StrCompare(netSel, "meshcore"); if (useBle && !scanning) { bleSum = 0; bleRead(); bleScan(true); scanning = true; scanAt = TimGetTicks(); } else if (!useBle && scanning) { bleScan(false); scanning = false; } draw(); }
   else if (id >= 2040 && id < 2040 + MAXBLE && view == V_SETUP) { if (id - 2040 < nbles) { copy(bleSel, bles[id - 2040].mac, sizeof(bleSel)); bleType[0] = bles[id - 2040].atype ? '1' : '0'; bleType[1] = 0; } draw(); }
   else if (id >= 100 && view == V_LIST && id - 100 < nchats) openChat(chats[id - 100].key, chats[id - 100].name);
-  else if (id >= 100 && view == V_NODES && id - 100 < nnodes) openChat(nodes[id - 100].key, nodes[id - 100].name);
+  else if (id >= 100 && id < 100 + MAXND && view == V_NODES && id - 100 < nvis) openChat(nodes[vis[id - 100]].key, nodes[vis[id - 100]].nick[0] ? nodes[vis[id - 100]].nick : nodes[vis[id - 100]].name);
+  else if (id >= 3000 && id < 3000 + MAXND && view == V_NODES && id - 3000 < nvis) { NMark *m = markOf(nodes[vis[id - 3000]].key, true); if (m) { m->fav = !m->fav; marksSave(); load(); draw(); } }
+  else if (id >= 3300 && id < 3300 + MAXND && view == V_NODES && id - 3300 < nvis) { copy(selKey, nodes[vis[id - 3300]].key, 16); go(V_NODE); { Node *n = selNode(); fieldSet(n ? n->nick : ""); } }
+  else if (view == V_NODE && id == 3500) { Node *n = selNode(); if (n) openChat(n->key, n->nick[0] ? n->nick : n->name); }
+  else if (view == V_NODE && id == 3501) { NMark *m = markOf(selKey, true); if (m) { const char *t = fieldText(); UInt16 k = 0; while (*t == ' ') t++; for (; *t && k < 23; t++, k++) m->nick[k] = (*t == '|' || *t == '\n') ? ' ' : *t; m->nick[k] = 0; while (k && m->nick[k - 1] == ' ') m->nick[--k] = 0; marksSave(); load(); draw(); } }
+  else if (view == V_NODE && (id == 3502 || id == 3503)) { NMark *m = markOf(selKey, true); if (m) { if (id == 3502) m->fav = !m->fav; else m->ign = !m->ign; marksSave(); load(); draw(); } }
   return false;
 }
 
@@ -974,6 +1080,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (ul) { LanguageSelect(ul); u8 = true; writeFile("utf8", "1"); } else if (vol != 0xffff) VFSFileDelete(vol, DIR "/utf8"); }
   seenLoad();
   quickLoad();
+  marksLoad();
   emojiInit();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -1008,7 +1115,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       Boolean inField = FrmGetFocus(frm) != noFocus;
       if (inField && (c == '\n' || c == '\r')) { if (view == V_CHAT) send(); else if (view == V_SETUP) connect(); else if (view == V_PIN) pairNow(); continue; }
       if (inField && c == '\t') { stopTyping(); draw(); kFocus = 2010; kFocusKey(&e); continue; }
-      if (!inField && (view == V_CHAT || view == V_SETUP || view == V_PIN) && ((c > ' ' && c < 0x100) || c == '\b')) { typing = true; FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField)); }
+      if (!inField && (view == V_CHAT || view == V_SETUP || view == V_PIN || view == V_NODE) && ((c > ' ' && c < 0x100) || c == '\b')) { typing = true; FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField)); }
     }
     if (e.eType == nilEvent) {
       static char st[200];

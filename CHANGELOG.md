@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Mesh nodes**: a star keeps a node at the top of the list, Hide takes it out of the list, and the node's page (the dots) lets you give it a name of your own. Tried in the simulator only.
 - **Tell me more**, a third table game: a card with a question that starts a conversation. Four decks (Funny, Family, Friends, Save the world) of 50 questions each, in English and in German, 400 in all. The Kindle shows the card and whose turn it is; the one who is up has Next person and Swap card on the phone. Needs the new Games app and `pumpkin-games`.
 
 - **Menu rows you can hit.** The rows of the pull-down menus (Date Book and every other classic app) were as tall as the letters. They are now about 7 mm, and about 9 mm with System > Accessibility > Touch size = Large. The text sits in the middle of the row; a menu that would not fit shrinks its rows to fit. Needs the new `libpumpkin.so` (restart Palm OS).

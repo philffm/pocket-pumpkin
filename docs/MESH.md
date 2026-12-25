@@ -15,7 +15,8 @@ Open **Mesh**, choose the network, enter the node's address (`192.168.1.40`, or 
 - The link stays up while the app is open and for ten minutes after.
 - Messages are kept in `PALM/Mesh` (the last 200), in the encrypted data when encryption is on.
 - Channel messages have no delivery confirmation: Meshtastic shows "heard" when another node repeated it, MeshCore only "sent". Direct messages show "delivered".
-- Not there: Meshtastic over Bluetooth, USB links, setting up the node.
+- Nodes: tap the square for a star (favourites sit at the top), tap the dots for the node's page: what is known about it, a name of your own for it (shown in the list and the chats), Star and Hide. Hidden nodes leave the list; "Show hidden" brings them back. These marks stay on the Kindle (PALM/Mesh/marks) and are never sent to the mesh.
+- Not there yet: Meshtastic over Bluetooth, USB links, setting up the node, traceroute, waypoints, remote admin.
 
 ## Map
 
