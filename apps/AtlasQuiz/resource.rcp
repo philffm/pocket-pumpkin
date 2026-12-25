@@ -1,0 +1,30 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Atlas Quiz"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Atlas Quiz"
+  MESSAGE "Capitals, currencies, dial codes, driving sides and plug types of 36 countries, as ten-question rounds. Works offline. The facts were written from common knowledge and not checked against a source. Written for PumpkinOS on Kindle. GPL-3.0."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

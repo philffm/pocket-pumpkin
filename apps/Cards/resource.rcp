@@ -1,0 +1,30 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Cards"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Cards"
+  MESSAGE "Flashcards with spaced repetition (Leitner boxes). Decks are text files in PALM/Cards, one card per line: front|back. Progress is kept next to each deck."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

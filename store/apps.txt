@@ -47,6 +47,11 @@ bluesky|Bluesky|Cloud|Bluesky.prc|Kbsk|Your Bluesky timeline and mentions; sign 
 listen|Listen|Cloud|Listen.prc|Klis|Music from Nextcloud (also offline), radio (radio-browser.info), podcasts with Nextcloud sync, MPD speakers; replaces Music (needs 1.1)
 family|Family|Tools|Family.prc|Kfam|The household on one page, with no account: each person's day, a shopping list and chores, a pinned note; all on the Kindle; on the charger the lock screen shows it (needs 1.4.2)
 offgrid|Offgrid|Tools|Offgrid.prc|Kogr|On the road without a network: compass, points, track recording with GPX, offline map and places (OpenStreetMap), bike route, safety timer over Mesh (needs 1.2.1)
+cards|Cards|Tools|Cards.prc|Kcrd|Flashcards with five Leitner boxes: decks are text files in PALM/Cards (front|back), four starter decks (needs 1.6)
+atlasquiz|Atlas Quiz|Tools|AtlasQuiz.prc|Katl|Capitals, currency, dial codes, driving side and plugs of 36 countries, rounds of ten with a list of what you miss (needs 1.6)
+mentalmath|Mental Math|Tools|MentalMath.prc|Kmth|A daily ten that finds your level: adding, times tables, percentages; a streak, no clock (needs 1.6)
+elements|Elements|Tools|Elements.prc|Kelm|The periodic table offline: table, list and a quiz (needs 1.6)
+type|Type|Tools|Type.prc|Ktyp|A typing tutor for the Bluetooth keyboard: lessons, a speed test and your weakest keys (needs 1.6)
 # community apps: written by community/build.py, do not edit below
 coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count your cups of coffee, with the last ones listed. By pocket-pumpkin (needs 0.100)
 dict|Dict|Tools|Dict.prc|Kdic|Offline dictionary: English-German from FreeDict, more to get over Wi-Fi; a history, a word list to keep, and other apps can open a word in it (needs 1.3)

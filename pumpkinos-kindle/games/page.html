@@ -123,15 +123,16 @@ function draw(){
     h+=hub()
   }else if(S.game=='fourrow')h+=drawFR();
   else if(S.game=='talk')h+=drawTalk();
+  else if(S.game=='likely'||S.game=='rather'||S.game=='spy')h+=drawParty();
   else h+=drawTW();
   if(S.game!='tilewords')h+='<div class="msg'+(ERR?' err':'')+'">'+esc(ERR||S.msg||'')+'</div>';
   if(S.game!='none'&&(S.game!='tilewords'||S.over))h+=nextBox();
   app.innerHTML=h
 }
-var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'}];
+var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'},{id:'likely',name:'Most likely to',sub:'point at a friend, 2 to 4 players'},{id:'rather',name:'Would you rather',sub:'pick a side and guess the table, 2 to 4 players'},{id:'spy',name:'Imposter',sub:'one has a different word, 3 to 4 players'}];
 function like(g){api('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
 function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first
-  var order=[0,1,2].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
+  var order=[0,1,2,3,4,5].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
   order.forEach(function(i){
     var g=GAMES[i],on=S.mine&(1<<i),btns='';
     h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" onclick="like(\''+g.id+'\')">&#9829; '+S.likes[i]+'</button>'+btns+'</div>'
@@ -145,7 +146,7 @@ function hub(){   // the jukebox: everybody hearts what they would like to play,
 function nextBox(){   // under a running game: what the table wants after it
   var h='';
   if(S.next>=0){var g=GAMES[S.next];h='<div class="next">Next up: <b>'+g.name+'</b> &#9829; '+S.likes[S.next]+'<button class="heart'+(S.mine&(1<<S.next)?' on':'')+'" style="margin-left:10px;min-height:34px;padding:4px 10px" onclick="like(\''+g.id+'\')">&#9829;</button></div>'}
-  else if(S.players.length>1){var o=S.game=='fourrow'?1:S.game=='talk'?0:S.game=='tilewords'?0:2;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:34px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
+  else if(S.players.length>1){var o=S.game=='fourrow'?1:S.game=='tilewords'?0:S.game=='talk'?3:S.game=='likely'?4:S.game=='rather'?5:3;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:34px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
   return h
 }
 function drawFR(){
@@ -164,6 +165,52 @@ function drawTalk(){   // a question card: the one who is up reads it out and an
   if(mine||host)h+='<div class="row">'+(mine?'<button class="ghost" '+(S.left?'':'disabled')+' onclick="talkApi(\'op=swap\')">Swap card'+(S.left?' (1 left)':' (used)')+'</button>':'')+'<button onclick="talkApi(\'op=next\')">'+(mine?'Next person':'Skip to the next')+'</button></div>';
   else h+='<p><small>Listen, then ask one more thing.</small></p>';
   if(host){h+='<h2>Deck</h2><div class="dk">';DECKS[S.lang].forEach(function(n,i){h+='<button class="ghost'+(S.deck==i?' on':'')+'" onclick="talkApi(\'op=deck&deck='+i+'\')">'+n+'</button>'});h+='</div>'}
+  return h
+}
+function partyApi(path,q){api(path,'id='+ME+(q?'&'+q:'')).then(function(r){ERR=r.error||'';draw()})}
+function seatName(n){var p=S.players.filter(function(x){return x.seat==n})[0];return p?esc(p.name):'?'}
+function drawParty(){   // Most likely to, Would you rather, Imposter: the question is on the Kindle too; the answers are private until the reveal
+  var g=S.game,host=S.me==1,seated=S.players.filter(function(x){return x.seat>0}),n=seated.length,h='',done=S.done||[],reveal=S.phase>=2;
+  h+='<div class="next">Round '+S.round+' of '+S.rounds+(S.phase<2?' &middot; '+done.length+' of '+n+' answered':'')+'</div>';
+  if(g=='likely'){
+    h+='<div class="card tcard"><small>Most likely to&hellip;</small><div style="margin-top:6px">'+esc(S.prompt)+'</div></div>';
+    if(!reveal){
+      h+='<h2>Who is it?</h2><div class="dk">';
+      seated.forEach(function(p){if(p.seat!=S.me)h+='<button class="ghost'+(S.mypick==p.seat?' on':'')+'" onclick="partyApi(\'/api/pick\',\'pick='+p.seat+'\')">'+esc(p.name)+'</button>'});
+      h+='</div><p><small>'+(S.mypick?'You pointed. You can change it until the table is done.':'Tap a name. Nobody sees who you pointed at.')+'</small></p>'
+    }else{
+      h+='<h2>Points</h2>';
+      seated.forEach(function(p){h+='<div class="g"><div class="n"><b>'+esc(p.name)+'</b></div><b>'+S.tally[p.seat-1]+'</b></div>'})
+    }
+  }else if(g=='rather'){
+    h+='<div class="card tcard"><small>Would you rather&hellip;</small><div style="margin-top:6px"><b>A</b> '+esc(S.a)+'<br><b>B</b> '+esc(S.b)+'</div></div>';
+    if(!reveal){
+      h+='<div class="row"><button class="'+(S.mypick==1?'':'ghost')+'" onclick="partyApi(\'/api/pick\',\'pick=1\')">A</button><button class="'+(S.mypick==2?'':'ghost')+'" onclick="partyApi(\'/api/pick\',\'pick=2\')">B</button></div>';
+      h+='<h2>How many pick A?</h2><div class="dk">';
+      for(var k=0;k<=n;k++)h+='<button class="ghost'+(S.myguess==k+1?' on':'')+'" onclick="partyApi(\'/api/pick\',\'guess='+(k+1)+'\')">'+k+'</button>';
+      h+='</div><p><small>Pick your side, then guess. The closest guess scores.</small></p>'
+    }else{
+      h+='<h2>The table</h2><div class="g"><div class="n"><b>A</b></div><b>'+S.ca+'</b></div><div class="g"><div class="n"><b>B</b></div><b>'+S.cb+'</b></div>';
+      (S.picks||[]).forEach(function(q){h+='<div class="g"><div class="n">'+seatName(q.seat)+'</div><span>'+(q.pick==1?'A':'B')+(q.guess>=0?', guessed '+q.guess:'')+'</span></div>'})
+    }
+  }else{
+    var odd=S.word&&S.phase<2?'':'';
+    h+='<div class="card tcard"><small>Category: '+esc(S.cat)+'</small><div style="margin-top:6px;font-size:28px"><b>'+esc(S.word)+'</b></div></div>';
+    if(S.phase==0){
+      h+='<p><small>Say one word that fits. Not too clear: the imposter has a close word and should not notice.</small></p><p><small>Speaking order: '+(S.order||[]).map(seatName).join(' &rarr; ')+'</small></p>';
+      if(host)h+='<button onclick="partyApi(\'/api/step\')">Everyone has spoken: vote</button>'
+    }else if(S.phase==1){
+      h+='<h2>Who is the imposter?</h2><div class="dk">';
+      seated.forEach(function(p){if(p.seat!=S.me)h+='<button class="ghost'+(S.mypick==p.seat?' on':'')+'" onclick="partyApi(\'/api/pick\',\'pick='+p.seat+'\')">'+esc(p.name)+'</button>'});
+      h+='</div>'
+    }else{
+      h+='<h2>'+(S.caught?'Caught!':'Got away!')+'</h2><div class="g"><div class="n"><b>Imposter</b></div><b>'+seatName(S.odd)+'</b></div><div class="g"><div class="n">The table had</div><span>'+esc(S.common)+'</span></div><div class="g"><div class="n">The imposter had</div><span>'+esc(S.oddword)+'</span></div>'
+    }
+  }
+  if(S.phase==0&&g!='spy'&&host)h+='<button class="ghost" onclick="partyApi(\'/api/step\')">Reveal now</button>';
+  if(S.phase==2&&host)h+='<button onclick="partyApi(\'/api/step\')">'+(S.round>=S.rounds?'Finish':'Next round')+'</button>';
+  if(S.phase==2&&!host)h+='<p><small>Waiting for '+seatName(1)+' to go on.</small></p>';
+  if(S.phase==3)h+='<h2>Final scores</h2>'+seated.slice().sort(function(a,b){return b.score-a.score}).map(function(p){return '<div class="g"><div class="n"><b>'+esc(p.name)+'</b></div><b>'+p.score+'</b></div>'}).join('')+(host?'<button class="ghost" onclick="start(\'none\')">Back to the games</button>':'');
   return h
 }
 function turnName(){var p=S.players.filter(function(x){return x.seat==S.turn})[0];return p?esc(p.name):'…'}
