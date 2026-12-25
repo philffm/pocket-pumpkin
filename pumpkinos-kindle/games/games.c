@@ -36,6 +36,9 @@ static player_t pl[MAXP];
 static int np;
 static unsigned ver = 1;
 static enum { G_NONE, G_FOURROW, G_TILEWORDS, G_TALK } game = G_NONE;
+static struct { int on, by; char spec[300], word[48]; int vote[8]; } pend;   // a word the list does not know: the table decides whether it passes
+static int tw_force;     // 1 while a word the table let through is played
+static char tw_unknown[48];   // the word tw_move turned down because the list does not have it
 static char msg[160];   // the last thing worth telling everybody ("Ann played HOUSE for 14")
 
 // Four in a Row: 6 rows x 7 columns, row 0 is the top
@@ -155,7 +158,7 @@ static void refill(player_t *p) {
 static char hint[96]; static int hint_seat;   // the letters the player to move has laid down so far, not played yet: the Kindle's screen shows them
 static void reset(int kind) {
   int r, c, i;
-  game = kind; msg[0] = 0; ver++; hint[0] = 0;
+  game = kind; msg[0] = 0; ver++; hint[0] = 0; pend.on = 0;
   memset(fr, 0, sizeof fr); fr_turn = 1; fr_win = 0;
   for (r = 0; r < TW; r++) { for (c = 0; c < TW; c++) tw[r][c] = '.'; tw[r][TW] = 0; }
   tw_turn = 1; tw_over = 0; tw_first = 1; tw_passes = 0;
@@ -239,6 +242,7 @@ static int word_at(int r, int c, int dr, int dc, char *out, int *score, const ti
 static const char *tw_move(player_t *p, char *spec) {
   tile_t t[RACK]; int nt = 0, i, j, same_r = 1, same_c = 1, touch = 0, total = 0, words_n = 0;
   char *tok, *save, rackcopy[RACK + 1], w[TW + 2], wl[16][TW + 2]; int sc;
+  tw_unknown[0] = 0;
   if (tw_over) return "the game is over";
   if (p->seat != tw_turn) return "not your turn";
   for (tok = strtok_r(spec, ";", &save); tok; tok = strtok_r(NULL, ";", &save)) {
@@ -300,7 +304,7 @@ static const char *tw_move(player_t *p, char *spec) {
     }
   }
   if (!words_n) { UNDO; return "that makes no word"; }
-  for (i = 0; i < words_n; i++) if (!is_word(wl[i], !strcmp(tw_lang, "de"))) { static char nw[64]; UNDO; snprintf(nw, sizeof nw, "%.40s is not in the word list", wl[i]); return nw; }
+  for (i = 0; i < words_n; i++) if (!tw_force && !is_word(wl[i], !strcmp(tw_lang, "de"))) { static char nw[64]; UNDO; snprintf(tw_unknown, sizeof tw_unknown, "%.40s", wl[i]); snprintf(nw, sizeof nw, "%.40s is not in the word list", wl[i]); return nw; }
   if (nt == RACK) total += 15;   // all seven at once
   strcpy(p->rack, rackcopy); p->score += total;
   tw_first = 0; tw_passes = 0;
@@ -344,6 +348,7 @@ static void state_json(player_t *me) {
   J(",\"me\":%d,\"words\":%d,\"players\":[", me ? me->seat : -1, (nwords || pk_idx[0]) ? (pk_idx[!strcmp(tw_lang, "de")] || nwords ? 1 : 0) : 0);
   for (i = 0; i < np; i++) { if (i) J(","); J("{\"name\":"); jstr(pl[i].name); J(",\"seat\":%d,\"score\":%d}", pl[i].seat, pl[i].score); }
   J("],\"likes\":[%d,%d,%d],\"mine\":%d,\"next\":%d", like_count(0), like_count(1), like_count(2), me ? me->likes : 0, next_game());
+  if (pend.on) { J(",\"pend\":{\"by\":%d,\"vote\":%d,\"word\":", pend.by, me && me->seat > 0 && me->seat < 8 ? pend.vote[me->seat] : 0); jstr(pend.word); J("}"); }
   if (game == G_FOURROW) {
     J(",\"turn\":%d,\"winner\":%d,\"board\":[", fr_turn, fr_win);
     for (r = 0; r < 6; r++) for (c = 0; c < 7; c++) J("%s%d", r || c ? "," : "", fr[r][c]);
@@ -482,6 +487,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
       if (p->seat < 1 && &pl[idx] != p) { reply_err(fd, "watchers can only remove themselves"); close(fd); return; }
       rs = pl[idx].seat;
       drop_player(idx);
+      pend.on = 0;
       if (rs > 0) {
         for (i = 0; i < np; i++) if (pl[i].seat > rs) pl[i].seat--;   // the seats close up
         if (game != G_NONE && (seats() < 2 || (game == G_FOURROW && rs <= 2))) { reset(G_NONE); snprintf(msg, sizeof msg, "%s left, the game ended.", nm); }
@@ -510,8 +516,42 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
         if (!param(body, "col", t1, sizeof t1)) err = "no column";
         else { for (; *q2 >= '0' && *q2 <= '9'; q2++) digits++; err = (digits && !*q2 && digits < 3) ? fr_move(p, atoi(t1)) : "no such column"; }
       }
-      else if (game == G_TILEWORDS) err = param(body, "tiles", t2, sizeof t2) ? tw_move(p, t2) : "no tiles";
+      else if (game == G_TILEWORDS) {
+        if (pend.on) err = "the table is still deciding on a word";
+        else if (!param(body, "tiles", t2, sizeof t2)) err = "no tiles";
+        else {
+          char keep[300];
+          snprintf(keep, sizeof keep, "%s", t2);   // tw_move cuts the text it gets
+          err = tw_move(p, t2);
+          if (err && tw_unknown[0] && seats() >= 2) {   // the list does not know the word: the others say whether it passes
+            pend.on = 1; pend.by = p->seat; memset(pend.vote, 0, sizeof pend.vote);
+            snprintf(pend.spec, sizeof pend.spec, "%s", keep); snprintf(pend.word, sizeof pend.word, "%s", tw_unknown);
+            snprintf(msg, sizeof msg, "%s: %s is not in the word list. Let it pass?", p->name, pend.word);
+            err = NULL; ver++;
+          }
+        }
+      }
       else err = "no game";
+    } else if (!strcmp(path, "/api/vote")) {   // on the word the list does not know: yes, no, or the player takes it back
+      param(body, "v", t1, sizeof t1);
+      if (!pend.on) err = "nothing to vote on";
+      else if (!strcmp(t1, "cancel")) {
+        if (p->seat != pend.by) err = "only the one who played it can take it back";
+        else { pend.on = 0; snprintf(msg, sizeof msg, "%s took %s back.", p->name, pend.word); ver++; }
+      } else if (p->seat < 1 || p->seat == pend.by) err = "you cannot vote on this";
+      else if (p->seat >= 8) err = "no seat";
+      else {
+        int i, nv = 0, y = 0, n = 0;
+        pend.vote[p->seat] = !strcmp(t1, "yes") ? 1 : 2;
+        for (i = 0; i < np; i++) if (pl[i].seat > 0 && pl[i].seat != pend.by && pl[i].seat < 8) { nv++; if (pend.vote[pl[i].seat] == 1) y++; else if (pend.vote[pl[i].seat] == 2) n++; }
+        if (y * 2 > nv) {   // most of the others say yes: play it
+          player_t *pr = NULL; char spec[300];
+          for (i = 0; i < np; i++) if (pl[i].seat == pend.by) pr = &pl[i];
+          snprintf(spec, sizeof spec, "%s", pend.spec); pend.on = 0;
+          if (pr) { tw_force = 1; err = tw_move(pr, spec); tw_force = 0; if (!err) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), " (the table let it pass)"); }
+        } else if (n * 2 >= nv) { pend.on = 0; snprintf(msg, sizeof msg, "%s was not accepted. Try another word.", pend.word); ver++; }
+        else ver++;
+      }
     } else if (!strcmp(path, "/api/like")) {   // a heart on a game toggles; it is used up when that game starts
       param(body, "game", t1, sizeof t1);
       if (!strcmp(t1, "fourrow")) p->likes ^= 1; else if (!strcmp(t1, "tilewords")) p->likes ^= 2; else if (!strcmp(t1, "talk")) p->likes ^= 4; else err = "unknown game";

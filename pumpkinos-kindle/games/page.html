@@ -186,10 +186,20 @@ function drawTW(){
   }
   h+='</div><div class="rack" id="rack">';
   for(var i=0;i<S.rack.length;i++)h+='<div class="t'+(i==sel?' sel':'')+(used[i]?' used':'')+'" onpointerdown="dragStart(event,\'rack\','+i+')">'+S.rack[i]+'</div>';
+  h+=pendBox();
   h+='</div><div class="st'+(mine&&!S.over?' me':'')+'">'+(ERR?'<span class="err">'+esc(ERR)+'</span>':S.over?'Game over':(mine?'Your turn: drag the letters onto the board':'Waiting for '+turnName()))+' <small>· '+S.bag+' in the bag'+(S.words?'':' · no word list')+'</small></div>';
   h+='<div class="row"><button '+(pend.length?'':'disabled')+' onclick="play()">Play'+(pend.length?' ('+pend.length+')':'')+'</button><button class="ghost" '+(pend.length?'':'disabled')+' onclick="recall()">Take back</button><button class="ghost" onclick="pass()">Pass</button></div>';
   return h
 }
+function pendBox(){   // a word the list does not know: the others decide
+  if(!S.pend)return '';
+  var by=S.players.filter(function(x){return x.seat==S.pend.by})[0],h='<div class="card" style="margin-top:10px"><b>&ldquo;'+esc(S.pend.word)+'&rdquo;</b> is not in the word list. '+(S.me==S.pend.by?'The others decide whether it passes.':(by?esc(by.name):'Somebody')+' played it. Let it pass?')+'</div>';
+  if(S.me==S.pend.by)h+='<div class="row"><button class="ghost" onclick="vote(\'cancel\')">Take it back</button></div>';
+  else if(S.me>0&&!S.pend.vote)h+='<div class="row"><button onclick="vote(\'yes\')">Let it pass</button><button class="ghost" onclick="vote(\'no\')">No</button></div>';
+  else if(S.me>0)h+='<small>You said '+(S.pend.vote==1?'yes':'no')+'. Waiting for the others.</small>';
+  return h
+}
+function vote(v){api('/api/vote','id='+ME+'&v='+v).then(function(r){ERR=r.error||'';draw()})}
 // dragging a letter: a tap still picks it, a drag lifts it to a square; a placed letter can be dragged again, or off the board
 var DR=null,GH=null;
 function dragStart(e,kind,i,r,c){
