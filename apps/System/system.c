@@ -64,6 +64,9 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_MPSTOP 4751
 #define B_MPMORE 4752
 #define B_MPHERE 4753   // a map around the last known position
+#define B_STORAGE 4702   // About > Storage (page 24): what takes the room
+#define B_STDEL 4760   // + i: Remove that map or dictionary (asks once more)
+#define B_STMORE 4790
 #define B_DD 3000   // the entries of an open list
 
 // ------------------------------------------------------------------ files
@@ -236,6 +239,9 @@ static void drawScreen(void);
 static void drawWidgets(void);
 static void drawMaps(void);
 static Boolean mapsTap(UInt16 id);
+static void drawStorage(void);
+static Boolean storageTap(UInt16 id);
+static void stScan(void);
 static Boolean mpPoll(void);
 static void mpEnter(void);
 static void drawWdStyle(void);
@@ -273,6 +279,7 @@ static void drawPage(void) {
   if (page == 21) { drawWdStyle(); return; }
   if (page == 22) { drawWdLock(); return; }
   if (page == 23) { drawMaps(); return; }
+  if (page == 24) { drawStorage(); return; }
   if (page == 30) { drawReset(); return; }
   if (page == 31) { drawResetSure(); return; }
   if (page == 32) { drawResetDone(); return; }
@@ -323,7 +330,8 @@ static void drawPage(void) {
   head("THIS KINDLE");
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
   if (model[0]) row("Device", model);
-  row("Storage", storage[0] ? v : "...");
+  kAdd(B_STORAGE, "", 0, y, W, 36);   // what takes the room
+  row("Storage  >", storage[0] ? v : "...");
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   row("Battery", v);
   kAdd(B_SETUP, "", 0, y, W, 36);
@@ -726,7 +734,8 @@ static void drawGroup(void) {
   item(B_SYS, "Palm OS for Kindle", version[0] ? version : "...");
   if (model[0]) item(B_SYS, "Device", model);
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
-  item(B_SYS, "Storage", storage[0] ? v : "...");
+  StrCat(v, "  >");
+  item(B_STORAGE, "Storage", storage[0] ? v : "...");
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   item(B_SYS, "Battery", v);
   item(B_SETUP, "Set up, step by step", ">");
@@ -2058,10 +2067,159 @@ static Boolean mapsTap(UInt16 id) {
   else return false;
   return true;
 }
+// ------------------------------------------------------------------ Storage (page 24)
+// What takes the room: each app's folder in PALM, the map packs of Offgrid/maps and the dictionaries of Dict one by one, and the music kept
+// offline (audio.sh's PALM/Audio/space). Maps and dictionaries are fetched from the net, so they can be removed here (the same requests as in
+// Maps and in Dict: PALM/Offgrid/mapreq and PALM/Dict/req) and got again; the rest is your own data, listed so you can see it, not deleted here.
+#define STMAX 24
+#define STALL 48
+static char stName[STALL][30], stId[STALL][32], stKind[STALL];   // kind: m a map pack, d a dictionary, a an app's data, r read only
+static UInt32 stBytes[STALL], stTotal;
+static UInt16 stN, stTop, stCount;
+static Int16 stSure = -1;
+static UInt32 stAgain;   // when to look again after a removal (seconds)
+static UInt8 stFrom = 4;
+static UInt32 stDir(const char *dir, UInt16 depth, UInt16 *budget) {   // the bytes in a folder and below it (a cap on how many entries are looked at)
+  FileRef d;
+  FileInfoType info;
+  UInt32 it = vfsIteratorStart, sum = 0;
+  char fn[48], path[150];
+  if (depth > 5 || !*budget) return 0;
+  if (VFSFileOpen(vol, dir, vfsModeRead, &d) != errNone) return 0;
+  info.nameP = fn; info.nameBufLen = sizeof(fn);
+  while (it != vfsIteratorStop && *budget && VFSDirEntryEnumerate(d, &it, &info) == errNone) {
+    (*budget)--;
+    StrPrintF(path, "%s/%s", dir, fn);
+    if (info.attributes & vfsFileAttrDirectory) sum += stDir(path, depth + 1, budget);
+    else { FileRef f; UInt32 sz = 0; if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileSize(f, &sz); VFSFileClose(f); } sum += sz; }
+  }
+  VFSFileClose(d);
+  return sum;
+}
+static void stAdd(const char *label, const char *id, char kind, UInt32 bytes) {
+  UInt16 i, j;
+  if (!bytes || stCount >= STALL) return;
+  for (i = 0; i < stCount && stBytes[i] >= bytes; i++) ;   // the biggest first
+  for (j = stCount; j > i; j--) { StrCopy(stName[j], stName[j - 1]); StrCopy(stId[j], stId[j - 1]); stKind[j] = stKind[j - 1]; stBytes[j] = stBytes[j - 1]; }
+  StrNCopy(stName[i], label, sizeof(stName[0]) - 1); stName[i][sizeof(stName[0]) - 1] = 0;
+  StrNCopy(stId[i], id, sizeof(stId[0]) - 1); stId[i][sizeof(stId[0]) - 1] = 0;
+  stKind[i] = kind; stBytes[i] = bytes;
+  stCount++;
+}
+static UInt32 stSubs(const char *dir, const char *prefix, char kind, UInt16 *budget) {   // each folder of dir as its own row (maps, dictionaries); their sum
+  FileRef d;
+  FileInfoType info;
+  UInt32 it = vfsIteratorStart, sum = 0;
+  char fn[40], path[100], label[40];
+  if (VFSFileOpen(vol, dir, vfsModeRead, &d) != errNone) return 0;
+  info.nameP = fn; info.nameBufLen = sizeof(fn);
+  while (it != vfsIteratorStop && VFSDirEntryEnumerate(d, &it, &info) == errNone) {
+    UInt32 b;
+    if (!(info.attributes & vfsFileAttrDirectory) || fn[0] == '.' || StrLen(fn) > 31) continue;
+    StrPrintF(path, "%s/%s", dir, fn);
+    b = stDir(path, 0, budget);
+    StrPrintF(label, "%s%s", prefix, fn);
+    stAdd(label, fn, kind, b);
+    sum += b;
+  }
+  VFSFileClose(d);
+  return sum;
+}
+static void stScan(void) {
+  FileRef d;
+  FileInfoType info;
+  UInt32 it = vfsIteratorStart, mapsSum = 0, dictSum = 0, b;
+  char fn[40], path[64], *sp;
+  UInt16 budget = 6000;
+  stCount = 0; stTotal = 0; stTop = 0; stSure = -1;
+  if (VFSFileOpen(vol, "/PALM", vfsModeRead, &d) != errNone) { stN = 0; return; }
+  info.nameP = fn; info.nameBufLen = sizeof(fn);
+  while (it != vfsIteratorStop && VFSDirEntryEnumerate(d, &it, &info) == errNone) {
+    if (!(info.attributes & vfsFileAttrDirectory) || fn[0] == '.' || StrLen(fn) > 24) continue;
+    StrPrintF(path, "/PALM/%s", fn);
+    b = stDir(path, 0, &budget);
+    if (!StrCompare(fn, "Offgrid")) { mapsSum = stSubs("/PALM/Offgrid/maps", "Map: ", 'm', &budget); if (b > mapsSum) stAdd("Offgrid (points, tracks)", "", 'a', b - mapsSum); stTotal += b; continue; }
+    if (!StrCompare(fn, "Dict")) {
+      dictSum = stSubs("/PALM/Dict", "Dictionary: ", 'd', &budget);   // each folder with an info file is a pack; the rest is history and words
+      if (b > dictSum) stAdd("Dict (words, history)", "", 'a', b - dictSum);
+      stTotal += b; continue;
+    }
+    stAdd(fn, "", 'a', b); stTotal += b;
+  }
+  VFSFileClose(d);
+  { char *m = readAll("/PALM/Audio/space");   // "used free kept", in MB: the music kept offline lives outside PALM
+    if (m) { UInt32 mb = (UInt32)StrAToI(m); if (mb) { stAdd("Music offline (Listen)", "", 'r', mb * 1048576UL); stTotal += mb * 1048576UL; } MemPtrFree(m); } }
+  (void)sp;
+  stN = stCount > STMAX ? STMAX : stCount;
+}
+static void stAsk(const char *dir, const char *path, const char *line) {
+  FileRef f;
+  UInt32 size = 0;
+  VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, dir);
+  if (VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileClose(f);
+}
+static UInt16 stRows(void) { return (UInt16)((H - 104 - (KTITLE + 52)) / 50); }
+static void stSize(UInt32 by, char *t) {
+  if (by >= 1073741824UL) StrPrintF(t, "%lu.%lu GB", by / 1073741824UL, by % 1073741824UL / 107374183UL);
+  else if (by >= 1048576) StrPrintF(t, "%lu.%lu MB", by / 1048576, by % 1048576 * 10 / 1048576);
+  else StrPrintF(t, "%lu KB", (by + 1023) / 1024);
+}
+static void drawStorage(void) {
+  KButton *bt;
+  Coord yy = KTITLE + 10;
+  UInt16 i, rows = stRows();
+  char t[96], u[24];
+  kTitle("Storage", NULL);
+  StrPrintF(t, "%s GB free on the Kindle", storage[0] ? storage : "?");
+  kText(t, 12, yy, boldFont, false);
+  stSize(stTotal, u);
+  StrPrintF(t, "%s in Palm OS and the music kept offline", u);
+  kText(t, 12, yy + 22, stdFont, false);
+  yy += 56;
+  if (!stN) kText("Nothing is kept yet.", 12, yy, stdFont, false);
+  for (i = stTop; i < stN && i < stTop + rows; i++, yy += 50) {
+    kFill(12, yy - 4, W - 24, 1, true);
+    kText(stName[i], 12, yy, boldFont, false);
+    stSize(stBytes[i], u);
+    StrCopy(t, u);
+    if (stKind[i] == 'm' || stKind[i] == 'd') StrCat(t, "   fetched again when needed");
+    else if (stKind[i] == 'r') StrCat(t, "   remove it in Listen, Library > Offline");
+    else StrCat(t, "   your data");
+    kText(t, 12, yy + 22, stdFont, false);
+    if (stKind[i] == 'm' || stKind[i] == 'd') { bt = kAdd((UInt16)(B_STDEL + i), stSure == (Int16)i ? "Sure?" : "Remove", W - 112, yy + 2, 100, 36); bt->inv = stSure == (Int16)i; kDrawButton(bt, boldFont); }
+  }
+  kText("Maps: Settings > Connections > Maps. Dictionaries: the Dict app.", 12, H - 86, stdFont, false);
+  bt = kAdd(B_BACK, "Done", 12, H - 42, 90, 34); kDrawButton(bt, boldFont);
+  if (stN > rows) { bt = kAdd(B_STMORE, "More", 110, H - 42, 90, 34); kDrawButton(bt, boldFont); }
+}
+static Boolean storageTap(UInt16 id) {
+  char line[64];
+  if (page != 24) return false;
+  if (id >= B_STDEL && id < B_STDEL + STMAX) {
+    UInt16 k = id - B_STDEL;
+    if (k >= stN) return true;
+    if (stSure == (Int16)k) {
+      StrPrintF(line, "remove %s\n", stId[k]);
+      if (stKind[k] == 'm') stAsk("/PALM/Offgrid", "/PALM/Offgrid/mapreq", line);
+      else if (stKind[k] == 'd') stAsk("/PALM/Dict", "/PALM/Dict/req", line);
+      stSure = -1; stAgain = TimGetSeconds() + 4;
+    } else stSure = k;
+  }
+  else if (id == B_STMORE) stTop = stTop + stRows() < stN ? stTop + stRows() : 0;
+  else return false;
+  return true;
+}
 static void goBack(void) {   // Done, the Esc key, a swipe to the right and a tap on the title all come here
   if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } return; }
   if (page == 1 && callerCr) { goCaller(); return; }
   if (page == 23 && callerCr) { goCaller(); return; }
+  if (page == 24) { openPage(stFrom); load(); draw(); return; }
   if (page == 2) { audio("bt done"); openPage(1); }
   else if (page == 17) openPage(1);
   else if (page == 18 || (page == 23 && !callerCr)) openPage(13);
@@ -2084,6 +2242,7 @@ static void tap(Coord x, Coord yy) {
     draw(); return; }
   if (!b) return;
   if (mapsTap(b->id)) { draw(); return; }
+  if (storageTap(b->id)) { draw(); return; }
   if (page == 16 && b->id >= 1200 && b->id < 1230) { quickTap(b->id, x); draw(); return; }
   if (page == 16 && b->id == B_BACK + 2000) { fromDock = false; openPage(4); draw(); return; }
   if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
@@ -2172,6 +2331,7 @@ static void tap(Coord x, Coord yy) {
     case B_SCREEN: openPage(18); draw(); break;
     case B_WIDGETS: wdLoad(); openPage(20); draw(); break;
     case B_MAPS: ret = 13; openPage(23); mpEnter(); draw(); break;
+    case B_STORAGE: stFrom = page; openPage(24); stScan(); draw(); break;
     case B_WDEVERY: wdEvery = wdEvery == 0 ? 5 : wdEvery == 5 ? 15 : wdEvery == 15 ? 60 : 0; wdSave(); draw(); break;
     case B_CAST: scSend("cast find"); openPage(19); draw(); break;
     case B_CASTFIND: scSend("cast find"); break;
@@ -2271,8 +2431,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
       if (page == 23 && mpPoll()) draw();
+      if (page == 24 && stAgain && TimGetSeconds() >= stAgain) { stAgain = 0; stScan(); draw(); }
       if (page == 16 && qInfo) { qInfo--; request("info"); }   // the radio after a tap on Wi-Fi or Flight mode
-      if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && page != 23 && load()) {
+      if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && page != 23 && page != 24 && load()) {
         draw();
         // the download just finished while this screen is open: offer the restart once
         if (!StrNCompare(state, "ready ", 6) && !askedRestart && page != 9) askRestart();   // on the page of what is new the Install button is there

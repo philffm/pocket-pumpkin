@@ -2,6 +2,7 @@
 
 ## Next
 
+- **System: Storage.** Settings > About this device > Storage shows what takes the room: each app's data, every map pack and dictionary on its own, and the music kept offline, biggest first, with the free space on top. Maps and dictionaries (they are fetched from the net) have a Remove button (asks twice) and are fetched again when needed; your own data is listed, not deleted here.
 - **Listen: audiobooks from LibriVox.** Podcasts > Add podcast > Find audiobooks: search by title or author, subscribe, and the chapters are the episodes (in reading order; your place is kept). Free public domain recordings through LibriVox's own API, no account. Streamed from archive.org, not kept offline yet. A feed without dates is now listed by its chapter numbers.
 - **Cards: a "My words" deck from Dict.** The words you keep in Dict become cards with their translations from the dictionary in use (new words are added at the end, the progress stays). `apps/dictlook.h` is a small reader of Dict packs for other apps.
 - **Transit: Visited places.** Besides the favourites (Places), a second list of every place you have been to or looked at (Places > Visited, up to 300): searches you tap, Offgrid's marked points and last position, your Mesh node, an `import.txt` (`lat,lon,name`), and lines other apps append to `visited.in`. The big map shows them as small dots; the new small map on the main screen shows the favourites only.

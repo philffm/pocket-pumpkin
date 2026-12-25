@@ -23,7 +23,7 @@ The package holds the core; everything marked *App Shelf* is one tap away in **A
 - **Knowledge** (*App Shelf*): notes that link to each other with `[[Title]]`, with backlinks, search and a graph of the neighbours ([docs/KNOWLEDGE.md](KNOWLEDGE.md)).
 - **Wi-Fi sharing** (System ▸ Wi-Fi ▸ Share): start the kindle-repeater extension from Palm OS, with a QR code to join ([docs/SHARING.md](SHARING.md)).
 - **Departures** (*App Shelf*): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](DEPARTURES.md)). The next connection shows on Home and the lock screen.
-- **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), the installed version, updates over Wi-Fi ([docs/UPDATES.md](UPDATES.md)), Bluetooth devices, storage and battery.
+- **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), **Storage** (what takes the room: apps, maps, dictionaries, music; maps and dictionaries can be removed there), the installed version, updates over Wi-Fi ([docs/UPDATES.md](UPDATES.md)), Bluetooth devices, storage and battery.
 - **Your own Palm apps**: copy `.prc` files over USB and install them from App Shelf ([docs/APPS.md](APPS.md)).
 
 ## Sound over Bluetooth
