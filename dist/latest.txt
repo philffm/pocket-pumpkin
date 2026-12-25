@@ -1,12 +1,12 @@
-version 1.4.3
+version 1.5
 file pumpkin-kindle-armhf.tar.gz
-size 4535202
-sha256 03e2032adf6979d0bbc7d3d832ab47fa82a67829be5cecf6328f6f333e849a64
-- Games: a jukebox for the evening. Everybody can heart the games they would like on the phone page; the most liked is Next up, and its hearts are used up when it starts
-- Tilewords is playable. The phone page shows the whole board on one screen without scrolling, and the letters are dragged from the rack onto the squares
-- Two players on one phone. Add a player on this phone in the game list; the page then hands over to whoever is to move, and Tilewords hides the letters behind "Pass the phone to ..." between turns
-- Starting the table is quick. The Games screen says "Starting the table ..." at once, and the code follows within a moment (it took 5 seconds)
-- Clock: a world map. World time has a Map page: the coasts, the night as a dotted shade, the sun and its way across today, and the six cities with their times
-- Family: weekly events. Type the days first: "Tue Thu 15:30 Piano", "Mon-Fri 8:00 School", "daily", "weekdays" or "weekends"
-- Family calendars in Nextcloud Files. Family writes one calendar file per person (Anna.ics, with the weekly events as repeating ones) and the Nextcloud sync copies them to the folder "Palm Family" in your Nextcloud Files, where any calendar app can import them
-- Dark mode follows design tokens
+size 6088020
+sha256 e82f34c1121bd705074ea519fa2a616a8455a1851dd353d38b8f7bf131aabf43
+- Bedtime mode. A charger plugged in between 20:00 and 4:00 while the Kindle is awake asks "Bedtime mode?": Wi-Fi off until the morning (until the alarm if one is set, else 7:00), the front light off, the night stand clock, and the Kindle locks
+- The mount question only for a computer. The "Mount the Kindle drive?" question comes when a computer is on the cable (the USB controller is configured, or the port says data), after waiting up to six seconds; a plain charger no longer asks
+- A message in the intro. A message.pdf in the Kindle's documents folder is shown after the intro pictures (text and pictures, tap to turn the page); message.sh makes it at every start
+- Reset OS brings the base apps back. The package keeps a copy of its base apps in base/ and the Reset puts them in app_install again; before, Palm OS did not start after a Reset because its apps were gone
+- Rounded page keys, a sharp reading bar. The two tall page keys in the dock are pills now, and the reading bar of Reader is drawn at the panel's own pixels like the keyboard bar (Paperwhite 2024)
+- Start quits the Kindle UI. KUAL > Pocket Pumpkin > Start Pocket Pumpkin now stops the Kindle UI while Palm OS runs, so it can no longer glitch through, and its memory is free
+- Shelf is called App Shelf on Home and in the messages that point to it (the app's title already said so). Under the hood it keeps the database name Shelf, so nothing is installed twice
+- Sharp keyboard (System > Accessibility > Sharp keyboard, off by default, tried on the Paperwhite 2024). The keys are drawn at the panel's own resolution instead of a 320 column strip stretched across the screen: round corners stay round, letters keep their width, the keys are nearly square

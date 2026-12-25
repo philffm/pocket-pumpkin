@@ -548,6 +548,7 @@ DEVEOF
   if encrypted; then vault_saver & SVPID=$!; fi
   echo "$PWPID $BTPID $PSPID $LIGHTPID $SVPID" > "$JOBS"   # for the guard at the top, should this run end badly
 
+  [ -f ./message.sh ] && sh ./message.sh   # a message.pdf in the documents folder becomes the last page of the intro
   rm -f vfs/app_card/PALM/Reader/reading   # "a book is open": left over from a Palm OS that did not end properly
   # start screen: a 90s self test, then a loading bar until Palm OS draws (libkindle stops it).
   # The first start after an install also asks to tap three targets (a touch test).

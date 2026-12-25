@@ -1,7 +1,12 @@
 # Changelog
 
-## 1.5: Pocket Pumpkin quits the Kindle UI when it starts (not yet released, not yet tried on a device)
+## 1.5: Pocket Pumpkin quits the Kindle UI when it starts
 
+- **Bedtime mode.** A charger plugged in between 20:00 and 4:00 while the Kindle is awake asks "Bedtime mode?": Wi-Fi off until the morning (until the alarm if one is set, else 7:00), the front light off, the night stand clock, and the Kindle locks. The cable out, or the morning, gives it all back. Off: System > Settings > Bedtime question when charging. Tried on a computer with fake folders, not yet on a Kindle.
+- **The mount question only for a computer.** The "Mount the Kindle drive?" question comes when a computer is on the cable (the USB controller is configured, or the port says data), after waiting up to six seconds; a plain charger no longer asks. A Kindle that reports neither is asked as before.
+- **A message in the intro.** A `message.pdf` in the Kindle's documents folder is shown after the intro pictures (text and pictures, tap to turn the page); `message.sh` makes it at every start.
+- **Reset OS brings the base apps back.** The package keeps a copy of its base apps in `base/` and the Reset puts them in `app_install` again; before, Palm OS did not start after a Reset because its apps were gone.
+- **Rounded page keys, a sharp reading bar.** The two tall page keys in the dock are pills now, and the reading bar of Reader is drawn at the panel's own pixels like the keyboard bar (Paperwhite 2024).
 - **Start quits the Kindle UI.** KUAL > Pocket Pumpkin > Start Pocket Pumpkin now stops the Kindle UI while Palm OS runs, so it can no longer glitch through, and its memory is free. The old way (the UI only paused) is the second entry, "keep the Kindle UI paused". The start question on the boot screen has START (QUIT KINDLE UI) chosen first; `pumpkin/start` with `pause` brings the old default back. The Kindle UI comes back when you leave Palm OS (about half a minute).
 - **Shelf is called App Shelf** on Home and in the messages that point to it (the app's title already said so). Under the hood it keeps the database name Shelf, so nothing is installed twice.
 - **Sharp keyboard** (System > Accessibility > Sharp keyboard, off by default, tried on the Paperwhite 2024). The keys are drawn at the panel's own resolution instead of a 320 column strip stretched across the screen: round corners stay round, letters keep their width, the keys are nearly square. Touch, key press and the variants are those of the strip.

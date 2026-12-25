@@ -7,7 +7,7 @@
 #   2  the passphrase was cancelled: nothing changed, run.sh leaves Palm OS (the next start asks the passphrase as always)
 # Goes: vfs (databases, settings, favorites, history, mail, notes, contacts, calendar), vault.enc (passphrase and vault),
 # the account files at the top of the drive (*.conf and accounts/), bundled.done (so the bundled apps and books come
-# back), the logs. Stays: Palm OS and its apps, books and files outside Palm OS, the Kindle's own Wi-Fi and Amazon
+# back), the logs. Comes back: the base apps of the package, from base/. Stays: Palm OS and its apps, books and files outside Palm OS, the Kindle's own Wi-Fi and Amazon
 # account, the dictionary and map packs (public data, pumpkin/packs).
 RESET_DRY=${RESET_DRY:-}
 
@@ -50,6 +50,9 @@ do_reset() {
   reset_step "setting up the start again"
   if [ -z "$RESET_DRY" ]; then
     mkdir -p vfs/app_storage vfs/app_card/PALM/Reset vfs/app_install
+    # Palm OS has used up what the package put in app_install, and its apps lived in vfs/app_storage, which is gone now:
+    # base/ (the same apps, shipped with the package, nothing else touches it) brings them back at the next start
+    for f in base/*.prc; do [ -f "$f" ] && cp "$f" "vfs/app_install/${f##*/}"; done
     echo "$mode" > vfs/app_card/PALM/Reset/done   # System shows the last page once (Reset 5); no setup_done, so the wizard follows
   fi
   echo "$(date '+%F %T') reset: done" >> "$P/reset.log"
