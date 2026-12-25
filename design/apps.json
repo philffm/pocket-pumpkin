@@ -152,8 +152,8 @@
     "Calc": {
       "size": "M",
       "checked": "",
-      "deviates": "not checked against the whole language yet; the view name 'tape' at the top right is not a drop-down",
-      "planned": "Views in the drop-down (pattern 6), planned, nothing built: Tape (as built), Scientific, VAT and tip, Units, Date and time, Programmer; a currency view later and only with a rate you type in. Each view has its own key layout; the last view is remembered. Board 'Calc: more views in the drop-down' on the canvas page 'Palm OS, redirected'."
+      "deviates": "not checked against the whole language yet",
+      "planned": "A currency view later, only with a rate you type in (the Kindle works offline). Built: the drop-down (pattern 6) with Tape, Scientific, VAT and tip, Units, Date and time, Programmer."
     }
   }
 }
