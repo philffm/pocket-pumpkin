@@ -416,7 +416,7 @@ int main(int argc, char **argv) {
     const char *msg = "";
     for (;;) {
       int r = entry("Encryption", "step 1 of 2", NULL,
-        "Choose a passphrase: at least 10 characters. A short sentence works well, like \"mint kindle reads palm\". You type it each time Palm OS starts.",
+        "Choose a passphrase: at least 10 characters. A short sentence works well, like \"mint kindle reads palm\". You type it each time Pocket Pumpkin starts.",
         "New passphrase", msg, 1, 0, 0, acceptNew);
       if (r != 1) return 1;
       (void)strength;
