@@ -385,7 +385,7 @@ static int acceptRepeat(char *why) {
 static void msgScreen(const char *title, const char *body, int pct) {
   int y;
   nkeys = 0;
-  header("Palm OS", "", 0);
+  header("Pocket Pumpkin", "", 0);
   padlock(W / 2, 220, 170, 0);
   textc(&F_big, title, W / 2, 500, 0);
   y = wrap(&F_reg, body, 80, 600, W - 160, 0) + 30;
@@ -408,7 +408,7 @@ int main(int argc, char **argv) {
       else if (!strcmp(argv[i], "-m")) msg = argv[i + 1];
       else if (!strcmp(argv[i], "-w")) wait = atoi(argv[i + 1]);
     }
-    if (entry("Palm OS", "locked", title, "Enter your passphrase to start Palm OS.", "Passphrase", msg, 1, 0, wait ? time(NULL) + wait : 0, NULL) != 1) return 1;
+    if (entry("Pocket Pumpkin", "locked", title, "Enter your passphrase to start.", "Passphrase", msg, 1, 0, wait ? time(NULL) + wait : 0, NULL) != 1) return 1;
     printf("%s\n", pass);
     return 0;
   }

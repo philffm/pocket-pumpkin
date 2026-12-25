@@ -1,5 +1,14 @@
 # Changelog
 
+## Next
+
+- **The keyboard starts closed.** "Keyboard closed at start" (System > Accessibility) is now on unless you turn it off: Palm OS no longer paints the open keyboard first and closes it a moment later. The file is `PALM/kbopen` now (present = keyboard open at the start); a Kindle that had the old `kbclosed` file needs nothing.
+- **Departures: tap a departure to see all its stops.** The route view lists every stop of that trip with time, platform, delay (+N) and cancelled stops (X); the stop you board at is framed, stops already passed are lighter. Needs a live board (the offline copy has no trip ids); data from Transitous `/v5/trip`.
+- **The dock on a screen on its side keeps its shape.** With System > Dock > Width: Full screen and the screen turned, the dock is no longer stretched over the long side (round buttons became ovals): its pictures keep their size and are spread - Home, Menu and Find at the left edge, Settings and the input key at the right edge, the page keys in the middle, the five round buttons in five equal parts. Taps follow the same layout (`landdock.patch`).
+- **The passphrase screen says Pocket Pumpkin** (its header and title) instead of "Palm OS".
+
+- **Reader writes your place back to KOReader** (EPUB with a KOReader notes file): when you leave a book, `last_xpointer` (the start of your chapter) and `percent_finished` in `<book>.sdr/metadata.epub.lua` are set to where you read to, if your place is newer; nothing else in the file changes, the first version is kept in `PALM/Reader/kobak/`. Highlights are not written back (KOReader places them with its own page layout). Tried on a copy of a real notes file with Lua 5.1 on a Kindle.
+
 ## 1.6: free books in Reader
 
 - **The start question is back.** KUAL > Pocket Pumpkin > Start Pocket Pumpkin (and the scriptlet) asks again on the start screen, with START (QUIT KINDLE UI) chosen first; it ran without asking in 1.5. The two other KUAL entries start without a question: "quit the Kindle UI" and "keep the Kindle UI paused".

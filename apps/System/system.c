@@ -44,7 +44,7 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_WDPICK 4400
 #define B_TOUCH 4601   // Accessibility: Touch size (Normal, Large; PALM/touchsize) and Long press (PALM/holdms)
 #define B_HOLD 4602
-#define B_KBCLOSED 4603   // Accessibility: Keyboard closed at start (PALM/kbclosed; libpumpkin reads it when Palm OS starts)
+#define B_KBCLOSED 4603   // Accessibility: Keyboard closed at start (on unless the file PALM/kbopen exists; libpumpkin reads it when Palm OS starts)
 #define B_HAND 4605   // Dock: Hand (PALM/lefthand: the icon row mirrored; libpumpkin and libkindle read it on every redraw)
 #define B_SHARPKBD 4604   // Accessibility: Sharp keyboard (PALM/sharpkbd; libpumpkin makes the sharp pictures when the keyboard is next opened)
 #define B_RESET 4610   // About > Reset OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
@@ -691,7 +691,7 @@ static void drawGroup(void) {
   itemMenu(B_TOUCH, "Touch size", touchName[fileThere("/PALM/touchsize") ? 1 : 0]);
   itemMenu(B_KEYFX, "Key press", keyName[keyNow()]);   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
   itemMenu(B_HOLD, "Long press", holdName[holdNow()]);
-  itemToggle(B_KBCLOSED, "Keyboard closed at start", fileThere("/PALM/kbclosed"));   // On: no open keyboard at the start that closes a moment later (one refresh less); takes effect at the next start
+  itemToggle(B_KBCLOSED, "Keyboard closed at start", !fileThere("/PALM/kbopen"));   // On: no open keyboard at the start that closes a moment later (one refresh less); takes effect at the next start
   itemToggle(B_SHARPKBD, "Sharp keyboard", fileThere("/PALM/sharpkbd"));   // On: the keys are drawn at the screen's own resolution (round corners, letters keep their width)
   item(B_SOUNDS, "Sounds", ">");
   firstLine("/PALM/keyboard", k, sizeof(k));
@@ -986,7 +986,7 @@ static void flag(UInt16 id, Boolean on) {
 static void flags(void) {
   flag(B_DARK, fileThere("/PALM/dark"));
   flag(B_BOLD, fileThere("/PALM/boldtext"));
-  flag(B_KBCLOSED, fileThere("/PALM/kbclosed"));
+  flag(B_KBCLOSED, !fileThere("/PALM/kbopen"));
   flag(B_SHARPKBD, fileThere("/PALM/sharpkbd"));
   flag(B_SAVE, fileThere("/PALM/powersave"));
   flag(B_SWIPE, fileThere("/PALM/touchwake"));
@@ -998,7 +998,7 @@ static void setting(UInt16 id) {
   switch (id) {
     case B_DARK: toggle("/PALM/dark", NULL); flags(); return;
     case B_BOLD: toggle("/PALM/boldtext", NULL); flags(); return;
-    case B_KBCLOSED: toggle("/PALM/kbclosed", NULL); flags(); return;
+    case B_KBCLOSED: toggle("/PALM/kbopen", NULL); flags(); return;
     case B_SHARPKBD: toggle("/PALM/sharpkbd", NULL); flags(); return;
     case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
     case B_HAND: toggle("/PALM/lefthand", NULL); break;

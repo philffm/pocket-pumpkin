@@ -81,7 +81,7 @@ Reader reads what KOReader keeps about a book: `<book>.sdr/metadata.<ext>.lua` b
 
 **Not synced:**
 
-- Reading in Reader does not move KOReader's place, and KOReader does not see your place in Palm OS.
+- **Your place goes back to KOReader (EPUB, new).** When you leave a book (Reader asks the helper for the list), the place you read to is written into KOReader's notes file `<book>.sdr/metadata.epub.lua`, if your place is newer than that file: `last_xpointer` becomes the start of your chapter (`/body/DocFragment[N]/body`, chapter exact, not the paragraph) and `percent_finished` your percent. Only those two lines change; `books.lua koback` checks that the file still parses and holds the same keys before it is put in place, and the first version of each file is kept in `PALM/Reader/kobak/<key>.lua`. KOReader is not running while Palm OS is, so nothing writes at the same time. A book that KOReader never opened has no notes file and is skipped; one converted before this change needs to be opened once. Off: a file `PALM/Reader/koback_off`.
 - Passages you mark in Reader (`PALM/Highlights/palm`) stay in Palm OS and do not appear in KOReader.
 - KOReader's "finished" or "on hold" status is not read. Reader's own done list (`PALM/Reader/done`) is separate.
 - The Kindle's own reader is not read here. Its highlights (`My Clippings.txt`) are in the Highlights app.

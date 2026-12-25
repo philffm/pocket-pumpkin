@@ -26,6 +26,12 @@ typedef struct { UInt32 leaves, arrives; Int16 delay; char line[8], to[41], flag
 typedef struct { Dep d[MAXROW]; UInt16 n; Boolean live; UInt32 fetched; char label[30], from[26], to[26], file[32]; } List;
 #define MAXLEG 14
 typedef struct { char type, flag, line[8], head[41], from[41], to[41], track[8]; UInt32 dep, arr; UInt16 stops; Int16 delay; } Leg;
+#define MAXSTOP 70
+typedef struct { char name[41], track[8], flag; UInt32 arr, dep; Int16 delay; } Stop;
+static Stop stops[MAXSTOP];          // the service tapped on the board, stop by stop (the file "route")
+static UInt16 nstops, routeTop;   // routeTop: the first stop shown (0xFFFF: not yet set: the stop you tap from, one before it)
+static UInt32 routeLeaves, routeFetched; // which board row it is for (when it leaves), when it was fetched
+static char routeLine[8];
 static Leg leg[MAXLEG];              // the connection tapped, step by step
 static UInt16 nleg, legPage, legPages;
 static UInt32 conLeaves, conArrives;
@@ -54,7 +60,7 @@ static UInt16 bySug;
 static UInt32 asked, sent, scanned;   // when data was last asked for, a request sent, the calendar read
 static UInt32 shownHash;
 
-enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS };
+enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
   B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_CHIP = 20, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
@@ -471,6 +477,45 @@ static void loadPick(void) {
   else if (pick == P_GO) loadList("trip_go", &trip);
   { Int16 h = here(); if (trip.from[0] && h >= 0 && StrNCompare(trip.from, name(&fav[h]), sizeof(trip.from) - 1)) MemSet(&trip, sizeof(trip), 0); }   // saved from elsewhere
 }
+// the stops of the service tapped on the board: "#fetched<TAB>leaves<TAB>line", then "name arrives leaves track delay flag"
+static void loadRoute(void) {
+  UInt32 size = 0, got = 0;
+  FileRef f;
+  char *buf, *p, *line, *h;
+  nstops = 0; routeFetched = 0;
+  if (VFSFileOpen(vol, BASE "/route", vfsModeRead, &f) != errNone) return;
+  VFSFileSize(f, &size);
+  if (size > 8000) size = 8000;
+  if ((buf = MemPtrNew(size + 1)) != NULL) {
+    VFSFileRead(f, size, buf, &got);
+    buf[got] = 0;
+    p = buf;
+    if ((h = nextLine(&p)) && h[0] == '#') {
+      UInt32 at, leaves;
+      char ln[8];
+      h++;
+      at = StrAToI(field(&h));
+      leaves = StrAToI(field(&h));
+      StrNCopy(ln, field(&h), sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0;
+      if (leaves == routeLeaves && !StrCompare(ln, routeLine)) {   // the one asked for, not an earlier one
+        routeFetched = at;
+        while (nstops < MAXSTOP && (line = nextLine(&p))) {
+          Stop *t = &stops[nstops];
+          MemSet(t, sizeof(Stop), 0);
+          StrNCopy(t->name, field(&line), sizeof(t->name) - 1);
+          t->arr = StrAToI(field(&line));
+          t->dep = StrAToI(field(&line));
+          StrNCopy(t->track, field(&line), sizeof(t->track) - 1);
+          t->delay = StrAToI(field(&line));
+          t->flag = field(&line)[0];
+          nstops++;
+        }
+      }
+    }
+    MemPtrFree(buf);
+  }
+  VFSFileClose(f);
+}
 static void load(void) {
   char *p = foundText, *line;
   loadPlaces();
@@ -487,6 +532,7 @@ static void load(void) {
     StrPrintF(file, "board_%s", fav[sel].key);
     loadList(file, &board);
   }
+  if (view == V_ROUTE) loadRoute();
 }
 
 // ------------------------------------------------------------------ drawing
@@ -781,6 +827,7 @@ static void drawBoard(void) {
   trunc(name(&fav[sel]), 100, 9, W - 108, boldFont);
   for (i = 0; i < board.n && y + 40 < H - 68; i++, y += 40) {
     Dep *d = &board.d[i];
+    rowTap(B_ROW + i, y, 40);
     hhmm(d->leaves, t);
     kText(t, 8, y + 8, largeBoldFont, false);
     kFrame(86, y + 6, 62, 28, 2);
@@ -796,6 +843,51 @@ static void drawBoard(void) {
   footer(board.live, board.fetched);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   button(B_REFRESH, "Refresh", 108, H - 40, 100, 34);
+}
+
+// every stop of the service tapped on the board, with when it is there; the stops already passed are lighter
+static void drawRoute(void) {
+  Coord y = KTITLE + 34, last = H - 46;
+  UInt16 i, per, shown = 0, at = 0;
+  UInt32 t = now();
+  char s[48], tm[8];
+  kTitle("Route", NULL);
+  kFrame(8, KTITLE + 5, 62, 28, 2);
+  trunc(routeLine, 13, KTITLE + 8, 54, boldFont);
+  for (i = 0; i < board.n; i++) if (board.d[i].leaves == routeLeaves && !StrCompare(board.d[i].line, routeLine)) { trunc(board.d[i].to, 80, KTITLE + 8, W - 88, boldFont); break; }
+  rule(KTITLE + 31);
+  if (!nstops) {
+    kTextC(busy() ? "asking..." : "No route known for this one", W / 2, 150, boldFont);
+    if (!busy()) kTextC("Only live boards know the stops.", W / 2, 174, stdFont);
+  }
+  per = (last - y) / 34;
+  if (!per) per = 1;
+  for (i = 0; i < nstops; i++) if (stops[i].dep == routeLeaves) { at = i; break; }   // the stop of the board you came from
+  if (routeTop == 0xFFFF) routeTop = at > 0 ? at - 1 : 0;
+  if (routeTop >= nstops) routeTop = nstops ? nstops - 1 : 0;
+  for (i = routeTop; i < nstops && shown < per; i++, shown++, y += 34) {
+    Stop *p = &stops[i];
+    UInt32 when = p->arr ? p->arr : p->dep;
+    Boolean passed = when && when + 60 < t;
+    hhmm(when, tm);
+    if (i == at && nstops > 1) kFrame(3, y + 1, W - 6, 31, 2);
+    kText(tm, 8, y + 6, passed ? stdFont : boldFont, false);
+    s[0] = 0;
+    if (p->flag == 'C') StrCopy(s, "X");
+    else if (p->delay > 0) StrPrintF(s, "+%d", p->delay);
+    { Coord rw = 0;
+      if (p->track[0]) { char tr[16]; StrPrintF(tr, "Pl. %s", p->track); rw = kTextW(tr, stdFont) + 6; kText(tr, W - 8 - rw, y + 6, stdFont, false); }
+      if (s[0]) { Coord w = kTextW(s, boldFont) + 6; kText(s, W - 8 - rw - w, y + 6, boldFont, false); rw += w; }
+      trunc(p->name, 68, y + 6, W - 80 - rw, passed ? stdFont : boldFont); }
+    rule(y + 33);
+  }
+  if (nstops > per) {
+    StrPrintF(s, "%u-%u of %u", routeTop + 1, routeTop + shown, nstops);
+    kTextC(s, W / 2, H - 36, stdFont);
+    if (routeTop) button(B_EARLIER, "Up", 108, H - 40, 70, 34);
+    if (routeTop + shown < nstops) button(B_LATER, "More", W - 78, H - 40, 70, 34);
+  }
+  button(B_BACK, "Back", 8, H - 40, 92, 34);
 }
 
 // all your places with their labels (also: where are you?); in Places a label at the top narrows the list
@@ -1019,6 +1111,7 @@ static void draw(void) {
     case V_LABELS: drawLabels(); break;
     case V_FOUND: drawFound(); break;
     case V_LEGS: drawLegs(); break;
+    case V_ROUTE: drawRoute(); break;
   }
   WinScreenUnlock();
 }
@@ -1044,7 +1137,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h);
+  h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1119,7 +1212,17 @@ static void tap(Coord x, Coord y) {
   }
   if (k->id >= B_ROW) {
     UInt16 i = k->id - B_ROW;
-    if (view == V_PLACES || view == V_MAP) { back = view; sel = i; open(V_PLACE); }
+    if (view == V_BOARD) {   // a departure: all the stops of that service
+      if (i < board.n) {
+        routeLeaves = board.d[i].leaves; StrNCopy(routeLine, board.d[i].line, sizeof(routeLine) - 1); routeLine[sizeof(routeLine) - 1] = 0;
+        nstops = 0; routeTop = 0xFFFF;
+        VFSFileDelete(vol, BASE "/route");
+        StrPrintF(line, "route %u %lu %s", sel + 1, routeLeaves, routeLine);
+        request(line);
+        open(V_ROUTE);
+      }
+    }
+    else if (view == V_PLACES || view == V_MAP) { back = view; sel = i; open(V_PLACE); }
     else if (view == V_HERE) { setHere(i); pick = P_NONE; open(back); }
     else if (view == V_FOUND && i < nfound && going) {
       StrPrintF(line, "go %u %lu", i + 1, goBy);
@@ -1135,8 +1238,14 @@ static void tap(Coord x, Coord y) {
   }
   switch (k->id) {
     case B_HERE: back = view; open(V_HERE); break;
-    case B_EARLIER: if (legPage) { legPage--; refreshScreen(true); } break;
-    case B_LATER: if (legPage + 1 < legPages) { legPage++; refreshScreen(true); } break;
+    case B_EARLIER:
+      if (view == V_ROUTE) { UInt16 per = (H - 46 - (KTITLE + 34)) / 34; routeTop = routeTop > per ? routeTop - per : 0; refreshScreen(true); }
+      else if (legPage) { legPage--; refreshScreen(true); }
+      break;
+    case B_LATER:
+      if (view == V_ROUTE) { UInt16 per = (H - 46 - (KTITLE + 34)) / 34; if (routeTop + per < nstops) routeTop += per; refreshScreen(true); }
+      else if (legPage + 1 < legPages) { legPage++; refreshScreen(true); }
+      break;
     case B_AUTO: setHere(-1); pick = P_NONE; open(back); break;
     case B_OTHER:
       if (askText("Where to?", text, sizeof(text))) { goBy = 0; search(text, true); }
@@ -1169,6 +1278,7 @@ static void tap(Coord x, Coord y) {
       else if (view == V_LABELS) open(addN ? V_FOUND : V_PLACE);
       else if (view == V_FOUND) { if (going) show(V_MAIN); else open(V_PLACES); }
       else if (view == V_BOARD) open(V_PLACE);
+      else if (view == V_ROUTE) open(V_BOARD);
       else show(V_MAIN);
       break;
     case B_FROMHERE: if ((Int16)sel != here()) { pick = P_FAV; pickN = sel; show(V_MAIN); } break;

@@ -13,6 +13,7 @@
 #   labels <n> [labels]     the labels of your n-th place
 #   nick <n> <name> | top <n> | remove <n>    your n-th place
 #   here <n>                you are at your n-th place (0: automatic)
+#   route <n> <leaves> <line>   the stops of the service on row <leaves> <line> of the board of place n -> route
 #   trip <n> [epoch]        from here to your n-th place, or arriving there by then -> trip_<key>
 #   go <n> [epoch]          from here to the n-th thing found, without keeping it -> go, trip_go
 #   again                   the same once more ("keep": add it to your places, under Other)
@@ -70,11 +71,22 @@ put() {  # put FILE [header fields]: what is in $T.new, headed by the time it wa
   f=$1; shift
   { printf '#%s' "$(now)"; for h; do printf '\t%s' "$h"; done; echo; cat $T.new; } > "$D/.new" && mv "$D/.new" "$D/$f"
   case $f in trip_*.off) ;; trip_*) cp $T.legs "$D/$f.legs" 2>/dev/null;; esac   # the connections' legs
+  case $f in board_*.off) ;; board_*) cp $T.ids "$D/$f.ids" 2>/dev/null;; esac    # the trip ids of the rows (the route view)
 }
 board() {  # board PLACE SUFFIX COUNT
   id=$(col "$1" 2); [ -n "$id" ] || return 0
   get $T.json /v5/stoptimes "stopId=$id" "n=$3" || return 1
-  parse board < $T.json > $T.new && put "board_$(col "$1" 5)$2"
+  rm -f $T.ids; parse board $T.ids < $T.json > $T.new && put "board_$(col "$1" 5)$2"
+}
+route() {  # route N LEAVES LINE: the stops of one service of the board of place N (live boards only: they know the trip)
+  b=$(fav "$1"); [ -n "$b" ] || return 1
+  id=$(awk -F'\t' -v t="$2" -v l="$3" '$1 == t && $2 == l { print $3; exit }' "$D/board_$(col "$b" 5).ids" 2>/dev/null)
+  rm -f "$D/route"
+  [ -n "$id" ] || { status "error: no route known for this one"; return 1; }
+  get $T.json /v5/trip "tripId=$id" || { status offline; return 1; }
+  parse route < $T.json > $T.new
+  [ -s $T.new ] || { status "error: no route known for this one"; return 1; }
+  put route "$2" "$3" && status "ok $(date +%H:%M)"
 }
 plan() {  # plan FROM TO [name=value ...]: connections from one place to another, into stdout
   a=$(col "$1" 2); b=$(col "$2" 2); shift 2
@@ -231,6 +243,7 @@ while :; do
         go) go "$a" "$(printf %s "$rest" | tr -cd 0-9)";;
         again) again;;
         keep) keep;;
+        route) [ -n "$a" ] && route "$a" "${rest%% *}" "${rest#* }";;
         board) [ -n "$a" ] && { board "$(fav $a)" "" 14 && status "ok $(date +%H:%M)" || status offline; };;
         refresh) refresh; last=$(date +%s);;
         offline) offline;;

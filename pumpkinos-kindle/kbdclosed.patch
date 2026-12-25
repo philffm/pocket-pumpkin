@@ -1,4 +1,4 @@
-The input area (keyboard) starts without painting its open state when the file PALM/kbclosed exists (System > Accessibility > Keyboard closed at start): Home closes it a moment after the start anyway, so the open keyboard is not drawn first (4 seconds at most, in case no app closes it), which saves a refresh. The start state stays open, so the apps get the same display events as before (starting closed made Home lay out its grid for a smaller screen, seen in the simulator). Goes on top of kbdrepeat.patch (patch -p1 from the PumpkinOS folder). Check: with the file, Palm OS starts without the keyboard flash; without it, nothing changes.
+The input area (keyboard) starts without painting its open state, unless the file PALM/kbopen exists (System > Accessibility > Keyboard closed at start, on by default): Home closes it a moment after the start anyway, so the open keyboard is not drawn first (4 seconds at most, in case no app closes it), which saves a refresh. The start state stays open, so the apps get the same display events as before (starting closed made Home lay out its grid for a smaller screen, seen in the simulator). Goes on top of kbdrepeat.patch (patch -p1 from the PumpkinOS folder). Check: with the file, Palm OS starts without the keyboard flash; without it, nothing changes.
 
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
@@ -6,7 +6,7 @@ The input area (keyboard) starts without painting its open state when the file P
    update_area(dia, &rect, dia->height - dia->graffiti_height);
  }
  
-+static uint64_t kb_boot_until;   // kindle-palmos: until then the strip is not painted while it is open (PALM/kbclosed)
++static uint64_t kb_boot_until;   // kindle-palmos: until then the strip is not painted while it is open (closed unless PALM/kbopen exists)
  dia_t *dia_init(window_provider_t *wp, window_t *w, int encoding, int depth, int dbl) {
    dia_t *dia = NULL;
    RGBColorType fg, bg;
@@ -14,7 +14,7 @@ The input area (keyboard) starts without painting its open state when the file P
      dia->graffiti_alpha = -1;
      dia->trigger = 1;
      dia->state = 1;
-+    if (access("vfs/app_card/PALM/kbclosed", F_OK) == 0) kb_boot_until = sys_get_clock() + 4000000;   // kindle-palmos: System > Accessibility > Keyboard closed at start: the open keyboard is not painted while Home is about to close it (4 s at most): one refresh less
++    if (access("vfs/app_card/PALM/kbopen", F_OK) != 0) kb_boot_until = sys_get_clock() + 4000000;   // kindle-palmos: System > Accessibility > Keyboard closed at start: the open keyboard is not painted while Home is about to close it (4 s at most): one refresh less
      dia->sel = -1;
      dia->mode = DIA_MODE_GRAF;
      dia->graffiti_dirty = 1;

@@ -547,6 +547,25 @@ static int bar_which(const uint16_t *rows) {
 
 // The icon row's cells, as in dia.c (dockgen/gen.py ccx): compact the five equal ones; at the full width a split row, Home, Menu and Find at the
 // left edge, Settings and the input key at the right edge, 40 strip columns each, a gap between.
+// The dock on a screen turned onto its side with Width: Full screen: the strip's 320 columns are not stretched over the long side (the round buttons
+// would turn into ovals), the pictures keep their size and are spread: Home, Menu and Find at the left edge, Settings and the input key at the right
+// edge, the page keys in the middle, the five round buttons in the middle of five equal parts. The same in dia.c (land_col), which maps taps back.
+static double land_kx(int sw) { return (sw > 1600 ? 1264 : 1072) / 320.0; }   // panel pixels per strip column: the short side's, as upright
+static int land_col(int c, int sw, int iconrow) {
+  double kx = land_kx(sw), mid = sw / 2.0, h = (192 - 128) / 2.0 + 3;
+  int t, i;
+  if (iconrow) {
+    if (c < 120 * kx) t = (int)(c / kx);
+    else if (c >= sw - 80 * kx) t = 240 + (int)((c - (sw - 80 * kx)) / kx);
+    else if (c >= mid - h * kx && c < mid + h * kx) t = 160 + (int)((c - mid) / kx);
+    else t = c < mid ? 119 : 240;   // the plain background of the row
+  } else {
+    i = c * 5 / sw;
+    t = 32 + 64 * i + (int)((c - (i + .5) * sw / 5) / kx);
+    if (t < 64 * i) t = 64 * i; else if (t > 64 * i + 63) t = 64 * i + 63;
+  }
+  return t < 0 ? 0 : t >= DOCK_W ? DOCK_W - 1 : t;
+}
 static int cell_of(int x, int full) {   // the cell (0..4) that holds a strip column, -1: none (the gap)
   if (!full) return x / (DOCK_W / DOCK_CELLS);
   if (x < 120) return x / 40;
@@ -710,6 +729,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
   int full = 1;
   if (t->invert) { struct stat st; full = stat("vfs/app_card/PALM/dockfull", &st) == 0; }
+  int land = full && (f->rot == 90 || f->rot == 270);   // the dock spread over the long side, not stretched (land_col)
   uint16_t cuts[256];   // where each row of the split keys is cut (dia.c), read once for the whole draw
   int ncuts = 0;
   if ((f->rot == 90 || f->rot == 270) && t->invert && t->height == DOCK_TEX_H_KBD) {
@@ -751,6 +771,8 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
       // on its side the keys are drawn in two halves, at the left and right edge (dia.c split_keys wrote where to cut)
       int cut = -1;
       if (tr < ncuts && cuts[tr] <= DOCK_W) { cut = cuts[tr]; c0 = 0; c1 = f->sw; }
+      int landRow = land && !SLIM(t->height) && tr >= top ? (tr - top < DOCK_ROW ? 1 : 2) : 0;   // 1: the icon row, 2: the round buttons
+      if (landRow) { c0 = 0; c1 = f->sw; }
       // the sharp art is drawn for one width and one scale (Retro on a 1072 px panel); other scales, such as the
       // Sharp pixel style's 2, keep the stretched strip
       if (!SLIM(t->height) && tr >= top && dh.w && abs((DOCK_H * S) / 1024 - dh.h) <= 2) {
@@ -775,6 +797,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
           else tc = 0;   // between the halves: the strip's background
           if (tc < 0) tc = 0; else if (tc >= DOCK_W) tc = DOCK_W - 1;
         }
+        if (landRow) tc = land_col(c, f->sw, landRow == 1);
         uint8_t g = gray565(trow[tc]);
         if (dockRow >= 0 && c < dh.w) {
           hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * dh.w + c, dh.w);

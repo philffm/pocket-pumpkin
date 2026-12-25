@@ -565,7 +565,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   }
   int sx0 = f->sw, sx1 = 0;   // columns written by stretched keyboard rows
   int full = 1;
-  if (t->invert) { struct stat st; full = stat("vfs/app_card/PALM/dockfull", &st) == 0; }
+  if (t->invert) { struct stat st; full = stat("vfs/app_card/PALM/dockfull", &st) == 0; }   // on its side the dock keeps its own width
   uint16_t cuts[256];   // where each row of the split keys is cut (dia.c), read once for the whole draw
   int ncuts = 0;
   if ((f->rot == 90 || f->rot == 270) && t->invert && t->height == DOCK_TEX_H_KBD) {

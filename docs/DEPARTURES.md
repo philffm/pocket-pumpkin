@@ -6,6 +6,7 @@ Trains and buses from where you are, on *App Shelf* ▸ Cloud. No account needed
 - **Where you are** is at the top right: tap it to pick one of your places, or **Automatic** (your Home). The Kindle has no GPS.
 - **Where to**: tap a chip. There is one for each of your places, one for what your calendar says, and **Other...** to type a stop or an address. A typed stop can be kept with **Save place**. Only what you tap is fetched.
 - **Places**: **Add** searches for a stop or an address; then give it any labels you like. The first place labelled **Home** and the first labelled **Work** drive the automatic choices. The labels at the top narrow the list. A tap on a place offers its departure board, **I am here**, labels, nickname and remove.
+- **A departure**: tap a row on the board to see all stops of that trip (time, platform, delay, cancelled stops). **Back** returns to the board. Only live boards have this; the saved offline board does not know the trips.
 - **Map**: the world, and the area around your places. Tap a dot for that place.
 - **Save offline** (in Places) keeps the next two days from where you are, for when there is no network. Busy stops reach less far.
 

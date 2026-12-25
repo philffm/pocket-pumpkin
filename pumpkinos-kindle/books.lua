@@ -7,6 +7,9 @@
 --                      EPUB and made small by imgdither into CACHE/i<id>; settings come from BOOKS_* environment variables)
 --   split DIR          (stdin: that text, byte 12 between chapters) -> DIR/c1.txt ..; "c<TAB>start" for each piece,
 --                      "h<TAB>offset<TAB>heading" for the chapter list, "l<TAB>length"
+--   koback FILE XPOINTER FRACTION   writes where you read to into KOReader's notes FILE (last_xpointer, percent_finished): only
+--                      those two lines are changed, in the text of the file; the result must parse and hold the same keys,
+--                      or nothing is written. Prints "ok", or "skip: why".
 -- Lua 5.1 (the Kindle's).
 local mode, arg2 = arg[1], arg[2]
 
@@ -159,6 +162,7 @@ local function split(s, dir)
   local out, toc, pos, start, n = {}, {}, 1, 0, 0
   local buf = {}
   local size = 0
+  local spine = {}   -- the text offset where each chapter after the first starts (a byte 12 ends one): DIR/spine, for koback
   local function flush()
     if size == 0 then return end
     n = n + 1
@@ -183,9 +187,11 @@ local function split(s, dir)
     if size + #line + 1 > SIZE then flush() end
     if (line:byte() == 1 or line:byte() == 8) and #toc < 100 and #line > 1 then toc[#toc + 1] = "h\t" .. (start + size) .. "\t" .. line:sub(2, 60) end
     if #line > 0 then buf[#buf + 1] = line; buf[#buf + 1] = "\n"; size = size + #line + 1 end
+    if mark == "\12" then spine[#spine + 1] = start + size end
     if mark == "\12" and size > 4000 then flush() end   -- a chapter starts a new piece, unless tiny
   end
   flush()
+  do local sf = io.open(dir .. "/spine", "w"); if sf then sf:write(table.concat(spine, "\n"), #spine > 0 and "\n" or ""); sf:close() end end
   for _, l in ipairs(out) do io.write(l, "\n") end
   for _, l in ipairs(toc) do io.write(l, "\n") end
   io.write("l\t", start, "\n")
@@ -439,4 +445,39 @@ elseif mode == "opds" then   -- a Project Gutenberg OPDS list (books.sh find): "
 elseif mode == "txt" then io.write(txt(s))
 elseif mode == "md" then io.write(md(s, arg2))
 elseif mode == "split" then split(s, arg2)
+elseif mode == "koback" then
+  local path, xp, frac = arg[2], arg[3] or "", tonumber(arg[4] or "")
+  local function say(t) io.write(t, "\n") os.exit(0) end
+  if not path or not frac or not xp:match("^/body/DocFragment%[%d+%]/body$") then say("skip: bad arguments") end
+  local f = io.open(path, "rb")
+  if not f then say("skip: no notes file") end
+  local code = f:read("*a"); f:close()
+  if #code > 3000000 or code:byte() == 27 then say("skip: not a notes file we write") end
+  local before = load_meta(path)
+  if not before then say("skip: the notes file does not parse") end
+  local nkeys = 0
+  for _ in pairs(before) do nkeys = nkeys + 1 end
+  local fr = string.format("%.15g", frac)
+  local out, n1 = code:gsub('(%["last_xpointer"%]%s*=%s*)"[^"]*"', function(a) return a .. '"' .. xp .. '"' end, 1)
+  local n2
+  out, n2 = out:gsub('(%["percent_finished"%]%s*=%s*)[%d%.eE+%-]+', function(a) return a .. fr end, 1)
+  local added = 0
+  if n1 == 0 or n2 == 0 then   -- a key that is not there yet: put it before the table's last }
+    local close = out:match(".*()}")
+    if not close then say("skip: no closing brace") end
+    local add = ""
+    if n1 == 0 then add = add .. '    ["last_xpointer"] = "' .. xp .. '",\n'; added = added + 1 end
+    if n2 == 0 then add = add .. '    ["percent_finished"] = ' .. fr .. ',\n'; added = added + 1 end
+    out = out:sub(1, close - 1) .. add .. out:sub(close)
+  end
+  local tmp = path .. ".pumpkin.tmp"
+  local w = io.open(tmp, "wb")
+  if not w then say("skip: can't write beside the notes file") end
+  w:write(out); w:close()
+  local after = load_meta(tmp)
+  local ok = after and after.last_xpointer == xp and math.abs((after.percent_finished or -1) - tonumber(fr)) < 1e-9
+  if ok then local c = 0; for _ in pairs(after) do c = c + 1 end; ok = c == nkeys + added end
+  if not ok then os.remove(tmp); say("skip: the result did not check out") end
+  if not os.rename(tmp, path) then os.remove(tmp); say("skip: could not put it in place") end
+  say("ok")
 else os.exit(2) end

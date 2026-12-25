@@ -7,6 +7,9 @@
 --   board and plan: "leaves<TAB>delay<TAB>line<TAB>to<TAB>arrives<TAB>changes<TAB>flag"
 --     leaves, arrives: Unix seconds, UTC (arrives 0 on a board); delay in minutes;
 --     flag: L live, C cancelled, - timetable
+--   board with a file name as arg 3 also writes "leaves<TAB>line<TAB>trip id" for each row there: the key of the route view
+--   route: (the answer of /trip) the stops of one service, "name<TAB>arrives<TAB>leaves<TAB>track<TAB>delay<TAB>flag"
+--     (arrives 0 at the first stop, leaves 0 at the last; delay in minutes at that stop; flag L live, C stop cancelled, - timetable)
 --   plan with a file name as arg 3 also writes the legs of each connection there, for the detail view:
 --     "leaves<TAB>arrives<TAB>T|W<TAB>dep<TAB>arr<TAB>line<TAB>headsign<TAB>from<TAB>to<TAB>track<TAB>stops<TAB>delay<TAB>flag"
 --     (the first two name the connection)
@@ -132,12 +135,35 @@ elseif mode == "near" then
 elseif mode == "pos" then
   local p = ((j.stopTimes or {})[1] or {}).place or j.place or {}
   if p.lat then io.write(string.format("%.4f,%.4f\n", p.lat, p.lon)) end
+elseif mode == "route" then
+  local last
+  for _, leg in ipairs(j.legs or {}) do
+    local live = leg.realTime and "L" or "-"
+    local function stop(x, last_)
+      if not x then return end
+      local arr, dep = epoch(x.arrival), epoch(x.departure)
+      local sa, sd = epoch(x.scheduledArrival), epoch(x.scheduledDeparture)
+      local late = (arr and sa and arr - sa) or (dep and sd and dep - sd) or 0
+      io.write(string.format("%s\t%d\t%d\t%s\t%d\t%s\n", palm(x.name or ""):sub(1, 40), arr and arr + offset or 0, dep and dep + offset or 0,
+        palm(x.track or x.scheduledTrack or ""):sub(1, 7), math.floor(late / 60 + 0.5), x.cancelled and "C" or live))
+    end
+    local f = leg.from or {}
+    if f.name ~= last then stop(f) end   -- a service that goes on as another one: the stop between is listed once
+    for _, x in ipairs(leg.intermediateStops or {}) do stop(x) end
+    stop(leg.to)
+    last = (leg.to or {}).name
+  end
 elseif mode == "board" then
+  local ids = arg[3] and io.open(arg[3], "w")
   for _, x in ipairs(j.stopTimes or {}) do
     local p = x.place or {}
     local t = epoch(p.departure or p.scheduledDeparture)
-    if t then line(t, epoch(p.scheduledDeparture), x.routeShortName, x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled) end
+    if t then
+      line(t, epoch(p.scheduledDeparture), x.routeShortName, x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled)
+      if ids and x.tripId then ids:write(string.format("%d\t%s\t%s\n", t + offset, palm(x.routeShortName):sub(1, 7), (x.tripId:gsub("[%c]", "")))) end
+    end
   end
+  if ids then ids:close() end
 else
   local out = arg[3] and io.open(arg[3], "w")
   local function detail(it, leaves, arrives)

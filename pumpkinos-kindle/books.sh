@@ -149,9 +149,44 @@ get_book() {   # get_book N: the N-th line of found, as an EPUB
   mv "$T/dl.epub" "$dest" && status "ok get $id" || status "error: can't write to $dir"
 }
 
+# ------------------------------------------------------------------ the place you read to, back into KOReader
+# For an EPUB that has KOReader's notes file (<book>.sdr/metadata.epub.lua, made when KOReader opened it once): when your
+# place in Reader (PALM/Reader/pos/<key>, "offset length") is newer than that file, its last_xpointer is set to the start of
+# your chapter (/body/DocFragment[N]/body: chapter exact, not the paragraph) and percent_finished to your percent; nothing else
+# in the file changes (books.lua koback checks that), the first version of a file is kept in PALM/Reader/kobak/<key>.lua.
+# KOReader is not running while Palm OS is (run.sh closes it), so nothing writes at the same time. Switch off: PALM/Reader/koback_off.
+# The chapter comes from cache/spine (books.lua split: where each chapter starts in the text), so only a book converted since 1.7 has one.
+koback() {
+  [ -f "$D/koback_off" ] && return
+  [ -d "$D/pos" ] || return
+  for pf in "$D"/pos/*; do
+    [ -f "$pf" ] || continue
+    k=${pf##*/}; case $k in *[!0-9]*) continue ;; esac   # a key is a number: not .title, not .ko
+    read -r off tot < "$pf" 2>/dev/null
+    case $off in ''|*[!0-9]*) continue ;; esac
+    case $tot in ''|*[!0-9]*) continue ;; esac
+    [ "$tot" -gt 0 ] || continue
+    [ "$(cat "$pf.ko" 2>/dev/null)" = "$off $tot" ] && continue   # written already
+    f=$(awk -F'\t' -v k="$k" '$6 == k { print $5; exit }' "$D/index" 2>/dev/null)
+    case $f in *.[eE][pP][uU][bB]) ;; *) continue ;; esac
+    md="${f%.*}.sdr/metadata.${f##*.}.lua"
+    [ -f "$md" ] || continue
+    [ "$pf" -nt "$md" ] || continue                       # you read on in KOReader since: its place wins
+    sp=; if [ "${cur_key:-}" = "$k" ] || [ "$(cut -d' ' -f1 "$D/cache/stamp" 2>/dev/null)" = "$k" ]; then sp=$D/cache/spine; elif [ -f "$D/cache.$k/spine" ]; then sp=$D/cache.$k/spine; fi
+    [ -n "$sp" ] && [ -f "$sp" ] || { log "koback: $k has no chapter list yet (open it once)"; continue; }
+    n=1; while read -r b; do [ "$b" -le "$off" ] 2>/dev/null && n=$((n + 1)); done < "$sp"
+    pct=$(awk -v o="$off" -v t="$tot" 'BEGIN { printf "%.6f", o / t }')
+    mkdir -p "$D/kobak"; [ -f "$D/kobak/$k.lua" ] || cp "$md" "$D/kobak/$k.lua"
+    r=$(lu koback "$md" "/body/DocFragment[$n]/body" "$pct")
+    log "koback: $k chapter $n, $pct: $r"
+    case $r in ok*) echo "$off $tot" > "$pf.ko"; touch "$pf" ;; esac   # touch: your place stays the newer one
+  done
+}
+
 LC_HDR=books-list-1
 list() {
   status "busy looking for books"
+  koback
   tick
   [ -x ./bin/imgdither ] && echo 1 > "$D/coverbatch"   # "some may come": the app looks again until covers_plan has counted
   mkdir -p "$T/meta" "$D/pos"
@@ -368,7 +403,7 @@ open() {   # open KEY (not a row: the list may have been reordered since the app
   bits=$(cat "$D/pictures" 2>/dev/null); case $bits in 0|1|4) ;; *) bits=1 ;; esac
   [ -x ./bin/imgdither ] || bits=0
   export BOOKS_TOOL=./bin/imgdither BOOKS_CACHE="$D/cache" BOOKS_UNZIP="$UNZIP" BOOKS_IMGBITS=$bits
-  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c3 u$BOOKS_UTF8"
+  stamp="$k $(ls -ln "$f" | awk '{ print $5, $6, $7, $8 }') p$bits c4 u$BOOKS_UTF8"
   # The converted book stays: the open book is put away as cache.<key> (the two last books are kept, about 4 MB each) and
   # one that was put away comes back at once; only a book not seen lately is converted.
   cur=$(cat "$D/cache/stamp" 2>/dev/null)

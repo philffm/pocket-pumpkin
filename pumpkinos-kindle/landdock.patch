@@ -1,0 +1,66 @@
+On a screen turned onto its side (PALM/rotate 90 or 270) with System > Dock > Width: Full screen, the dock is not stretched over the long side (the round buttons became ovals): its pictures keep their size and are spread - Home, Menu and Find at the left edge, Settings and the input key at the right edge, the page keys in the middle, the five round buttons in the middle of five equal parts. Taps are mapped back the same way (land_col). libkindle draws the same.
+
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -131,7 +131,7 @@
+ static const int dock_keys[5] = { ICON_HARD1, ICON_HARD2, ICON_UPDOWN, ICON_HARD3, ICON_HARD4 };
+ static int dock_drawn_state = -1;
+ // compact (centred, the default) or the whole screen's width: System > Settings > Dock buttons > Width
+-static int dock_full;
++static int dock_full, dock_land;   // dock_land: Full screen on a screen on its side (see land_col)
+ // kindle-palmos: the icon row mirrored for the left hand (the file PALM/lefthand exists; System > Accessibility > Left-handed dock): Keys, Settings,
+ // Find, Menu, Home. The pictures stay the same: each cell is read from the cell on the other side (libkindle does the same for its sharp art).
+ static int hand_left(void) {
+@@ -584,6 +584,26 @@
+ 
+ #define PK_X0 128   // the page keys: strip columns, the same as the art in dockgen/gen.py
+ #define PK_X1 192
++// kindle-palmos: the dock on a screen turned onto its side with Width: Full screen. The strip's 320 columns are not stretched over the long side
++// (round buttons would turn into ovals): every picture keeps its size, the pictures are spread. The icon row: Home, Menu, Find stay at the left
++// edge, Settings and the input key at the right edge, the page keys at the middle; the five round buttons sit in the middle of five equal parts.
++// land_kx: panel pixels per strip column (the short side is 1072 or 1264 px), the same as on the upright screen. The same in libkindle.c.
++static double land_kx(int sw) { return (sw > 1600 ? 1264 : 1072) / 320.0; }
++static int land_col(int c, int sw, int iconrow) {
++  double kx = land_kx(sw), mid = sw / 2.0, h = (PK_X1 - PK_X0) / 2.0 + 3;
++  int t, i;
++  if (iconrow) {
++    if (c < 120 * kx) t = (int)(c / kx);
++    else if (c >= sw - 80 * kx) t = 240 + (int)((c - (sw - 80 * kx)) / kx);
++    else if (c >= mid - h * kx && c < mid + h * kx) t = (PK_X0 + PK_X1) / 2 + (int)((c - mid) / kx);
++    else t = c < mid ? 119 : 240;   // the plain background of the row
++  } else {
++    i = c * 5 / sw;
++    t = 32 + 64 * i + (int)((c - (i + .5) * sw / 5) / kx);
++    if (t < 64 * i) t = 64 * i; else if (t > 64 * i + 63) t = 64 * i + 63;
++  }
++  return t < 0 ? 0 : t >= DOCK_W ? DOCK_W - 1 : t;
++}
+ static void dock_release(dia_t *dia, int i) {   // one of the round buttons
+   if (i == ICON_UPDOWN && dock_full && dia->dbl && dia->width == DOCK_W && dia->taskbar_height == DOCK_H) { dock_restore(dia, PK_X0, 2, PK_X1 - PK_X0, DOCK_H - 2); return; }   // the tall page keys
+   dock_restore(dia, dock_center(dia, i) - 22, DOCK_ROW, 44, DOCK_H - DOCK_ROW);
+@@ -1093,7 +1113,13 @@
+     if (!looked || now - looked > 1000000) {
+       int r;
+       looked = now;
+-      dock_full = exists(PALM_DIR "/dockfull");
++      {   // kindle-palmos: the screen on its side (PALM/rotate 90 or 270): the dock keeps its own width, it would be stretched out of shape (libkindle does the same)
++        int deg = 0;
++        FILE *rf = fopen(PALM_DIR "/rotate", "r");
++        if (rf) { if (fscanf(rf, "%d", &deg) != 1) deg = 0; fclose(rf); }
++        dock_full = exists(PALM_DIR "/dockfull");
++        dock_land = dock_full && (deg == 90 || deg == 270);
++      }
+       {
+         static int told = -1;
+         int can = dia->dbl && dia->width == DOCK_W;
+@@ -1279,6 +1305,10 @@
+   } else
+   // kindle-palmos: the keyboard is shown stretched to the whole screen width (libkindle): map the tap back
+   // the dock is stretched the same way
++  if (dock_land && dia->screen_width > dia->width && dia->dbl && dia->width == DOCK_W && dia->taskbar_height == DOCK_H &&
++      y >= (dia->height - DOCK_H) && y < dia->height) {
++    x = land_col(x + dia->xoff, dia->screen_width, y - (dia->height - DOCK_H) < DOCK_ROW);   // the dock on its side: pictures keep their size
++  } else
+   if (dia->screen_width > dia->width && y < dia->height &&
+       ((dia->dbl && dia->width == DOCK_W && (dock_full || lean(dia)) && y >= (dia->height - dia->taskbar_height)) ||
+        (dia->state && y >= (dia->height - dia->graffiti_height) && (kbd_bar(dia) || y < (dia->height - dia->taskbar_height))))) {
