@@ -1,12 +1,5 @@
-version 1.5
+version 1.5.1
 file pumpkin-kindle-armhf.tar.gz
-size 6088020
-sha256 e82f34c1121bd705074ea519fa2a616a8455a1851dd353d38b8f7bf131aabf43
-- Bedtime mode. A charger plugged in between 20:00 and 4:00 while the Kindle is awake asks "Bedtime mode?": Wi-Fi off until the morning (until the alarm if one is set, else 7:00), the front light off, the night stand clock, and the Kindle locks
-- The mount question only for a computer. The "Mount the Kindle drive?" question comes when a computer is on the cable (the USB controller is configured, or the port says data), after waiting up to six seconds; a plain charger no longer asks
-- A message in the intro. A message.pdf in the Kindle's documents folder is shown after the intro pictures (text and pictures, tap to turn the page); message.sh makes it at every start
-- Reset OS brings the base apps back. The package keeps a copy of its base apps in base/ and the Reset puts them in app_install again; before, Palm OS did not start after a Reset because its apps were gone
-- Rounded page keys, a sharp reading bar. The two tall page keys in the dock are pills now, and the reading bar of Reader is drawn at the panel's own pixels like the keyboard bar (Paperwhite 2024)
-- Start quits the Kindle UI. KUAL > Pocket Pumpkin > Start Pocket Pumpkin now stops the Kindle UI while Palm OS runs, so it can no longer glitch through, and its memory is free
-- Shelf is called App Shelf on Home and in the messages that point to it (the app's title already said so). Under the hood it keeps the database name Shelf, so nothing is installed twice
-- Sharp keyboard (System > Accessibility > Sharp keyboard, off by default, tried on the Paperwhite 2024). The keys are drawn at the panel's own resolution instead of a 320 column strip stretched across the screen: round corners stay round, letters keep their width, the keys are nearly square
+size 6088081
+sha256 76ed76c794bbdb3256424b7a57afdb01ba87c9cc1ec98f33171d55914bcf2e6b
+- The message plays first. A message.pdf in the Kindle's documents folder is now the first thing the intro shows (its pages, a tap turns them), then the intro pictures; before, it came at the end

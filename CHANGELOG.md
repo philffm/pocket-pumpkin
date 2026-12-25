@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1: the message comes first
+
+- **The message plays first.** A `message.pdf` in the Kindle's documents folder is now the first thing the intro shows (its pages, a tap turns them), then the intro pictures; before, it came at the end.
+
 ## 1.5: Pocket Pumpkin quits the Kindle UI when it starts
 
 - **Bedtime mode.** A charger plugged in between 20:00 and 4:00 while the Kindle is awake asks "Bedtime mode?": Wi-Fi off until the morning (until the alarm if one is set, else 7:00), the front light off, the night stand clock, and the Kindle locks. The cable out, or the morning, gives it all back. Off: System > Settings > Bedtime question when charging. Tried on a computer with fake folders, not yet on a Kindle.

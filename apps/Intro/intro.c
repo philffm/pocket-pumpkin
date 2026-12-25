@@ -3,7 +3,7 @@
 // machine and finds the same system on an e-reader in 2026, with before and after (sync, writing, screen
 // and battery, backup) and how to use it. Nine 1-bit pictures from the design canvas (video/introD),
 // each a full screen with Graffiti hidden. They move on by themselves; tap the right side for the next
-// picture, the left side for the one before. After the pictures: the message, when message.sh made one (a message.pdf in the
+// picture, the left side for the one before. Before the pictures: the message, when message.sh made one (a message.pdf in the
 // Kindle's documents folder): its text and pictures on one or more pages (PALM/Intro/message/text, i<id>).
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -135,15 +135,19 @@ static UInt16 walk(UInt16 want, Boolean draw) {
   return page + 1;
 }
 
+// the order: the message pages first (a message.pdf, if there is one), then the pictures; pic counts through both
+static Boolean onMessage(void) { return pic < msgPages; }
+static UInt16 picIndex(void) { UInt16 i = pic >= msgPages ? pic - msgPages : 0; return i < NPICS ? i : NPICS - 1; }
+
 static void draw(void) {
-  const IntroImage *im = &pictures[pic < NPICS ? pic : 0];
+  const IntroImage *im = &pictures[picIndex()];
   BitmapType *b, *b2;
   RectangleType r;
   Err err;
   fitWindow();
   RctSetRectangle(&r, 0, 0, gW, gH);
   WinEraseRectangle(&r, 0);
-  if (pic >= NPICS) { walk(pic - NPICS, true); shownAt = TimGetTicks(); return; }   // the message
+  if (onMessage()) { walk(pic, true); shownAt = TimGetTicks(); return; }   // the message
   if ((b = BmpCreate(im->w, im->h, 1, NULL, &err)) != NULL) {
     unpack(im, BmpGetBits(b));
     // stored at the Kindle's double density: 201 x 225 in standard coordinates, the whole app area
@@ -157,7 +161,7 @@ static void draw(void) {
 }
 
 static void go(Int16 by) {
-  if (by > 0 && pic + 1 >= NPICS + msgPages) { ended = true; return; }   // the last picture stays
+  if (by > 0 && pic + 1 >= msgPages + NPICS) { ended = true; return; }   // the last picture stays
   if (by < 0 && pic == 0) return;
   pic += by;
   ended = false;
@@ -178,8 +182,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   pic = 0; ended = false; msgPages = 0;
   FrmGotoForm(IntroForm);
   for (;;) {
-    Boolean still = ended || pic >= NPICS;   // the end, or the message: it waits for a tap
-    Int32 wait = still ? evtWaitForever : (Int32)(shownAt + pictures[pic].secs * SysTicksPerSecond() - TimGetTicks());
+    Boolean still = ended || onMessage();   // the end, or the message: it waits for a tap
+    Int32 wait = still ? evtWaitForever : (Int32)(shownAt + pictures[picIndex()].secs * SysTicksPerSecond() - TimGetTicks());
     EvtGetEvent(&e, still ? evtWaitForever : (wait > 0 ? wait : 0));
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -190,7 +194,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) {
-      if (msg) { fitWindow(); msgPages = walk(0, false); }   // the screen is known now
+      if (msg) { fitWindow(); msgPages = walk(0, false); if (pic >= msgPages + NPICS) pic = msgPages + NPICS - 1; }   // the screen is known now
       draw(); continue;
     }
     if (e.eType == penDownEvent) {
@@ -201,7 +205,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == penUpEvent || e.eType == penMoveEvent) continue;
     if (SysHandleEvent(&e)) continue;
     if (e.eType == nilEvent) {
-      if (!ended && pic < NPICS && TimGetTicks() - shownAt >= pictures[pic].secs * SysTicksPerSecond()) go(1);
+      if (!ended && !onMessage() && TimGetTicks() - shownAt >= pictures[picIndex()].secs * SysTicksPerSecond()) go(1);
       continue;
     }
     FrmDispatchEvent(&e);
