@@ -17,7 +17,9 @@ staging = sys.argv[1]
 repo = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith('--') else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 log = open(os.path.join(repo, 'CHANGELOG.md'), encoding='utf-8').read().splitlines()
 heads = [i for i, l in enumerate(log) if l.startswith('## ')]
-version = re.match(r'## ([0-9][0-9.]*)', log[heads[0]]).group(1)
+m = re.match(r'## ([0-9][0-9.]*)', log[heads[0]])
+if not m: sys.exit(f'release.py: the top section of CHANGELOG.md is "{log[heads[0]]}", not a number: it is the next release. Name it "## X.Y: title" (minor for a feature, patch for a fix) to cut it, see docs/VERSIONING.md')
+version = m.group(1)
 section = log[heads[0] + 1:heads[1] if len(heads) > 1 else len(log)]
 
 
@@ -37,6 +39,21 @@ try: old = re.search(r'^version (\S+)', open(os.path.join(repo, 'dist', 'latest.
 except Exception: old = '0'
 if vkey(version) <= vkey(old) and '--force' not in sys.argv:   # a Kindle on the old number would never see the same one again
     sys.exit(f'release.py: {version} is not higher than {old} (dist/latest.txt); raise the version in CHANGELOG.md or use --force')
+# The cadence rule (docs/VERSIONING.md): a new number at most once in MINGAP hours after the last one that was published
+# (origin/main), unless --urgent (a crash, lost data, a broken start: say so in the CHANGELOG title). The same number again
+# (a rebuild before it is pushed) is not a new release.
+MINGAP = 20
+def git(*a):
+    try: return subprocess.run(['git', '-C', repo] + list(a), capture_output=True, text=True, timeout=20).stdout.strip()
+    except Exception: return ''
+pub = re.search(r'^version (\S+)', git('show', 'origin/main:dist/latest.txt'), re.M)
+when = git('log', '-1', '--format=%ct', 'origin/main', '--', 'dist/latest.txt')
+if pub and when.isdigit() and pub.group(1) != version and '--urgent' not in sys.argv:
+    import time
+    hours = (time.time() - int(when)) / 3600
+    if hours < MINGAP:
+        sys.exit(f'release.py: {pub.group(1)} went out {hours:.1f} hours ago; the next number waits until {MINGAP} hours have passed '
+                 f'(collect the changes under "## Next" in CHANGELOG.md), or use --urgent for a fix to a crash, lost data or a broken start')
 open(os.path.join(staging, 'pumpkin', 'VERSION'), 'w').write(version + '\n')
 name = 'pumpkin-kindle-armhf.tar.gz'
 pkg = os.path.join(repo, 'dist', name)

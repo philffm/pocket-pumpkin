@@ -35,6 +35,19 @@ What the history shows: 197 numbered releases in two weeks, 185 of them before 1
 5. **Calendar versions (`2026.12.24`) were considered.** They would order updates just as well and tell the reader how old the Kindle's system is. They lose the minor/patch signal and the `needs` numbers already written (`0.38.8`, `1.4`) would stay in the old scheme. Not worth the switch.
 6. **No git tags.** The commit of a release is found by its message ("Release 1.4.3"). Proposal: tag it, `git tag v1.4.3 <release commit>`, so a version is one command away from its source. Tags are published with a push, so this waits for a yes each time.
 
+## Cadence: how often a number goes out (rule since 2026-12-25)
+
+On 25 December 2026 three numbers went out in one day (1.5, 1.5.1, 1.6): a feature block, then a one-line reorder of the intro, then the next feature. Each one is an update on every Kindle and a line on the "What's new" page. The rule above says what a number *means*; this says *when* one is cut.
+
+1. **One new number a day at most.** `release.py` refuses a number that is not the one already built when the last published release is less than 20 hours old. `--urgent` is for a crash, lost data or a start that does not work, and the CHANGELOG title says so (`## 1.6.1: fix, the start crashed`). A rebuild of a number that is not pushed yet is not a new release.
+2. **Between releases the changes wait under `## Next`** at the top of `CHANGELOG.md`, with no number. `release.py` stops on a top section that is not a number, so a release is always a decision: rename `## Next` to `## X.Y: title`, check it against the list above, build.
+3. **A patch is a fix.** A small addition or a small change of order waits for the next minor; it does not get a number of its own. (The 1.5.1 of this day, the intro order, would have been a line under `## Next`.)
+4. **Cut when it is tested on a device, not when it is built.** A release that "was not tried on a Kindle" in its own notes is a reason to wait one more day, unless the day's fixes are the point.
+5. **A feature block is a minor and says what it needs.** `needs X.Y` in `store/apps.txt` uses the same number, and Shelf greys the button on an older system.
+6. **Numbers are never renumbered or taken back**, so a number that went out stays, whatever the next one is.
+
+The weak spot of rule 1 is the same as before: the number cannot say whether a release is safe. The cadence only keeps the number of releases and the number of updates a person has to take down.
+
 ## Checklist for a release
 
 1. First section of `CHANGELOG.md`: `## X.Y[.Z]: title`, one `- ` line per change, the first two sentences are what the Kindle shows.
