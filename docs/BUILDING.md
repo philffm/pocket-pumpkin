@@ -178,6 +178,8 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/landdock.patch` (last) spreads the dock over a screen turned on its side when Width is Full screen (pictures keep their size, taps mapped back by `land_col`; libkindle draws the same).
 
+`pumpkinos-kindle/menutouch.patch` (after shortcuts, it only touches `Menu.c`) makes the rows of the pull-down menus tall enough for a finger: 22 units (about 7 mm), 28 with System > Accessibility > Touch size = Large (`PALM/touchsize`, the same switch as the rows of the apps); on a menu that would not fit the screen the rows shrink to what fits. The text sits in the middle of the row and the window height follows.
+
 The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles, kbdfit, kbdhold (crashtrace goes anywhere after the first). Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):

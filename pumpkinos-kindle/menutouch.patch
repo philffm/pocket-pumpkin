@@ -1,0 +1,122 @@
+--- a/src/libpumpkin/Menu.c
++++ b/src/libpumpkin/Menu.c
+@@ -12,6 +12,50 @@
+ #include "WindowAccessor.h"
+ #include "debug.h"
+ 
++// kindle-palmos: touch targets. A pull-down row is as tall as the font and cannot be hit with a finger.
++// Rows get padding: 22 units (about 7 mm), 28 with System > Accessibility > Touch size = Large (PALM/touchsize);
++// when the menu would not fit the screen the rows shrink to what fits, never below the font height + 2.
++static Coord menu_touch_h(void) {
++  static UInt32 seen = 0;
++  static Coord h = 22;
++  if (!seen || TimGetTicks() - seen > 3 * SysTicksPerSecond()) {
++    UInt16 vol;
++    UInt32 it = vfsIteratorStart;
++    FileRef f = NULL;
++    seen = TimGetTicks();
++    h = 22;
++    if (VFSVolumeEnumerate(&vol, &it) == errNone && VFSFileOpen(vol, "/PALM/touchsize", vfsModeRead, &f) == errNone) {
++      h = 28;
++      VFSFileClose(f);
++    }
++  }
++  return h;
++}
++
++static Coord menu_item_h(MenuPullDownType *pd) {
++  Coord want = menu_touch_h(), min = FntCharHeight() + 2, sw, sh, avail, seps = 0, rows = 0, fit;
++  UInt16 j;
++  if (want < min) want = min;
++  WinGetDisplayExtent(&sw, &sh);
++  for (j = 0; j < pd->numItems; j++) {
++    if (pd->items[j].itemStr && pd->items[j].itemStr[0] == '-') seps++; else rows++;
++  }
++  if (!rows) return want;
++  avail = sh - pd->bounds.topLeft.y - 4 - seps * 4 - 2;
++  fit = avail / rows;
++  if (fit < want) want = fit;
++  return want < min ? min : want;
++}
++
++static void menu_fit(MenuPullDownType *pd) {   // the window height follows the rows
++  Coord ih = menu_item_h(pd), y = 1;
++  UInt16 j;
++  for (j = 0; j < pd->numItems; j++) {
++    if (pd->items[j].itemStr && pd->items[j].itemStr[0] == '-') y += 4; else y += ih;
++  }
++  pd->bounds.extent.y = y + 1;
++}
++
+ typedef struct {
+   MenuBarType *currentMenu;
+   WinHandle prevActiveWindow;
+@@ -205,7 +249,7 @@
+   RctSetRectangle(&rect, 1, 1, WinGetField(pd->menuWin, WindowFieldWindowBoundsW) - 2, WinGetField(pd->menuWin, WindowFieldWindowBoundsH) - 2);
+   WinSetClip(&rect);
+   WinEraseRectangle(&item->bounds, 0);
+-  WinDrawChars(item->itemStr, sys_strlen(item->itemStr), 2, y);
++  WinDrawChars(item->itemStr, sys_strlen(item->itemStr), 2, y + (item->bounds.extent.y - FntCharHeight()) / 2);
+   if (item->command) {
+     static UInt32 seen = 0;   // looked at again after 3 seconds, not for every item
+     static Boolean keys = false;
+@@ -222,12 +266,13 @@
+       RectangleType key;
+       char c = item->command >= 'a' && item->command <= 'z' ? item->command - 32 : item->command;
+       Coord w = FntCharWidth(c), x = item->bounds.extent.x - w - 5;
++      y += (item->bounds.extent.y - FntCharHeight()) / 2;
+       WinDrawChars(&c, 1, x, y);
+       RctSetRectangle(&key, x - 3, y, w + 5, FntCharHeight());
+       WinDrawRectangleFrame(rectangleFrame, &key);
+     } else {
+       cmd[1] = item->command;
+-      WinDrawChars(cmd, 2, item->bounds.extent.x - px, y);
++      WinDrawChars(cmd, 2, item->bounds.extent.x - px, y + (item->bounds.extent.y - FntCharHeight()) / 2);
+     }
+   }
+   WinResetClip();
+@@ -245,6 +290,7 @@
+   IndexedColorType mFrame, mFill, mFore, oldf, oldb, oldt;
+   FontID old;
+   int j, y;
++  Coord ih;
+ 
+   oldd = WinSetDrawWindow(pd->menuWin);
+ 
+@@ -266,6 +312,7 @@
+   WinSetBackColor(mFill);
+   WinEraseRectangle(&rect, 0);
+ 
++  ih = menu_item_h(pd);
+   for (j = 0, y = 1; j < pd->numItems; j++) {
+     item = &pd->items[j];
+     if (item->itemStr) {
+@@ -273,9 +320,9 @@
+         WinDrawGrayLine(1, y+2, pd->bounds.extent.x-2, y+2);
+         y += 4;
+       } else {
+-        RctSetRectangle(&item->bounds, 1, y, pd->bounds.extent.x-2, FntCharHeight());
++        RctSetRectangle(&item->bounds, 1, y, pd->bounds.extent.x-2, ih);
+         menu_draw_item(pd, item, false);
+-        y += FntCharHeight();
++        y += ih;
+       }
+     }
+   }
+@@ -702,7 +749,7 @@
+               mbar->menus[i].items[j+1].itemStr = sys_strdup(textP);
+ 
+               // adjust window size
+-              mbar->menus[i].bounds.extent.y += FntCharHeight();
++              mbar->menus[i].bounds.extent.y += menu_item_h(&mbar->menus[i]);
+               WinDeleteWindow(mbar->menus[i].menuWin, false);
+               mbar->menus[i].menuWin = WinCreateOffscreenWindow(mbar->menus[i].bounds.extent.x, mbar->menus[i].bounds.extent.y, nativeFormat, &err);
+               mbar->menus[i].bitsBehind = WinCreateOffscreenWindow(mbar->menus[i].bounds.extent.x, mbar->menus[i].bounds.extent.y, nativeFormat, &err);
+@@ -826,6 +873,7 @@
+         debug(DEBUG_TRACE, "Form", "item %d.%d text \"%s\"", j, k, menuText);
+         mbar->menus[j].items[k].itemStr = sys_strdup(menuText);
+       }
++      menu_fit(&mbar->menus[j]);
+     }
+   }
+ 

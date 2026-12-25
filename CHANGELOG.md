@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Menu rows you can hit.** The rows of the pull-down menus (Date Book and every other classic app) were as tall as the letters. They are now about 7 mm, and about 9 mm with System > Accessibility > Touch size = Large. The text sits in the middle of the row; a menu that would not fit shrinks its rows to fit. Needs the new `libpumpkin.so` (restart Palm OS).
+
 - **Games on the phone in black and white.** The game pages use the Palm look: ink on paper, grays and hatching, dotted rules, and one accent (the pumpkin colour) for what is yours to do (your turn, the letter you are placing, errors). Players are told apart by shape (filled, outline, hatched) instead of colour. Also fixed: the Tilewords page itself was styled like the board.
 
 - **Departures: Live from the Map.** The Map view has a **Live** button in the middle of the bottom row: it opens the live map for the place you are at (else the last place looked at, else the first with a position), and Back returns to the Map.
