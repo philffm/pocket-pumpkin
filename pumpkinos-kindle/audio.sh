@@ -436,10 +436,16 @@ playat() {  # play I: entry I and the songs after it in this folder; a playlist:
   COUNT=$(grep -c . "$D/.queue"); [ "$COUNT" -gt 0 ] && start 0
 }
 
+allqueue() {  # the queue from /tmp/audio-all (the songs found so far, at most 1000)
+  head -n 1000 /tmp/audio-all | while read -r f; do
+    tt=$(printf %s "${f##*/}" | sed 's/\.[^.]*$//' | latin); al=$(dirname "/$f" | sed 's#.*/##' | latin)
+    printf '%s|%s|%s|%s\n' "$WSRC" "$f" "$tt" "$al"
+  done > "$D/.queue.new" && mv "$D/.queue.new" "$D/.queue"
+}
 playall() {  # Play all: every song in this folder and the folders inside it, folder by folder (at most 1000)
   where
   [ "$WSRC" = nc ] || [ "$WSRC" = local ] || return
-  : > "$D/.queue"
+  : > "$D/.queue"; started=
   if [ "$WSRC" = local ]; then
     ( cd "$MUSIC" 2>/dev/null && find "./${WPATH:-.}" -type f 2>/dev/null ) | sed 's#^\./##; s#^\./##' | sort | while read -r f; do
       isaudio "$f" && printf '%s\n' "$f"; done | head -n 1000 > /tmp/audio-all
@@ -454,17 +460,18 @@ playall() {  # Play all: every song in this folder and the folders inside it, fo
       sort -t'|' -k2 /tmp/audio-ls2 | while IFS='|' read -r t nm; do
         case $t in f) printf '%s\n' "$dir/$nm" >> /tmp/audio-all;; d) printf '%s\n' "$dir/$nm" >> /tmp/audio-dirs;; esac
       done
+      if [ -z "$started" ] && [ -s /tmp/audio-all ]; then   # the first folder with songs: play now, go on looking while it plays
+        started=1; allqueue; IDX=0; COUNT=$(grep -c . "$D/.queue"); start 0
+      fi
       [ "$(grep -c . /tmp/audio-all)" -ge 1000 ] && break
     done
     rm -f /tmp/audio-dirs /tmp/audio-ls2
   fi
-  head -n 1000 /tmp/audio-all | while read -r f; do
-    tt=$(printf %s "${f##*/}" | sed 's/\.[^.]*$//' | latin); al=$(dirname "/$f" | sed 's#.*/##' | latin)
-    printf '%s|%s|%s|%s\n' "$WSRC" "$f" "$tt" "$al"
-  done > "$D/.queue"
+  allqueue
   rm -f /tmp/audio-all
-  IDX=0; COUNT=$(grep -c . "$D/.queue")
-  if [ "$COUNT" -gt 0 ]; then status ok; start 0; else status "error: no songs in here"; fi
+  COUNT=$(grep -c . "$D/.queue")
+  if [ -n "$started" ]; then status ok   # it has been playing since the first folder with songs
+  elif [ "$COUNT" -gt 0 ]; then IDX=0; status ok; start 0; else status "error: no songs in here"; fi
 }
 
 # keeping music offline: $D/kept lists what you kept ("path/" a folder, "path" a song or a playlist); Sync

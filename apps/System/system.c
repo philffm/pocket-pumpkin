@@ -210,6 +210,7 @@ static void row(const char *label, const char *value) {   // label left, value r
 
 static void drawBT(void);
 static void drawAdd(void);
+static void drawAddPage(void);
 static void drawSounds(void);
 static void drawSettings(void);
 static void drawQuick(void);
@@ -244,7 +245,7 @@ static void drawPage(void) {
   kFill(0, 0, W, H, false);
   kClear();
   if (page == 1) { drawBT(); return; }
-  if (page == 2) { drawAdd(); return; }
+  if (page == 2) { drawAddPage(); return; }
   if (page == 3) { drawSounds(); return; }
   if (page == 4) { drawSettings(); return; }
   if (page == 16) { drawQuick(); return; }
@@ -357,6 +358,16 @@ static void draw(void) { drawPage(); ddDraw(); }
 static void back(void) { KButton *b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont); }
 
 // ------------------------------------------------------------------ Settings: everything in one place
+static UInt32 callerCr;    // opened by an app's Bluetooth link (the file PALM/bluetooth holds its creator): Done on the Bluetooth page goes back to it
+static void goCaller(void) {   // back to the app whose link brought us here
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id;
+  UInt32 cr = callerCr;
+  callerCr = 0;
+  if (cr && DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, cr, true, &card, &id) == errNone && id)
+    SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
+}
 static Boolean fileThere(const char *path) {
   FileRef f;
   if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
@@ -879,9 +890,10 @@ static void drawQuick(void) {
     y += 66;
   } else if (!noLight) qStep("Light", lightNow(), 24, 12, 1210, 1214);
   qStep("Volume", qvol, 100, 10, 1212, 1215);
+  // Done at the left, Settings at the right (where the thumb is, and where the full Settings are expected), Turn between them: it is used rarely
   b = kAdd(B_BACK, "Done", 6, H - 42, 80, 34); kDrawButton(b, boldFont);
-  b = kAdd(B_BACK + 2000, "Settings", 96, H - 42, 110, 34); kDrawButton(b, boldFont);
-  { static char label[12]; StrPrintF(label, "Turn %d\260", screenTurn()); b = kAdd(1216, label, W - 126, H - 42, 120, 34); kDrawButton(b, boldFont); }
+  { static char label[12]; StrPrintF(label, "Turn %d\260", screenTurn()); b = kAdd(1216, label, (W - 120) / 2, H - 42, 120, 34); kDrawButton(b, boldFont); }
+  b = kAdd(B_BACK + 2000, "Settings", W - 126, H - 42, 120, 34); b->inv = true; kDrawButton(b, boldFont);   // the way on from here: the one filled button
 }
 static void toggle(const char *path, const char *not) {   // a flag file; "not": the one it can't go with
   if (fileThere(path)) VFSFileDelete(vol, path);
@@ -1337,18 +1349,31 @@ static void drawBTone(void) {
     }
   }
   if (!rows) { kText("None yet.", 14, y + 8, stdFont, false); y += 36; }
-  if (kbScan || nkbFound) {
-    head(kbScan ? "LOOKING\x85" : "FOUND");
-    if (kbScan && !nkbFound) { kText("Put the device into pairing mode.", 14, y + 8, stdFont, false); y += 30; }
-    for (i = 0; i < nkbFound; i++) {
-      if (!btRow(kbFound[i].name, kbFound[i].audio ? "Sound" : "Keyboard", !kbFound[i].audio, false)) break;
-      b = kAdd((UInt16)(1300 + i), "Pair", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
-      y += ROW;
-    }
-  }
   back();
   b = kAdd(B_KBSCAN, "Add device\x85", W - 160, H - 42, 154, 34); b->inv = !rows; kDrawButton(b, boldFont);
 }
+// Add a device, a screen of its own (our own Bluetooth program): only what is new, found while the device is in pairing mode
+static void drawAddOne(void) {
+  KButton *b;
+  UInt16 i;
+  kTitle("System", "Add a device");
+  if (kbPairing) { kbPairBox(); back(); return; }
+  y = KTITLE + 6;
+  if (kbMsg[0]) { kText(kbMsg, 14, y + 8, boldFont, false); y += 34; }
+  head(kbScan ? "LOOKING\x85" : "NEW DEVICES");
+  if (!nkbFound) {
+    if (kbScan) kbText("Put the headphones, speaker or keyboard into pairing mode now: on AirPods, open the case and hold the button until the light blinks white.");
+    else { kText("Nothing new found.", 14, y + 8, boldFont, false); y += 34; kbText("Put the device into pairing mode, then tap Search again. A device that is connected to a phone or computer does not show up: switch its Bluetooth off there first."); }
+  }
+  for (i = 0; i < nkbFound; i++) {
+    if (!btRow(kbFound[i].name, kbFound[i].audio ? "Sound" : "Keyboard", !kbFound[i].audio, false)) break;
+    b = kAdd((UInt16)(1300 + i), "Pair", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
+    y += ROW;
+  }
+  back();
+  b = kAdd(B_KBSCAN, kbScan ? "Looking\x85" : "Search again", W - 160, H - 42, 154, 34); b->inv = !nkbFound; kDrawButton(b, boldFont);
+}
+static void drawAddPage(void) { if (kbOne) drawAddOne(); else drawAdd(); }
 static void drawBT(void) {
   KButton *b;
   UInt16 i, pass, rows = 0;
@@ -1838,9 +1863,9 @@ static void openPage(UInt8 p) {
   else VFSFileDelete(vol, "/PALM/Share/active");
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
-  if (p == 17 || p == 1) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
+  if (p == 17 || p == 1 || (p == 2 && kbOne)) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
   else VFSFileDelete(vol, "/PALM/Keyboard/active");
-  if (p == 2) audio("bt scan");
+  if (p == 2) { if (kbOne) kbSend("scan"); else audio("bt scan"); }
   sig[0] = 0;
 }
 
@@ -1889,9 +1914,23 @@ static void quickTap(UInt16 id, Coord x) {
       return; }
   }
 }
+static void goBack(void) {   // Done, the Esc key, a swipe to the right and a tap on the title all come here
+  if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } return; }
+  if (page == 1 && callerCr) { goCaller(); return; }
+  if (page == 2) { audio("bt done"); openPage(1); }
+  else if (page == 17) openPage(1);
+  else if (page == 18) openPage(13);
+  else if (page == 19) openPage(18);
+  else if (page == 20) openPage(10);
+  else if (page == 21 || page == 22) openPage(20);
+  else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); return; }
+  else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
+  load(); draw(); return;
+}
 static void tap(Coord x, Coord yy) {
   KButton *b = kHit(x, yy);
   char line[40];
+  if (yy < KTITLE && !b && !ddFor && page != 4 && page != 16 && page != 31 && page != 32) { goBack(); return; }   // a tap on the title bar goes back, like Done
   if (ddFor) {   // the list is open: an entry, or anywhere else to close it
     if (b && b->id == B_DD + 30) { if (ddPage) ddPage--; }
     else if (b && b->id == B_DD + 31) ddPage++;
@@ -1978,16 +2017,7 @@ static void tap(Coord x, Coord yy) {
     case B_QUICK: openPage(16); draw(); break;
     case B_SYS: openPage(0); draw(); break;
     case B_BACK:
-      if (page == 16) { if (fromDock) closing = true; else { openPage(4); draw(); } break; }
-      if (page == 2) { audio("bt done"); openPage(1); }
-      else if (page == 17) openPage(1);
-      else if (page == 18) openPage(13);
-      else if (page == 19) openPage(18);
-      else if (page == 20) openPage(10);
-      else if (page == 21 || page == 22) openPage(20);
-      else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); break; }
-      else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
-      load(); draw(); break;
+      goBack(); break;
     case B_STANDARD: kDockSet(kDockDefault); kDockWrite(vol, kDockDefault); draw(); break;
     case B_PREV: atop = atop > AROWS ? atop - AROWS : 0; draw(); break;
     case B_NEXT: atop += AROWS; draw(); break;
@@ -2004,7 +2034,7 @@ static void tap(Coord x, Coord yy) {
     case B_SCCONTROL: writeText("/PALM/Screen", "/PALM/Screen/request", scControl ? "control off" : "control on"); break;
     case B_SCDISP: { Boolean dark = (scDarkSoon && TimGetTicks() - scSoonAt < 3 * SysTicksPerSecond()) || scDark(); scDarkSoon = !dark; scSoonAt = TimGetTicks(); writeText("/PALM/Screen", "/PALM/Screen/request", dark ? "display on" : "display off"); break; }
     case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
-    case B_KBSCAN: kbSend("scan"); break;
+    case B_KBSCAN: if (kbOne && page == 1) { openPage(2); draw(); } else kbSend("scan"); break;
     case B_SCANAGAIN: audio("bt scan"); break;
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
     case B_PAIROK: audio("bt confirm"); btPin[0] = 0; openPage(1); draw(); break;
@@ -2058,6 +2088,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   fromDock = fileThere("/PALM/quick");
   if (fromDock) { VFSFileDelete(vol, "/PALM/quick"); openPage(16); }
   else if (fileThere("/PALM/Reset/done")) openPage(32);
+  else if (fileThere("/PALM/bluetooth")) {   // a link from an app (Listen): the Bluetooth page, and Done goes back to it
+    char c[8];
+    firstLine("/PALM/bluetooth", c, sizeof(c));
+    VFSFileDelete(vol, "/PALM/bluetooth");
+    callerCr = StrLen(c) >= 4 ? ((UInt32)(UInt8)c[0] << 24) | ((UInt32)(UInt8)c[1] << 16) | ((UInt32)(UInt8)c[2] << 8) | (UInt8)c[3] : 0;
+    ret = 4; openPage(1);
+  }
   else { openPage(4); fromHome(); }
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -2087,7 +2124,12 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       continue;
     }
-    if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
+    if (e.eType == penDownEvent) {
+      // a swipe to the right on bare screen goes back, like Done (not on the main page, where it would close, nor while a word is typed)
+      if (page != 4 && page != 16 && page != 31 && page != 32 && e.screenY >= KTITLE && !kHit(e.screenX, e.screenY) && kSwipe(e.screenX, e.screenY) < 0) { goBack(); continue; }
+      tap(e.screenX, e.screenY); continue;
+    }
+    if (e.eType == keyDownEvent && e.data.keyDown.chr == 0x1F81 && !(e.data.keyDown.modifiers & commandKeyMask) && page != 31 && page != 32 && !kMenuOpen()) { goBack(); continue; }   // Esc
     if (e.eType == penUpEvent && closing) { quickClose(); continue; }
     if (e.eType == keyDownEvent && e.data.keyDown.chr == vchrHard6 && (e.data.keyDown.modifiers & commandKeyMask)) {
       if (page == 16 && fromDock) quickClose();   // the adjust icon again closes it

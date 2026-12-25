@@ -29,6 +29,8 @@ typedef struct {
 } Row;
 static Row rows[MAXR];
 static UInt16 nrows, page, pages, found;
+static UInt16 hit = 0xFFFF;   // the result that Return opens: the first one, until the arrow keys move it
+static Boolean moved, enterWait;   // moved: chosen with the arrows; enterWait: Return was pressed, the search is still under way
 static char query[QMAX + 1];
 static UInt16 vol = 0xffff;
 static Boolean first = true;
@@ -356,7 +358,7 @@ static Boolean takeBooks(void) {   // true: rows were added, or it is over
 // ------------------------------------------------------------------ searching, a source at a time
 static void (*const source[NGROUP])(void) = { searchApps, searchSettings, searchMemo, searchAddress, searchDates, searchNotes };
 static void startSearch(void) {
-  nrows = 0; page = 0; found = 0; typedAt = 0;
+  nrows = 0; page = 0; found = 0; typedAt = 0; hit = 0xFFFF; moved = false;
   askBooks();
   step = query[0] ? 0 : NGROUP + 1;
 }
@@ -394,6 +396,15 @@ static Boolean readQuery(void) {
   return true;
 }
 
+// ------------------------------------------------------------------ the chosen result
+static Boolean pickable(UInt16 i) { return i < nrows && !rows[i].head && rows[i].creator; }
+static void chooseFirst(void) {   // the first result, as long as nobody chose another with the arrows
+  UInt16 i;
+  if (moved && pickable(hit)) return;
+  moved = false; hit = 0xFFFF;
+  for (i = 0; i < nrows; i++) if (pickable(i)) { hit = i; break; }
+}
+
 // ------------------------------------------------------------------ screen
 static UInt16 perPage(void) { Int16 n = (H - KTITLE - 14 - 52 - 12 - 56) / ROWH; return n > 1 ? (UInt16)n : 1; }
 static void dotted(Coord y) { Coord x; for (x = 12; x < W - 12; x += 6) kFill(x, y, 2, 2, true); }
@@ -406,6 +417,7 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   kTitle("Search", "");
+  chooseFirst();
   pp = perPage();
   pages = nrows ? (nrows + pp - 1) / pp : 1;
   if (page >= pages) page = pages - 1;
@@ -429,6 +441,7 @@ static void draw(void) {
     } else {
       KButton *b = kAdd(i, "", 0, y, W, ROWH);
       (void)b;
+      if (i == hit) kFrame(6, y + 1, W - 12, ROWH - 4, 2);   // Return opens this one
       kText(r->text, 20, r->sub[0] ? y + 4 : y + 14, stdFont, false);
       if (r->sub[0]) kText(r->sub, 20, y + 26, stdFont, false);
     }
@@ -468,6 +481,14 @@ static void openAppointment(UInt16 rec) {
   SysUIAppSwitch(card, id, sysAppLaunchCmdGoTo, go);
 }
 
+static void openRow(UInt16 i) {
+  if (rows[i].key[0]) kWriteFile("/PALM/Reader", "/PALM/Reader/goto", rows[i].key, StrLen(rows[i].key));
+  closeKeyboard();
+  if (rows[i].grp == G_DATE && rows[i].creator == 'date') openAppointment(rows[i].rec);
+  else openApp(rows[i].creator);
+  draw();
+}
+
 static Boolean armed;   // a pen down of our own (not one left over from another app)
 static Boolean tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
@@ -476,13 +497,7 @@ static Boolean tap(Coord x, Coord y) {
   if (b->id == 2001) { if (page) page--; draw(); return false; }
   if (b->id == 2002) { if (page + 1 < pages) page++; draw(); return false; }
   if (b->id == 2003) return true;
-  if (b->id < nrows && !rows[b->id].head && rows[b->id].creator) {
-    if (rows[b->id].key[0]) kWriteFile("/PALM/Reader", "/PALM/Reader/goto", rows[b->id].key, StrLen(rows[b->id].key));
-    closeKeyboard();
-    if (rows[b->id].grp == G_DATE && rows[b->id].creator == 'date') openAppointment(rows[b->id].rec);
-    else openApp(rows[b->id].creator);
-    draw();
-  }
+  if (pickable(b->id)) openRow(b->id);
   return false;
 }
 
@@ -545,7 +560,26 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField));
     }
     // Return: search now. The keyboard stays: it types on pen down, and closing it before the pen lifts crashes PumpkinOS
-    if (e.eType == keyDownEvent && (e.data.keyDown.chr == '\n' || e.data.keyDown.chr == '\r')) { readQuery(); startSearch(); draw(); continue; }
+    // the arrows move the choice and leave the keyboard where it is; Return opens the chosen result (the first, if no arrow was pressed):
+    // when the search is not done yet it opens it as soon as it is
+    if (e.eType == keyDownEvent && (e.data.keyDown.chr == chrDownArrow || e.data.keyDown.chr == chrUpArrow)) {
+      UInt16 i = hit, pp = perPage();
+      Boolean down = e.data.keyDown.chr == chrDownArrow;
+      if (i >= nrows) continue;
+      for (;;) {
+        if (down) { if (++i >= nrows) { i = nrows; break; } } else { if (i == 0) { i = nrows; break; } i--; }
+        if (pickable(i)) break;
+      }
+      if (i < nrows) { hit = i; moved = true; page = hit / pp; draw(); }
+      continue;
+    }
+    if (e.eType == keyDownEvent && (e.data.keyDown.chr == '\n' || e.data.keyDown.chr == '\r')) {
+      readQuery();
+      if (typedAt || searching() || bookSince || !query[0]) { if (typedAt || !searching()) startSearch(); enterWait = query[0] != 0; draw(); }
+      else if (pickable(hit)) openRow(hit);
+      else { startSearch(); draw(); }
+      continue;
+    }
     if (e.eType == nilEvent) {
       if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
       if (hideSoon && !armed && !--hideSoon) { closeKeyboard(); draw(); }
@@ -556,6 +590,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (nrows != before || !searching()) draw();
       }
       else if (takeBooks()) draw();   // after the others, so that its rows come last
+      if (enterWait && !typedAt && !searching()) {   // Return was pressed while it searched: now the first result
+        enterWait = false;
+        chooseFirst();
+        if (pickable(hit)) openRow(hit);
+      }
       continue;
     }
     if (SysHandleEvent(&e)) continue;
@@ -567,7 +606,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     FrmDispatchEvent(&e);
-    if (readQuery()) { typedAt = TimGetTicks(); if (!typedAt) typedAt = 1; step = NGROUP + 1; bookSince = 0; }   // typing stops a search under way
+    if (readQuery()) { typedAt = TimGetTicks(); if (!typedAt) typedAt = 1; step = NGROUP + 1; bookSince = 0; enterWait = false; }   // typing stops a search under way
   }
   closeKeyboard();
   FrmCloseAllForms();

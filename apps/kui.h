@@ -67,7 +67,7 @@ static void kTitle(const char *t, const char *right) {
 #define KRING 3          // focus.width
 #define KRINGGAP 2       // focus.offset
 static UInt16 kFocus;    // the id of the button in turn (ids start above 0), 0: none
-static Boolean kRingOn, kRingDue, kSynth;
+static Boolean kRingOn, kRingDue, kSynth, kPressOn;
 static RectangleType kRingAt;
 
 // a piece of the ring, leaving out every other button: they stand closer than the ring is wide in places
@@ -367,7 +367,18 @@ static void kGetEvent(EventType *e, Int32 timeout) {
   EvtGetEvent(e, timeout);
 #ifndef KUI_NO_FOCUS
   if (e->eType == keyDownEvent) kFocusKey(e);
-  else if (e->eType == penDownEvent) { if (kSynth) kSynth = false; else if (kFocus) { kFocus = 0; kRingShow(); } }
+  else if (e->eType == penDownEvent) {
+    if (kSynth) kSynth = false; else if (kFocus) { kFocus = 0; kRingShow(); }
+    // pressed: the same ring as the keyboard focus, round the button (a fill would leave a ghost on e-ink); gone when the pen lifts
+    if (!kMenuOpen()) {
+      KButton *b = kHit(e->screenX, e->screenY);
+      if (b && b->label[0]) { if (kRingOn) kRingDraw(false); kRingAt = b->r; kRingDraw(true); kRingOn = true; kPressOn = true; }
+    }
+  } else if (e->eType == penUpEvent && kPressOn) {
+    kPressOn = false;
+    if (kRingOn) { kRingDraw(false); kRingOn = false; }
+    if (kFocus) kRingDue = true;   // a focus ring that was under it comes back
+  }
 #endif
   // the key that opens the menu: it draws itself while handling it, so it needs standard coordinates already
   if (e->eType == keyDownEvent && e->data.keyDown.chr == vchrMenu) WinSetCoordinateSystem(kCoordinatesStandard);

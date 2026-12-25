@@ -26,3 +26,14 @@ The input area (keyboard) starts without painting its open state, unless the fil
  
    now = sys_get_clock();
  
+@@ -1210,8 +1212,9 @@
+   int r = -1;
+ 
+   if (dia && width && height) {
+     *width = dia->screen_width > dia->width ? dia->screen_width : dia->width;
+-    *height = dia->hidden ? dia->height : dia->state ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
++    // kindle-palmos: while the open keyboard is not painted (see kb_boot_until) the apps get the closed size at once: no reflow when Home closes it
++    *height = dia->hidden ? dia->height : (dia->state && !(kb_boot_until && sys_get_clock() < kb_boot_until)) ? dia->height - dia->graffiti_height : dia->height - dia->taskbar_height;
+     r = 0;
+   }
+ 

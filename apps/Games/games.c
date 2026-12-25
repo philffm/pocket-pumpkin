@@ -264,9 +264,20 @@ static void draw(void) {
   }
   if (tableOn) {
     kTextC("Scan with a phone on this Wi-Fi", W / 2, y, boldFont);
-    drawQR(url, y + 34, H - 200);
-    kTextC(url, W / 2, H - 190, stdFont);
-    kTextC("Everybody types a name and joins.", W / 2, H - 164, stdFont);
+    drawQR(url, y + 34, H - 226);
+    kTextC(url, W / 2, H - 216, stdFont);
+    if (npers) {   // who has joined so far: names as far as they fit, then "+N"
+      char t[100]; UInt16 i;
+      StrCopy(t, "At the table: ");
+      for (i = 0; i < npers; i++) {
+        char c[100];
+        StrPrintF(c, "%s%s%s", t, i ? ", " : "", pers[i].name);
+        if (kTextW(c, stdFont) > W - 24) { StrPrintF(c, "%s +%d", t, (Int16)(npers - i)); StrCopy(t, c); break; }
+        StrCopy(t, c);
+      }
+      kTextC(t, W / 2, H - 190, stdFont);
+    } else kTextC("Everybody types a name and joins.", W / 2, H - 190, stdFont);
+    kTextC("The first one picks the game.", W / 2, H - 166, stdFont);
     b = kAdd(B_WIFI, wifi[0] ? (wpass[0] ? "Show the Wi-Fi code" : "Wi-Fi code: type the password") : "Wi-Fi code", 24, H - 122, W - 48, 44);
     kDrawButton(b, stdFont);
   } else {

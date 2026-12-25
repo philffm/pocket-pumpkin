@@ -14,6 +14,7 @@
 #   nick <n> <name> | top <n> | remove <n>    your n-th place
 #   here <n>                you are at your n-th place (0: automatic)
 #   route <n> <leaves> <line>   the stops of the service on row <leaves> <line> of the board of place n -> route
+#   live <n>                    the vehicles moving around place n now (a box of about 4.5 km), placed on their way by the time -> live
 #   trip <n> [epoch]        from here to your n-th place, or arriving there by then -> trip_<key>
 #   go <n> [epoch]          from here to the n-th thing found, without keeping it -> go, trip_go
 #   again                   the same once more ("keep": add it to your places, under Other)
@@ -87,6 +88,15 @@ route() {  # route N LEAVES LINE: the stops of one service of the board of place
   parse route < $T.json > $T.new
   [ -s $T.new ] || { status "error: no route known for this one"; return 1; }
   put route "$2" "$3" && status "ok $(date +%H:%M)"
+}
+live() {  # live N: the vehicles moving around place N right now, into the file "live" (headed by the time, the place's lat and lon)
+  b=$(fav "$1"); [ -n "$b" ] || return 1
+  ll=$(col "$b" 6); lat=${ll%%,*}; lon=${ll#*,}
+  [ -n "$lat" ] && [ "$lat" != "$ll" ] || { status "error: this place has no position"; return 1; }
+  set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.4f %.4f %.4f %.4f", a - 0.02, o - 0.032, a + 0.02, o + 0.032 }')   # south west north east, about 4.5 x 4.5 km
+  n=$(now)
+  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
+  parse live "$n" "$1" "$2" "$3" "$4" < $T.json > $T.new && put live "$lat" "$lon" && status "ok $(date +%H:%M)"
 }
 plan() {  # plan FROM TO [name=value ...]: connections from one place to another, into stdout
   a=$(col "$1" 2); b=$(col "$2" 2); shift 2
@@ -243,6 +253,7 @@ while :; do
         go) go "$a" "$(printf %s "$rest" | tr -cd 0-9)";;
         again) again;;
         keep) keep;;
+        live) [ -n "$a" ] && live "$a";;
         route) [ -n "$a" ] && route "$a" "${rest%% *}" "${rest#* }";;
         board) [ -n "$a" ] && { board "$(fav $a)" "" 14 && status "ok $(date +%H:%M)" || status offline; };;
         refresh) refresh; last=$(date +%s);;

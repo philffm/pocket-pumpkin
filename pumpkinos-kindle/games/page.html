@@ -8,7 +8,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,sans-serif;min-height:100vh}
 main{max-width:520px;margin:0 auto;padding:14px 14px 40px}
 h1{font-size:19px;margin:6px 0 2px;color:var(--p2)}h2{font-size:15px;margin:18px 0 8px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
-.card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--p2);border-radius:14px;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
 .g{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.g:first-of-type{border-top:0}
 .g .n{flex:1}.g b{display:block}.g small{display:block}
 .g button{flex:none;min-height:40px;padding:8px 12px}
@@ -98,6 +98,7 @@ function join(){
 }
 function start(g,l){api('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')).then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
 function draw(){
+  if(DR)return;   // a letter is in the hand: dragEnd draws when it lets go (a redraw now would take the squares away under the finger)
   if(!S){app.innerHTML='<h1>Pocket Pumpkin games</h1><p><small>Connecting…</small></p>';return}
   var tw=S.game=='tilewords'&&S.me>=0&&ME;document.body.className=tw?'tw':'';
   var h=tw?'':'<h1>Pocket Pumpkin games</h1>';
@@ -189,6 +190,7 @@ function dragEnd(e){
   window.removeEventListener('pointermove',dragMove);window.removeEventListener('pointerup',dragEnd);window.removeEventListener('pointercancel',dragEnd);
   var d=DR;DR=null;if(GH){GH.remove();GH=null}
   if(!d)return;
+  if(e.type=='pointercancel'){draw();return}   // the phone took the touch (a scroll, a call): the letter stays where it was
   if(!d.moved){if(d.kind=='rack')pick(d.i);else{pend=pend.filter(function(p){return !(p.r==d.r&&p.c==d.c)});draw();hintLater()}return}
   var t=document.elementFromPoint(e.clientX,e.clientY),q=t&&t.closest?t.closest('[data-r]'):null;
   if(d.kind=='cell')pend=pend.filter(function(p){return !(p.r==d.r&&p.c==d.c)});   // lifted off its square

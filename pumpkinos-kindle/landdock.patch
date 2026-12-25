@@ -1,5 +1,3 @@
-On a screen turned onto its side (PALM/rotate 90 or 270) with System > Dock > Width: Full screen, the dock is not stretched over the long side (the round buttons became ovals): its pictures keep their size and are spread - Home, Menu and Find at the left edge, Settings and the input key at the right edge, the page keys in the middle, the five round buttons in the middle of five equal parts. Taps are mapped back the same way (land_col). libkindle draws the same.
-
 --- a/src/libpumpkin/dia.c
 +++ b/src/libpumpkin/dia.c
 @@ -131,7 +131,7 @@
@@ -57,9 +55,9 @@ On a screen turned onto its side (PALM/rotate 90 or 270) with System > Dock > Wi
    } else
    // kindle-palmos: the keyboard is shown stretched to the whole screen width (libkindle): map the tap back
    // the dock is stretched the same way
-+  if (dock_land && dia->screen_width > dia->width && dia->dbl && dia->width == DOCK_W && dia->taskbar_height == DOCK_H &&
-+      y >= (dia->height - DOCK_H) && y < dia->height) {
-+    x = land_col(x + dia->xoff, dia->screen_width, y - (dia->height - DOCK_H) < DOCK_ROW);   // the dock on its side: pictures keep their size
++  if (dock_land && dia->screen_width > dia->width && dia->dbl && dia->width == DOCK_W &&
++      y >= (dia->height - dia->taskbar_height) && y < dia->height) {
++    x = land_col((x + dia->xoff) * 2, dia->screen_width * 2, y - (dia->height - DOCK_H) < DOCK_ROW);   // land_col counts in panel pixels, a unit here is two   // the dock on its side: pictures keep their size
 +  } else
    if (dia->screen_width > dia->width && y < dia->height &&
        ((dia->dbl && dia->width == DOCK_W && (dock_full || lean(dia)) && y >= (dia->height - dia->taskbar_height)) ||

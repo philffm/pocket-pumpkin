@@ -40,7 +40,7 @@ This is the part that matters for Pocket Pumpkin. Find your case:
 | After the jailbreak you have | How you start Pocket Pumpkin | Where it is described |
 |---|---|---|
 | **KUAL** (installed from the "What's next" pages: KUAL and MRPI, about 220 MB free) | KUAL > Pocket Pumpkin > Start | [README](../README.md#install), the usual way, works on both tested Kindles |
-| **A scriptlet runner, no KUAL** (some newer methods) | copy `PocketPumpkin.sh` from `pumpkin/scriptlets` into the `documents` folder and open it in the library | [README](../README.md#start-and-stop). **Not tried on such a Kindle yet** |
+| **A scriptlet runner, no KUAL** (some newer methods) | copy `PocketPumpkin.sh` from `pumpkin/scriptlets` into the `documents` folder and open it in the library | [README](../README.md#start-and-stop). Works from the library on a Kindle with KUAL; **not tried yet on one without it** |
 | **SSH** (Jobman on the Paperwhite 2024, or KOReader's server) | `ssh root@<kindle> /mnt/us/pumpkin/run.sh` | [INSTALL-PAPERWHITE-2024.md](INSTALL-PAPERWHITE-2024.md), the long way but it always works; also your way back when the screen freezes |
 
 **The way that works on every Kindle is SSH:** it does not depend on KUAL or on a library trick, it lets you read the logs and it is your rescue line. If you are the first on your model, set it up before anything else.

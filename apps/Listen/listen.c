@@ -32,7 +32,7 @@ static const char *libSrc[L_N] = { "nc", "local", "fav", "queue" };
 enum { P_LIST, P_EPS, P_ADD, P_FOUND, P_PLAYER, P_SYNC };
 enum { B_TRIGGER = 50, B_TAB = 60, B_ITEM = 70, B_FOLDERS = 74, B_TV, B_SOUND = 78, B_SLEEPPOP, B_PREV = 80, B_NEXT, B_BIG = 83, B_CHIP = 90,
        B_PLAY = 100, B_MINI, B_A1 = 110, B_A2, B_A3, B_A4, B_SKIPB = 120, B_PP, B_SKIPF, B_SLEEP = 130,
-       B_CRUMB = 140, B_CPLAY = 155, B_EQ = 160, B_VIS, B_PIC, B_HEART };   // B_CRUMB + k: the k-th place of the trail at the top (MAXC of them)
+       B_CRUMB = 140, B_CPLAY = 155, B_EQ = 160, B_VIS, B_PIC, B_HEART, B_BTSET };   // B_CRUMB + k: the k-th place of the trail at the top (MAXC of them)
 
 typedef struct { char name[64], info[72], id[12]; char t; UInt8 flag; UInt32 a, b, c; } Row;
 static Row rows[MAXR];
@@ -794,8 +794,8 @@ static void drawPlayer(Coord y) {
     speaker(12, sy + 2);
     StrPrintF(bt, "Sound to: %s", dev[0] ? dev : "no speaker connected");
     FntSetFont(stdFont); fit(bt, 42, sy + 1, W - 54);
-    if (twoLines) fit("Change it in System > Bluetooth.", 42, sy + 23, W - 54);
-    kAdd(B_EQ, "", 0, sy - 2, W, twoLines ? 48 : 26); }
+    kAdd(B_EQ, "", 0, sy - 2, W, 26);
+    if (twoLines) { fit("Bluetooth settings  >", 42, sy + 23, W - 54); kAdd(B_BTSET, "", 0, sy + 20, W, 28); } }   // a link: System > Bluetooth
   barEq = true;
   pages = 1; bottom("Stop", pic ? "Picture" : NULL);
 }
@@ -876,8 +876,9 @@ static void drawEq(void) {
   btDev(dev);
   StrPrintF(t, "Sound to: %s", dev[0] ? dev : "no speaker connected");
   FntSetFont(boldFont); fit(t, EQX + 10, EQY + 38, EQW - 20);
-  FntSetFont(stdFont); fit("Change the speaker in System > Bluetooth.", EQX + 10, EQY + 60, EQW - 20);
-  fit("Volume: the adjust icon in the dock.", EQX + 10, EQY + 82, EQW - 20);
+  kFrame(EQX + 10, EQY + 58, EQW - 20, 28, 2);   // the link: System > Bluetooth, where speakers and headphones are added
+  kText("Bluetooth settings  >", EQX + 10 + (EQW - 20 - kTextW("Bluetooth settings  >", boldFont)) / 2, EQY + 63, boldFont, false);
+  FntSetFont(stdFont); fit("Volume: the adjust icon in the dock.", EQX + 10, EQY + 90, EQW - 20);
   for (i = 0; i < 4; i++) {
     Coord x = EQX + 4 + i * (pw + 4);
     Boolean on = eqPreset == (Int16)i;
@@ -901,10 +902,20 @@ static void drawEq(void) {
   kFrame(EQX + EQW / 2 - 50, EQD, 100, 34, 2);
   kText("Done", EQX + EQW / 2 - kTextW("Done", boldFont) / 2, EQD + 8, boldFont, false);
 }
+// System > Bluetooth, straight from here: the file tells System who to go back to when Done is tapped
+static void openBluetooth(void) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id;
+  kWriteFile("/PALM", "/PALM/bluetooth", "Klis", 4);
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Ksys', true, &card, &id) == errNone && id)
+    SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
+}
 // a tap while the window is open: false when it closed (Done, or a tap outside it)
 static Boolean eqTap(Coord x, Coord y) {
   Coord pw = (EQW - 20) / 4, cw = EQW / 3, cell = eqCell();
   if (x < EQX || x >= EQX + EQW || y < EQY || y >= EQY + EQH || y >= EQD) return false;
+  if (y >= EQY + 58 && y < EQY + 86 && x >= EQX + 10 && x < EQX + EQW - 10) { openBluetooth(); return false; }
   if (y >= EQP && y < EQP + 32) {
     UInt16 i = (x - EQX - 4) / (pw + 4), k;
     if (i < 4) { eqPreset = i; for (k = 0; k < 3; k++) eqVal[k] = kEqBands[i][k]; eqSave(); }
@@ -1234,6 +1245,7 @@ static void tap(Coord x, Coord y) {
   } else switch (b->id) {
     case B_TRIGGER: popup = true; kClear(); drawPopup(); return;   // over the page, which stays as it is
     case B_TAB: case B_TAB + 1: case B_TAB + 2: case B_TAB + 3: if (b->id - B_TAB != view) openView((UInt8)(b->id - B_TAB)); break;
+    case B_BTSET: openBluetooth(); return;
     case B_PREV: if (page) page--; break;
     case B_NEXT: if (page + 1 < pages) page++; break;
     case B_PLAY: case B_PP:

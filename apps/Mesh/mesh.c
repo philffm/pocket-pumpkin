@@ -277,20 +277,31 @@ static KButton *btn(UInt16 id, const char *label, Coord x, Coord w, Boolean fill
   kDrawButton(b, boldFont);
   return b;
 }
+// the page buttons on a row of their own above the buttons, in the corner of your hand: right, or left when System > Accessibility
+// > Left-handed dock is on (the file PALM/lefthand), like the other apps
+#define PAGERH 40
+static Boolean leftHanded(void) {
+  FileRef f;
+  if (vol == 0xffff || VFSFileOpen(vol, "/PALM/lefthand", vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
 static void pager(UInt16 rows, UInt16 per) {
   char t[16];
+  Coord x0, y = H - 46 - PAGERH + 2;
   pages = rows ? (rows + per - 1) / per : 1;
   if (page >= pages) page = pages - 1;
   if (pages < 2) return;
+  x0 = leftHanded() ? 8 : W - 8 - 178;   // the group is 178 wide
   StrPrintF(t, "%u/%u", page + 1, pages);
-  btn(2001, "<", 92, 36, false);
-  kText(t, 134, H - 36, boldFont, false);
-  btn(2002, ">", 174, 36, false);
+  { KButton *b = kAdd(2001, "<", x0, y, 44, 36); kDrawButton(b, boldFont); }
+  kText(t, x0 + 44 + (90 - kTextW(t, boldFont)) / 2, y + 9, boldFont, false);
+  { KButton *b = kAdd(2002, ">", x0 + 134, y, 44, 36); kDrawButton(b, boldFont); }
 }
 
 static void drawList(void) {
   char t[96];
-  UInt16 i, per = (H - KTITLE - 34 - 52) / ROWH;
+  UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / ROWH;
   Coord y = KTITLE + 34;
   connState(t);
   statusLine(t);
@@ -411,7 +422,7 @@ static void drawChat(void) {
 
 static void drawNodes(void) {
   char t[96], when[16];
-  UInt16 i, per = (H - KTITLE - 34 - 52) / ROWH;
+  UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / ROWH;
   Coord y = KTITLE + 34;
   StrPrintF(t, "%u nodes known to yours. Tap one to write.", nnodes);
   statusLine(t);

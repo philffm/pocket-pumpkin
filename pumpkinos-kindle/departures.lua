@@ -1,5 +1,5 @@
 -- departures.lua: a Transitous answer (JSON on stdin) -> lines for the Departures app (Windows-1252).
--- usage: lua departures.lua find|board|plan <seconds east of UTC>
+-- usage: lua departures.lua find|board|plan|live <seconds east of UTC>
 --   find:  "id<TAB>name<TAB>lat,lon": stops, and addresses or places as "@lat,lon"  (up to 6)
 --   pos:   "lat,lon" of the stop a board answer is for
 --   near:  (arg 3, 4: lat lon) a reverse-geocode answer -> the nearest stops, "id<TAB>name (230 m)"
@@ -153,6 +153,62 @@ elseif mode == "route" then
     stop(leg.to)
     last = (leg.to or {}).name
   end
+elseif mode == "live" then
+  -- (the answer of /v1/map/trips; arg 3: now, Unix seconds; arg 4-7: the box, south west north east) -> the vehicles that are
+  -- moving now, each placed on its way by the time: "lat<TAB>lon<TAB>line<TAB>kind<TAB>flag" (kind: T tram, U underground, B bus,
+  -- S suburban, R regional, F fast, C coach, W boat; flag L live, - timetable), the nearest to the box's centre first, up to 80
+  local now = tonumber(arg[3]) or os.time()
+  local la0, lo0, la1, lo1 = tonumber(arg[4]), tonumber(arg[5]), tonumber(arg[6]), tonumber(arg[7])
+  local kinds = { TRAM = "T", SUBWAY = "U", METRO = "U", BUS = "B", SUBURBAN = "S", REGIONAL_RAIL = "R", RAIL = "R", HIGHSPEED_RAIL = "F",
+    LONG_DISTANCE = "F", NIGHT_RAIL = "F", COACH = "C", FERRY = "W" }
+  local function decode(q)   -- Google's encoded polyline, 5 digits
+    local pts, i, la, lo = {}, 1, 0, 0
+    while i <= #q do
+      for k = 1, 2 do
+        local r, sh = 0, 0
+        while true do
+          local b = q:byte(i) - 63; i = i + 1
+          r = r + (b % 32) * 2 ^ sh; sh = sh + 5
+          if b < 32 then break end
+        end
+        local v = (r % 2 == 1) and -math.floor((r + 1) / 2) or r / 2
+        if k == 1 then la = la + v else lo = lo + v end
+      end
+      pts[#pts + 1] = { la / 1e5, lo / 1e5 }
+    end
+    return pts
+  end
+  local out, cla, clo = {}, ((la0 or 0) + (la1 or 0)) / 2, ((lo0 or 0) + (lo1 or 0)) / 2
+  for _, t in ipairs(j) do
+    local dep, arr = epoch(t.departure), epoch(t.arrival)
+    if dep and arr and dep <= now and now <= arr and type(t.polyline) == "string" and #t.polyline > 3 then
+      local pts = decode(t.polyline)
+      local f = arr > dep and (now - dep) / (arr - dep) or 0
+      local cos = math.cos(math.rad(pts[1][1]))
+      local len, cum = 0, { 0 }
+      for i = 2, #pts do
+        local dy, dx = pts[i][1] - pts[i - 1][1], (pts[i][2] - pts[i - 1][2]) * cos
+        len = len + math.sqrt(dy * dy + dx * dx); cum[i] = len
+      end
+      local want, la, lo = f * len, pts[#pts][1], pts[#pts][2]
+      for i = 2, #pts do
+        if cum[i] >= want then
+          local seg = cum[i] - cum[i - 1]
+          local u = seg > 0 and (want - cum[i - 1]) / seg or 0
+          la = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u
+          lo = pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u
+          break
+        end
+      end
+      if (not la0 or la >= la0 and la <= la1) and (not lo0 or lo >= lo0 and lo <= lo1) then
+        local name = t.trips and t.trips[1] and t.trips[1].routeShortName or ""
+        out[#out + 1] = { d = (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\n", la, lo,
+          palm(name):sub(1, 7), kinds[t.mode] or "?", t.realTime and "L" or "-") }
+      end
+    end
+  end
+  table.sort(out, function(a, b) return a.d < b.d end)
+  for i = 1, math.min(#out, 80) do io.write(out[i].s) end
 elseif mode == "board" then
   local ids = arg[3] and io.open(arg[3], "w")
   for _, x in ipairs(j.stopTimes or {}) do
