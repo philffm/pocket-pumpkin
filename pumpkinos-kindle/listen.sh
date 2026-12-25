@@ -10,6 +10,8 @@
 #                              radio-browser.info counts the click (/json/url/<uuid>), as its rules ask
 #   add <feed address>         subscribe to a podcast
 #   search <words>             find podcasts (gpodder.net directory; only while PALM/Listen/dirsearch exists) -> podfound
+#   books <words>              find audiobooks on LibriVox (public domain; title, else author) -> podfound; a book is a podcast feed whose
+#                              chapters are its episodes (it keeps your place like any podcast)
 #   sub <i>                    subscribe to podcast <i> of podfound
 #   unsub <id> | open <id>     stop a subscription | the episodes of a podcast -> episodes
 #   refresh [<id>]             fetch the feeds again
@@ -180,6 +182,17 @@ dirsearch() {
   status "busy looking"
   c=$(get "${LISTEN_GPDIR:-https://gpodder.net}/search.json?q=$(urlenc "$w")" "$ANS")
   if [ "$c" = 200 ] && n=$(L dirsearch "$ANS" "$D" 2>>"$LOG"); then status "ok $n found"; else log "search: HTTP $c"; status "error: the podcast directory did not answer"; fi
+  cleanup
+}
+books() {   # books WORDS: LibriVox's own API; no account, no key
+  w=$(utf8 "$1"); [ -n "$w" ] || return
+  status "busy looking"
+  n=0
+  for q in title author; do
+    c=$(get "${LISTEN_LVAPI:-https://librivox.org/api/feed/audiobooks}/?format=json&limit=30&$q=%5E$(urlenc "$w")" "$ANS")
+    if [ "$c" = 200 ] && n=$(L librivox "$ANS" "$D" 2>>"$LOG"); then [ "${n:-0}" -gt 0 ] && break; else log "books: HTTP $c"; n=-1; break; fi
+  done
+  if [ "$n" -ge 0 ]; then status "ok $n found"; else status "error: LibriVox did not answer"; fi
   cleanup
 }
 eprow() { sed -n "$(( $2 + 1 ))p" "$P/$1.eps" 2>/dev/null; }   # eprow ID I: "guid url pub secs title"
@@ -373,6 +386,7 @@ handle() {
     rplay) rplay "$2" "$3";;
     add) u=$(utf8 "$2"); subscribe "$u" && views;;
     search) dirsearch "$2 $3";;
+    books) books "$2 $3";;
     sub) num "$2" && { u=$(sed -n "$(( $2 + 1 ))p" "$P/found" 2>/dev/null); [ -n "$u" ] && subscribe "$u" && views; };;
     unsub) num "$2" && { unsubscribe "$2"; views; };;
     open) num "$2" && [ -n "$(subline "$2")" ] && { echo "$2" > "$D/.open"; views; setsub "$2" 4 "$(date +%s)"; L views "$D" "" 2>>"$LOG"; };;   # the new ones marked once

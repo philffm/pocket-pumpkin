@@ -967,8 +967,10 @@ static void drawPod(Coord y) {
     barH = 0; pages = 1;
     y = crumbLine(y, false);
     k = kAdd(B_BIG, "Add by RSS address\x85", 6, y + 6, W - 12, 40); k->inv = true; kDrawButton(k, boldFont);
-    if (exists(LBASE "/cansearch")) { k = kAdd(B_CHIP, "Search the gpodder.net directory\x85", 6, y + 56, W - 12, 40); kDrawButton(k, boldFont); }
-    wrapText("Most podcasts show their RSS address on their web page (\"RSS\", \"Feed\" or \"Subscribe\"). Type it in full, with https://.", 12, y + 112, W - 24);
+    { Coord by = y + 56;
+      if (exists(LBASE "/cansearch")) { k = kAdd(B_CHIP, "Search the gpodder.net directory\x85", 6, by, W - 12, 40); kDrawButton(k, boldFont); by += 50; }
+      k = kAdd(B_CHIP + 1, "Find audiobooks (LibriVox)\x85", 6, by, W - 12, 40); kDrawButton(k, boldFont);   // public domain, a chapter is an episode
+      wrapText("Most podcasts show their RSS address on their web page (\"RSS\", \"Feed\" or \"Subscribe\"). Type it in full, with https://. LibriVox books are free recordings of public domain texts; each chapter is an episode and the place you stop is kept.", 12, by + 56, W - 24); }
     statusLine(shownStatus());
     return;
   }
@@ -1324,7 +1326,7 @@ static void tap(Coord x, Coord y) {
           firstLine(LBASE "/found.q", q, sizeof(q)); copyField(&p, field, sizeof(field), '|');
           if (*p) { StrPrintF(line, "find %s %s", key[c], p); lreq(line); page = 0; nrows = 0; StrCopy(lStatus, "busy looking"); }
         } else if (view == V_POD && psub == P_ADD) {
-          if (askText("Words to look for:", "Search", NULL, words, 60)) { StrPrintF(line, "search %s", words); lreq(line); psub = P_FOUND; page = 0; nrows = 0; StrCopy(lStatus, "busy looking"); }
+          if (askText(c == 1 ? "Title or author:" : "Words to look for:", "Search", NULL, words, 60)) { StrPrintF(line, "%s %s", c == 1 ? "books" : "search", words); lreq(line); psub = P_FOUND; page = 0; nrows = 0; StrCopy(lStatus, "busy looking"); }
         }
       } else if (b->id >= B_SLEEP && b->id < B_SLEEP + 4) {
         static const char *m[4] = { "sleep off", "sleep 15", "sleep 30", "sleep 60" };

@@ -9,6 +9,8 @@
 --                                          "guid<TAB>url<TAB>pub<TAB>secs<TAB>title" lines, newest first, at most 150
 --   lua listen.lua dirsearch FILE OUTDIR   gpodder.net /search.json answer -> OUTDIR/podfound ("title|info") and
 --                                          OUTDIR/pod/found (the feed addresses, one a line, same order)
+--   lua listen.lua librivox FILE OUTDIR    LibriVox /api/feed/audiobooks answer -> OUTDIR/podfound ("title|author, language, length") and
+--                                          OUTDIR/pod/found (the RSS addresses, same order): a book is a podcast, its chapters are episodes
 --   lua listen.lua views DIR [ID]          DIR/podcasts for the app (and DIR/episodes for podcast ID) from DIR/pod
 --   lua listen.lua palm                    stdin UTF-8 -> stdout Windows-1252 (one line)
 --   lua listen.lua subsin FILE             GPodderSync GET subscriptions -> "ts N", then "+url" / "-url" lines
@@ -185,7 +187,14 @@ local function parsefeed(x)
   end
   for block in x:gmatch("<item[%s>].-</item>") do add(block, false) end
   if #eps == 0 then for block in x:gmatch("<entry[%s>].-</entry>") do add(block, true) end end
-  table.sort(eps, function(a, b) return a.pub > b.pub end)
+  -- newest first; a feed without dates (LibriVox's chapters) is in reading order: by the first number of the title
+  local undated = true
+  for i, e in ipairs(eps) do e.i = i; e.n = tonumber(str(e.title):match("(%d+)")) or 1e9; if e.pub ~= 0 then undated = false end end
+  table.sort(eps, function(a, b)
+    if undated then if a.n ~= b.n then return a.n < b.n end return a.i < b.i end
+    if a.pub ~= b.pub then return a.pub > b.pub end
+    return a.i < b.i
+  end)
   return oneline(title), eps
 end
 
@@ -344,6 +353,26 @@ elseif mode == "dirsearch" then
       local subs = tonumber(p.subscribers) or 0
       if subs > 0 then info = info .. (info ~= "" and " \194\183 " or "") .. subs .. " listeners" end
       a[#a + 1] = field(p.title ~= "" and p.title or u, 80) .. "|" .. field(info, 80) .. "\n"
+      b[#b + 1] = u .. "\n"
+    end
+  end
+  put(dir .. "/pod/found", table.concat(b))
+  put(dir .. "/podfound", table.concat(a))
+  io.write(#a, "\n")
+elseif mode == "librivox" then
+  local dir = arg[3]
+  local a, b = {}, {}
+  for _, p in ipairs(type(t) == "table" and type(t.books) == "table" and t.books or {}) do
+    local u = oneline(str(p.url_rss)):gsub("\\", "")
+    if type(p) == "table" and u:match("^https?://") and #a < 30 then
+      local au = type(p.authors) == "table" and p.authors[1]
+      local who = type(au) == "table" and oneline(str(au.first_name) .. " " .. str(au.last_name)) or ""
+      local secs = tonumber(p.totaltimesecs) or 0
+      local info = who
+      local lang = oneline(str(p.language))
+      if lang ~= "" and lang ~= "English" then info = info .. (info ~= "" and ", " or "") .. lang end
+      if secs > 0 then info = info .. (info ~= "" and ", " or "") .. floor(secs / 3600 + 0.5) .. " h" end
+      a[#a + 1] = field(str(p.title) ~= "" and str(p.title) or u, 80) .. "|" .. field(info, 80) .. "\n"
       b[#b + 1] = u .. "\n"
     end
   end
