@@ -58,6 +58,8 @@ body.tw .st.me{color:var(--acc);font-weight:700}
 body.tw .row{flex:none}body.tw .row button{min-height:44px;padding:8px}
 .rack .t{touch-action:none;user-select:none;-webkit-user-select:none}
 .tw .q{touch-action:none;user-select:none;-webkit-user-select:none}
+.tcard{font-size:24px;line-height:1.3;font-weight:600;margin:10px 0}.tcard small{font-size:14px;font-weight:400;text-transform:uppercase;letter-spacing:.04em}
+.dk{display:flex;gap:6px;flex-wrap:wrap}.dk button{flex:none;min-height:40px;padding:6px 12px;font-size:15px}.dk button.on{background:var(--ink);color:var(--paper)}
 .dg{position:fixed;z-index:20;pointer-events:none;width:44px;height:48px;margin:-58px 0 0 -22px;border-radius:6px;background:var(--paper);border:3px solid var(--acc);font-weight:800;font-size:22px;display:flex;align-items:center;justify-content:center}
 </style></head><body><main id="app"></main>
 <script>
@@ -81,7 +83,7 @@ function poll(){
     if(asked!=ME){V=0;poll();return}
     S=s;V=s.v;if(s.me<0&&ME&&!s.players.length){ME='';LP=[];saveLP()}
     var cur=LP.filter(function(p){return p.id==ME})[0];if(cur&&s.me>=0&&cur.seat!=s.me){cur.seat=s.me;saveLP()}
-    if(LP.length>1&&(s.game=='fourrow'||s.game=='tilewords')&&!s.over&&!s.winner){   // the other player on this phone is to move: hand over
+    if(LP.length>1&&(s.game=='fourrow'||s.game=='tilewords'||s.game=='talk')&&!s.over&&!s.winner){   // the other player on this phone is to move: hand over
       var nx=LP.filter(function(p){return p.seat==s.turn})[0];
       if(nx&&nx.id!=ME){ME=nx.id;V=0;if(s.game=='tilewords')veil=true;pend=[];sel=-1;ERR='';poll();return}
     }
@@ -100,7 +102,7 @@ function join(){
   var n=document.getElementById('nm').value.trim();if(!n)return;
   api('/api/join','name='+encodeURIComponent(n)).then(function(r){if(r.error){ERR=r.error;draw();return}ME=r.id;NAME=n;localStorage.gid=ME;localStorage.gname=n;LP=[{id:r.id,name:n,seat:r.seat}];saveLP();ERR='';V=0})
 }
-function start(g,l){api('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')).then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
+function start(g,l){api('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')+'&deck=4').then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
 function draw(){
   if(DR)return;   // a letter is in the hand: dragEnd draws when it lets go (a redraw now would take the squares away under the finger)
   if(!S){app.innerHTML='<h1>Pocket Pumpkin games</h1><p><small>Connecting…</small></p>';return}
@@ -116,19 +118,20 @@ function draw(){
   if(S.game=='none'){
     h+=hub()
   }else if(S.game=='fourrow')h+=drawFR();
+  else if(S.game=='talk')h+=drawTalk();
   else h+=drawTW();
   if(S.game!='tilewords')h+='<div class="msg'+(ERR?' err':'')+'">'+esc(ERR||S.msg||'')+'</div>';
   if(S.game!='none'&&(S.game!='tilewords'||S.over))h+=nextBox();
   if(S.game!='none'&&S.me==1&&(S.game!='tilewords'||S.over))h+='<div class="row"><button class="ghost" onclick="start(\'none\')">Back to the games</button></div>';
   app.innerHTML=h
 }
-var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'}];
+var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'}];
 function like(g){api('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
 function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first
-  var order=[0,1].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
+  var order=[0,1,2].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
   order.forEach(function(i){
     var g=GAMES[i],on=S.mine&(1<<i),btns='';
-    if(first)btns=g.id=='tilewords'?'<button onclick="start(\'tilewords\',\'en\')">EN</button><button onclick="start(\'tilewords\',\'de\')">DE</button>':'<button onclick="start(\'fourrow\')">Play</button>';
+    if(first)btns=g.id=='tilewords'||g.id=='talk'?'<button onclick="start(\''+g.id+'\',\'en\')">EN</button><button onclick="start(\''+g.id+'\',\'de\')">DE</button>':'<button onclick="start(\'fourrow\')">Play</button>';
     h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" onclick="like(\''+g.id+'\')">&#9829; '+S.likes[i]+'</button>'+btns+'</div>'
   });
   h+='</div>';
@@ -140,7 +143,7 @@ function hub(){   // the jukebox: everybody hearts what they would like to play,
 function nextBox(){   // under a running game: what the table wants after it
   var h='';
   if(S.next>=0){var g=GAMES[S.next];h='<div class="next">Next up: <b>'+g.name+'</b> &#9829; '+S.likes[S.next]+'<button class="heart'+(S.mine&(1<<S.next)?' on':'')+'" style="margin-left:10px;min-height:34px;padding:4px 10px" onclick="like(\''+g.id+'\')">&#9829;</button></div>'}
-  else if(S.players.length>1){var o=S.game=='fourrow'?1:0;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:34px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
+  else if(S.players.length>1){var o=S.game=='fourrow'?1:S.game=='talk'?0:S.game=='tilewords'?0:2;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:34px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
   return h
 }
 function drawFR(){
@@ -149,6 +152,16 @@ function drawFR(){
   h+='</div><div class="fr">';
   for(var i=0;i<42;i++)h+='<div class="c s'+S.board[i]+'"></div>';
   h+='</div><p style="text-align:center;margin:10px 0 0">'+(S.winner?(S.winner==3?'A draw':'Game over'):(mine?'Your move':'Waiting for '+turnName()))+'</p>';
+  return h
+}
+var DECKS={en:['Funny','Family','Friends','Save the world','Mix'],de:['Lustig','Familie','Freunde','Welt retten','Mix']};
+function talkApi(q){api('/api/talk','id='+ME+'&'+q).then(function(r){ERR=r.error||'';draw()})}
+function drawTalk(){   // a question card: the one who is up reads it out and answers, then Next person; one swap each
+  var mine=S.me==S.turn,host=S.me==1,h='<div class="next">'+(mine?'<b>Your turn</b>: read it out and answer':'Up now: <b>'+turnName()+'</b>')+'</div>';
+  h+='<div class="card tcard"><small>'+esc(S.deckname)+' &middot; card '+S.no+'</small><div style="margin-top:6px">'+esc(S.card)+'</div></div>';
+  if(mine||host)h+='<div class="row">'+(mine?'<button class="ghost" '+(S.left?'':'disabled')+' onclick="talkApi(\'op=swap\')">Swap card'+(S.left?' (1 left)':' (used)')+'</button>':'')+'<button onclick="talkApi(\'op=next\')">'+(mine?'Next person':'Skip to the next')+'</button></div>';
+  else h+='<p><small>Listen, then ask one more thing.</small></p>';
+  if(host){h+='<h2>Deck</h2><div class="dk">';DECKS[S.lang].forEach(function(n,i){h+='<button class="ghost'+(S.deck==i?' on':'')+'" onclick="talkApi(\'op=deck&deck='+i+'\')">'+n+'</button>'});h+='</div>'}
   return h
 }
 function turnName(){var p=S.players.filter(function(x){return x.seat==S.turn})[0];return p?esc(p.name):'…'}

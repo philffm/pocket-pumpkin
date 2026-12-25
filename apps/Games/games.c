@@ -8,6 +8,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "qrcodegen.h"
+#include "language.h"   // the Unicode plug-in: the German questions of Tell me more and names with umlauts are UTF-8
 
 #define BASE "/PALM/Games"
 #define B_POWER 1
@@ -18,7 +19,8 @@
 static UInt16 vol = 0xffff;
 static char url[96], wifi[40], note[40], shown[160];
 typedef struct { Int16 seat, score; char name[22]; } Person;
-static char game[12], tmsg[100], brows[15][18], shownTable[24];
+static char game[12], tmsg[100], brows[15][18], shownTable[24], card[160], deckName[24];   // card, deckName, cardNo: Tell me more
+static Int16 cardNo;
 static Int16 turn, over, nbrows, npers;
 static Person pers[6];
 static Boolean tableOn, wifiPage, codeView;
@@ -84,8 +86,8 @@ static char hintStr[96];   // the letters being laid down now ("r,c,L;..."), and
 static UInt16 hintSeat;
 static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
 static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
-  char *data, *p, ln[80];
-  game[0] = tmsg[0] = 0; turn = over = 0; nbrows = npers = 0; hintStr[0] = 0; hintSeat = 0;
+  char *data, *p, ln[200];   // a card line is "card " and up to 140 bytes of question
+  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; nbrows = npers = 0; hintStr[0] = 0; hintSeat = 0;
   StrCopy(shownTable, "");
   if ((data = readAll(BASE "/table")) == NULL) return;
   StrPrintF(shownTable, "%lx", tableSig(data));
@@ -96,6 +98,9 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     else if (!StrNCompare(ln, "turn ", 5)) turn = StrAToI(ln + 5);
     else if (!StrNCompare(ln, "over ", 5)) over = StrAToI(ln + 5);
     else if (!StrNCompare(ln, "hint ", 5)) { char *q = ln + 5; hintSeat = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; StrNCopy(hintStr, q, sizeof hintStr - 1); hintStr[sizeof hintStr - 1] = 0; }
+    else if (!StrNCompare(ln, "card ", 5)) { StrNCopy(card, ln + 5, sizeof card - 1); card[sizeof card - 1] = 0; }
+    else if (!StrNCompare(ln, "deck ", 5)) { StrNCopy(deckName, ln + 5, sizeof deckName - 1); deckName[sizeof deckName - 1] = 0; }
+    else if (!StrNCompare(ln, "cardno ", 7)) cardNo = StrAToI(ln + 7);
     else if (!StrNCompare(ln, "msg ", 4)) { StrNCopy(tmsg, ln + 4, sizeof tmsg - 1); tmsg[sizeof tmsg - 1] = 0; }
     else if (!StrNCompare(ln, "b ", 2) && nbrows < 15) { StrNCopy(brows[nbrows], ln + 2, 17); brows[nbrows++][17] = 0; }
     else if (!StrNCompare(ln, "p ", 2) && npers < 6) {
@@ -155,6 +160,50 @@ static void drawQR(const char *text, Coord top, Coord bottom) {   // a QR code, 
 static char premAt(Int16 r, Int16 c) {   // the premium squares of Tilewords (same layout as the server): l, t double and triple letter, D, W double and triple word
   static const char Q[8][9] = { "W..l...W", ".D...t..", "..D...l.", "l..D...l", "....D...", ".t...t..", "..l...l.", "W..l...D" };
   return Q[r > 7 ? 14 - r : r][c > 7 ? 14 - c : c];
+}
+static void drawTalk(void) {   // Tell me more: whose turn it is and the question, big, in a frame
+  KButton *b;
+  Coord y = KTITLE + 14, x, lh = 34, pad = 22, bh, i;
+  char t[96], ln[10][64];
+  Int16 n = 0, k;
+  const char *p = card;
+  StrPrintF(t, "%s, this one is for you", seatName(turn));
+  kText(t, 16, y, boldFont, false);
+  y += 40;
+  while (*p && n < 10) {   // wrap the question to the width of the frame
+    char word[64]; UInt16 wl = 0; const char *q = p;
+    ln[n][0] = 0;
+    while (*q) {
+      char trial[128]; UInt16 tl;
+      wl = 0; while (q[wl] && q[wl] != ' ' && wl < 62) { word[wl] = q[wl]; wl++; } word[wl] = 0;
+      StrPrintF(trial, "%s%s%s", ln[n], ln[n][0] ? " " : "", word);
+      tl = kTextW(trial, largeBoldFont);
+      if (tl > W - 32 - 2 * pad && ln[n][0]) break;
+      if (StrLen(trial) < 63) StrCopy(ln[n], trial);
+      q += wl; while (*q == ' ') q++;
+    }
+    if (!ln[n][0]) break;
+    n++; p = q;
+  }
+  bh = n * lh + 2 * pad;
+  kFill(16, y, W - 32, bh, true);
+  kFill(19, y + 3, W - 38, bh - 6, false);
+  for (k = 0; k < n; k++) kText(ln[k], 16 + 3 + pad - 3, y + pad + k * lh, largeBoldFont, false);
+  y += bh + 14;
+  if (deckName[0]) { StrPrintF(t, "%s  -  card %d", deckName, cardNo); kText(t, 16, y, stdFont, false); y += 34; }
+  kText("Answer, then everybody may ask one more thing.", 16, y, stdFont, false);
+  y += 44;
+  x = 16;
+  for (i = 0; i < npers; i++) {
+    if (pers[i].seat < 1) continue;
+    StrPrintF(t, "%s%s", turn == pers[i].seat ? "> " : "", pers[i].name);
+    kText(t, x, y, boldFont, false);
+    x += kTextW(t, boldFont) + 28;
+    if (x > W - 120) { x = 16; y += 28; }
+  }
+  kTextC(tmsg[0] ? tmsg : "The phones hold the buttons: Next person, Swap.", W / 2, H - 98, stdFont);
+  b = kAdd(B_CODE, "Join code", 24, H - 64, W - 48, 48);
+  kDrawButton(b, boldFont);
 }
 static void drawBoard(void) {
   KButton *b;
@@ -238,9 +287,9 @@ static void draw(void) {
   kClear();
   if (playing() && !codeView && !wifiPage) {
     char hd[60];
-    if (over) StrCopy(hd, "game over"); else StrPrintF(hd, "%s to move", seatName(turn));
-    kTitle(!StrCompare(game, "fourrow") ? "Four in a Row" : "Tilewords", hd);
-    drawBoard();
+    if (over) StrCopy(hd, "game over"); else StrPrintF(hd, !StrCompare(game, "talk") ? "%s is up" : "%s to move", seatName(turn));
+    kTitle(!StrCompare(game, "fourrow") ? "Four in a Row" : !StrCompare(game, "talk") ? "Tell me more" : "Tilewords", hd);
+    if (!StrCompare(game, "talk")) drawTalk(); else drawBoard();
     return;
   }
   kTitle("Games", tableOn ? "table is on" : "");
@@ -285,7 +334,7 @@ static void draw(void) {
     kTextC("This Kindle is the table. Phones on", W / 2, y + 52, stdFont);
     kTextC("the same Wi-Fi join with a code and", W / 2, y + 76, stdFont);
     kTextC("play on a web page: Four in a Row,", W / 2, y + 100, stdFont);
-    kTextC("Tilewords (English and German).", W / 2, y + 124, stdFont);
+    kTextC("Tilewords and Tell me more.", W / 2, y + 124, stdFont);
     if (note[0]) kTextC(note, W / 2, y + 170, boldFont);
   }
   if (playing() && codeView) { b = kAdd(B_CODE, "Back to the board", 24, H - 176, W - 48, 44); kDrawButton(b, stdFont); }
@@ -309,6 +358,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   UInt32 it = vfsIteratorStart;
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
+  { language_t *ul = LanguageInit(langUTF8); if (ul) LanguageSelect(ul); }
   load();
   loadTable();
   loadPass();
