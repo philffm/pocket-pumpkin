@@ -85,3 +85,7 @@ Reader reads what KOReader keeps about a book: `<book>.sdr/metadata.<ext>.lua` b
 - Passages you mark in Reader (`PALM/Highlights/palm`) stay in Palm OS and do not appear in KOReader.
 - KOReader's "finished" or "on hold" status is not read. Reader's own done list (`PALM/Reader/done`) is separate.
 - The Kindle's own reader is not read here. Its highlights (`My Clippings.txt`) are in the Highlights app.
+
+## Free books
+
+**Free books** (at the bottom of the list) opens Project Gutenberg's catalogue: public-domain books in many languages. **Search** takes a title or an author; without a search it shows the most read. Tap a book: its EPUB is downloaded over Wi-Fi (with the certificate check, `tlsget.sh`) into `/mnt/us/books`, and the next **Refresh** (it happens by itself) lists it in Reader. The helper `books.sh` answers the app's requests `find <words>` and `get <n>` (see its header); `tools/books_get_test.sh` tests both against a fake server on a computer. More sources (Standard Ebooks, others over OPDS) can follow the same way.

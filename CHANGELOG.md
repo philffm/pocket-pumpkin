@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6: free books in Reader
+
+- **Free books from Project Gutenberg.** Reader > Free books: Search by title or author (or look at the most read), tap a book, and its EPUB comes to `/mnt/us/books`, where Reader lists it. Over Wi-Fi, with the certificate check; about 70,000 public-domain books in many languages. `books.sh` does the work (`find`, `get`), tested with a fake server (`tools/books_get_test.sh`); not yet tried on a Kindle.
+
 ## 1.5.1: the message comes first
 
 - **The message plays first.** A `message.pdf` in the Kindle's documents folder is now the first thing the intro shows (its pages, a tap turns them), then the intro pictures; before, it came at the end.

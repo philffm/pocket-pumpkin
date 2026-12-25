@@ -429,6 +429,13 @@ elseif mode == "html" then
       bits = os.getenv("BOOKS_IMGBITS") or "1" }
   end
   io.write(html(s))
+elseif mode == "opds" then   -- a Project Gutenberg OPDS list (books.sh find): "id|title|author" lines
+  for e in s:gmatch("<entry>(.-)</entry>") do
+    local id = e:match("<id>[^<]-/ebooks/(%d+)%.opds</id>")
+    local title = e:match("<title>(.-)</title>")
+    local who = e:match("<content[^>]*>(.-)</content>") or ""
+    if id and title then io.write(id, "|", field(entities(title)), "|", field(entities(who)), "\n") end
+  end
 elseif mode == "txt" then io.write(txt(s))
 elseif mode == "md" then io.write(md(s, arg2))
 elseif mode == "split" then split(s, arg2)

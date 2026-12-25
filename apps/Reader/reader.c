@@ -45,8 +45,16 @@ static UInt16 ra[MAXR], rb[MAXR], nr;   // KOReader's highlights in this piece: 
 static char message[64];
 static UInt32 waiting;               // when a request went out, 0: none
 static Boolean noHelper, opening;   // opening: a book was asked for, a list still on its way doesn't count
-enum { V_LIST, V_READ, V_TOC };
+enum { V_LIST, V_READ, V_TOC, V_GET };   // V_GET: free books (Project Gutenberg), searched and downloaded by books.sh
 static UInt16 view;
+#define B_GETBTN 5000   // Free books (in the list), B_FINDBTN: Search, B_GETROW + n: download the n-th found book
+#define B_FINDBTN 5001
+#define B_GETROW 5100
+#define MAXFOUND 80
+static char *foundText;               // PALM/Reader/found: "id|title|author" lines, cut in place
+static char *foundAt[MAXFOUND];
+static UInt16 nfound, getPage;
+static char getQ[40];                 // the last words searched for
 enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_VIEW, B_VIEW2, B_JBACK, B_BOOK = 100, B_HEAD = 500, B_PICK = 1000, B_DONE = 2000, B_LINK = 3000, B_APP = 3100, B_ANS = 3400, B_TICK = 3200 };
 // A link line (a manual's contents, index, "see also"): byte 5 and the text of the heading it goes to. A tap jumps there;
 // the places you came from are kept (HIST), and Back returns to the last one.
@@ -111,6 +119,13 @@ static char *nextField(char **p, char sep) {   // cuts the next field off *p
 }
 static UInt32 toNum(const char *s) { UInt32 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0'); return v; }
 
+static void loadFound(void) {
+  char *p;
+  if (foundText) MemPtrFree(foundText);
+  foundText = slurp(BASE "/found", 20000);
+  nfound = 0;
+  for (p = foundText; p && *p && nfound < MAXFOUND; ) foundAt[nfound++] = nextField(&p, '\n');
+}
 static void loadList(void) {
   char *p;
   if (listText) MemPtrFree(listText);
@@ -733,6 +748,7 @@ static void drawTiles(void) {
   }
   if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
   button(B_REFRESH, "Refresh", 8, H - 40, 92, false);
+  button(B_GETBTN, "Free books", 112, H - 40, 104, false);
   if (pages > 1) {
     char pg[16];
     StrPrintF(pg, "%u / %u", listPage + 1, pages);
@@ -789,6 +805,7 @@ static void drawList(void) {
   }
   if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
   button(B_REFRESH, "Refresh", 8, H - 40, 92, false);
+  button(B_GETBTN, "Free books", 112, H - 40, 104, false);
   if (nshown > per) { pager(B_LPREV, "<", W - 130, listPage > 0); pager(B_LNEXT, ">", W - 66, (listPage + 1) * per < nshown); }
   if (menuUp) drawMenu();
 }
@@ -1062,11 +1079,38 @@ static void drawToc(void) {
   if (nh > per) { pager(B_LPREV, "<", W - 130, tocPage > 0); pager(B_LNEXT, ">", W - 66, (tocPage + 1) * per < nh); }
 }
 
+static void drawGet(void) {
+  Coord y = KTITLE + 4;
+  UInt16 k, per = (H - 46 - y - 44) / 44, pages;
+  kTitle("Free books", NULL);
+  button(B_FINDBTN, "Search", 8, y, 92, false);
+  line(getQ[0] ? getQ : "Project Gutenberg: the most read", 108, y + 7, W - 118, stdFont);
+  y += 44;
+  pages = nfound ? (nfound + per - 1) / per : 1;
+  if (getPage >= pages) getPage = 0;
+  for (k = getPage * per; k < nfound && k < (getPage + 1) * per; k++) {
+    char rec[200], *p = rec, *title;
+    StrNCopy(rec, foundAt[k], sizeof(rec) - 1); rec[sizeof(rec) - 1] = 0;
+    nextField(&p, '|'); title = nextField(&p, '|');
+    line(title, 10, y + 2, W - 20, boldFont);
+    line(p, 10, y + 21, W - 20, stdFont);
+    kAdd(B_GETROW + k, "", 0, y, W, 44);
+    rule(y + 42);
+    y += 44;
+  }
+  if (!nfound && !waiting) kTextC("Nothing found.", W / 2, 130, boldFont);
+  if (!nfound && !waiting) kTextC("Try another title or author", W / 2, 154, stdFont);
+  if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
+  else if (nfound) line("Tap a book to download it", 10, H - 60, W - 20, stdFont);
+  button(B_BACK, "Books", 8, H - 40, 80, false);
+  if (pages > 1) { pager(B_LPREV, "<", W - 130, getPage > 0); pager(B_LNEXT, ">", W - 66, getPage + 1 < pages); }
+}
+
 static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  if (view == V_READ) drawRead(); else if (view == V_TOC) drawToc(); else drawList();
+  if (view == V_READ) drawRead(); else if (view == V_TOC) drawToc(); else if (view == V_GET) drawGet(); else drawList();
 }
 
 // ------------------------------------------------------------------ actions
@@ -1128,8 +1172,10 @@ static void poll(void) {   // what has the helper answered?
     draw();
     return;
   }
-  if (!StrNCompare(st, "error: ", 7)) { waiting = 0; StrNCopy(message, st + 7, sizeof(message) - 1); view = V_LIST; draw(); return; }
-  if (!StrNCompare(st, "busy ", 5)) { if (StrNCompare(message, st + 5, sizeof(message) - 1)) { StrNCopy(message, st + 5, sizeof(message) - 1); if (view == V_LIST) draw(); } return; }
+  if (!StrCompare(st, "ok find")) { waiting = 0; message[0] = 0; loadFound(); if (view == V_GET) draw(); return; }
+  if (!StrNCompare(st, "ok get ", 7)) { waiting = 0; refresh(); StrCopy(message, "Added to your books."); if (view == V_GET) draw(); return; }   // the list is asked again: the new book shows in Books
+  if (!StrNCompare(st, "error: ", 7)) { waiting = 0; StrNCopy(message, st + 7, sizeof(message) - 1); if (view != V_GET) view = V_LIST; draw(); return; }
+  if (!StrNCompare(st, "busy ", 5)) { if (StrNCompare(message, st + 5, sizeof(message) - 1)) { StrNCopy(message, st + 5, sizeof(message) - 1); if (view == V_LIST || view == V_GET) draw(); } return; }
   // nobody has taken the request: the helper comes with the system update
   if (!noHelper && TimGetSeconds() - waiting > 15 && VFSFileOpen(vol, BASE "/request", vfsModeRead, &f) == errNone) {
     VFSFileClose(f);
@@ -1180,6 +1226,22 @@ static void tapped(KButton *b) {
     listPage = 0;
     saveView();
   }
+  else if (b->id == B_GETBTN) { view = V_GET; menuUp = false; getPage = 0; message[0] = 0; if (!foundText) loadFound(); if (!nfound) request("find "); }
+  else if (b->id == B_FINDBTN) {
+    if (dialogText("Title or author", getQ, sizeof(getQ) - 1)) {
+      char req[64];
+      StrPrintF(req, "find %s", getQ);
+      getPage = 0;
+      request(req);
+    }
+    quietUntil = TimGetTicks() + SysTicksPerSecond() / 2;
+  }
+  else if (b->id >= B_GETROW && b->id < B_GETROW + MAXFOUND) {
+    char req[16];
+    StrPrintF(req, "get %u", b->id - B_GETROW + 1);
+    request(req);
+    StrCopy(message, "Downloading...");
+  }
   else if (b->id == B_REFRESH) { refresh(); syncReadLater(); }
   else if (b->id == B_BACK) {
     if (view == V_TOC) view = V_READ;
@@ -1203,8 +1265,8 @@ static void tapped(KButton *b) {
     }
   }
   else if (b->id == B_TOC) { view = V_TOC; tocPage = 0; }
-  else if (b->id == B_LPREV) { if (view == V_TOC) { if (tocPage) tocPage--; } else if (listPage) listPage--; }
-  else if (b->id == B_LNEXT) { if (view == V_TOC) tocPage++; else listPage++; }
+  else if (b->id == B_LPREV) { if (view == V_TOC) { if (tocPage) tocPage--; } else if (view == V_GET) { if (getPage) getPage--; } else if (listPage) listPage--; }
+  else if (b->id == B_LNEXT) { if (view == V_TOC) tocPage++; else if (view == V_GET) getPage++; else listPage++; }
   else if (b->id >= B_HEAD) { view = V_READ; goTo(heads[b->id - B_HEAD].at); savePos(); }
   else if (b->id >= B_BOOK) {
     char cmd[24] = "open ";

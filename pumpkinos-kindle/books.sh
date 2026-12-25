@@ -11,7 +11,10 @@
 #   PALM/Reader/coverbatch how many covers are still to make (written after a list, every 10 covers, and at the end)
 #   PALM/Reader/pictures  1 (default): pictures dithered to black and white, 4: 16 grays, 0: no pictures (written by the app)
 #   PALM/Reader/pos/<key> "offset length", written by the app; where you are
-#   PALM/Reader/status    "ok list", "ok open", "busy ...", "error: ...", written last
+#   PALM/Reader/request   also "find <words>" (Project Gutenberg's catalogue; no words: the most downloaded) and "get <n>"
+#                         (the n-th line of found, as an EPUB in /mnt/us/books, where the next "list" finds it)
+#   PALM/Reader/found     "id|title|author", the answer to find; found.q: what was asked
+#   PALM/Reader/status    "ok list", "ok open", "ok find", "ok get <id>", "busy ...", "error: ...", written last
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
@@ -103,6 +106,49 @@ byType() { awk '{ l = tolower($0); p = l ~ /\.(epub|pdf)$/ ? 1 : l ~ /\.(txt|md)
 #   - how far and when (KOReader's notes, our place) change without the book changing: looked at every time, the
 #     dates with one stat for all, KOReader's notes read by one Lua for all that changed (kept in $T/meta as before).
 # The result is the same, line for line, as the one-book-at-a-time way (tools/books_cache_test.sh compares them).
+# ------------------------------------------------------------------ free books: Project Gutenberg (public domain)
+# The catalogue is its OPDS search, the books its EPUBs, over https with the certificate check (tlsget.sh, never -k).
+[ -r ./tlsget.sh ] && . ./tlsget.sh
+GUT=${RDGUT:-https://www.gutenberg.org}
+UA="PocketPumpkin/1.5 (Kindle reader; +https://github.com/philffm/pocket-pumpkin)"
+urlenc() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; }
+find_books() {   # find_books WORDS
+  w=$1
+  status "busy looking for books"
+  mkdir -p "$T"
+  if [ -n "$w" ]; then u="$GUT/ebooks/search.opds/?query=$(urlenc "$w")"; else u="$GUT/ebooks/search.opds/?sort_order=downloads"; fi
+  rm -f "$T/opds"
+  vget "$u" "$T/opds" -L -m 40 -A "$UA" 2>>./books.log; r=$?
+  if [ $r != 0 ]; then
+    if tls_bad $r; then status "error: the Kindle can't check the certificate of gutenberg.org"; else status "error: Project Gutenberg did not answer"; fi
+    return
+  fi
+  lu opds < "$T/opds" > "$D/found.new" || { rm -f "$D/found.new"; status "error: the answer of Project Gutenberg was unreadable"; return; }
+  mv "$D/found.new" "$D/found"; printf '%s\n' "$w" > "$D/found.q"
+  status "ok find"
+}
+get_book() {   # get_book N: the N-th line of found, as an EPUB
+  line=$(sed -n "${1}p" "$D/found" 2>/dev/null)
+  [ -n "$line" ] || { status "error: no such book in the list"; return; }
+  id=${line%%|*}; rest=${line#*|}; title=${rest%%|*}; auth=${rest#*|}
+  case $id in ''|*[!0-9]*) status "error: no such book in the list"; return ;; esac
+  name=$(printf '%s - %s' "$title" "$auth" | tr -c 'A-Za-z0-9 ._-' '_' | sed 's/__*/_/g; s/^[ _]*//; s/[ _]*$//' | cut -c1-80)
+  dir=${RDGET:-/mnt/us/books}
+  mkdir -p "$dir" 2>/dev/null || { status "error: can't write to $dir"; return; }
+  dest="$dir/$name ($id).epub"
+  [ -s "$dest" ] && { status "ok get $id"; return; }   # already there
+  status "busy downloading"
+  mkdir -p "$T"; rm -f "$T/dl.epub"
+  vget "$GUT/ebooks/$id.epub3.images" "$T/dl.epub" -L -m 240 -A "$UA" --max-filesize 40000000 2>>./books.log; r=$?
+  if [ $r != 0 ]; then
+    rm -f "$T/dl.epub"
+    if tls_bad $r; then status "error: the Kindle can't check the certificate of gutenberg.org"; else status "error: the download did not work"; fi
+    return
+  fi
+  [ "$(head -c 2 "$T/dl.epub")" = PK ] || { rm -f "$T/dl.epub"; status "error: that was not an EPUB file"; return; }
+  mv "$T/dl.epub" "$dest" && status "ok get $id" || status "error: can't write to $dir"
+}
+
 LC_HDR=books-list-1
 list() {
   status "busy looking for books"
@@ -394,6 +440,8 @@ while :; do
     read -r verb n < "$D/request.run"
     case $verb in
       list) list 2>>./books.log ;;
+      find) find_books "$n" 2>>./books.log ;;
+      get) case $n in ''|*[!0-9]*) ;; *) get_book "$n" 2>>./books.log ;; esac ;;
       open) case $n in ''|*[!0-9]*) ;; *) open "$n" 2>>./books.log; rm -f "$T"/private.* ;; esac ;;
     esac
     rm -f "$D/request.run"
