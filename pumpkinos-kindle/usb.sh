@@ -71,6 +71,22 @@ ask() {
   [ -n "$app" ] && kill $app
 }
 
+# Bedtime mode (bedtime.sh): a charger goes in at night, with the Kindle awake: offer it. Settings off (System): the file PALM/bedtime_off.
+# Only between 20:00 and 4:00 (BEDHOUR: a test sets the hour), and not twice.
+bedask() {
+  [ -x "$BOOTUI" ] || return
+  [ -e "$D/bedtime_off" ] && return
+  [ -f "$D/Bedtime/end" ] && return
+  hr=${BEDHOUR:-$(date +%H)}; hr=${hr#0}; hr=${hr:-0}
+  [ "$hr" -ge 20 ] || [ "$hr" -lt 4 ] || return
+  app=$(pidof pumpkin 2>/dev/null)
+  [ -n "$app" ] && kill -STOP $app
+  "$BOOTUI" $([ -e $D/dark ] && echo -d) -b 2>>"$LOG"
+  r=$?
+  [ -n "$app" ] && kill -CONT $app
+  log "bedtime asked, answer $r"
+  [ $r = 0 ] && sh "${PUMPKIN_HOME:-.}/bedtime.sh" on
+}
 EVPIDS=
 for s in com.lab126.hal com.lab126.volumd com.lab126.powerd; do   # for the log: what the Kindle announces
   command -v lipc-wait-event >/dev/null 2>&1 || break
@@ -116,8 +132,10 @@ while :; do
       w=$((w + 1)); [ $w -ge ${USBWAIT:-6} ] && { host=1; break; }
       pause ${USBPOLL:-1}
     done
-    if [ $host = 1 ]; then log "a charger, no data: not asking"; else ask; fi
+    if [ $host = 1 ]; then log "a charger, no data: not asking to mount"; bedask; else ask; fi
   fi
+  if [ $now = 0 ] && [ $was = 1 ]; then sh "${PUMPKIN_HOME:-.}/bedtime.sh" off; fi   # the cable is out: Bedtime mode ends
+  [ $TICK = 0 ] && sh "${PUMPKIN_HOME:-.}/bedtime.sh" check                            # or the morning came
   was=$now
   held=
   [ -n "$USBONCE" ] && [ $now = 1 ] && break

@@ -318,7 +318,9 @@ static void frame(int x0, int y0, int x1, int y1, int t) {
   fillr(x0, y0, x1, y0 + t, 0); fillr(x0, y1 - t, x1, y1, 0); fillr(x0, y0, x0 + t, y1, 0); fillr(x1 - t, y0, x1, y1, 0);
 }
 static void label(const char *s, int cx, int y) { text(s, cx - (int)strlen(s) * CW / 2, y); }
-static int askMount(void) {   // a Palm alert: title bar, two lines, two buttons
+// a Palm alert: title bar, two lines, two buttons; 0 = the first button ("closing": what to say while it is done, or
+// NULL to just give the screen back), 1 = the other one, or no answer in 30 seconds
+static int askDialog(const char *title, const char *l1, const char *l2, const char *yes, const char *no, const char *closing) {
   const int x0 = 60, x1 = W - 60, y0 = H / 2 - 210, y1 = H / 2 + 210;
   const int by0 = y1 - 130, by1 = y1 - 40, a0 = x0 + 40, a1 = W / 2 - 20, b0 = W / 2 + 20, b1 = x1 - 40;
   size_t len = (size_t)stride * ph;
@@ -336,11 +338,11 @@ static int askMount(void) {   // a Palm alert: title bar, two lines, two buttons
   fillr(x0, y0, x1, y1, 255);
   frame(x0, y0, x1, y1, 5);
   fillr(x0, y0, x1, y0 + 84, 0);
-  dark = !d; label("Cable plugged in", W / 2, y0 + 18); dark = d;   // white on the title bar
-  label("Mount the Kindle drive?", W / 2, y0 + 124);
-  label("Palm OS closes until then.", W / 2, y0 + 190);
-  frame(a0, by0, a1, by1, 4); label("Mount", (a0 + a1) / 2, by0 + 21);
-  frame(b0, by0, b1, by1, 4); label("Not now", (b0 + b1) / 2, by0 + 21);
+  dark = !d; label(title, W / 2, y0 + 18); dark = d;   // white on the title bar
+  label(l1, W / 2, y0 + 124);
+  label(l2, W / 2, y0 + 190);
+  frame(a0, by0, a1, by1, 4); label(yes, (a0 + a1) / 2, by0 + 21);
+  frame(b0, by0, b1, by1, 4); label(no, (b0 + b1) / 2, by0 + 21);
   refresh(x0, y0, x1, y1, 1);
   while (!done && time(NULL) < until) {
     if (!wait_tap(&x, &y, 1000)) continue;
@@ -348,9 +350,9 @@ static int askMount(void) {   // a Palm alert: title bar, two lines, two buttons
     if (x >= a0 && x < a1) { answer = 0; break; }
     if (x >= b0 && x < b1) break;
   }
-  if (answer == 0) {
+  if (answer == 0 && closing) {
     fillr(x0 + 5, y0 + 84, x1 - 5, y1 - 5, 255);
-    label("Closing Palm OS...", W / 2, y0 + 190);
+    label(closing, W / 2, y0 + 190);
     refresh(x0, y0, x1, y1, 1);
   } else {
     memcpy(fb, save, len);
@@ -440,7 +442,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-d")) dark = 1;
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) version = argv[++i];
     else if (!strcmp(argv[i], "-q") && i + 1 < argc) { ask = 1; askdef = !strcmp(argv[++i], "stop") ? 1 : 2; }
-    else if (!strcmp(argv[i], "-m")) return open_screen() < 0 ? 1 : askMount();
+    else if (!strcmp(argv[i], "-m")) return open_screen() < 0 ? 1 :
+      askDialog("Cable plugged in", "Mount the Kindle drive?", "Palm OS closes until then.", "Mount", "Not now", "Closing Palm OS...");
+    else if (!strcmp(argv[i], "-b")) return open_screen() < 0 ? 1 :   // a charger went in at night (usb.sh)
+      askDialog("Charging", "Bedtime mode?", "Wi-Fi and light off, clock on.", "Bedtime", "Not now", NULL);
     else if (!strcmp(argv[i], "-u") && i + 1 < argc) {
       const char *v = argv[++i], *file = i + 1 < argc ? argv[i + 1] : NULL;
       if (open_screen() < 0) return 1;

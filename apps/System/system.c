@@ -38,7 +38,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
 #define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
 #define B_WDSTY 4300   // a widget row's Style button (4300+i), and the looks on the Style page (4400+j)
 #define B_WDPICK 4400
@@ -641,6 +641,7 @@ static void drawGroup(void) {
   LOOK(item(B_WIDGETS, "Widgets", ">"));
   LOOK(item(B_DOCK, "Dock buttons", ">"));
   LOOK(itemToggle(B_DEP, "Next train on Home", !fileThere("/PALM/Departures/quiet")));
+  LOOK(itemToggle(B_BEDQ, "Bedtime question when charging", !fileThere("/PALM/bedtime_off")));
   LOOK({ firstLine("/PALM/Weather/place", v, 20);
          if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
          item(B_WEATHER, "Weather", v); });
@@ -990,6 +991,7 @@ static void flags(void) {
   flag(B_SAVE, fileThere("/PALM/powersave"));
   flag(B_SWIPE, fileThere("/PALM/touchwake"));
   flag(B_DEP, !fileThere("/PALM/Departures/quiet"));
+  flag(B_BEDQ, !fileThere("/PALM/bedtime_off"));
 }
 static void setting(UInt16 id) {
   char k[8], n[2];
@@ -1024,6 +1026,7 @@ static void setting(UInt16 id) {
       if (k[0] == 'd') VFSFileDelete(vol, "/PALM/lockart");
       else { n[0] = !k[0] ? '1' : artNo(k[0]) && artNo(k[0]) < 16 ? "123456789abcefgh"[artNo(k[0])] : 'd'; n[1] = 0; writeText("/PALM", "/PALM/lockart", n); }
       break;
+    case B_BEDQ: VFSDirCreate(vol, "/PALM"); toggle("/PALM/bedtime_off", NULL); flags(); return;   // a charger at night: usb.sh asks for Bedtime mode (bedtime.sh)
     case B_DEP: VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Departures"); toggle("/PALM/Departures/quiet", NULL); flags(); return;
     case B_KBD:
       firstLine("/PALM/keyboard", k, sizeof(k));
