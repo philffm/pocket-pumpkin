@@ -61,7 +61,8 @@ static UInt16 bySug;
 static UInt32 asked, sent, scanned, lastTap;   // when data was last asked for, a request sent, the calendar read
 static UInt32 shownHash;
 
-enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE };
+enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS };
+enum { B_VISITED = 300, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 320 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
   B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_CHIP = 22, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
@@ -147,6 +148,155 @@ static void loadPlaces(void) {
     l = nextLine(&q);   // without its newline
     MemSet(hereKey, sizeof(hereKey), 0);
     if (l) StrNCopy(hereKey, l, sizeof(hereKey) - 1); }
+}
+static void fmtDeg(double v, char *out) {   // -12.3456: Palm's StrPrintF has no floating point
+  Int32 n = (Int32)(v * 10000.0 + (v < 0 ? -0.5 : 0.5)), a = n < 0 ? -n : n;
+  StrPrintF(out, "%s%ld.%04ld", n < 0 ? "-" : "", a / 10000, a % 10000);
+}
+// ------------------------------------------------------------------ visited
+// Every place you have been to or looked at, not only the favourites: PALM/Departures/visited, "lat<TAB>lon<TAB>name" per line, the newest
+// last, up to MAXVIS (the oldest go first). The big map shows them as small dots; the small map on the main screen only the favourites.
+// Other apps append lines to PALM/Departures/visited.in ("lat<TAB>lon<TAB>name"); a text file import.txt ("lat,lon,name" per line) is taken
+// in once and renamed import.done; the last position of Offgrid is taken in too. A place found by a search is kept when you tap it.
+#define MAXVIS 300
+typedef struct { float lat, lon; char name[26]; } Vis;
+static Vis vis[MAXVIS];
+static UInt16 nvis, visTop;
+static Int16 visSel = -1;   // the row marked in the Visited list
+static Boolean visMode;     // the search that runs adds to Visited, not to the favourites
+static float absf(float v) { return v < 0 ? -v : v; }
+static void visSave(void) {
+  char *buf = MemPtrNew(nvis * 56 + 8);
+  UInt16 i;
+  if (!buf) return;
+  buf[0] = 0;
+  for (i = 0; i < nvis; i++) {
+    char a[16], b[16], l[64];
+    fmtDeg(vis[i].lat, a); fmtDeg(vis[i].lon, b);
+    StrPrintF(l, "%s\t%s\t%s\n", a, b, vis[i].name);
+    StrCat(buf, l);
+  }
+  kWriteFile(BASE, BASE "/visited", buf, StrLen(buf));
+  MemPtrFree(buf);
+}
+static Boolean visAdd(double la, double lo, const char *nm) {   // false when the place was there already (a name it lacked is filled in)
+  UInt16 i, n;
+  Vis *v;
+  for (i = 0; i < nvis; i++) if (absf(vis[i].lat - (float)la) < 0.003f && absf(vis[i].lon - (float)lo) < 0.004f) {
+    if (!vis[i].name[0] && nm[0]) { StrNCopy(vis[i].name, nm, sizeof(vis[i].name) - 1); return true; }
+    return false;
+  }
+  if (nvis == MAXVIS) { MemMove(&vis[0], &vis[1], (MAXVIS - 1) * sizeof(Vis)); nvis--; }
+  v = &vis[nvis++];
+  MemSet(v, sizeof(Vis), 0);
+  v->lat = (float)la; v->lon = (float)lo;
+  StrNCopy(v->name, nm, sizeof(v->name) - 1);
+  for (n = 0; v->name[n]; n++) if ((UInt8)v->name[n] < 32) v->name[n] = ' ';
+  return true;
+}
+static void visLoad(void) {
+  UInt32 size = 0, got = 0;
+  FileRef f;
+  char *buf, *p, *line;
+  nvis = 0;
+  if (VFSFileOpen(vol, BASE "/visited", vfsModeRead, &f) != errNone) return;
+  VFSFileSize(f, &size);
+  if (size > 30000) size = 30000;
+  if ((buf = MemPtrNew(size + 1)) != NULL) {
+    VFSFileRead(f, size, buf, &got);
+    buf[got] = 0;
+    for (p = buf; nvis < MAXVIS && (line = nextLine(&p)); ) {
+      const char *c1 = field(&line), *c2 = field(&line);
+      const char *nm = field(&line);
+      Vis *v = &vis[nvis];
+      MemSet(v, sizeof(Vis), 0);
+      v->lat = number(&c1); v->lon = number(&c2);
+      StrNCopy(v->name, nm, sizeof(v->name) - 1);
+      nvis++;
+    }
+    MemPtrFree(buf);
+  }
+  VFSFileClose(f);
+}
+static Boolean visLine(char *s, double *la, double *lo, char **nm) {   // "lat,lon,name" (or ; | tab or blanks between)
+  const char *c = s;
+  while (*c == ' ') c++;
+  if (!(*c == '-' || (*c >= '0' && *c <= '9'))) return false;
+  *la = number(&c);
+  while (*c == ',' || *c == ';' || *c == '|' || *c == '\t' || *c == ' ') c++;
+  if (!(*c == '-' || (*c >= '0' && *c <= '9'))) return false;
+  *lo = number(&c);
+  while (*c == ',' || *c == ';' || *c == '|' || *c == '\t' || *c == ' ') c++;
+  *nm = (char *)c;
+  return !(*la < -90 || *la > 90 || *lo < -180 || *lo > 180 || (*la == 0 && *lo == 0));
+}
+static Boolean visTake(const char *path, Boolean keepAsDone) {   // the lines of a file into the list; the file is renamed import.done or deleted
+  UInt32 size = 0, got = 0;
+  FileRef f;
+  char *buf, *p, *line;
+  Boolean any = false;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return false;
+  VFSFileSize(f, &size);
+  if (size > 30000) size = 30000;
+  if ((buf = MemPtrNew(size + 1)) != NULL) {
+    VFSFileRead(f, size, buf, &got);
+    buf[got] = 0;
+    for (p = buf; (line = nextLine(&p)); ) {
+      double la, lo;
+      char *nm;
+      if (visLine(line, &la, &lo, &nm) && visAdd(la, lo, nm)) any = true;
+    }
+    MemPtrFree(buf);
+  }
+  VFSFileClose(f);
+  if (keepAsDone) { VFSFileDelete(vol, BASE "/import.done"); VFSFileRename(vol, path, "import.done"); }
+  else VFSFileDelete(vol, path);
+  return any;
+}
+static Boolean visPoints(void) {   // Offgrid's marked points "name|lat|lon|alt" and your own Mesh node "me|lat|lon"
+  static char buf[4000];
+  Boolean any = false;
+  char *p, *line;
+  UInt16 pass;
+  for (pass = 0; pass < 2; pass++) {
+    readFile(pass ? "/PALM/Mesh/positions" : "/PALM/Offgrid/points", buf, sizeof buf);
+    for (p = buf; (line = nextLine(&p)); ) {
+      char *nm = line, *a = StrChr(line, '|'), *b, *e;
+      double la, lo;
+      const char *c;
+      if (!a) continue;
+      *a++ = 0;
+      if (pass && StrCompare(nm, "me")) continue;   // the others' positions are not places you have been to
+      b = StrChr(a, '|');
+      if (b) *b++ = 0; else continue;
+      if ((e = StrChr(b, '|')) != NULL) *e = 0;
+      c = a; la = number(&c); c = b; lo = number(&c);
+      if (la < -90 || la > 90 || lo < -180 || lo > 180 || (la == 0 && lo == 0)) continue;
+      if (visAdd(la, lo, pass ? "My node" : nm)) any = true;
+    }
+  }
+  return any;
+}
+static void visSources(void) {   // what other apps and you have put in since the last look
+  char t[48];
+  double la, lo;
+  char *nm;
+  Boolean any = visTake(BASE "/visited.in", false);
+  if (visPoints()) any = true;
+  if (visTake(BASE "/import.txt", true)) any = true;
+  readFile("/PALM/Offgrid/last", t, sizeof t);
+  if (visLine(t, &la, &lo, &nm) && visAdd(la, lo, "Last position")) any = true;
+  if (any) visSave();
+}
+static void visFromFound(const char *line) {   // a place from a search that was tapped: "id<TAB>name<TAB>lat,lon"
+  char t[96], *p = t, *nm, *ll;
+  const char *c;
+  float la, lo;
+  StrNCopy(t, line, sizeof(t) - 1); t[sizeof(t) - 1] = 0;
+  field(&p); nm = field(&p); ll = field(&p);
+  if (!StrChr(ll, ',')) return;
+  c = ll; la = number(&c); if (*c == ',') c++; lo = number(&c);
+  if (visAdd(la, lo, nm)) visSave();
 }
 static const char *name(Fav *f) { return f->nick[0] ? f->nick : f->stop; }
 // labels are a comma separated list
@@ -660,6 +810,7 @@ static void chip(UInt16 id, const char *s, Boolean on, Coord *x, Coord *y) {
   kDrawButton(b, boldFont);
   *x += w + 8;
 }
+static void miniMap(Coord y, Coord last);
 static void drawMain(void) {
   Int16 h = here();
   Coord x = 8, y = KTITLE + 28, last = H - 70;
@@ -697,7 +848,7 @@ static void drawMain(void) {
     }
     y += 40;
     rule(y); y += 6;
-    if (pick == P_NONE) kTextC("Tap where you want to go.", W / 2, y + 30, stdFont);
+    if (pick == P_NONE) miniMap(y, last);
     else {
       if (byEvent) { whenText(&sug[pickN], s); StrPrintF(s + StrLen(s), "  \xB7  %s", sug[pickN].title); trunc(s, 10, y, W - 20, stdFont); y += 20; }
       else if (pick == P_GO) {
@@ -975,6 +1126,7 @@ static void drawPlaces(Boolean pickHere) {
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   if (!pickHere) {
     if (nfav < MAXFAV) button(B_ADD, "Add", 108, H - 40, 76, 34);
+    button(B_VISITED, "Visited", 190, H - 40, 100, 34);
     button(B_OFFLINE, "Save offline", W - 158, H - 40, 150, 34);
   }
 }
@@ -1060,6 +1212,38 @@ static void names(const Proj *p) {
   }
 }
 static void panel(Proj *p, Coord x, Coord y, Coord w, Coord h) { RctSetRectangle(&p->r, x, y, w, h); kFrame(x - 2, y - 2, w + 4, h + 4, 2); }
+// under the chips, while nothing is picked: the favourites on a small map (not the visited places); a tap on it opens the big map
+static void miniMap(Coord y, Coord last) {
+  Proj p;
+  float a = 180, b = -180, c = 90, d = -90, latSpan, lonSpan, shrink, k;
+  UInt16 i, n = 0;
+  Coord w = W - 16, zh;
+  kTextC("Tap where you want to go.", W / 2, y + 2, stdFont);
+  y += 28; zh = last - y - 4;
+  for (i = 0; i < nfav; i++) if (fav[i].placed) {
+    if (fav[i].lon < a) a = fav[i].lon; if (fav[i].lon > b) b = fav[i].lon;
+    if (fav[i].lat < c) c = fav[i].lat; if (fav[i].lat > d) d = fav[i].lat;
+    n++;
+  }
+  if (!n || zh < 80) return;
+  latSpan = (d - c) * 1.5f; lonSpan = (b - a) * 1.5f;
+  if (latSpan < 7) latSpan = 7;
+  if (lonSpan < 9) lonSpan = 9;
+  shrink = cosDeg((c + d) / 2);
+  if (shrink < 0.3f) shrink = 0.3f;
+  k = w / (lonSpan * shrink);
+  if (zh / latSpan < k) k = zh / latSpan;
+  panel(&p, 8, y, w, zh);
+  p.kx = k * shrink; p.ky = k;
+  p.lon = (a + b) / 2 - w / p.kx / 2;
+  p.lat = (c + d) / 2 + zh / p.ky / 2;
+  WinSetClip(&p.r);
+  if (a > -25 && b < 45 && c > 30 && d < 72) { outline(&p, mapBorder, true); outline(&p, mapCoast, false); }
+  else outline(&p, mapWorld, false);
+  for (i = 0; i < nfav; i++) if (fav[i].placed) mark(&p, i);
+  WinResetClip();
+  kAdd(B_MAP, "", 8, y, w, zh);
+}
 static void drawMap(void) {
   Proj world, near_;
   float a = 180, b = -180, c = 90, d = -90, lonSpan, latSpan, shrink, k;
@@ -1071,15 +1255,20 @@ static void drawMap(void) {
     if (fav[i].lat < c) c = fav[i].lat; if (fav[i].lat > d) d = fav[i].lat;
     n++;
   }
+  for (i = 0; i < nvis; i++) {   // the places you have been to count for the area too
+    if (vis[i].lon < a) a = vis[i].lon; if (vis[i].lon > b) b = vis[i].lon;
+    if (vis[i].lat < c) c = vis[i].lat; if (vis[i].lat > d) d = vis[i].lat;
+  }
   panel(&world, 8, y, w, wh);
   world.lon = -180; world.lat = 80; world.kx = w / 360.0f; world.ky = wh / 136.0f;
   WinSetClip(&world.r);
   outline(&world, mapWorld, false);
+  for (i = 0; i < nvis; i++) { Int32 px, py; project(&world, vis[i].lon, vis[i].lat, &px, &py); kBar(px - 1, py - 1, 3, 3); }
   for (i = 0; i < nfav; i++) if (fav[i].placed) { Int32 px, py; project(&world, fav[i].lon, fav[i].lat, &px, &py); kBar(px - 2, py - 2, 5, 5); }
   WinResetClip();
   y += wh + 8;
   zh = H - 68 - y;
-  if (n && zh > 60) {
+  if ((n || nvis) && zh > 60) {
     // the area around your places, at least a country wide
     latSpan = (d - c) * 1.3f; lonSpan = (b - a) * 1.3f;
     if (latSpan < 7) latSpan = 7;
@@ -1095,16 +1284,48 @@ static void drawMap(void) {
     WinSetClip(&near_.r);
     if (a > -25 && b < 45 && c > 30 && d < 72) { outline(&near_, mapBorder, true); outline(&near_, mapCoast, false); }
     else outline(&near_, mapWorld, false);
+    for (i = 0; i < nvis; i++) { Int32 px, py; project(&near_, vis[i].lon, vis[i].lat, &px, &py); kBar(px - 2, py - 2, 4, 4); }   // visited
     for (i = 0; i < nfav; i++) if (fav[i].placed) mark(&near_, i);
     names(&near_);
     WinResetClip();
   }
-  if (!n) kTextC(busy() ? "asking..." : "No places with a position yet", W / 2, y + 40, boldFont);
+  if (!n && !nvis) kTextC(busy() ? "asking..." : "No places with a position yet", W / 2, y + 40, boldFont);
   { Coord fy = H - 64; ring(16, fy + 8); kText("here", 28, fy, stdFont, false);
-    kFrame(74, fy + 1, 14, 14, 3); kText("in your calendar", 94, fy, stdFont, false); }
+    kFrame(74, fy + 1, 14, 14, 3); kText("in your calendar", 94, fy, stdFont, false);
+    kBar(236, fy + 6, 4, 4); kText("visited", 246, fy, stdFont, false); }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   if (n) button(B_LIVE, "Live", (W - 92) / 2, H - 40, 92, 34);   // what moves around the place you are at
   button(B_PLACES, "Places", W - 100, H - 40, 92, 34);
+}
+
+// Visited: everything you have been to or looked at, newest first. Tap a row, then Favourite (the usual way to keep a stop, with labels) or Remove.
+static void drawVisited(void) {
+  UInt16 per = (H - 46 - (KTITLE + 6)) / 46, i;
+  Coord y = KTITLE + 4;
+  char s[48], a[16], b[16];
+  kTitle("Visited", NULL);
+  if (!nvis) {
+    kTextC("Nothing yet.", W / 2, 110, boldFont);
+    kTextC("Add a place, or put a file import.txt", W / 2, 140, stdFont);
+    kTextC("(lat,lon,name per line) in PALM/Departures.", W / 2, 160, stdFont);
+  }
+  for (i = 0; i < per && visTop + i < nvis; i++, y += 46) {
+    UInt16 k = nvis - 1 - (visTop + i);
+    rowTap(B_VROW + i, y, 46);
+    if ((Int16)k == visSel) kFrame(4, y + 1, W - 8, 43, 2);
+    trunc(vis[k].name[0] ? vis[k].name : "(no name)", 12, y + 4, W - 24, boldFont);
+    fmtDeg(vis[k].lat, a); fmtDeg(vis[k].lon, b);
+    StrPrintF(s, "%s, %s", a, b);
+    trunc(s, 12, y + 25, W - 24, stdFont);
+    rule(y + 45);
+  }
+  button(B_BACK, "Back", 8, H - 40, 76, 34);
+  button(B_VADD, "Add", 90, H - 40, 66, 34);
+  if (visSel >= 0) { button(B_VFAV, "Favourite", 162, H - 40, 114, 34); button(B_VDEL, "Remove", 282, H - 40, 94, 34); }
+  if (nvis > per) {
+    if (visTop) button(B_VPREV, "<", W - 100, H - 40, 44, 34);
+    if (visTop + per < nvis) button(B_VNEXT, ">", W - 50, H - 40, 44, 34);
+  }
 }
 
 // the vehicles moving around the place, on the offline map when a pack covers it, else on a plain sheet with the place in the middle
@@ -1118,10 +1339,6 @@ static Boolean liveInPack(double la, double lo) {
 // map is there.
 static UInt32 mapWait;   // when Get map was tapped, 0 when nothing is asked
 static char mapMsg[80];
-static void fmtDeg(double v, char *out) {   // -12.3456: Palm's StrPrintF has no floating point
-  Int32 n = (Int32)(v * 10000.0 + (v < 0 ? -0.5 : 0.5)), a = n < 0 ? -n : n;
-  StrPrintF(out, "%s%ld.%04ld", n < 0 ? "-" : "", a / 10000, a % 10000);
-}
 static void mapAsk(double la, double lo) {
   FileRef f;
   UInt32 size = 0;
@@ -1331,6 +1548,7 @@ static void draw(void) {
     case V_LEGS: drawLegs(); break;
     case V_ROUTE: drawRoute(); break;
     case V_LIVE: drawLive(); break;
+    case V_VIS: drawVisited(); break;
   }
   WinScreenUnlock();
 }
@@ -1356,7 +1574,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
+  h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1408,6 +1626,36 @@ static void tap(Coord x, Coord y) {
   char text[64], line[96];
   if (!k) { if (view == V_LIVE) selectVeh(x, y); return; }
   if (k->id == B_CAL) { addToCalendar(); refreshScreen(true); return; }
+  if (k->id >= B_VISITED) {   // the Visited list
+    UInt16 per = (H - 46 - (KTITLE + 6)) / 46;
+    if (k->id >= B_VROW) {
+      UInt16 r = visTop + (k->id - B_VROW);
+      if (r < nvis) { Int16 row = (Int16)(nvis - 1 - r); visSel = visSel == row ? -1 : row; }
+      refreshScreen(true);
+      return;
+    }
+    switch (k->id) {
+      case B_VISITED: visSources(); visTop = 0; visSel = -1; open(V_VIS); break;
+      case B_VADD: if (askText("Stop or address:", text, sizeof(text))) { visMode = true; search(text, false); } break;
+      case B_VFAV:   // the usual way to keep a place: as an address it finds its nearest stop, then the labels
+        if (visSel >= 0 && visSel < (Int16)nvis) {
+          char f[96], a[16], b[16];
+          fmtDeg(vis[visSel].lat, a); fmtDeg(vis[visSel].lon, b);
+          StrPrintF(f, "@%s,%s\t%s\t%s,%s\n", a, b, vis[visSel].name[0] ? vis[visSel].name : "Visited", a, b);
+          kWriteFile(BASE, BASE "/found", f, StrLen(f));
+          going = false; nearest = false; visMode = false; back = V_VIS;
+          open(V_FOUND);
+        }
+        break;
+      case B_VDEL:
+        if (visSel >= 0 && visSel < (Int16)nvis) { MemMove(&vis[visSel], &vis[visSel + 1], (nvis - visSel - 1) * sizeof(Vis)); nvis--; visSave(); }
+        visSel = -1; refreshScreen(true);
+        break;
+      case B_VPREV: visTop = visTop > per ? visTop - per : 0; refreshScreen(true); break;
+      case B_VNEXT: if (visTop + per < nvis) visTop += per; refreshScreen(true); break;
+    }
+    return;
+  }
   if (k->id >= B_CONN) {
     UInt16 i = k->id - B_CONN;
     if (i >= trip.n) return;
@@ -1444,13 +1692,16 @@ static void tap(Coord x, Coord y) {
     }
     else if (view == V_PLACES || view == V_MAP) { back = view; sel = i; open(V_PLACE); }
     else if (view == V_HERE) { setHere(i); pick = P_NONE; open(back); }
+    else if (view == V_FOUND && i < nfound && visMode) { visFromFound(found[i]); visMode = false; visSel = -1; open(V_VIS); }
     else if (view == V_FOUND && i < nfound && going) {
+      visFromFound(found[i]);
       StrPrintF(line, "go %u %lu", i + 1, goBy);
       VFSFileDelete(vol, BASE "/trip_go");
       request(line);
       pick = P_GO;
       open(V_MAIN);
     } else if (view == V_FOUND && i < nfound) {
+      visFromFound(found[i]);
       if (found[i][0] == '@') { requestN("near", i + 1); nearest = true; refreshScreen(true); }   // the helper reads "found": leave it
       else { addN = i + 1; editLabels[0] = 0; open(V_LABELS); }
     }
@@ -1473,7 +1724,7 @@ static void tap(Coord x, Coord y) {
       break;
     case B_KEEP: request("keep"); scanned = 0; refreshScreen(true); break;
     case B_PLACES: open(V_PLACES); break;
-    case B_MAP: open(V_MAP); break;
+    case B_MAP: visSources(); open(V_MAP); break;
     case B_REFRESH: ask(); refreshScreen(true); break;
     case B_OFFLINE: request("offline"); refreshScreen(true); break;
     case B_ADD:
@@ -1496,7 +1747,8 @@ static void tap(Coord x, Coord y) {
     case B_BACK:
       if (view == V_PLACE || view == V_HERE) { if (back == V_MAIN) show(V_MAIN); else open(back); }
       else if (view == V_LABELS) open(addN ? V_FOUND : V_PLACE);
-      else if (view == V_FOUND) { if (going) show(V_MAIN); else open(V_PLACES); }
+      else if (view == V_FOUND) { if (visMode || back == V_VIS) { visMode = false; back = V_MAIN; open(V_VIS); } else if (going) show(V_MAIN); else open(V_PLACES); }
+      else if (view == V_VIS) open(V_PLACES);
       else if (view == V_BOARD) open(V_PLACE);
       else if (view == V_ROUTE) open(V_BOARD);
       else if (view == V_LIVE) open(liveFrom);
@@ -1553,7 +1805,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       FrmSetActiveForm(frm);
       continue;
     }
-    if (e.eType == frmOpenEvent) { scanCalendar(); load(); ask(); refreshScreen(true); continue; }
+    if (e.eType == frmOpenEvent) { scanCalendar(); load(); visLoad(); visSources(); ask(); refreshScreen(true); continue; }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { refreshScreen(true); continue; }
     if (e.eType == penDownEvent) { lastTap = now(); tap(e.screenX, e.screenY); continue; }
     if (e.eType == nilEvent) {

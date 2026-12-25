@@ -7,7 +7,9 @@ Trains and buses from where you are, on *App Shelf* ▸ Cloud. No account needed
 - **Where to**: tap a chip. There is one for each of your places, one for what your calendar says, and **Other...** to type a stop or an address. A typed stop can be kept with **Save place**. Only what you tap is fetched.
 - **Places**: **Add** searches for a stop or an address; then give it any labels you like. The first place labelled **Home** and the first labelled **Work** drive the automatic choices. The labels at the top narrow the list. A tap on a place offers its departure board, **I am here**, labels, nickname and remove.
 - **A departure**: tap a row on the board to see all stops of that trip (time, platform, delay, cancelled stops). **Back** returns to the board. Only live boards have this; the saved offline board does not know the trips.
-- **Map**: the world, and the area around your places. Tap a dot for that place.
+- **Map**: the world, and the area around your places. Tap a dot for that place. The small dots are the places you have **visited** (below).
+- **The small map** on the main screen (while nothing is picked) shows your favourites only; tap it for the big map.
+- **Visited** (Places > Visited): every place you have been to or looked at, not only the favourites (up to 300, the oldest go first). A place you tap in a search is kept there. **Add** searches for one; tap a row, then **Favourite** (the usual way to keep a stop, with labels) or **Remove**. Other things go in by themselves: Offgrid's marked points and its last position, and your own Mesh node. A text file `PALM/Departures/import.txt` with `lat,lon,name` per line is taken in once and renamed `import.done`. Other apps can append lines `lat<TAB>lon<TAB>name` to `PALM/Departures/visited.in`.
 - **Save offline** (in Places) keeps the next two days from where you are, for when there is no network. Busy stops reach less far.
 
 ## Calendar
