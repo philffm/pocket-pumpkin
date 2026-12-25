@@ -40,6 +40,24 @@ state() {
     "$(grep -c ' /mnt/us ' /proc/mounts 2>/dev/null)" "$(ps 2>/dev/null | awk '/[v]olumd/ { print $3; exit }')"
 }
 
+# 0: a computer is there (the controller is configured, or the port says a data port); 1: not (yet): only power so far;
+# 2: this Kindle tells neither way (no controller, no port type): then it is asked, as before
+data_host() {
+  seen=0
+  for u in "$U"/*; do
+    [ -e "$u/state" ] || continue
+    seen=1; rd "$u/state"
+    case "$RV" in configured|addressed|suspended) return 0 ;; esac
+  done
+  for b in "$S"/*; do
+    [ -e "$b/usb_type" ] || continue
+    rd "$b/usb_type"
+    case "$RV" in *'[SDP]'*|*'[CDP]'*|*'[PD'*|SDP|CDP) return 0 ;; *'[DCP]'*|DCP) seen=1 ;; esac
+  done
+  [ $seen = 1 ] && return 1
+  return 2
+}
+
 ask() {
   [ -x "$BOOTUI" ] || { log "no usbask"; return; }
   app=$(pidof pumpkin 2>/dev/null)
@@ -91,7 +109,14 @@ while :; do
   if [ $now = 1 ] && [ $was = 0 ]; then
     pause ${USBPOLL:-1}    # settle: the computer enumerates the Kindle
     log "cable in $(state)"
-    ask
+    host=0; w=0
+    while :; do   # a computer enumerates within a second or two; a plain charger never does
+      data_host; h=$?
+      [ $h != 1 ] && { host=$h; break; }
+      w=$((w + 1)); [ $w -ge ${USBWAIT:-6} ] && { host=1; break; }
+      pause ${USBPOLL:-1}
+    done
+    if [ $host = 1 ]; then log "a charger, no data: not asking"; else ask; fi
   fi
   was=$now
   held=
