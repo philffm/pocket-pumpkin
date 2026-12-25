@@ -17,7 +17,7 @@
 - **Games: who has joined.** The table screen on the Kindle lists the players at the table (names as far as they fit, then "+N") and says that the first one to join picks the game on the phone.
 - **Tilewords on a phone: dragging letters back.** The page no longer redraws while a letter is in the hand (the squares under the finger were replaced and the drag was lost) and a touch the phone cancels leaves the letter where it was. The coloured top edge of the cards is gone.
 
-- Start from the library: `PocketPumpkin.sh` in the `documents` folder shows up as a book and starts Palm OS (same as Start in KUAL, with the question about the Kindle UI); tried on a Kindle with KUAL.
+- Start from the library: `PocketPumpkin.sh` in the `documents` folder shows up as a book and starts Palm OS (same as Start in KUAL, with the question about the Kindle UI); tried on a WinterBreak Kindle. The scriptlets carry `# DontUseFBInk` and start kual.sh detached: without that the library pipes their output into FBInk and ends them with the Kindle UI, so Palm OS never started.
 
 - **Buttons show when they are pressed.** An outline ring (the one the keyboard focus uses) appears round the button while the pen is down and goes when it lifts; a fill would leave a ghost on e-ink. In every app that uses kui.h (not Home, which has its own icons).
 - **Bluetooth: Add device is a screen of its own.** With our own Bluetooth program, **Add device** opens "Add a device": only new devices, with Pair, a hint for pairing mode (AirPods: open the case, hold the button until the light blinks white) and Search again; the Bluetooth page lists just your devices. **Listen** links straight to System > Bluetooth (the line under "Sound to" and in the Sound window), and Done there goes back to Listen.
