@@ -1,9 +1,10 @@
-// Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF, ARD, HR, NOS and SVT (live), from other
-// German stations (a community scraper, a few times a day), from the BBC's news feeds, and pages of your own made from the weather and departures the Kindle already has.
+// Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF, ARD, HR, NOS, SVT, SRF, CT and RTVE (live), from other
+// German stations (a community scraper, a few times a day), from news feeds (BBC, ABC, RNZ, Japan Times), and pages of your own made from the weather and departures the Kindle already has.
 // The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
+#define KMAXB 48   // the picker: every station and country
 #include "../kui.h"
 #include "font8x8.h"
 
@@ -12,7 +13,7 @@
 #define ROWS 24
 #define COLS 40
 
-enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 40, B_LAND = 60 };
+enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 60, B_LAND = 90 };
 #define NJUMP 12
 
 static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR", "HR", "BBC", "NOS", "SVT", "SRF", "CT", "RTVE", "ABC AU", "RNZ", "Japan" };

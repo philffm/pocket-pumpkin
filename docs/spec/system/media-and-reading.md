@@ -266,7 +266,9 @@ from the community scraper's station file, or made here from the weather and dep
   lua videotext.lua orf  page.html  STATION PAGE SUB STAMP
   lua videotext.lua snap file.ndjson STATION PAGE SUB
   lua videotext.lua hr   page.html  PAGE SUB STAMP    (HR's own web teletext)
-  lua videotext.lua bbc  DIR        PAGE STAMP        (pages made from the BBC news feeds in DIR)
+  lua videotext.lua feed DIR STATION PAGE STAMP       (pages made from the news feeds in DIR: BBC, ABC, RNZ, Japan Times)
+  lua videotext.lua srf|rtve file PAGE SUB STAMP      (SRF's raw teletext, RTVE's web pages)
+  lua videotext.lua ct   all.json PAGE SUB STAMP      (CT's file with every page)
   lua videotext.lua toc  file.ndjson STATION SUB     (contents of a station file)
   lua videotext.lua sources STATION                  (where the pages come from)
   lua videotext.lua own  APPCARD    PAGE              (APPCARD: the folder that holds Weather/ and Departures/)
@@ -283,11 +285,12 @@ left, 3 middle right, 4 bottom left, 5 bottom right). Attributes: t text, i text
 videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
 and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
 text.orf.at, one page per request; ARD, HR, NOS (Netherlands) and SVT (Sweden, via texttv.nu) likewise from their
-web teletext. WDR, NDR, SWR and SR come from the community scraper
+web teletext; also SRF (Switzerland, raw teletext), CT (Czechia, one file) and RTVE (Spain). WDR, NDR, SWR and SR come from the community scraper
 github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is kept, and fetched
 again when the server has a newer one. BBC has
 no teletext any more: its pages are made from the BBC's news feeds, fetched again after a minute. Without a connection the kept files and pages
-are shown. No account, nothing sent but the page number.
+are shown. ABC (Australia), RNZ (New Zealand) and the Japan Times are made from news feeds like the BBC's. No account,
+nothing sent but the page number.
 ```
 
 ## web.lua
