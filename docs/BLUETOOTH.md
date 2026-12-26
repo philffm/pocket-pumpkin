@@ -135,3 +135,5 @@ Private messages: tap a name. The two exchange keys (Noise XX, `pumpkinos-kindle
 published test vector) and then send each other encrypted messages; the other side may start as well. While a
 Bluetooth chat is open the Kindle announces itself with its nickname, so that others can write to it; "Around you"
 alone stays silent. Not there: pictures and files, read receipts, verifying a person's key.
+
+Pictures (received only): a picture sent in a public or private bitchat chat shows as "Picture. Tap to see it." Only the tap converts it, with `bin/imgdither` as an unprivileged user with time and memory limits, to 16 grays with error diffusion (at most 304 x 330). Eight are kept; older ones are overwritten. Not yet tried with a real phone.

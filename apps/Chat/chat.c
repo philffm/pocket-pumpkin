@@ -31,7 +31,7 @@ typedef struct { UInt8 svc; UInt16 unread; const char *id, *name, *group, *show,
 typedef struct { const char *when, *who, *text; Boolean mine; } Msg;
 typedef struct { UInt16 msg, from, len; } Piece;
 
-enum { V_LIST, V_CHAT, V_PEOPLE, V_NEAR, V_SERVICES };
+enum { V_LIST, V_CHAT, V_PEOPLE, V_NEAR, V_SERVICES, V_PIC };
 static UInt8 view, curSvc, backTo;
 static char cur[160], curName[40];
 static Conv *convs;
@@ -106,6 +106,7 @@ static Boolean fields(char **p, char **part, UInt16 n) {
 static void copy(char *to, const char *from, UInt16 room) { StrNCopy(to, from, room - 1); to[room - 1] = 0; }
 
 #include "meshsvc.h"
+#include "../kim.h"
 static void onPath(UInt8 s, char *path) { if (s == MESH) StrCopy(path, DIR "/meshon"); else StrPrintF(path, DIR "/%s/on", svcDir[s]); }
 static void setOn(UInt8 s, Boolean on) {
   char path[48], d[32];
@@ -155,6 +156,7 @@ static Boolean load(void) {
   { Boolean mesh = meshLoad();
     if (mesh) sum = 0;
     h = h * 33 + meshOn; }
+  if (view == V_PIC) { char *pic = readAll(DIR "/bitchat/pic.kim", &h); if (pic) MemPtrFree(pic); }
   if (view == V_NEAR) { char *near = readAll(DIR "/bitchat/near", &h), *ble = readAll(DIR "/bitchat/ble", &h); if (near) MemPtrFree(near); if (ble) MemPtrFree(ble); }
   if (h == sum) { for (i = 0; i < NSVC * 4; i++) if (fresh[i]) MemPtrFree(fresh[i]); return false; }
   sum = h;
@@ -385,7 +387,10 @@ static void drawChat(void) {
     MemMove(part, m->text + q->from, n); part[n] = 0;
     StrNCopy(foot, m->mine ? "You" : m->who, 30); foot[30] = 0;
     if (m->when[0]) { StrCat(foot, " - "); StrNCat(foot, m->when, sizeof(foot) - 1); }
-    h = kcBubble(part, foot, m->mine, KTITLE + 34, y, PIECE);
+    if (curSvc == 2 && cur[0] == '~' && !StrNCompare(part, "[picture ", 9)) {
+      h = kcBubble("Picture. Tap to see it.", foot, m->mine, KTITLE + 34, y, PIECE);
+      if (h >= 0) kAdd(2400 + (part[9] - '0'), "", 8, h, W - 16, y - h);
+    } else h = kcBubble(part, foot, m->mine, KTITLE + 34, y, PIECE);
     if (h < 0) break;
     y = h;
     shown++;
@@ -414,6 +419,18 @@ static void drawServices(void) {
   btn(2000, "Back", 8, 78, false);
 }
 static char blePeer[6][17], bleId[6][18], bleLab[6][28];   // who is in Bluetooth range, for a tap on the name
+static void drawPic(void) {
+  UInt32 size = 0, dummy = 0;
+  char *d;
+  FileRef f;
+  Boolean there = false;
+  if (VFSFileOpen(vol, DIR "/bitchat/pic.kim", vfsModeRead, &f) == errNone) { VFSFileSize(f, &size); VFSFileClose(f); there = size > 0; }
+  d = there ? readAll(DIR "/bitchat/pic.kim", &dummy) : NULL;
+  if (!d) kText("Making the picture ready...", 8, KTITLE + 12, stdFont, false);
+  else if (!kimDrawData(d, size, W, KTITLE + 6)) kText("This picture cannot be shown.", 8, KTITLE + 12, stdFont, false);
+  if (d) MemPtrFree(d);
+  btn(2000, "Back", 8, 90, false);
+}
 static void drawNear(void) {
   static char buf[1500];
   static char *f[8][4];
@@ -509,13 +526,13 @@ static void draw(void) {
   kClear();
   kTitle(view == V_CHAT ? curName : view == V_PEOPLE ? "Contacts" : view == V_NEAR ? "Around you" : view == V_SERVICES ? "Services" : "Chat", view == V_CHAT ? svcName[curSvc] : NULL);
   if (view == V_CHAT) FrmShowObject(frm, FrmGetObjectIndex(frm, QueryField)); else FrmHideObject(frm, FrmGetObjectIndex(frm, QueryField));
-  if (view == V_LIST) drawList(); else if (view == V_CHAT) drawChat(); else if (view == V_NEAR) drawNear(); else if (view == V_SERVICES) drawServices(); else drawPeople();
+  if (view == V_LIST) drawList(); else if (view == V_CHAT) drawChat(); else if (view == V_NEAR) drawNear(); else if (view == V_SERVICES) drawServices(); else if (view == V_PIC) drawPic(); else drawPeople();
 }
 
 // ------------------------------------------------------------------ what a tap does
 static void go(UInt8 v) {
   if (typing) stopTyping();
-  if (view == V_CHAT && v != V_CHAT) { if (curSvc != MESH) request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
+  if ((view == V_CHAT || view == V_PIC) && v != V_CHAT && v != V_PIC) { if (curSvc != MESH) request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
   quick = false; note[0] = 0;
   if (view == V_NEAR && v != V_NEAR) request(2, "look", "off", NULL);
   if (v == V_NEAR && view != V_NEAR) { VFSFileDelete(vol, DIR "/bitchat/near"); request(2, "look", "on", NULL); }
@@ -593,7 +610,13 @@ static Boolean tap(Coord x, Coord y) {
   UInt16 id;
   if (!b) return false;
   id = b->id;
-  if (id == 2000) { if (view == V_LIST) return true; go(view == V_CHAT ? backTo : V_LIST); }
+  if (id >= 2400 && id < 2408 && view == V_CHAT) {
+    char n[4] = { (char)('0' + id - 2400), 0 };
+    VFSFileDelete(vol, DIR "/bitchat/pic.kim");
+    request(2, "pic", n, NULL);
+    go(V_PIC);
+  } else if (id == 2000 && view == V_PIC) go(V_CHAT);
+  else if (id == 2000) { if (view == V_LIST) return true; go(view == V_CHAT ? backTo : V_LIST); }
   else if (id == 2019 && view == V_NEAR) openChat(2, "~ble", "Bluetooth");
   else if (id >= 2300 && id < 2306 && view == V_NEAR) openChat(2, bleId[id - 2300], blePeer[id - 2300]);
   else if (id == 2001) { if (view == V_CHAT) older(); else if (page) { page--; draw(); } }

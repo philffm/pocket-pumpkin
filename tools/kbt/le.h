@@ -35,7 +35,7 @@ static void bc_rx(const uint8_t *d, int n) {   // one notification, a line of he
   snprintf(path, sizeof(path), "%s/bc.rx", dir);
   FILE *f = fopen(path, "a");
   if (!f) return;
-  if (ftell(f) > 65536) { fclose(f); if (!(f = fopen(path, "w"))) return; }
+  if (ftell(f) > 600000) { fclose(f); if (!(f = fopen(path, "w"))) return; }
   for (int i = 0; i < n; i++) fprintf(f, "%02x", d[i]);
   fputc('\n', f); fclose(f);
 }
@@ -264,7 +264,7 @@ static void smp_rx(const uint8_t *d, int n) {
 
 // ---- the link
 static void le_cid(link_t *l, uint16_t cid, const uint8_t *d, int n) {
-  say("le: channel %u, %d bytes", cid, n);
+  if (!bc_link) say("le: channel %u, %d bytes", cid, n);
   if (l != le.l) return;
   if (cid == 4) att_rx(d, n);
   else if (cid == 6) smp_rx(d, n);

@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Chat: pictures from bitchat** over Bluetooth are received and shown in 16 grays on a tap (not yet tried with a real phone).
+- **Widgets: the lock screen clock is under Clock and date > Style**; the separate Lock clock button is gone. The lowest rows of that page respond again.
 - **Chat** (new): XMPP, Matrix and [bitchat](https://bitchat.free/) location channels in one list. A channel is a place (`#u33d`): no account, public, over the internet. bitchat's Bluetooth mesh and private messages are not included. Tested against stand-in servers; not yet on a device ([docs/CHAT.md](docs/CHAT.md)).
 - **One inbox.** Chat also holds the messages of your radio mesh, with quick lines and emoji; Mesh keeps the nodes, map, sensors and setup, and its "Write" opens Chat. Chat has to be installed for messaging.
 - **Chat: Around you starts with Bluetooth.** The names and public messages of bitchat users in range, without a place or internet, **Write** to all of them, or tap a name for a private, end-to-end encrypted chat (on Kindles running our Bluetooth program). The internet rooms of a saved place follow under their own heading.

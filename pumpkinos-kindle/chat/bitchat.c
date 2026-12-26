@@ -11,6 +11,9 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
+#include <grp.h>
 #include <math.h>
 #include <netdb.h>
 #include <openssl/bn.h>
@@ -411,6 +414,7 @@ static void write_roster(void) {
   rename(t, p);
 }
 #define BLE_P 24
+#define BLE_WHOLE 220000   // the longest packet put together: a picture as bitchat sends it (about 45 KB), with room
 #define BLE_M 30
 static struct { uint8_t id[8]; char nick[40]; time_t at; } bp[BLE_P];
 static struct { uint8_t id[8]; uint64_t ts; time_t at; int mine; char who[40], text[240]; uint8_t peer[8]; } bm[BLE_M];   // peer: 0 for a public one
@@ -943,7 +947,7 @@ done:
 }
 // What a bitchat phone near by tells over Bluetooth (kbt writes each notification to bc.rx): signed announces give
 // names, public messages their text. Nothing is answered.
-static struct { uint8_t id[8]; int total, got; uint8_t *part[64]; int len[64]; time_t at; } frag;
+static struct { uint8_t id[8]; int total, got; uint8_t *part[640]; int len[640]; time_t at; } frag;   // room for a picture
 static int inf_bit(const uint8_t *in, int n, int *pos) { if (*pos >= n * 8) return -1; int b = in[*pos >> 3] >> (*pos & 7) & 1; (*pos)++; return b; }
 static int inf_bits(const uint8_t *in, int n, int *pos, int c) { int v = 0; for (int i = 0; i < c; i++) { int b = inf_bit(in, n, pos); if (b < 0) return -1; v |= b << i; } return v; }
 static int inf_sym(const uint8_t *in, int n, int *pos, const uint16_t *cnt, const uint16_t *sym) {
@@ -1053,8 +1057,9 @@ static int sig_ok(const uint8_t *key, const uint8_t *sig, const uint8_t *m, int 
   return 0;
 }
 static void ble_private(const uint8_t *sender, int type, const uint8_t *pay, int len);
+static void ble_picture(const uint8_t *sender, const uint8_t *peer, const uint8_t *file, int len);
 static void ble_packet(const uint8_t *d, int n, int depth) {
-  static uint8_t big[8192], signed_[8192];
+  static uint8_t big[BLE_WHOLE], signed_[8192];
   if (n < 22 || (d[0] != 1 && d[0] != 2)) return;
   int head = d[0] == 2 ? 16 : 14, flags = d[11], type = d[1];
   long plen = d[0] == 2 ? (long)d[12] << 24 | d[13] << 16 | d[14] << 8 | d[15] : d[12] << 8 | d[13];
@@ -1077,12 +1082,12 @@ static void ble_packet(const uint8_t *d, int n, int depth) {
   }
   if (type == 0x20 && !depth && len > 13) {   // a piece of a longer packet
     int i = pay[8] << 8 | pay[9], total = pay[10] << 8 | pay[11];
-    if (total < 1 || total > 64 || i >= total) return;
-    if (memcmp(frag.id, pay, 8) || frag.total != total) { for (int k = 0; k < 64; k++) free(frag.part[k]); memset(&frag, 0, sizeof(frag)); memcpy(frag.id, pay, 8); frag.total = total; }
+    if (total < 1 || total > 640 || i >= total) return;
+    if (memcmp(frag.id, pay, 8) || frag.total != total) { for (int k = 0; k < 640; k++) free(frag.part[k]); memset(&frag, 0, sizeof(frag)); memcpy(frag.id, pay, 8); frag.total = total; }
     if (frag.part[i] || !(frag.part[i] = malloc(len - 13))) return;
     memcpy(frag.part[i], pay + 13, len - 13); frag.len[i] = len - 13;
     if (++frag.got < total) return;
-    static uint8_t whole[8192];
+    static uint8_t whole[BLE_WHOLE];
     int w = 0;
     for (int k = 0; k < total; k++) { if (w + frag.len[k] > (int)sizeof(whole)) return; memcpy(whole + w, frag.part[k], frag.len[k]); w += frag.len[k]; }
     ble_packet(whole, w, 1);
@@ -1113,6 +1118,8 @@ static void ble_packet(const uint8_t *d, int n, int depth) {
     for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, sender, 8)) snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "%s", bp[j].nick);
     ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), pay, len);
     ble_new = 1;
+  } else if (type == 0x22 && !(flags & 1)) {
+    ble_picture(sender, NULL, pay, len);
   } else if ((type == 0x10 || type == 0x11) && (flags & 1)) {
     if (ble_to_me(d + head + 8)) ble_private(sender, type, pay, len);
   } else if (type == 3) {
@@ -1263,6 +1270,88 @@ static void ble_add(const uint8_t *peer, int mine, const char *who, const uint8_
   ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), text, n);
   dirty = 1;
 }
+// ---- pictures: kept as they came; turned into gray dots (bin/imgdither) only when asked for, as another user
+#define BLE_PICS 8
+static int pic_next;
+static void ble_picture(const uint8_t *sender, const uint8_t *peer, const uint8_t *d, int len) {   // a file packet: type, length, value
+  const uint8_t *body = NULL;
+  int bl = 0, at = 0;
+  char p[600], text[24];
+  while (at + 3 <= len) {
+    int t = d[at], l = d[at + 1] << 8 | d[at + 2];
+    at += 3;
+    if (t == 4) {   // the content has a length of four bytes
+      if (at + 2 > len) return;
+      l = l << 16 | d[at] << 8 | d[at + 1]; at += 2;
+    }
+    if (l < 0 || l > len - at) return;
+    if (t == 4) { body = d + at; bl = l; }
+    at += l;
+  }
+  if (!body || bl < 4) return;
+  static const uint8_t none[8];
+  if (!(body[0] == 0xff && body[1] == 0xd8) && memcmp(body, "\x89PNG", 4)) {
+    ble_add(peer ? peer : none, 0, ble_who(sender), (const uint8_t *)"[a file that is not a picture]", 30);
+    return;
+  }
+  uint8_t h[32];
+  static uint8_t seen[BLE_PICS][32];
+  SHA256(body, bl, h);
+  for (int i = 0; i < BLE_PICS; i++) if (!memcmp(seen[i], h, 32)) return;
+  pic_next++;
+  memcpy(seen[pic_next % BLE_PICS], h, 32);
+  snprintf(p, sizeof(p), "%s/pic%d", cache, pic_next % BLE_PICS);
+  FILE *f = fopen(p, "w");
+  if (!f) return;
+  if (fwrite(body, 1, bl, f) != (size_t)bl) {}
+  fclose(f);
+  snprintf(text, sizeof(text), "[picture %d]", pic_next % BLE_PICS);
+  ble_add(peer ? peer : none, 0, ble_who(sender), (const uint8_t *)text, strlen(text));
+}
+static void ble_show(int n) {   // picture n to DIR/pic.kim; "pic.kim" without a picture: it could not be read
+  char in[600], out[600], work[] = "/tmp/bcpic.XXXXXX", a[64], b[64];
+  static uint8_t buf[260000];
+  FILE *f;
+  size_t len = 0;
+  int status = 1;
+  const char *tool = getenv("IMGDITHER") ? getenv("IMGDITHER") : "./bin/imgdither";
+  snprintf(out, sizeof(out), "%s/pic.kim", dir);
+  unlink(out);
+  if (n < 0 || n >= BLE_PICS) return;
+  snprintf(in, sizeof(in), "%s/pic%d", cache, n);
+  if ((f = fopen(in, "r"))) { len = fread(buf, 1, sizeof(buf), f); fclose(f); }
+  if (len && mkdtemp(work)) {
+    snprintf(a, sizeof(a), "%s/in", work); snprintf(b, sizeof(b), "%s/out", work);
+    if ((f = fopen(a, "w"))) { if (fwrite(buf, 1, len, f) != len) {} fclose(f); }
+    chmod(a, 0644);
+    char own[64];   // a copy of the tool: the other user need not be able to read the drive
+    snprintf(own, sizeof(own), "%s/tool", work);
+    { FILE *from = fopen(tool, "r"), *to = from ? fopen(own, "w") : NULL; static char c[16384]; size_t k;
+      while (to && (k = fread(c, 1, sizeof(c), from)) > 0) if (fwrite(c, 1, k, to) != k) break;
+      if (to) fclose(to);
+      if (from) fclose(from); }
+    chmod(own, 0755);
+    if (!getuid()) chmod(work, 0733); // the other user may write its result, not look around
+    pid_t pid = fork();
+    if (!pid) {   // a stranger's file: no rights, little time and memory
+      struct rlimit t = { 20, 20 }, m = { 160 << 20, 160 << 20 }, s = { 1 << 20, 1 << 20 };
+      setrlimit(RLIMIT_CPU, &t); setrlimit(RLIMIT_FSIZE, &s);
+      if (!getenv("IMGDITHER")) setrlimit(RLIMIT_AS, &m);
+      if (!getuid() && (setgroups(0, NULL) || setgid(65534) || setuid(65534))) _exit(9);
+      int nul = open("/dev/null", O_WRONLY);
+      if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+      execl(own, "imgdither", a, b, "304", "330", "4", (char *)NULL);
+      _exit(9);
+    }
+    if (pid > 0) waitpid(pid, &status, 0);
+    len = 0;
+    int fd = open(b, O_RDONLY | O_NOFOLLOW);
+    if (!status && fd >= 0) { ssize_t r = read(fd, buf, sizeof(buf)); if (r > 10 && !memcmp(buf, "KIM1", 4)) len = r; }
+    if (fd >= 0) close(fd);
+    unlink(a); unlink(b); unlink(own); rmdir(work);
+  }
+  if ((f = fopen(out, "w"))) { if (len && !status) { if (fwrite(buf, 1, len, f) != len) {} } else fputs("no", f); fclose(f); }
+}
 static void ble_start(struct Sess *s) {   // message 1 of the exchange
   uint8_t e[32], msg[64];
   if (RAND_bytes(e, 32) != 1 || !ble_keys()) return;
@@ -1276,7 +1365,8 @@ static int ble_theirs(const Noise *x, const uint8_t *id) {   // the key shown in
   return !memcmp(h, id, 8);
 }
 static void ble_private(const uint8_t *sender, int type, const uint8_t *pay, int len) {
-  uint8_t out[560], msg[128], e[32];
+  static uint8_t out[BLE_WHOLE];
+  uint8_t msg[128], e[32];
   struct Sess *s;
   int n;
   if (type == 0x10) {
@@ -1306,6 +1396,7 @@ static void ble_private(const uint8_t *sender, int type, const uint8_t *pay, int
   if ((n = nx_crypt(0, s->recv, c, NULL, 0, pay + 4, len - 4, out)) < 1) return;
   if (!s->window || c > s->rn) { s->window = s->window && c - s->rn < 64 ? s->window << (c - s->rn) : 0; s->window |= 1; s->rn = c; }
   else s->window |= (uint64_t)1 << (s->rn - c);
+  if (out[0] == 0x20) { ble_picture(sender, sender, out + 1, n - 1); return; }
   if (out[0] != 1) return;   // a private message; receipts and the rest are not shown
   const uint8_t *mid = NULL, *text = NULL;
   int ml = 0, tl = 0;
@@ -1441,6 +1532,7 @@ static void requests(void) {
     if (!strcmp(cmd, "close")) { openGh[0] = 0; dirty = 1; continue; }
     if (!id) continue;
     if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else if (!shown()) look_stop(); continue; }
+    if (!strcmp(cmd, "pic")) { ble_show(atoi(id)); continue; }
     if (!strcmp(cmd, "open") && id[0] == '~') {
       uint8_t pid[8];
       struct Sess *x;
