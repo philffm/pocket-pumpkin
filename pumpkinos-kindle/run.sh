@@ -503,11 +503,11 @@ DEVEOF
   WKPID=$!
   # Highlights: what was marked in books here, and the looked-up words (only read), for that app
   ./highlights.sh &
+  HLPID=$!
   # Videotext: teletext pages, fetched when the app asks (PALM/Videotext)
   ./videotext.sh &
   # Web: pages cut down to their article, fetched when the app asks (PALM/Web)
   ./web.sh &
-  HLPID=$!
   ./wifi.sh &
   WFPID=$!
   # Wi-Fi sharing (System > Wi-Fi > Share), through the kindle-repeater extension if it is installed
@@ -617,6 +617,7 @@ DEVEOF
   pkill -f highlights.sh 2>/dev/null
   pkill -f videotext.sh 2>/dev/null
   pkill -f "\./web\.sh" 2>/dev/null
+  pkill -f mesh.sh 2>/dev/null
   pkill -f wifi.sh 2>/dev/null
   pkill -f share.sh 2>/dev/null
   pkill -f ride.sh 2>/dev/null
