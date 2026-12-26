@@ -96,9 +96,13 @@ follow() {  # follow N LEAVES LINE: the vehicles around one departure of the boa
   [ -n "$id" ] || { status "error: its way is not known"; return 1; }
   get $T.json /v5/trip "tripId=$id" || { status offline; return 1; }
   n=$(now)
+  leaves=$2 line=$3
+  parse route < $T.json > $T.new && [ -s $T.new ] && put route "$leaves" "$line"   # the stops are on the screen first
   set -- $(parse where "$n" < $T.json)
   [ $# = 3 ] || { status "error: its position is not known"; return 1; }
   lat=$1 lon=$2 state=$3
+  # the first time, the position alone (its state in lower case): the vehicles follow
+  [ -f "$D/live" ] || { : > $T.new; put live "$lat" "$lon" "$(echo "$state" | tr RWE rwe)"; status "busy the map"; }
   set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.4f %.4f %.4f %.4f", a - 0.02, o - 0.032, a + 0.02, o + 0.032 }')
   get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
   parse live "$n" "$1" "$2" "$3" "$4" "$id" < $T.json > $T.new && put live "$lat" "$lon" "$state" && status "ok $(date +%H:%M)"

@@ -397,11 +397,20 @@ area_get() {
   # what a map draws: roads, rails, water, woods, parks and so on (ways, with the nodes they run along), places and the points
   # of the places list (amenities, shops, tourism, natural points), and the water and land use areas that are relations
   b="($s,$w,$n,$e)"
+  if [ "$sfx" = -s ]; then   # the first step: what makes a map readable, about a quarter of the data
+    { echo '[out:xml][timeout:60];('
+      echo "way[\"highway\"][\"highway\"!~\"^(footway|path|steps|service|cycleway|corridor|track|pedestrian|platform|proposed|construction)\$\"]$b;"
+      echo "way[\"railway\"~\"^(rail|light_rail|subway|tram)\$\"]$b;"
+      echo "way[\"waterway\"~\"^(river|canal)\$\"]$b;"
+      echo "way[\"natural\"=\"water\"]$b;node[\"place\"]$b;"
+      echo ');(._;>;);out;'; } > "$aq"
+  else
   { echo '[out:xml][timeout:120];('
     for k in highway railway waterway natural landuse leisure; do echo "way[\"$k\"]$b;"; done
     for k in place amenity shop tourism natural; do echo "node[\"$k\"]$b;"; done
     for k in natural landuse leisure; do echo "relation[\"$k\"]$b;"; done
     echo ');(._;>;);out;'; } > "$aq"
+  fi
   log "area $ID"
   status "busy get $ID 0 build"
   echo 0 > "$gzs"

@@ -709,6 +709,8 @@ static UInt32 liveFetched;
 static Boolean follow, fknown, fcard;   // fknown: its position has come; fcard: its card was opened once
 static float flat, flon;
 static char fstate;   // 'R' under way, 'W' still at its first stop, 'E' arrived
+static Boolean fpart;   // the position is there, the vehicles are still on their way: the stops are shown meanwhile
+static const char *routeNote;   // in place of the stops' count while the map is loading
 static Boolean liveCentre(float *la, float *lo) {
   if (sel >= nfav) return false;
   if (follow) { *la = flat; *lo = flon; return fknown; }
@@ -743,7 +745,7 @@ static void loadLive(void) {
       la = mapParseD(field(&h)); lo = mapParseD(field(&h));
       char st = field(&h)[0];   // only a "follow" answer has it
       if (follow ? st != 0 : !st && sel < nfav && fav[sel].placed && mapAbs(la - fav[sel].lat) < 0.01 && mapAbs(lo - fav[sel].lon) < 0.01) {   // this place, not an earlier one
-        if (follow) { flat = (float)la; flon = (float)lo; fstate = st; fknown = true; }
+        if (follow) { fpart = st >= 'a'; flat = (float)la; flon = (float)lo; fstate = fpart ? st - 32 : st; fknown = true; }
         liveFetched = at;
         while (nveh < MAXVEH && (line = nextLine(&p))) {
           Veh *v = &veh[nveh];
@@ -785,7 +787,7 @@ static void load(void) {
     StrPrintF(file, "board_%s", fav[sel].key);
     loadList(file, &board);
   }
-  if (view == V_ROUTE) loadRoute();
+  if (view == V_ROUTE || (view == V_LIVE && follow)) loadRoute();
   if (view == V_LIVE) loadLive();
 }
 
@@ -1095,7 +1097,7 @@ static void drawBoard(void) {
     hhmm(d->leaves, t);
     kText(t, 8, y + 8, largeBoldFont, false);
     kFrame(86, y + 6, 62, 28, 2);
-    trunc(d->line, 91, y + 9, 54, boldFont);
+    trunc(d->line, 91, y + 9, 54, kTextW(d->line, boldFont) > 54 ? stdFont : boldFont);   // "ICE1652" in the lighter face
     trunc(d->to, 156, y + 9, W - 204, stdFont);
     s[0] = 0;
     if (d->flag == 'C') StrCopy(s, "X");
@@ -1151,9 +1153,10 @@ static void drawRoute(void) {
       trunc(p->name, 68, y + 6, W - 80 - rw, passed ? stdFont : boldFont); }
     rule(y + 33);
   }
+  if (routeNote) kTextC(routeNote, W / 2, H - 36, stdFont);
   if (nstops > per) {
     StrPrintF(s, "%u-%u of %u", routeTop + 1, routeTop + shown, nstops);
-    kTextC(s, W / 2, H - 36, stdFont);
+    if (!routeNote) kTextC(s, W / 2, H - 36, stdFont);
     if (routeTop) button(B_EARLIER, "Up", 108, H - 40, 70, 34);
     if (routeTop + shown < nstops) button(B_LATER, "More", W - 78, H - 40, 70, 34);
   }
@@ -1533,6 +1536,11 @@ static void drawLive(void) {
   Fav *f;
   RectangleType clip, old;
   if (sel >= nfav) return;
+  if (follow && nstops && (!fknown || fpart)) {   // the stops come first (little data), the map when the vehicles are there
+    routeNote = !StrNCompare(statusText, "offline", 7) ? "No connection" : "Map next...";
+    drawRoute(); routeNote = NULL;
+    return;
+  }
   f = &fav[sel];
   float la = 0, lo = 0;
   Boolean have = liveCentre(&la, &lo), found = false;
@@ -1794,7 +1802,7 @@ static void tap(Coord x, Coord y) {
         routeLeaves = board.d[i].leaves; StrNCopy(routeLine, board.d[i].line, sizeof(routeLine) - 1); routeLine[sizeof(routeLine) - 1] = 0;
         nstops = 0; routeTop = 0xFFFF;
         if (board.live) {   // a live board: to the map, where it is now ("Stops" there lists its stops)
-          follow = true; fknown = fcard = false; liveFrom = V_BOARD; liveLvl = 0;
+          follow = true; fknown = fcard = fpart = false; VFSFileDelete(vol, BASE "/route"); liveFrom = V_BOARD; liveLvl = 0;
           MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; mapMsg[0] = 0; vsel = -1; mapHave = false; VFSFileDelete(vol, BASE "/live");
           show(V_LIVE); return;
         }
