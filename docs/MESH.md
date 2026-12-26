@@ -20,12 +20,12 @@ Open **Mesh**, choose the network, enter the node's address (`192.168.1.40`, or 
 
 ## Map
 
-**Map** (on the Nodes page, or the menu) shows the nodes that have told their position on an offline map, with their short names; your own node is the ring with a dot. It uses Offgrid's map packs (`PALM/Offgrid/maps/<name>/`, made with `tools/osmpack`): the pack that holds the nodes, centred on your node when it knows its position, else on the middle of the nodes. `-` and `+` zoom, `Me` and `All` centre again, a drag moves the map. Tap a marker for its name, the distance from you and when it was last heard, and **Write** to open a chat with it. Without a pack, or when no node has told its position, Mesh says so.
+**Map** (on the Nodes page, or the menu) shows the nodes that have told their position on an offline map, with their short names; your own node is the ring with a dot. It uses Offgrid's map packs (`PALM/Offgrid/maps/<name>/`, made with `tools/osmpack`): the pack that holds the nodes, centred on your node when it knows its position, else on the middle of the nodes. `+` and `-` at the bottom right of the map zoom (the same buttons as in Transit), `Me` and `All` centre again, a drag moves the map. Tap a marker for its name, the distance from you and when it was last heard, and **Write** to open a chat with it. Where no pack holds your node, **Get map** fetches one, as in Transit. When no node has told its position, Mesh says so.
 
 - `meshd` writes `PALM/Mesh/positions`: `key|lat|lon` for each node with a position, `me|lat|lon` for yours. Meshtastic: the position in a node's info and position packets (nodes that keep their position private have none). MeshCore: the position in a contact's advert, yours from the node's own info or its GPS.
 - `meshd` also writes `PALM/Mesh/fix` (`when got lat lon alt`) each time your own node reports its position: Meshtastic from its own position packets (with the fix's time and height), MeshCore from its GPS report while asked (`sense on`). Offgrid records tracks from it.
 - Positions are what the nodes last sent: they can be old or rough (Meshtastic can round them on purpose).
-- The map drawing is shared with Offgrid in `apps/map.h`. Map data (c) OpenStreetMap contributors, shown on the map.
+- The map drawing is shared with Offgrid in `apps/map.h`, the zoom buttons and Get map with Transit in `apps/mapui.h`. Map data (c) OpenStreetMap contributors, shown on the map.
 
 ## MeshCore over Bluetooth
 

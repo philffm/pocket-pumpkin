@@ -41,6 +41,7 @@ typedef struct { char word[28], title[40]; UInt32 when; DateType date; TimeType 
 
 static UInt16 vol;
 #include "../map.h"   // the offline map (Offgrid's packs): the live view puts the vehicles on it
+#include "../mapui.h" // the zoom buttons and Get map, as in Mesh
 static Fav fav[MAXFAV];
 static UInt16 nfav;
 static char favText[2400], foundText[700], statusText[64], hereKey[16];
@@ -1415,62 +1416,7 @@ static Boolean liveInPack(double la, double lo) {
   toMap(la, lo, &x, &y);
   return x >= 0 && y >= 0 && x <= (Int32)mapNx[0] * mapT[0] * 10 && y <= (Int32)mapNy[0] * mapT[0] * 10;
 }
-// No pack covers the place: Get map asks maps.sh for one ("area <lat> <lon>" in PALM/Offgrid/mapreq: the OpenStreetMap data of about 8 km
-// around it, fetched once and kept as an offline pack that every app's map uses). The status line shows how far it is; when it is done the
-// map is there.
-static UInt32 mapWait;   // when Get map was tapped, 0 when nothing is asked
-static char mapMsg[80], mapOld[160];
-static void mapStatusLine(char *st, UInt16 max) { char *p; readFile("/PALM/Offgrid/mapstatus", st, max); for (p = st; *p; p++) if (*p == '\n' || *p == '\r') { *p = 0; break; } }
-static void mapAsk(double la, double lo) {
-  FileRef f;
-  UInt32 size = 0;
-  char line[64], a[16], b[16];
-  fmtDeg(la, a); fmtDeg(lo, b);
-  StrPrintF(line, "area %s %s\n", a, b);
-  VFSDirCreate(vol, "/PALM/Offgrid");
-  mapStatusLine(mapOld, sizeof mapOld);
-  if (VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) {
-    if (VFSFileCreate(vol, "/PALM/Offgrid/mapreq") != errNone || VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) return;
-  }
-  VFSFileSize(f, &size);
-  VFSFileSeek(f, vfsOriginBeginning, size);
-  VFSFileWrite(f, StrLen(line), line, NULL);
-  VFSFileClose(f);
-  mapWait = now(); if (!mapWait) mapWait = 1;
-  StrCopy(mapMsg, "Asking for the map ...");
-}
-static Boolean mapPoll(void) {   // while a map is asked for: the helper's status as one line; true when the line changed or the map came
-  char st[160], old[80];
-  if (view == V_LIVE && mapHave && StrLen(mapPack) > 2 && !StrCompare(mapPack + StrLen(mapPack) - 2, "-s")) {   // the small map is up: take the large one once it is there
-    char path[80];
-    FileRef f;
-    StrPrintF(path, MAPS "/%s", mapPack);
-    path[StrLen(path) - 2] = 0; StrCat(path, "/info");
-    if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); mapWait = 0; mapMsg[0] = 0; liveEnter(); return true; }
-  }
-  if (!mapWait) return false;
-  StrCopy(old, mapMsg);
-  mapStatusLine(st, sizeof st);
-  if (mapOld[0] && !StrCompare(st, mapOld)) {
-    if (now() - mapWait > 30) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
-    return StrCompare(old, mapMsg) != 0;
-  }
-  mapOld[0] = 0;
-  if (!StrNCompare(st, "busy get ", 9)) {
-    char *q = st + 9; UInt16 pc;
-    while (*q && *q != ' ') q++;
-    pc = (UInt16)StrAToI(q); if (pc > 100) pc = 100;
-    StrPrintF(mapMsg, "Getting the map: %u%%", pc);
-  } else if (!StrNCompare(st, "ok ", 3)) {   // done only when a pack holds the place now (another app's request also answers "ok")
-    liveEnter();
-    if (mapHave) { mapWait = 0; mapMsg[0] = 0; return true; }
-    if (now() - mapWait > 60) { mapWait = 0; StrNCopy(mapMsg, st + 3, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
-  }
-  else if (!StrNCompare(st, "error: ", 7)) { mapWait = 0; StrNCopy(mapMsg, st + 7, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
-  else if (now() - mapWait > 30 && !StrNCompare(st, "idle", 4)) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
-  else if (!StrNCompare(st, "busy", 4)) StrCopy(mapMsg, "Getting the map ...");
-  return StrCompare(old, mapMsg) != 0;
-}
+static Boolean liveMapEnter(void) { liveEnter(); return mapHave; }   // for mapFetchPoll
 static void liveEnter(void) {   // the pack that holds the place, if there is one
   UInt16 i;
   float la, lo;
@@ -1598,9 +1544,7 @@ static void drawLive(void) {
   WinSetClip(&old);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   { Coord zb = vsel >= 0 ? mB - 112 : mB - 44;   // zoom: stacked at the map's bottom right, above the card when one is open
-    kFill(W - 58, zb - 94, 52, 94, false);
-    button(B_ZIN, "+", W - 54, zb - 92, 44, 42);
-    button(B_ZOUT, "-", W - 54, zb - 46, 44, 42);
+    mapZoomButtons(B_ZIN, B_ZOUT, zb, liveLvl == 0, liveLvl == 2);
     if (follow) { kFill(4, zb - 94, 72, 40, false); button(B_STOPS, "Stops", 8, zb - 92, 64, 36); } }
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
   if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", 112, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
@@ -1943,7 +1887,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == nilEvent) {
       if (view == V_BOARD && now() - asked >= 120) ask();
-      if (mapPoll()) refreshScreen(true);
+      if (mapFetchPoll(view == V_LIVE, liveMapEnter)) refreshScreen(true);
       if (view == V_LIVE && now() - asked >= 15 && now() - lastTap < 600) ask();   // every 15 s while the map is looked at; ten minutes after the last tap it stops until the next one
       refreshScreen(false);
       continue;

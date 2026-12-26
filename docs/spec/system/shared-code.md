@@ -614,6 +614,15 @@ the centre (mapCx, mapCy), then: mapBegin(), its own boxes no label may cover (m
 its own marks on top (mapSX/mapSY place them), and scaleBar() with the credit.
 ```
 
+## apps/mapui.h
+
+`apps/mapui.h`
+
+```text
+mapui.h: what the maps of the apps (Transit, Mesh) share on top of map.h: the zoom buttons, stacked at the map's bottom
+right, and "Get map" (the helper maps.sh fetches the map of a place as an offline pack). Include after kui.h and map.h.
+```
+
 ## apps/mkicon.py
 
 `apps/mkicon.py`
