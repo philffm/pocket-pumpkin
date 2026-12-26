@@ -2,6 +2,7 @@
 // right, and "Get map" (the helper maps.sh fetches the map of a place as an offline pack). Include after kui.h and map.h.
 #ifndef KMAPUI_H
 #define KMAPUI_H
+#include "mapreq.h"
 
 // "+" over "-", their lower edge at bottom
 static void mapZoomButtons(UInt16 in, UInt16 out, Coord bottom, Boolean offIn, Boolean offOut) {
@@ -29,20 +30,11 @@ static void mapDegrees(double v, char *out) {   // -12.3456: Palm's StrPrintF ha
   StrPrintF(out, "%s%ld.%04ld", n < 0 ? "-" : "", a / 10000, a % 10000);
 }
 static void mapAsk(double la, double lo) {
-  FileRef f;
-  UInt32 size = 0;
   char line[64], a[16], b[16];
   mapDegrees(la, a); mapDegrees(lo, b);
   StrPrintF(line, "area %s %s\n", a, b);
-  VFSDirCreate(vol, "/PALM/Offgrid");
   mapStatusLine(mapOld, sizeof mapOld);
-  if (VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) {
-    if (VFSFileCreate(vol, "/PALM/Offgrid/mapreq") != errNone || VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) return;
-  }
-  VFSFileSize(f, &size);
-  VFSFileSeek(f, vfsOriginBeginning, size);
-  VFSFileWrite(f, StrLen(line), line, NULL);
-  VFSFileClose(f);
+  mapRequest(line);
   mapWait = TimGetSeconds(); if (!mapWait) mapWait = 1;
   StrCopy(mapMsg, "Asking for the map ...");
 }

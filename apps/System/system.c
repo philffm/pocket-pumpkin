@@ -13,6 +13,7 @@
 
 #define MAXN 8
 static UInt16 vol = 0xffff;
+#include "../mapreq.h"   // asking maps.sh, as the maps of the apps do
 static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[MAXN][420], sig[200];
 static UInt16 nnotes;
 static Int16 battery = -1;
@@ -1945,18 +1946,7 @@ static char mpId[MPMAX][32], mpName[MPMAX][40], mpState[MPMAX][8], mpStatus[160]
 static UInt32 mpBytes[MPMAX], mpSum;
 static UInt16 mpN, mpTop;
 static Int16 mpSure = -1;   // the Remove that was tapped once
-static void mpAsk(const char *line) {
-  FileRef f;
-  UInt32 size = 0;
-  VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Offgrid");
-  if (VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) {
-    if (VFSFileCreate(vol, "/PALM/Offgrid/mapreq") != errNone || VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) return;
-  }
-  VFSFileSize(f, &size);
-  VFSFileSeek(f, vfsOriginBeginning, size);
-  VFSFileWrite(f, StrLen(line), line, NULL);
-  VFSFileClose(f);
-}
+static void mpAsk(const char *line) { mapRequest(line); }
 static char *mpField(char *p, char *out, UInt16 max) {   // up to a | or the end of the line; past it
   UInt16 n = 0;
   while (*p && *p != '|' && *p != '\n' && *p != '\r') { if (n < max - 1) out[n++] = *p; p++; }

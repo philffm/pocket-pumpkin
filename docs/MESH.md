@@ -25,7 +25,7 @@ Open **Mesh**, choose the network, enter the node's address (`192.168.1.40`, or 
 - `meshd` writes `PALM/Mesh/positions`: `key|lat|lon` for each node with a position, `me|lat|lon` for yours. Meshtastic: the position in a node's info and position packets (nodes that keep their position private have none). MeshCore: the position in a contact's advert, yours from the node's own info or its GPS.
 - `meshd` also writes `PALM/Mesh/fix` (`when got lat lon alt`) each time your own node reports its position: Meshtastic from its own position packets (with the fix's time and height), MeshCore from its GPS report while asked (`sense on`). Offgrid records tracks from it.
 - Positions are what the nodes last sent: they can be old or rough (Meshtastic can round them on purpose).
-- The map drawing is shared with Offgrid in `apps/map.h`, the zoom buttons and Get map with Transit in `apps/mapui.h`. Map data (c) OpenStreetMap contributors, shown on the map.
+- The map drawing is shared with Offgrid in `apps/map.h`, the zoom buttons and Get map with Transit and Offgrid in `apps/mapui.h`. Map data (c) OpenStreetMap contributors, shown on the map.
 
 ## MeshCore over Bluetooth
 

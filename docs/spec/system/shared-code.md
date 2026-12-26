@@ -614,6 +614,15 @@ the centre (mapCx, mapCy), then: mapBegin(), its own boxes no label may cover (m
 its own marks on top (mapSX/mapSY place them), and scaleBar() with the credit.
 ```
 
+## apps/mapreq.h
+
+`apps/mapreq.h`
+
+```text
+mapreq.h: asking the map helper (maps.sh): a line appended to PALM/Offgrid/mapreq ("list", "get <id>",
+"area <lat> <lon>", "remove <id>", "stop"); the helper takes the file whole. The app has "static UInt16 vol".
+```
+
 ## apps/mapui.h
 
 `apps/mapui.h`

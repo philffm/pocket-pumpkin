@@ -3,6 +3,7 @@
 // the view kept in PALM/Offgrid/map, you and your points on the map, the places (symbols, list, legend), the regions,
 // a tap on a place.
 #include "../map.h"
+#include "../mapui.h"   // the zoom buttons and the request to maps.sh, shared with Transit and Mesh
 
 enum { B_MZOUT = 500, B_MZIN, B_MME, B_MPLACES, B_MREGION, B_MSAVE, B_MCLOSE, B_MDONE, B_MGET, B_MGSTOP, B_MGREF, B_MGMORE,
        B_MROUTE, B_MRCLEAR, B_MART, B_MCAT = 520, B_MPACK = 560, B_MGROW = 580, B_MGDEL = 600 };
@@ -522,6 +523,8 @@ static void youMarkAt(Coord x, Coord y, Int16 hd) {   // you: a black disc with 
   disc_(x, y, 13, false); disc_(x, y, 10, true); disc_(x, y, 3, false);
   if (hd >= 0) { double s = sind(hd), c = cosd(hd); Coord tx = x + (Coord)(s * 24), ty = y - (Coord)(c * 24); tline(x + (Coord)(s * 10), y - (Coord)(c * 10), tx, ty, 3, true); }
 }
+static Coord infoH(void);
+static Coord zoomBottom(void) { return mapSel >= 0 ? mB - infoH() - 6 : mB - 30; }
 static void drawMapArea(void) {
   RectangleType clip, old;
   Int32 T = mapT[mapLvl], bx0, by0;
@@ -544,6 +547,7 @@ static void drawMapArea(void) {
     if (fix || lastHave) { toMap(fix ? lat : lastLat, fix ? lon : lastLon, &x, &y); mapAvoid((Coord)(bx0 + x * 256 / (T * 10)) - 16, (Coord)(by0 + y * 256 / (T * 10)) - 16, 32, 32); }
     for (i = 0; i < npts && nmhit < MAXHIT - 2; i++) { toMap(pts[i].lat, pts[i].lon, &x, &y); mapAvoid((Coord)(bx0 + x * 256 / (T * 10)) - 12, (Coord)(by0 + y * 256 / (T * 10)) - 12, 24, 24); }
     mapAvoid(W - 150, mB - 28, 150, 28);
+    mapAvoid(W - 58, zoomBottom() - 94, 58, 94);
     if (mapOut) mapAvoid(0, mT, W, 28);
     if (rtShown()) mapAvoid(0, rtBarY(), W, 58);
     if (dstHave) { toMap(dstLat, dstLon, &x, &y); mapAvoid(mapSX(x) - 16, mapSY(y) - 16, 32, 32); }
@@ -626,19 +630,10 @@ static void drawMapSheet(void) {
 static char mgId[MAXCAT][32], mgName[MAXCAT][40], mgState[MAXCAT][8], mgStatus[160];
 static UInt32 mgBytes[MAXCAT], mgSum;
 static UInt16 ncat, mgTop;
-static void mgAsk(const char *verb, const char *id) {   // appended: maps.sh takes the file whole
-  FileRef f;
-  UInt32 size = 0;
+static void mgAsk(const char *verb, const char *id) {
   char line[48];
   StrPrintF(line, id ? "%s %s\n" : "%s\n", verb, id);
-  if (vol == 0xffff) return;
-  if (VFSFileOpen(vol, BASE "/mapreq", vfsModeReadWrite, &f) != errNone) {
-    if (VFSFileCreate(vol, BASE "/mapreq") != errNone || VFSFileOpen(vol, BASE "/mapreq", vfsModeReadWrite, &f) != errNone) return;
-  }
-  VFSFileSize(f, &size);
-  VFSFileSeek(f, vfsOriginBeginning, size);
-  VFSFileWrite(f, StrLen(line), line, NULL);
-  VFSFileClose(f);
+  mapRequest(line);
 }
 static Boolean mgPoll(void) {   // reads the two files; true when they changed
   char *st = readMax(BASE "/mapstatus", 400), *l = readMax(BASE "/maplist", 4000), *p;
@@ -747,8 +742,8 @@ static void drawMapInfo(void) {   // the place you tapped, over the bottom of th
 }
 static void drawMap(void) {
   KButton *b;
-  Coord bw = (W - 24 - 4 * 6) / 5, x = 12;
-  static const char *lab[5] = { "-", "+", "Me", "Places", "Region" };
+  Coord bw = (W - 24 - 2 * 6) / 3, x = 12;
+  static const char *lab[3] = { "Me", "Places", "Region" };
   UInt16 i;
   plSync();
   if (mapSheet == 4) { drawPlaces(); return; }
@@ -762,12 +757,11 @@ static void drawMap(void) {
     scaleBar(H - 64);
     if (rtShown()) rtBar();
   }
-  for (i = 0; i < 5; i++, x += bw + 6) {
-    b = kAdd((UInt16)(B_MZOUT + i), lab[i], x, H - 42, bw, 36);
-    b->off = !mapHave && i < 4;
-    if (i == 0) b->off = !mapHave || mapLvl == 2;
-    if (i == 1) b->off = !mapHave || mapLvl == 0;
-    if (i == 2) b->inv = mapFollow && mapHave;
+  if (mapHave) mapZoomButtons(B_MZIN, B_MZOUT, zoomBottom(), mapLvl == 0, mapLvl == 2);
+  for (i = 0; i < 3; i++, x += bw + 6) {
+    b = kAdd((UInt16)(B_MME + i), lab[i], x, H - 42, bw, 36);
+    b->off = !mapHave && i < 2;
+    if (i == 0) b->inv = mapFollow && mapHave;
     kDrawButton(b, boldFont);
   }
   if (mapHave && mapSel >= 0) drawMapInfo();
