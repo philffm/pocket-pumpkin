@@ -7,7 +7,9 @@
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Videotext
 CARD=./vfs/app_card/PALM
-CACHE=./cache/videotext   # the station files: several MB, nothing private, so not on the card (it may be in RAM)
+# station files are public and large (up to 8 MB each): on the drive, not in memory (with encryption on, the folder
+# Palm OS runs in is a RAM disk)
+if [ -d /mnt/us/pumpkin ]; then CACHE=/mnt/us/pumpkin/cache/videotext; else CACHE=./cache/videotext; fi
 UA="pocket-pumpkin-videotext"
 . ./tlsget.sh             # vget: the Kindle's own certificate bundles, always checked
 
@@ -21,7 +23,6 @@ snapshot() {  # snapshot NAME: the station's file in $CACHE, refreshed when olde
   f="$CACHE/$1.ndjson"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
   [ -s "$f" ] && [ $((now - ${then:-0})) -lt 10800 ] && return 0
   mkdir -p "$CACHE"
-  rm -f "$CACHE"/*.ndjson "$CACHE"/*.at   # one station at a time: with encryption on this is in memory
   # a new repository each year; VIDEOTEXT_YEAR is for tests
   y=${VIDEOTEXT_YEAR:-$(date +%Y)}
   for year in "$y" $((y - 1)); do

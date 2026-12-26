@@ -14,7 +14,8 @@ page() {  # page N INPUT
   url=$(lua ./web.lua address "$2" 2>>./web.log)
   case $url in http://*|https://*|[Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*) ;; *) status "error $1: not an address"; return;; esac
   status "busy $1"
-  info=$(vget "$url" "$CACHE/raw" -L -m 45 --connect-timeout 15 --proto =http,https --proto-redir =http,https \
+  # ulimit: a server that names no length must not fill the memory either (8 MB of 512-byte blocks at most)
+  info=$(ulimit -f 8192 2>/dev/null; vget "$url" "$CACHE/raw" -L -m 45 --connect-timeout 15 --proto =http,https --proto-redir =http,https \
     --max-redirs 6 --max-filesize 3000000 --compressed -A "$UA" -w '%{url_effective}\n%{content_type}' 2>>./web.log)
   r=$?
   if [ $r != 0 ]; then
