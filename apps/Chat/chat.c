@@ -413,6 +413,7 @@ static void drawServices(void) {
   kText("Each one that is on costs battery.", 8, y + 8, stdFont, false);
   btn(2000, "Back", 8, 78, false);
 }
+static char blePeer[6][17], bleId[6][18], bleLab[6][28];   // who is in Bluetooth range, for a tap on the name
 static void drawNear(void) {
   static char buf[1500];
   static char *f[8][4];
@@ -440,21 +441,28 @@ static void drawNear(void) {
   kText(t, 8, y + 26, stdFont, false);
   if (nble >= 0) btn(2000 + 19, "Write", 92, 44, false);
   y += 46;
-  { char names[120], *q = ble, *e;
-    UInt16 lines = 0;
-    names[0] = 0;
-    while (q && (q = StrChr(q, '\n')) != NULL) {   // "p|name" and "m|name: text"
+  { char *q = ble, *e;
+    UInt16 lines = 0, people = 0;
+    while (q && (q = StrChr(q, '\n')) != NULL) {   // "p|name|id|unread" and "m|name: text"
       q++;
       if ((q[0] != 'p' && q[0] != 'm') || q[1] != '|' || !(e = StrChr(q, '\n'))) continue;
       *e = 0;
-      if (q[0] == 'p') { if (StrLen(names) + StrLen(q + 2) + 3 < sizeof(names)) { if (names[0]) StrCat(names, ", "); StrCat(names, q + 2); } }
-      else {
-        if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 52, y, boldFont, false); names[0] = 0; y += 20; }
-        if (lines < 4) { StrNCopy(t, q + 2, 58); t[58] = 0; kText(t, 8, y, stdFont, false); y += 18; lines++; }
-      }
+      if (q[0] == 'p') {
+        char *id = StrChr(q + 2, '|'), *un = id ? StrChr(id + 1, '|') : NULL;
+        if (un && people < 6) {   // tap a name to write to that person alone
+          KButton *k;
+          *id = 0; *un = 0;
+          StrNCopy(blePeer[people], q + 2, 16); blePeer[people][16] = 0;
+          bleId[people][0] = '~'; StrNCopy(bleId[people] + 1, id + 1, 16); bleId[people][17] = 0;
+          if (StrAToI(un + 1)) StrPrintF(bleLab[people], "%s (%ld)", blePeer[people], StrAToI(un + 1)); else StrCopy(bleLab[people], blePeer[people]);
+          k = kAdd(2300 + people, bleLab[people], 8 + (people % 2) * (W / 2 - 4), y, W / 2 - 12, 26); kDrawButton(k, StrAToI(un + 1) ? boldFont : stdFont);
+          *id = '|'; *un = '|';
+          if (++people % 2 == 0) y += 30;
+        }
+      } else if (lines < 4) { StrNCopy(t, q + 2, 58); t[58] = 0; kText(t, 8, y + (people % 2 ? 30 : 0), stdFont, false); y += 18; lines++; }
       *e = '\n'; q = e;
     }
-    if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 52, y, boldFont, false); y += 20; }
+    if (people % 2) y += 30;
   }
   if (ble) MemPtrFree(ble);
   y += 8;
@@ -587,6 +595,7 @@ static Boolean tap(Coord x, Coord y) {
   id = b->id;
   if (id == 2000) { if (view == V_LIST) return true; go(view == V_CHAT ? backTo : V_LIST); }
   else if (id == 2019 && view == V_NEAR) openChat(2, "~ble", "Bluetooth");
+  else if (id >= 2300 && id < 2306 && view == V_NEAR) openChat(2, bleId[id - 2300], blePeer[id - 2300]);
   else if (id == 2001) { if (view == V_CHAT) older(); else if (page) { page--; draw(); } }
   else if (id == 2002) { if (view == V_CHAT) newer(); else if (page + 1 < pages) { page++; draw(); } }
   else if (id == 2003) go(V_PEOPLE);

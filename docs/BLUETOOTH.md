@@ -130,4 +130,8 @@ their text; compressed and fragmented packets are put together. Message signatur
 Writing ("Around you" > Write): the helper makes keys of its own (`ble-key` in the cache), and only when a first message
 is written sends a signed announcement with the nickname, then the signed public message, through kbt
 (`bcsend HEX` on the control pipe, a write without response). Everyone in range can read it. The Kindle still does not
-advertise, so it only reaches phones it is connected to and those they pass it on to. No private messages.
+advertise, so it only reaches phones it is connected to and those they pass it on to. 
+Private messages: tap a name. The two exchange keys (Noise XX, `pumpkinos-kindle/chat/noise.h`, checked against the
+published test vector) and then send each other encrypted messages; the other side may start as well. While a
+Bluetooth chat is open the Kindle announces itself with its nickname, so that others can write to it; "Around you"
+alone stays silent. Not there: pictures and files, read receipts, verifying a person's key.

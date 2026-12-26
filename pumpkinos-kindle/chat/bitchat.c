@@ -230,7 +230,7 @@ typedef struct { time_t at; int mine; char who[64], id[65], text[TEXTMAX]; } Msg
 typedef struct { char gh[13]; unsigned char sk[32]; char pub[65]; int unread, n; Msg *m; int rel[NREL], nrel; } Chan;
 static Chan ch[MAXCH];
 static int nch, dirty = 1;
-static char nick[40], openGh[13], note[120];
+static char nick[40], openGh[20], note[120];
 // "who is around": the areas round the saved places, listened to without saying anything
 typedef struct { char gh[13], place[64], me[65]; int rel[NREL], nrel, n; struct { char pub[65]; time_t at; } seen[MAXSEEN]; } Look;
 static Look *look;
@@ -413,10 +413,23 @@ static void write_roster(void) {
 #define BLE_P 24
 #define BLE_M 30
 static struct { uint8_t id[8]; char nick[40]; time_t at; } bp[BLE_P];
-static struct { uint8_t id[8]; uint64_t ts; time_t at; int mine; char who[40], text[240]; } bm[BLE_M];
+static struct { uint8_t id[8]; uint64_t ts; time_t at; int mine; char who[40], text[240]; uint8_t peer[8]; } bm[BLE_M];   // peer: 0 for a public one
 static int ble_link, ble_new;   // connected to a phone; something to show
 static char ble_wait[240];   // a message not yet sent, and until when to try
 static time_t ble_wait_till, ble_announced, ble_said;
+#include "noise.h"
+#define BLE_S 6
+static struct Sess {
+  uint8_t id[8], send[32], recv[32];
+  Noise nx;
+  int state, unread;   // 0 nothing, 1 we asked, 2 we answered, 3 ready
+  uint32_t sn, rn; uint64_t window;
+  time_t at, wait_till;
+  char wait[240];
+} ps[BLE_S];
+static struct Sess *sess(const uint8_t *id, int make);
+static const char *ble_who(const uint8_t *id);
+static int ble_peer_of(const char *g, uint8_t *id);
 static void write_views(void) {
   char t[400], p[400], w[16];
   FILE *f;
@@ -435,16 +448,21 @@ static void write_views(void) {
   }
   if ((f = view("chat", t, p, sizeof(t)))) {
     Chan *c = chan(openGh);
-    if (!strcmp(openGh, "~ble")) {
-      fputs("~ble|Bluetooth|1|o|", f);
-      to_app(note[0] ? note : ble_wait[0] ? "Sending when a phone answers..." : ble_link ? "Public: everyone in range reads this" : "Looking for a phone in range...", f);
+    if (openGh[0] == '~') {
+      uint8_t id[8] = { 0 };
+      int priv = ble_peer_of(openGh, id);
+      struct Sess *x = priv ? sess(id, 0) : NULL;
+      fprintf(f, "%s|", openGh); to_app(priv ? ble_who(id) : "Bluetooth", f); fprintf(f, "|%d|o|", !priv);
+      to_app(note[0] ? note : !ble_link ? "Looking for a phone in range..." : !priv ? (ble_wait[0] ? "Sending..." : "Public: everyone in range reads this")
+             : x && x->state == 3 ? "Private, encrypted end to end" : "Exchanging keys...", f);
       fputc('\n', f);
-      for (k = 0; k < BLE_M; k++) if (bm[k].ts) {
+      for (k = 0; k < BLE_M; k++) if (bm[k].ts && !memcmp(bm[k].peer, id, 8)) {
         stamp(bm[k].at, w, sizeof(w));
         fprintf(f, "%s|%c|", w, bm[k].mine ? 'o' : 'i');
         to_app(bm[k].who, f); fputc('|', f);
         to_app(bm[k].text, f); fputc('\n', f);
       }
+      if (x && x->wait[0]) { fputs("...|o|You|", f); to_app(x->wait, f); fputc('\n', f); }
     }
     if (c) {
       fprintf(f, "%s|#%s|1|o|", c->gh, c->gh);
@@ -1012,6 +1030,7 @@ static void ble_text(char *to, size_t max, const uint8_t *s, int n) {   // one l
   while (k && ((uint8_t)to[k - 1] & 0xc0) == 0x80 && k + 1 >= (int)max) k--;
   to[k] = 0;
 }
+static int ble_to_me(const uint8_t *id);
 static int ed_ok(const uint8_t *key, const uint8_t *sig, const uint8_t *m, size_t n) {
   EVP_PKEY *p = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, key, 32);
   EVP_MD_CTX *c = EVP_MD_CTX_new();
@@ -1033,6 +1052,7 @@ static int sig_ok(const uint8_t *key, const uint8_t *sig, const uint8_t *m, int 
   }
   return 0;
 }
+static void ble_private(const uint8_t *sender, int type, const uint8_t *pay, int len);
 static void ble_packet(const uint8_t *d, int n, int depth) {
   static uint8_t big[8192], signed_[8192];
   if (n < 22 || (d[0] != 1 && d[0] != 2)) return;
@@ -1093,6 +1113,8 @@ static void ble_packet(const uint8_t *d, int n, int depth) {
     for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, sender, 8)) snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "%s", bp[j].nick);
     ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), pay, len);
     ble_new = 1;
+  } else if ((type == 0x10 || type == 0x11) && (flags & 1)) {
+    if (ble_to_me(d + head + 8)) ble_private(sender, type, pay, len);
   } else if (type == 3) {
     for (int i = 0; i < BLE_P; i++) if (!memcmp(bp[i].id, sender, 8)) memset(&bp[i], 0, sizeof(bp[i]));
   }
@@ -1193,6 +1215,147 @@ static void ble_announce(const char *k) {
   gettimeofday(&tv, NULL);
   if ((n = ble_build(1, (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000, pay, p, pkt)) && ble_write(k, pkt, n)) ble_announced = time(NULL);
 }
+// ---- private messages: a Noise session with one person, started when their chat is opened or when they start one
+static int ble_to_me(const uint8_t *id) { return ble_keys() && !memcmp(id, me_.id, 8); }
+static struct Sess *sess(const uint8_t *id, int make) {
+  int old = 0, i;
+  for (i = 0; i < BLE_S; i++) { if (ps[i].at && !memcmp(ps[i].id, id, 8)) return &ps[i]; if (ps[i].at < ps[old].at) old = i; }
+  if (!make) return NULL;
+  memset(&ps[old], 0, sizeof(ps[old]));
+  memcpy(ps[old].id, id, 8); ps[old].at = time(NULL);
+  return &ps[old];
+}
+static const char *ble_who(const uint8_t *id) { for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, id, 8)) return bp[j].nick; return "someone"; }
+static char ble_dir[300];   // kbt's folder, for answers from inside the reader
+static int ble_direct(const uint8_t *to, int type, const uint8_t *pay, int len) {   // to one person, unsigned, padded as bitchat does
+  uint8_t p[560];
+  struct timeval tv;
+  int n = 30 + len, block = 256;
+  if (len > 440 || !ble_keys()) return 0;
+  gettimeofday(&tv, NULL);
+  uint64_t ts = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+  p[0] = 1; p[1] = type; p[2] = 7;
+  for (int i = 0; i < 8; i++) p[3 + i] = ts >> (56 - 8 * i);
+  p[11] = 1; p[12] = len >> 8; p[13] = len;
+  memcpy(p + 14, me_.id, 8); memcpy(p + 22, to, 8); memcpy(p + 30, pay, len);
+  while (block < n) block *= 2;
+  if (block - n <= 255 && block <= 512) { memset(p + n, block - n, block - n); n = block; }
+  return ble_write(ble_dir, p, n);
+}
+static int ble_box(struct Sess *s, int kind, const uint8_t *data, int n) {   // encrypted: counter, then the sealed kind and data
+  uint8_t plain[400], out[440];
+  if (s->state != 3 || n > (int)sizeof(plain) - 1) return 0;
+  plain[0] = kind; memcpy(plain + 1, data, n);
+  uint32_t c = s->sn++;
+  out[0] = c >> 24; out[1] = c >> 16; out[2] = c >> 8; out[3] = c;
+  int l = nx_crypt(1, s->send, c, NULL, 0, plain, n + 1, out + 4);
+  return l > 0 && ble_direct(s->id, 0x11, out, l + 4);
+}
+static void ble_add(const uint8_t *peer, int mine, const char *who, const uint8_t *text, int n) {
+  memmove(bm, bm + 1, sizeof(bm[0]) * (BLE_M - 1));
+  struct timeval tv;
+  memset(&bm[BLE_M - 1], 0, sizeof(bm[0]));
+  gettimeofday(&tv, NULL);
+  bm[BLE_M - 1].ts = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+  bm[BLE_M - 1].at = tv.tv_sec; bm[BLE_M - 1].mine = mine;
+  memcpy(bm[BLE_M - 1].id, peer, 8); memcpy(bm[BLE_M - 1].peer, peer, 8);
+  snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "%s", who);
+  ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), text, n);
+  dirty = 1;
+}
+static void ble_start(struct Sess *s) {   // message 1 of the exchange
+  uint8_t e[32], msg[64];
+  if (RAND_bytes(e, 32) != 1 || !ble_keys()) return;
+  nx_init(&s->nx, 1, me_.xsk, e, (const uint8_t *)"", 0);
+  int n = nx_write(&s->nx, (const uint8_t *)"", 0, msg);
+  if (n > 0 && ble_direct(s->id, 0x10, msg, n)) { s->state = 1; s->at = time(NULL); dirty = 1; }
+}
+static int ble_theirs(const Noise *x, const uint8_t *id) {   // the key shown in the exchange is the one their id comes from
+  uint8_t h[32];
+  SHA256(x->rs, 32, h);
+  return !memcmp(h, id, 8);
+}
+static void ble_private(const uint8_t *sender, int type, const uint8_t *pay, int len) {
+  uint8_t out[560], msg[128], e[32];
+  struct Sess *s;
+  int n;
+  if (type == 0x10) {
+    if (len == 32) {   // they start
+      s = sess(sender, 1);
+      if (s->state == 1 && memcmp(me_.id, sender, 8) < 0) return;   // both started: ours stands (bitchat's rule)
+      if (RAND_bytes(e, 32) != 1) return;
+      nx_init(&s->nx, 0, me_.xsk, e, (const uint8_t *)"", 0);
+      if (nx_read(&s->nx, pay, len, out) < 0 || (n = nx_write(&s->nx, (const uint8_t *)"", 0, msg)) < 0) return;
+      s->state = 2; s->at = time(NULL);
+      ble_direct(sender, 0x10, msg, n);
+    } else if ((s = sess(sender, 0)) && s->state == 1) {   // their answer to ours
+      if (nx_read(&s->nx, pay, len, out) < 0 || !ble_theirs(&s->nx, sender) || (n = nx_write(&s->nx, (const uint8_t *)"", 0, msg)) < 0) { s->state = 0; return; }
+      if (!ble_direct(sender, 0x10, msg, n)) return;
+      nx_split(&s->nx, s->send, s->recv); s->state = 3; s->sn = s->rn = 0; s->window = 0; dirty = 1;
+    } else if (s && s->state == 2) {   // their last word
+      if (nx_read(&s->nx, pay, len, out) < 0 || !ble_theirs(&s->nx, sender)) { s->state = 0; return; }
+      nx_split(&s->nx, s->send, s->recv); s->state = 3; s->sn = s->rn = 0; s->window = 0; dirty = 1;
+    }
+    return;
+  }
+  s = sess(sender, 1);
+  if (s->state != 3) { if (time(NULL) - s->at > 10) { s->at = time(NULL); ble_start(s); } return; }   // they have a session, we lost ours
+  if (len < 4 + 16 || len > (int)sizeof(out)) return;
+  uint32_t c = (uint32_t)pay[0] << 24 | pay[1] << 16 | pay[2] << 8 | pay[3];
+  if (s->window && c <= s->rn && (s->rn - c > 63 || s->window >> (s->rn - c) & 1)) return;   // seen before
+  if ((n = nx_crypt(0, s->recv, c, NULL, 0, pay + 4, len - 4, out)) < 1) return;
+  if (!s->window || c > s->rn) { s->window = s->window && c - s->rn < 64 ? s->window << (c - s->rn) : 0; s->window |= 1; s->rn = c; }
+  else s->window |= (uint64_t)1 << (s->rn - c);
+  if (out[0] != 1) return;   // a private message; receipts and the rest are not shown
+  const uint8_t *mid = NULL, *text = NULL;
+  int ml = 0, tl = 0;
+  for (int i = 1; i + 2 <= n && i + 2 + out[i + 1] <= n; i += 2 + out[i + 1]) {
+    if (out[i] == 0) { mid = out + i + 2; ml = out[i + 1]; }
+    if (out[i] == 1) { text = out + i + 2; tl = out[i + 1]; }
+  }
+  if (!mid || !text) return;
+  ble_add(sender, 0, ble_who(sender), text, tl);
+  { char open[20] = "~"; for (int i = 0; i < 8; i++) sprintf(open + 1 + 2 * i, "%02x", sender[i]); if (strcmp(open, openGh)) s->unread++; }
+  ble_box(s, 3, mid, ml);   // "delivered"
+}
+static int ble_peer_of(const char *g, uint8_t *id) {   // "~0123456789abcdef": one person
+  unsigned v;
+  if (*g != '~' || strlen(g) != 17) return 0;
+  for (int i = 0; i < 8; i++) { if (sscanf(g + 1 + 2 * i, "%2x", &v) != 1) return 0; id[i] = v; }
+  return 1;
+}
+static void ble_tell(const uint8_t *id, const char *text) {   // a private message, sent once the exchange is through
+  struct Sess *s;
+  if (!ble_keys() || !*text) return;
+  s = sess(id, 1);
+  snprintf(s->wait, sizeof(s->wait), "%.200s", text);
+  s->wait_till = time(NULL) + 90;
+  dirty = 1;
+}
+static void ble_private_tick(time_t now) {
+  uint8_t id[8];
+  struct Sess *s;
+  if (ble_link && ble_announced && ble_peer_of(openGh, id) && (s = sess(id, 1))) {   // their chat is open
+    s->unread = 0;
+    if ((s->state == 0 || (s->state < 3 && now - s->at > 10)) && now - ble_said >= 2) ble_start(s);
+  }
+  for (int i = 0; i < BLE_S; i++) {
+    s = &ps[i];
+    if (!s->at || !s->wait[0]) continue;
+    if (now > s->wait_till) { s->wait[0] = 0; snprintf(note, sizeof(note), "Not sent: they did not answer"); dirty = 1; continue; }
+    if (s->state != 3 || !ble_link) continue;
+    uint8_t tlv[300], r[16];
+    int n = 0, l = strlen(s->wait);
+    char mid[40];
+    if (RAND_bytes(r, 16) != 1) continue;
+    snprintf(mid, sizeof(mid), "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15]);
+    tlv[n++] = 0; tlv[n++] = 36; memcpy(tlv + n, mid, 36); n += 36;
+    tlv[n++] = 1; tlv[n++] = l; memcpy(tlv + n, s->wait, l); n += l;
+    if (!ble_box(s, 1, tlv, n)) continue;
+    ble_add(s->id, 1, "You", (const uint8_t *)s->wait, l);
+    s->wait[0] = 0; note[0] = 0;
+  }
+}
 static void ble_say(const char *text) {   // shown at once, sent as soon as a phone is connected
   if (!ble_keys() || !*text) return;
   snprintf(ble_wait, sizeof(ble_wait), "%.200s", text);
@@ -1206,6 +1369,9 @@ static void ble_send_waiting(const char *k) {
   int n;
   if (ble_announced && !ble_link) ble_announced = 0;   // a new connection needs a new announcement
   if (ble_announced && now - ble_announced >= 30) ble_announce(k);
+  snprintf(ble_dir, sizeof(ble_dir), "%s", k);
+  if (ble_link && !ble_announced && openGh[0] == '~') { ble_announce(k); ble_said = now; }
+  ble_private_tick(now);
   if (!ble_wait[0]) return;
   if (now > ble_wait_till) { ble_wait[0] = 0; snprintf(note, sizeof(note), "Not sent: nobody in range"); dirty = 1; return; }
   if (!ble_link) return;
@@ -1241,13 +1407,19 @@ static void ble_poll(int off) {
   if (!n[0]) { unlink(out); return; }
   if (off) return;
   { int count = 0, link = 0; if (sscanf(n, "%d %d", &count, &link) < 1) return; if (link != ble_link) { ble_link = link; dirty = 1; } snprintf(n, sizeof(n), "%d\n", count); }
+  snprintf(ble_dir, sizeof(ble_dir), "%s", k);
   ble_take(k);
   ble_send_waiting(k);
   if (ble_new) { ble_new = 0; dirty = 1; }
   if (!(f = fopen(out, "w"))) return;
   fputs(n, f);
-  for (int i = 0; i < BLE_P; i++) if (bp[i].at && now - bp[i].at < 300) { fputs("p|", f); ble_app(bp[i].nick, f); fputc('\n', f); }
-  for (int i = BLE_M - 4; i < BLE_M; i++) if (bm[i].ts) {
+  for (int i = 0; i < BLE_P; i++) if (bp[i].at && now - bp[i].at < 300) {
+    struct Sess *s = sess(bp[i].id, 0);
+    fputs("p|", f); ble_app(bp[i].nick, f); fputc('|', f);
+    for (int j = 0; j < 8; j++) fprintf(f, "%02x", bp[i].id[j]);
+    fprintf(f, "|%d\n", s ? s->unread : 0);
+  }
+  for (int i = BLE_M - 4; i < BLE_M; i++) if (bm[i].ts && !memcmp(bm[i].peer, "\0\0\0\0\0\0\0\0", 8)) {
     fputs("m|", f); ble_app(bm[i].who, f); fputs(": ", f); ble_app(bm[i].text, f); fputc('\n', f);
   }
   fclose(f);
@@ -1269,8 +1441,21 @@ static void requests(void) {
     if (!strcmp(cmd, "close")) { openGh[0] = 0; dirty = 1; continue; }
     if (!id) continue;
     if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else if (!shown()) look_stop(); continue; }
-    if (!strcmp(cmd, "open") && !strcmp(id, "~ble")) { note[0] = 0; snprintf(openGh, sizeof(openGh), "~ble"); dirty = 1; continue; }
-    if (!strcmp(cmd, "send") && !strncmp(id, "~ble ", 5)) { char utf[TEXTMAX]; from_app(id + 5, utf, sizeof(utf)); note[0] = 0; ble_say(utf); continue; }
+    if (!strcmp(cmd, "open") && id[0] == '~') {
+      uint8_t pid[8];
+      struct Sess *x;
+      note[0] = 0; snprintf(openGh, sizeof(openGh), "%s", id);
+      if (ble_peer_of(id, pid) && (x = sess(pid, 0))) x->unread = 0;
+      dirty = 1; continue;
+    }
+    if (!strcmp(cmd, "send") && id[0] == '~') {
+      char utf[TEXTMAX], *t = strchr(id, ' ');
+      uint8_t pid[8];
+      if (!t) continue;
+      *t++ = 0; from_app(t, utf, sizeof(utf)); note[0] = 0;
+      if (!strcmp(id, "~ble")) ble_say(utf); else if (ble_peer_of(id, pid)) ble_tell(pid, utf);
+      continue;
+    }
     if (!strcmp(cmd, "nick")) {
       char pth[400];
       FILE *n;
@@ -1352,7 +1537,7 @@ static void run(void) {
       for (i = 0; i < nch; i++) if (!ch[i].nrel) missing = 1;
       if (missing && access(l, R_OK)) { status("busy getting the list of relays"); write_views(); return; } }   // chat.sh fetches it
     { static int was;   // Bluetooth while "Around you" or its chat is open
-      int want = viewing || !strcmp(openGh, "~ble");
+      int want = viewing || openGh[0] == '~';
       if (want) ble_poll(0); else if (was) ble_poll(1);
       was = want; }
     if (neardirty || (nlook && now % 10 == 0)) { neardirty = 0; write_near(); }
