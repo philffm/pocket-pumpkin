@@ -44,7 +44,8 @@ Nothing is committed or copied into this repository: each Kindle fetches for its
 broadcasters. The archive states no licence.
 
 Large files are kept on the drive (`cache/videotext/`), not in memory. Offline, the last fetched station file or feed is
-used. All requests are HTTPS with certificates checked (`tlsget.sh`).
+used. ORF and HR pages are kept as they are seen, and opening page 100 loads the pages it names in the background (up to
+24, at most once an hour), so they are there offline too; such a page says `offline` behind its time. All requests are HTTPS with certificates checked (`tlsget.sh`).
 
 ## In the app
 

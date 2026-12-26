@@ -17,7 +17,7 @@ UA="pocket-pumpkin-videotext"
 log() { echo "videotext: $*" >> ./videotext.log; }
 status() { echo "$1" > "$D/.status" && mv "$D/.status" "$D/status"; }
 get() {  # get URL FILE MAXBYTES: https only, certificates checked, no fallback
-  vget "$1" "$2" -m 60 --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$3" \
+  vget "$1" "$2" -m "${TMO:-60}" --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$3" \
     -A "$UA" 2>>./videotext.log
 }
 snapshot() {  # snapshot NAME: the station's file in $CACHE, refreshed when older than 3 hours
@@ -44,6 +44,28 @@ bbcfeeds() {  # the BBC's four news feeds in $CACHE, refreshed when older than 1
   done
   [ -s "$CACHE/bbc_top.xml" ]   # offline: the old ones will do
 }
+# ORF and HR are read page by page: every page seen is kept, and shown when there is no connection
+live() {  # live STATION PAGE SUB: the converted page to stdout
+  case $1 in
+    hr) get "https://www.hr-text.hr-fernsehen.de/ttxweb/?page=$2&sub=$((${3#0}))" "$D/.raw" 500000 &&
+          lua ./videotext.lua hr "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
+    *)  get "https://text.orf.at/channel/$1/page/$2/$3.html" "$D/.raw" 500000 &&
+          lua ./videotext.lua orf "$D/.raw" "$1" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
+  esac
+}
+prefetch() {  # one page of the queue, so that a request never waits long
+  read -r st p rest < "$D/.queue" || { rm -f "$D/.queue"; return; }
+  sed 1d "$D/.queue" > "$D/.queue.t" && mv "$D/.queue.t" "$D/.queue"
+  [ -s "$D/.queue" ] || rm -f "$D/.queue"
+  if TMO=10 live "$st" "$p" 1 > "$D/.pre" && [ -s "$D/.pre" ]; then mv "$D/.pre" "$CACHE/pages/${st}_${p}_1"
+  else rm -f "$D/.pre"; fi
+}
+queue() {  # queue STATION: the pages its page 100 points to, at most once an hour
+  now=$(date +%s); then=$(cat "$CACHE/pages/$1.at" 2>/dev/null)
+  [ $((now - ${then:-0})) -lt 3600 ] && return
+  echo "$now" > "$CACHE/pages/$1.at"
+  lua ./videotext.lua links "$D/page" 2>>./videotext.log | head -n 24 | sed "s/^/$1 /" > "$D/.queue"
+}
 page() {  # page STATION PAGE SUB N
   case $3 in [0-9]|[0-9][0-9]) ;; *) status "error $4: no such page"; return;; esac
   case $2 in
@@ -58,12 +80,12 @@ page() {  # page STATION PAGE SUB N
   esac
   case $1 in
     me) lua ./videotext.lua own "$CARD" "$2" > "$D/.page" 2>>./videotext.log ;;
-    orf1|orf2|orfiii|sportplus)
-      get "https://text.orf.at/channel/$1/page/$2/$3.html" "$D/.orf" 500000 || { status "error $4: ORF has no page $2, or no connection"; return; }
-      lua ./videotext.lua orf "$D/.orf" "$1" "$2" "$3" "$(date '+%d.%m %H:%M')" > "$D/.page" 2>>./videotext.log ;;
-    hr)
-      get "https://www.hr-text.hr-fernsehen.de/ttxweb/?page=$2&sub=$((${3#0}))" "$D/.hr" 500000 || { status "error $4: no connection to hr-text"; return; }
-      lua ./videotext.lua hr "$D/.hr" "$2" "$3" "$(date '+%d.%m %H:%M')" > "$D/.page" 2>>./videotext.log ;;
+    orf1|orf2|orfiii|sportplus|hr)
+      mkdir -p "$CACHE/pages"
+      keep="$CACHE/pages/${1}_${2}_$((${3#0}))"
+      if live "$1" "$2" "$3" > "$D/.page" && [ -s "$D/.page" ]; then cp "$D/.page" "$keep"
+      elif [ -s "$keep" ]; then sed '1s/$/ offline/' "$keep" > "$D/.page"   # seen before
+      else status "error $4: no page $2, or no connection"; return; fi ;;
     bbc)
       status "busy $4"
       bbcfeeds || { status "error $4: couldn't load the BBC feeds"; return; }
@@ -77,17 +99,19 @@ page() {  # page STATION PAGE SUB N
   esac
   [ -s "$D/.page" ] || { status "error $4: couldn't read the page"; return; }
   mv "$D/.page" "$D/page"; status "ok $4"
+  case $1:$2 in orf*:100|sportplus:100|hr:100) queue "$1" ;; esac
 }
 
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 mkdir -p "$D"
 [ -f ./videotext.log ] && [ "$(wc -c < ./videotext.log)" -gt 100000 ] && rm -f ./videotext.log
-rm -f "$D/request"
+rm -f "$D/request" "$D/.queue"
 while :; do
   if [ -f "$D/request" ]; then
     read -r st pg sub n < "$D/request"; rm -f "$D/request"
     page "$st" "$pg" "$sub" "$n"
+  elif [ -s "$D/.queue" ]; then prefetch
   fi
   [ "${1:-}" = once ] && exit 0
   pause 1

@@ -586,9 +586,30 @@ local function sources(station)
   emit(station .. " 1 1 0 0 0 -")
 end
 
+-- the page numbers a page file names, below its header line (block graphics left out): what to load ahead
+local function links(file)
+  local f = io.open(file, "rb")
+  if not f then return end
+  local seen, r = {}, 0
+  f:read("*l")
+  for line in f:lines() do
+    local at = f:read("*l") or ""
+    r = r + 1
+    if r > 1 then
+      local t = line:gsub("()(.)", function(i, c) local k = at:sub(i, i); return (k == "m" or k == "n") and " " or c end)
+      for n in (" " .. t .. " "):gmatch("%f[%d]%d+%f[%D]") do
+        local p = tonumber(n)
+        if #n == 3 and p > 100 and p <= 899 and not seen[p] then seen[p] = true; print(p) end
+      end
+    end
+  end
+  f:close()
+end
+
 local mode = arg[1]
 if mode == "orf" then fromOrf(arg[2], arg[3], tonumber(arg[4]), tonumber(arg[5]), (arg[6] or "-"))
 elseif mode == "hr" then fromHr(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "links" then links(arg[2])
 elseif mode == "toc" then fromToc(arg[2], arg[3], tonumber(arg[4]))
 elseif mode == "sources" then sources(arg[2])
 elseif mode == "bbc" then fromBbc(arg[2], tonumber(arg[3]), arg[4] or "-")
