@@ -31,7 +31,7 @@ typedef struct { UInt8 svc; UInt16 unread; const char *id, *name, *group, *show,
 typedef struct { const char *when, *who, *text; Boolean mine; } Msg;
 typedef struct { UInt16 msg, from, len; } Piece;
 
-enum { V_LIST, V_CHAT, V_PEOPLE };
+enum { V_LIST, V_CHAT, V_PEOPLE, V_NEAR, V_SERVICES };
 static UInt8 view, curSvc, backTo;
 static char cur[160], curName[40];
 static Conv *convs;
@@ -48,6 +48,7 @@ static const char *chatShow = "", *chatStat = "";
 static Boolean chatRoom;
 
 // ------------------------------------------------------------------ files
+static Boolean svcOn[NSVC + 1];   // Services: all off until switched on
 static Boolean quick, u8;   // the ready-made lines (and emoji) over the messages; u8: the text is UTF-8
 static char *readAll(const char *path, UInt32 *h) {
   FileRef f;
@@ -105,6 +106,17 @@ static Boolean fields(char **p, char **part, UInt16 n) {
 static void copy(char *to, const char *from, UInt16 room) { StrNCopy(to, from, room - 1); to[room - 1] = 0; }
 
 #include "meshsvc.h"
+static void onPath(UInt8 s, char *path) { if (s == MESH) StrCopy(path, DIR "/meshon"); else StrPrintF(path, DIR "/%s/on", svcDir[s]); }
+static void setOn(UInt8 s, Boolean on) {
+  char path[48], d[32];
+  onPath(s, path);
+  if (s == MESH) StrCopy(d, DIR); else StrPrintF(d, DIR "/%s", svcDir[s]);
+  if (on) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, DIR); kWriteFile(d, path, "1", 1); } else VFSFileDelete(vol, path);
+  svcOn[s] = on;
+  if (s == MESH && meshThere(MDIR "/account")) {   // meshd runs while "active" is there
+    if (on) kWriteFile(MDIR, MDIR "/active", "1", 1); else VFSFileDelete(vol, MDIR "/active");
+  }
+}
 static void cutPieces(void) {   // the messages as bubbles of at most PIECE lines
   UInt16 i;
   FontID old = FntSetFont(stdFont);
@@ -137,12 +149,13 @@ static Boolean load(void) {
   char path[48], *p, *f[8];
   for (s = 0; s < NSVC; s++) for (k = 0; k < 4; k++) {
     StrPrintF(path, DIR "/%s/%s", svcDir[s], names[k]);
-    fresh[s * 4 + k] = readAll(path, &h);
+    fresh[s * 4 + k] = svcOn[s] ? readAll(path, &h) : NULL;
     h = h * 33 + 7;
   }
   { Boolean mesh = meshLoad();
     if (mesh) sum = 0;
     h = h * 33 + meshOn; }
+  if (view == V_NEAR) { char *near = readAll(DIR "/bitchat/near", &h); if (near) MemPtrFree(near); }
   if (h == sum) { for (i = 0; i < NSVC * 4; i++) if (fresh[i]) MemPtrFree(fresh[i]); return false; }
   sum = h;
   for (i = 0; i < NSVC * 4; i++) { if (file[i]) MemPtrFree(file[i]); file[i] = fresh[i]; }
@@ -175,6 +188,11 @@ static Boolean load(void) {
     for (i = 0; i < nconv && convs[i].at >= c.at; i++);
     for (j = nconv++; j > i; j--) convs[j] = convs[j - 1];
     convs[i] = c;
+  }
+  if (svcOn[2] && npeople < MAXPP) {   // the first row: who is around
+    MemMove(&people[1], &people[0], npeople * sizeof(Person));
+    people[0].svc = 2; people[0].id = "?"; people[0].name = "Who is around?"; people[0].group = "bitchat"; people[0].show = ""; people[0].status = "In the places near your stops"; people[0].unread = 0;
+    npeople++;
   }
   for (k = 0; k < nmeshNd && npeople < MAXPP; k++) if (meshNd[k].key[0] == 'd' && !meshNd[k].hidden) {
     Person *q = &people[npeople++];
@@ -240,12 +258,14 @@ static void stopTyping(void) {
 }
 
 // ------------------------------------------------------------------ screens
+static char nearGh[8][13];
 static char note[64];   // what the last Send ran into
 static const char *showWord(const char *s) { return *s == 'o' ? "Online" : *s == 'a' ? "Away" : *s == 'd' ? "Do not disturb" : *s == 'x' ? "Offline" : ""; }
 static const char *statusOf(UInt8 s) { return s < NSVC && file[s * 4] ? file[s * 4] : ""; }
 static void trouble(char *t, UInt16 room) {   // what the services report, the worst first
   UInt16 s, none = 0;
   t[0] = 0;
+  if (!svcOn[0] && !svcOn[1] && !svcOn[2] && !svcOn[MESH]) { copy(t, "Every service is off.", room); return; }
   if (meshOn && !StrCompare(meshState, "failed")) { StrPrintF(t, "Mesh: "); StrNCat(t, meshWhy, room - 1); return; }
   if (meshOn && !StrCompare(meshState, "pin")) { copy(t, "Mesh: pair your node in the Mesh app.", room); return; }
   for (s = 0; s < NSVC; s++) {
@@ -298,11 +318,13 @@ static void drawList(void) {
     kcRow(100 + i, y, c->name, c->last, c->when, c->unread, both ? svcName[c->svc] : NULL);
   }
   if (!nconv) {
-    if (!StrCompare(t, "No chat account yet.")) { kText("Join a place under Contacts, set up", 8, y + 6, stdFont, false); kText("your radio node in Mesh, or add an", 8, y + 28, stdFont, false); kText("XMPP or Matrix account in Accounts.", 8, y + 50, stdFont, false); }
+    if (!svcOn[0] && !svcOn[1] && !svcOn[2] && !svcOn[MESH]) { kText("Tap Services and switch on what you", 8, y + 6, stdFont, false); kText("want to use.", 8, y + 28, stdFont, false); }
+    else if (!StrCompare(t, "No chat account yet.")) { kText("Join a place under Contacts, set up", 8, y + 6, stdFont, false); kText("your radio node in Mesh, or add an", 8, y + 28, stdFont, false); kText("XMPP or Matrix account in Accounts.", 8, y + 50, stdFont, false); }
     else kText("No chats yet. Tap Contacts to start one.", 8, y + 6, stdFont, false);
   }
   btn(2000, "Done", 8, 78, false);
   pager(nconv, per);
+  if (pages < 2) btn(2006, "Services", W - 240, 112, false);
   btn(2003, "Contacts", W - 120, 112, true);
 }
 
@@ -382,6 +404,44 @@ static void drawChat(void) {
   btn(2011, "Send", W - 104, 96, true);
 }
 
+static void drawServices(void) {
+  static const char *const line[NSVC + 1] = { "Your account (set up in Accounts)", "Your account (set up in Accounts)", "Public places, no account", "Your radio node (set up in Mesh)" };
+  UInt16 s;
+  Coord y = KTITLE + 34;
+  kcStatus("Connected only while Chat is open.");
+  for (s = 0; s <= MESH; s++, y += KC_ROW) kcRow(2100 + s, y, svcName[s], line[s], svcOn[s] ? "On" : "Off", 0, NULL);
+  kText("Each one that is on costs battery.", 8, y + 8, stdFont, false);
+  btn(2000, "Back", 8, 78, false);
+}
+static void drawNear(void) {
+  static char buf[1500];
+  static char *f[8][4];
+  UInt32 dummy = 0;
+  UInt16 n = 0, i, j, order[8];
+  Coord y = KTITLE + 34;
+  char t[120];
+  char *data = readAll(DIR "/bitchat/near", &dummy), *p;
+  copy(buf, data ? data : "", sizeof(buf));
+  if (data) MemPtrFree(data);
+  for (p = buf; n < 8 && fields(&p, f[n], 4); ) if (f[n][0][0]) n++;
+  for (i = 0; i < n; i++) {   // the busiest first
+    for (j = i; j && StrAToI(f[order[j - 1]][3]) < StrAToI(f[i][3]); j--) order[j] = order[j - 1];
+    order[j] = i;
+  }
+  trouble(t, sizeof(t));
+  kcStatus(StrCompare(t, "Online") ? t : "Listening. It takes a minute or two.");
+  for (i = 0; i < n && y + KC_ROW <= H - 100; i++, y += KC_ROW) {
+    char **r = f[order[i]];
+    char name[48], here[48];
+    StrCopy(name, "Near "); StrNCat(name, r[2], sizeof(name) - 1);
+    if (StrAToI(r[3])) StrPrintF(here, "%s here in the last 5 min", r[3]); else StrCopy(here, "quiet so far");
+    kcRow(2200 + order[i], y, name, here, r[1], 0, NULL);
+    copy(nearGh[order[i]], r[0], sizeof(nearGh[0]));
+  }
+  if (!n) kText("Needs a saved place in Transit.", 8, y + 6, stdFont, false);
+  kText("Nobody sees you. Relays see your address.", 8, H - 76, stdFont, false);
+  btn(2000, "Back", 8, 78, false);
+}
 static void drawPeople(void) {
   UInt16 i, n = 0, per = (H - KTITLE - 34 - 52 - PAGERH) / KC_ROW;
   Coord y = KTITLE + 34;
@@ -394,7 +454,7 @@ static void drawPeople(void) {
     StrNCopy(t, q->status[0] ? q->status : showWord(q->show), 80); t[80] = 0;
     kcRow(100 + i, y, q->name, t, "", q->unread, q->group);
   }
-  if (!npeople) kText("Nobody here yet. Tap Add.", 8, y + 6, stdFont, false);
+  if (!npeople) kText(svcOn[0] || svcOn[1] || svcOn[2] || svcOn[MESH] ? "Nobody here yet. Tap Add." : "Every service is off.", 8, y + 6, stdFont, false);
   btn(2000, "Back", 8, 78, false);
   btn(2004, "Add", W - 90, 82, true);
   btn(2005, "Join room", W - 220, 122, false);
@@ -406,9 +466,9 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle(view == V_CHAT ? curName : view == V_PEOPLE ? "Contacts" : "Chat", view == V_CHAT ? svcName[curSvc] : NULL);
+  kTitle(view == V_CHAT ? curName : view == V_PEOPLE ? "Contacts" : view == V_NEAR ? "Around you" : view == V_SERVICES ? "Services" : "Chat", view == V_CHAT ? svcName[curSvc] : NULL);
   if (view == V_CHAT) FrmShowObject(frm, FrmGetObjectIndex(frm, QueryField)); else FrmHideObject(frm, FrmGetObjectIndex(frm, QueryField));
-  if (view == V_LIST) drawList(); else if (view == V_CHAT) drawChat(); else drawPeople();
+  if (view == V_LIST) drawList(); else if (view == V_CHAT) drawChat(); else if (view == V_NEAR) drawNear(); else if (view == V_SERVICES) drawServices(); else drawPeople();
 }
 
 // ------------------------------------------------------------------ what a tap does
@@ -416,6 +476,8 @@ static void go(UInt8 v) {
   if (typing) stopTyping();
   if (view == V_CHAT && v != V_CHAT) { if (curSvc != MESH) request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
   quick = false; note[0] = 0;
+  if (view == V_NEAR && v != V_NEAR) request(2, "look", "off", NULL);
+  if (v == V_NEAR && view != V_NEAR) { VFSFileDelete(vol, DIR "/bitchat/near"); request(2, "look", "on", NULL); }
   view = v; page = 0; kFocus = 0;
   sum = 0; meshSum = 0; load();
   draw();
@@ -469,6 +531,7 @@ static void add(Boolean room) {
   static char a[121];
   if (askText(room ? "#place, #room:server or room@server" : "name@server or @name:server", a, sizeof(a))) {
     if (StrChr(a, ' ')) return;
+    if (!svcOn[svcOf(a)]) setOn(svcOf(a), true);   // asking to join is asking for the service
     request(svcOf(a), room || *a == '#' ? "join" : "add", a, NULL);
   }
   draw();
@@ -493,6 +556,9 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2001) { if (view == V_CHAT) older(); else if (page) { page--; draw(); } }
   else if (id == 2002) { if (view == V_CHAT) newer(); else if (page + 1 < pages) { page++; draw(); } }
   else if (id == 2003) go(V_PEOPLE);
+  else if (id == 2006) go(V_SERVICES);
+  else if (id >= 2100 && id <= 2100 + MESH && view == V_SERVICES) { setOn(id - 2100, !svcOn[id - 2100]); go(V_SERVICES); }
+  else if (id >= 2200 && id < 2208 && view == V_NEAR) { char gh[13], nm[16]; copy(gh, nearGh[id - 2200], sizeof(gh)); StrPrintF(nm, "#%s", gh); openChat(2, gh, nm); backTo = V_PEOPLE; }
   else if (id == 2004) add(false);
   else if (id == 2005) add(true);
   else if (id == 2010) { type(); draw(); }
@@ -501,7 +567,7 @@ static Boolean tap(Coord x, Coord y) {
   else if (id >= 2050 && id < 2066 && view == V_CHAT) { FldInsert(field(), EMOJI[id - 2050], StrLen(EMOJI[id - 2050])); quick = false; draw(); }
   else if (id >= 2070 && id < 2080 && view == V_CHAT && id - 2070 < nq) { fieldClear(); FldInsert(field(), qline[id - 2070], StrLen(qline[id - 2070])); quick = false; draw(); }
   else if (id >= 100 && view == V_LIST && id - 100 < nconv) { Conv c = convs[id - 100]; openChat(c.svc, c.id, c.name); }
-  else if (id >= 100 && view == V_PEOPLE && id - 100 < npeople) { Person q = people[id - 100]; openChat(q.svc, q.id, q.name); }
+  else if (id >= 100 && view == V_PEOPLE && id - 100 < npeople) { Person q = people[id - 100]; if (q.id[0] == '?') go(V_NEAR); else openChat(q.svc, q.id, q.name); }
   return false;
 }
 
@@ -519,7 +585,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, DIR); VFSDirCreate(vol, DIR "/xmpp"); VFSDirCreate(vol, DIR "/matrix"); VFSDirCreate(vol, DIR "/bitchat");
   { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in the text is UTF-8; the helpers follow PALM/Chat/utf8
     if (ul) { LanguageSelect(ul); u8 = true; writeFile("utf8", "1"); } else VFSFileDelete(vol, DIR "/utf8"); }
-  if (meshThere(MDIR "/account")) {   // meshd runs while "active" is there, and writes text the way utf8 says
+  { UInt16 s; char path[48]; for (s = 0; s <= MESH; s++) { onPath(s, path); svcOn[s] = meshThere(path); } }
+  VFSFileDelete(vol, DIR "/bitchat/request");   // nothing left over from before is carried out
+  if (svcOn[MESH] && meshThere(MDIR "/account")) {   // meshd runs while "active" is there, and writes text the way utf8 says
     kWriteFile(MDIR, MDIR "/active", "1", 1);
     if (u8) kWriteFile(MDIR, MDIR "/utf8", "1", 1); else VFSFileDelete(vol, MDIR "/utf8");
   }
@@ -544,7 +612,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         FrmDrawForm(FrmGetActiveForm()); load(); draw();   // draw first: the text is broken into lines for this width
         if (n) {
           VFSFileDelete(vol, DIR "/open");
-          if (fields(&p, f, 3) && !StrCompare(f[0], "mesh") && f[1][0]) { openChat(MESH, f[1], f[2]); MemPtrFree(n); continue; }
+          if (fields(&p, f, 3) && !StrCompare(f[0], "mesh") && f[1][0]) { if (!svcOn[MESH]) setOn(MESH, true); openChat(MESH, f[1], f[2]); MemPtrFree(n); continue; }
           MemPtrFree(n);
         }
       }
@@ -582,6 +650,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       UInt16 m = e.data.menu.itemID;
       if (m == aboutCmd) kAlert(AboutAlert);
       if (m == contactsCmd) { go(V_PEOPLE); continue; }
+      if (m == servicesCmd) { go(V_SERVICES); continue; }
       if (m == nickCmd) { static char n[25]; if (askText("Name shown in places", n, sizeof(n))) request(2, "nick", n, NULL); draw(); continue; }
       if (m == availableCmd || m == awayCmd || m == dndCmd) request(0, "status", m == availableCmd ? "o" : m == awayCmd ? "a" : "d", NULL);
       if (m == clearCmd && view == V_CHAT && curSvc == MESH && kAlert(ClearAlert) == 0) { meshRequest("clear", cur, NULL); go(V_LIST); continue; }
@@ -592,6 +661,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   if (cur[0] && curSvc != MESH) request(curSvc, "close", NULL, NULL);
+  if (view == V_NEAR) request(2, "look", "off", NULL);
   VFSFileDelete(vol, DIR "/active");
   if (meshThere(MDIR "/active")) VFSFileDelete(vol, MDIR "/active");
   if (typing) PINSetInputAreaState(pinInputAreaClosed);

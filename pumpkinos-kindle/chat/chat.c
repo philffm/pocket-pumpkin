@@ -943,7 +943,9 @@ static int wanted(void) {   // the app is open and the screen is not locked
   path(p, sizeof(p), dir, "../active");
   if (access(p, F_OK)) return 0;
   path(p, sizeof(p), dir, "../../asleep");
-  return access(p, F_OK) != 0;
+  if (!access(p, F_OK)) return 0;
+  path(p, sizeof(p), dir, "on");   // switched on in Chat > Services
+  return !access(p, F_OK);
 }
 static void on_exit_note(void) { save_state(); }
 static void run(void) {

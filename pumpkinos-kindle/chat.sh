@@ -20,6 +20,7 @@ fi
 log() { echo "$(date '+%F %T') $*" >> ./chat.log; }   # never a password, never a message
 tz() { date +%z | awk '{ s = substr($0, 1, 1) == "-" ? -1 : 1; print s * (substr($0, 2, 2) * 60 + substr($0, 4, 2)) }'; }
 wanted() { [ -f "$APP/active" ] && [ ! -f "$ASLEEP" ]; }
+enabled() { [ -f "$APP/$1/on" ]; }   # Chat > Services; everything is off until switched on there
 status() { echo "$2" > "$APP/$1/status.tmp" && mv "$APP/$1/status.tmp" "$APP/$1/status"; }
 # the account of a use into ACC_USER, ACC_PASS, ACC_SERVER; 1: there is none
 account() {
@@ -37,7 +38,7 @@ forget() {   # no account any more: what was kept of its chats goes too
 xmpp_loop() {
   wait=3
   while :; do
-    if ! wanted; then wait=3; pause 2; continue; fi
+    if ! wanted || ! enabled xmpp; then wait=3; pause 2; continue; fi
     if [ ! -x "$BIN" ]; then status xmpp "error: the XMPP program is not installed on this Kindle"; pause 10; continue; fi
     if ! account xmpp; then forget xmpp; status xmpp setup; pause 3; continue; fi
     mkdir -p "$CACHE/xmpp"
@@ -139,7 +140,7 @@ mrequest() {
 matrix_loop() {
   TXN=0
   while :; do
-    if ! wanted; then pause 2; continue; fi
+    if ! wanted || ! enabled matrix; then pause 2; continue; fi
     if ! account matrix; then forget matrix; status matrix setup; pause 3; continue; fi
     mlogin || { pause 15; continue; }
     if [ -f "$M/request" ] && mv "$M/request" "$M/request.run"; then
@@ -154,7 +155,7 @@ matrix_loop() {
 
 # ------------------------------------------------------------------ bitchat's location channels
 # bin/pumpkin-bitchat (chat/bitchat.c). No account. The list of relays is bitchat's own, fetched again after a week, and
-# only once a place was asked for: nothing is contacted for someone who never joins one.
+# only while the service is switched on: nothing is contacted for someone who never does.
 BBIN=${CHAT_BITCHAT:-./bin/pumpkin-bitchat}
 RELAYS=https://raw.githubusercontent.com/permissionlesstech/bitchat/main/relays/online_relays_gps.csv
 relays() {
@@ -166,12 +167,10 @@ relays() {
 bitchat_loop() {
   D=$APP/bitchat
   while :; do
-    if ! wanted; then pause 2; continue; fi
+    if ! wanted || ! enabled bitchat; then pause 2; continue; fi
     if [ ! -x "$BBIN" ]; then status bitchat "setup"; pause 10; continue; fi
     mkdir -p "$CACHE/bitchat"; chmod 700 "$CACHE/bitchat"
-    if [ -s "$D/channels" ] || grep -q -E '^(join|add|open) ' "$D/request" 2>/dev/null; then
-      relays || { status bitchat "error: could not get the list of relays (is Wi-Fi on?)"; pause 15; continue; }
-    fi
+    relays || { status bitchat "error: could not get the list of relays (is Wi-Fi on?)"; pause 15; continue; }
     # it ends by itself when the app closes, or when a place was joined and the list is not there yet
     "$BBIN" run "$D" "$CACHE/bitchat" "$CAFILE" "$(tz)" 2>>./chat.log || { status bitchat "error: the channel program stopped"; pause 10; }
     pause 1

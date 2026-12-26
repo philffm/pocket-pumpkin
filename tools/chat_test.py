@@ -190,6 +190,7 @@ app = os.path.join(T, "PALM", "Chat")
 d, cache = os.path.join(app, "xmpp"), os.path.join(T, "cache")
 os.makedirs(d)
 open(os.path.join(app, "active"), "w").close()
+open(os.path.join(d, "on"), "w").close()   # switched on in Chat > Services
 
 
 def start():

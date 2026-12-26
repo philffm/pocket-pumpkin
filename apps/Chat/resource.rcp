@@ -10,6 +10,7 @@ BEGIN
     MENUITEM "Away" awayCmd
     MENUITEM "Do not disturb" dndCmd
     MENUITEM SEPARATOR
+    MENUITEM "Services" servicesCmd
     MENUITEM "Leave this room" leaveCmd
     MENUITEM "Clear this mesh chat" clearCmd
     MENUITEM "Name in places..." nickCmd

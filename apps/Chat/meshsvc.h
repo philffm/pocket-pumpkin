@@ -71,7 +71,7 @@ static Boolean meshLoad(void) {
   UInt32 h = 5381, dummy = 0;
   char *st, *p, *f[8];
   UInt16 i;
-  meshOn = meshThere(MDIR "/account");
+  meshOn = meshThere(DIR "/meshon") && meshThere(MDIR "/account");   // switched on here, set up in Mesh
   st = readAll(MDIR "/status", &h);
   if (!meshOn) { if (st) MemPtrFree(st); nmeshCv = nmeshNd = 0; meshState[0] = 0; if (meshSum) { meshSum = 0; return true; } return false; }
   if (h == meshSum) { if (st) MemPtrFree(st); return false; }

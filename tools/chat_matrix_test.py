@@ -85,6 +85,8 @@ for f in ("chat.sh", "matrix.lua", "syncconf.sh", "pause.sh", "lib/json.lua"):
 app, acc, cache = os.path.join(T, "PALM", "Chat"), os.path.join(T, "accounts"), os.path.join(T, "cache")
 os.makedirs(app)
 os.makedirs(acc)
+os.makedirs(os.path.join(app, "matrix"))
+open(os.path.join(app, "matrix", "on"), "w").close()   # switched on in Chat > Services
 with open(os.path.join(acc, "matrix.conf"), "w") as f:
     f.write("SYNC_NAME='Matrix'\nSYNC_URL='https://127.0.0.1:%d'\nSYNC_USER='@me:x.test'\nSYNC_PASS='pa ss'\\''word'\nSYNC_USES='matrix'\n" % srv.server_port)
 open(os.path.join(app, "active"), "w").close()

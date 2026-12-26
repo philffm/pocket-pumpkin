@@ -71,8 +71,8 @@ def ident(ev):
     return hashlib.sha256(json.dumps([0, ev["pubkey"], ev["created_at"], ev["kind"], ev["tags"], ev["content"]], separators=(",", ":"), ensure_ascii=False).encode()).digest()
 
 
-def event(sk, geohash, content, nick="Ann", at=None):
-    ev = {"created_at": at or int(time.time()), "kind": 20000, "tags": [["g", geohash], ["n", nick]], "content": content}
+def event(sk, geohash, content, nick="Ann", at=None, kind=20000):
+    ev = {"created_at": at or int(time.time()), "kind": kind, "tags": [["g", geohash], ["n", nick]], "content": content}
     ev["pubkey"] = b32(mul(sk, G)[0]).hex()
     h = ident(ev)
     ev["id"] = h.hex()
@@ -140,7 +140,14 @@ def serve_one(c):
             if m[0] == "REQ":
                 got_reqs.append(m)
                 g = m[2]["#g"][0]
-                if g == "u33d":
+                if m[1].startswith("n-"):
+                    if g == "u33d":
+                        for k in (21, 22, 21):
+                            send_frame(c, json.dumps(["EVENT", m[1], event(k, g, "", kind=20001)]))
+                        bad = event(23, g, "", kind=20001)
+                        bad["created_at"] -= 1
+                        send_frame(c, json.dumps(["EVENT", m[1], bad]))
+                elif g == "u33d":
                     send_frame(c, json.dumps(["EVENT", m[1], event(11, g, 'Hallo "Welt"\nzweite Zeile é 🎈 | \\ ')], ensure_ascii=True))
                     bad = event(12, g, "forged")
                     bad["content"] = "changed after signing"
@@ -190,6 +197,7 @@ os.makedirs(C)
 os.makedirs(T + "/PALM/Departures")
 open(T + "/PALM/Chat/active", "w").close()
 open(T + "/PALM/Chat/utf8", "w").close()
+open(D + "/on", "w").close()
 with open(T + "/PALM/Departures/favs", "w") as f:
     f.write("Home\tx\tMain Station\tHome\tk\t52.5251,13.3694\n")
 with open(T + "/PALM/Departures/favs", "ab") as f:
@@ -230,6 +238,12 @@ try:
     check("with no place joined nothing is contacted", wait(lambda: read("status") == "setup\n") and not conns)
     check("the saved places are offered", "|Near Home|" in read("roster") and read("roster").count("\n") == 4)
     check("a Latin-1 place name is kept", "Near X\u00e0tiva" in read("roster"))
+    ask("look on")
+    check("who is around is counted, each once, signed only", wait(lambda: "u33d|40 km|Home|2\n" in read("near"), 25))
+    check("looking says nothing", not got_events)
+    ask("look off")
+    time.sleep(1)
+    del got_reqs[:]
     ask("open #U33D")
     check("the place is joined and asked for", wait(lambda: got_reqs) and got_reqs[0][2]["#g"] == ["u33d"] and got_reqs[0][2]["kinds"] == [20000])
     check("the status says connected", wait(lambda: read("status") == "ok anon|o|\n"))

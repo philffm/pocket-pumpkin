@@ -17,3 +17,4 @@
 #define nickCmd     7
 #define clearCmd     8
 #define ClearAlert   1002
+#define servicesCmd  9
