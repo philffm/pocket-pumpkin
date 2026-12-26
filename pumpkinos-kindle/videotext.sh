@@ -21,6 +21,7 @@ snapshot() {  # snapshot NAME: the station's file in $CACHE, refreshed when olde
   f="$CACHE/$1.ndjson"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
   [ -s "$f" ] && [ $((now - ${then:-0})) -lt 10800 ] && return 0
   mkdir -p "$CACHE"
+  rm -f "$CACHE"/*.ndjson "$CACHE"/*.at   # one station at a time: with encryption on this is in memory
   # a new repository each year; VIDEOTEXT_YEAR is for tests
   y=${VIDEOTEXT_YEAR:-$(date +%Y)}
   for year in "$y" $((y - 1)); do
@@ -49,6 +50,8 @@ page() {  # page STATION PAGE SUB N
   mv "$D/.page" "$D/page"; status "ok $4"
 }
 
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 mkdir -p "$D"
 [ -f ./videotext.log ] && [ "$(wc -c < ./videotext.log)" -gt 100000 ] && rm -f ./videotext.log
 rm -f "$D/request"
@@ -58,5 +61,5 @@ while :; do
     page "$st" "$pg" "$sub" "$n"
   fi
   [ "${1:-}" = once ] && exit 0
-  sleep 1
+  pause 1
 done

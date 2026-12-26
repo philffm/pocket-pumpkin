@@ -38,6 +38,8 @@ page() {  # page N INPUT
   mv "$D/.page" "$D/page"; status "ok $1"
 }
 
+PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 mkdir -p "$D" "$CACHE"
 [ -f ./web.log ] && [ "$(wc -c < ./web.log)" -gt 100000 ] && rm -f ./web.log
 rm -f "$D/request"
@@ -47,5 +49,5 @@ while :; do
     IFS="$TAB" read -r n input < "$D/request"; rm -f "$D/request"
     page "$n" "$input"
   fi
-  sleep 1
+  pause 1
 done

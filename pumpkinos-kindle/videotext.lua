@@ -320,11 +320,15 @@ local function own(card, page)
     end
   elseif page == 500 then
     prev, nxt = 400, 0
-    local home = lines(card .. "/Departures/here")[1] or lines(card .. "/Departures/favs")[1]
-    local key, name
+    -- favs: labels, stop id, name, nick, key, distance. The board is named by the key. Shown: the place you said you
+    -- are at (here holds its key), else the first one labelled Home, else the first.
+    local here = lines(card .. "/Departures/here")[1]
+    local key, name, rank = nil, nil, 0
     for _, l in ipairs(lines(card .. "/Departures/favs")) do
-      local cat, k, n = l:match("^([^\t]*)\t([^\t]*)\t([^\t]*)")
-      if k and (k == home or (not key and cat == "Home")) then key, name = k, n end
+      local f = {}
+      for x in (l .. "\t"):gmatch("([^\t]*)\t") do f[#f + 1] = x end
+      local r = (f[5] == here and 3) or (("," .. (f[1] or "") .. ","):lower():find(",%s*home%s*,") and 2) or 1
+      if f[5] and f[5] ~= "" and r > rank then key, rank, name = f[5], r, (f[4] and f[4] ~= "" and f[4]) or f[3] end
     end
     bar(1, "DEPARTURES  " .. (name or ""))
     local board = key and lines(card .. "/Departures/board_" .. key) or {}
@@ -333,9 +337,9 @@ local function own(card, page)
     for _, l in ipairs(board) do
       local t, delay, line, to, _, _, flag = l:match("^(%d+)\t(%-?%d+)\t([^\t]*)\t([^\t]*)\t(%d+)\t(%d+)\t(.)")
       if t and r <= 21 then
-        t = tonumber(t) % 86400
+        local clock = os.date("%H:%M", tonumber(t))   -- the board keeps UTC; run.sh sets TZ
         local d = tonumber(delay)
-        text(r, 1, string.format("%02d:%02d %-7s %-22s", math.floor(t / 3600), math.floor(t / 60) % 60, line:sub(1, 7), to:sub(1, 22)))
+        text(r, 1, string.format("%s %-7s %-22s", clock, line:sub(1, 7), to:sub(1, 22)))
         if flag == "C" then text(r, 37, "gone", true) elseif d > 0 then text(r, 37, "+" .. math.min(d, 999), true) end
         r = r + 2
       end
