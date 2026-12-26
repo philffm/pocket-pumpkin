@@ -546,7 +546,8 @@ static void openEntry(UInt32 i, Boolean log) {
   etext = MemPtrNew(ecap);
   if (!etext) { MemPtrFree(raw); return; }
   w = etext; nlines = 0; eAt = i; epage = 0; pendingNum = 0;
-  p = raw + StrLen(raw) + 1;   // after the key's tail
+  p = raw + StrLen(raw);
+  if (p < raw + got) p++;   // after the key's tail (a damaged entry may have no end of its own)
   { char *nl = StrChr(p, '\n'), k[DF_MAXKEY + 2];
     if (nl && nl > p) { UInt16 n = (UInt16)(nl - p); if (n > sizeof(eWord) - 1) n = sizeof(eWord) - 1; MemMove(eWord, p, n); eWord[n] = 0; }
     else { keyAt(i, k); StrNCopy(eWord, k, sizeof(eWord) - 1); eWord[sizeof(eWord) - 1] = 0; }

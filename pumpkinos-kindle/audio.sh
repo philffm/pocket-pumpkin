@@ -32,7 +32,7 @@ cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Audio
 MUSIC=${AUDIO_MUSIC:-/mnt/us/palm/Music}
 CACHE=./audio
-STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
+STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/pocket-pumpkin/main/store}
 . ./syncconf.sh
 NCCONF=$(acc_for files)   # the account used for files (Nextcloud or WebDAV); looked up again in ncload
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./audio.log; }

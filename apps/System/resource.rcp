@@ -65,6 +65,14 @@ BEGIN
   BUTTONS "OK"
 END
 
+ALERT ID SshOnAlert
+CONFIRMATION
+BEGIN
+  TITLE "SSH server"
+  MESSAGE "Turn on the SSH server? If KOReader allows login without a password, anyone on this Wi-Fi gets full access. Use it on a network you trust, and turn it off afterwards."
+  BUTTONS "Turn on" "Cancel"
+END
+
 ALERT ID SshOffAlert
 CONFIRMATION
 BEGIN

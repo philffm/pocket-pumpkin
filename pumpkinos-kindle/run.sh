@@ -260,7 +260,7 @@ trap cleanup EXIT INT TERM
 mkdir -p /mnt/us/palm 2>/dev/null && [ -f /mnt/us/palm/README.txt ] || printf '%s\r\n' \
   "Palm apps of your own: put .prc files (and the .pdb files that go with them) in this folder," \
   "then open App Shelf on the Kindle and tap USB. Installed files move to the folder installed." \
-  "Classic 68k Palm apps run in an emulator; see docs/APPS.md in github.com/philffm/kindle-palmos." > /mnt/us/palm/README.txt 2>/dev/null
+  "Classic 68k Palm apps run in an emulator; see docs/APPS.md in github.com/philffm/pocket-pumpkin." > /mnt/us/palm/README.txt 2>/dev/null
 
 # Software update (System app): shelf.sh downloaded and checked the package; Palm OS has closed with launch
 # "update". Unpack it over pumpkin/ (as wget + tar over SSH would) and start the new run.sh in place of this one,

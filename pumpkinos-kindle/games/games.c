@@ -604,6 +604,11 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
         else {
           if (game == G_TILEWORDS) { if (tw_turn > rs) tw_turn--; else if (tw_turn == rs && tw_turn > (seats() > 4 ? 4 : seats())) tw_turn = 1; }
           if (game == G_TALK) { if (tk_turn > rs) tk_turn--; else if (tk_turn == rs && tk_turn > seats()) tk_turn = 1; }
+          // the party games name players by seat, and the seats have moved: a round still open starts again (same number)
+          if (game == G_LIKELY || game == G_RATHER || game == G_SPY) {
+            if (pr_phase < 2) { pr_round--; pr_start_round(); }
+            else if (pr_odd > rs) pr_odd--; else if (pr_odd == rs) pr_odd = 0;
+          }
         }
       }
       ver++; jlen = 0; J("{\"ok\":1}"); reply_json(fd, "200 OK"); close(fd); wake(); return;

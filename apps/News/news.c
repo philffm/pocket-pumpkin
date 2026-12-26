@@ -60,7 +60,7 @@ static const char *jstr(const char *p, char *out, UInt32 max) {
       }
     } else if (((UInt8)*p & 0xE0) == 0xC0 && p[1]) { u = (((UInt8)p[0] & 0x1F) << 6) | ((UInt8)p[1] & 0x3F); p += 2; }
     else if (((UInt8)*p & 0xF0) == 0xE0 && p[1] && p[2]) { u = (((UInt8)p[0] & 0x0F) << 12) | (((UInt8)p[1] & 0x3F) << 6) | ((UInt8)p[2] & 0x3F); p += 3; }
-    else if (((UInt8)*p & 0xF8) == 0xF0) { u = '?'; p += 4; }
+    else if (((UInt8)*p & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) { u = '?'; p += 4; }
     else u = (UInt8)*p++;
     { char b[4]; UInt16 k = putU(b, u), j; if (n + k < max) for (j = 0; j < k; j++) out[n++] = b[j]; }
   }
@@ -365,7 +365,8 @@ static void feedsMenu(void) {
       char *all;
       UInt16 k;
       if (StrNCompare(url, "http", 4)) { MemMove(url + 8, url, StrLen(url) + 1 > sizeof(url) - 9 ? sizeof(url) - 9 : StrLen(url) + 1); MemMove(url, "https://", 8); }
-      if ((all = MemPtrNew((n + 1) * 204 + 8)) != NULL) {
+      { UInt32 need = StrLen(url) + 2; for (k = 0; k < n; k++) need += StrLen(lines[k]) + 1; all = MemPtrNew(need); }
+      if (all != NULL) {
         all[0] = 0;
         for (k = 0; k < n; k++) { StrCat(all, lines[k]); StrCat(all, "\n"); }
         StrCat(all, url); StrCat(all, "\n");
@@ -379,7 +380,8 @@ static void feedsMenu(void) {
     if (FrmCustomAlert(RemoveFeedAlert, labels[sel], "", "") == 0) {
       char *all;
       UInt16 k;
-      if ((all = MemPtrNew((n + 1) * 204 + 8)) != NULL) {
+      { UInt32 need = 1; for (k = 0; k < n; k++) need += StrLen(lines[k]) + 1; all = MemPtrNew(need); }
+      if (all != NULL) {
         all[0] = 0;
         for (k = 0; k < n; k++) if (k != (UInt16)sel) { StrCat(all, lines[k]); StrCat(all, "\n"); }
         writeText(BASE "/feeds.txt", all);

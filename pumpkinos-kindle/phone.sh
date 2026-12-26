@@ -28,7 +28,7 @@ resolve() {
 }
 resolve
 CACHE=./audio
-STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
+STORE=${SHELF_URL:-https://raw.githubusercontent.com/philffm/pocket-pumpkin/main/store}
 B=/tmp/baresip
 CAFILES=${SIP_CAFILES:-"/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem"}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./phone.log; }

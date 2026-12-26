@@ -13,7 +13,7 @@
 #define CREATOR 'Ktdy'
 
 static Coord eventsTop = -1, eventsBottom = -1, todosTop = -1, todosBottom = -1;
-static char shownSig[96];   // what is on screen: redraw only when it changes (e-ink)
+static char shownSig[160];   // what is on screen: redraw only when it changes (e-ink)
 
 static void signature(char *sig, UInt16 max) {
   char wx[48], days[64];
@@ -174,7 +174,7 @@ static void launch(UInt32 creator) {
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   UInt16 prev;
-  char sig[96];
+  char sig[160];
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

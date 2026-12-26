@@ -17,6 +17,71 @@ string.rep = function(s, n, sep)         -- also reached as ("x"):rep(n)
   return rep(s, n, sep)
 end
 
+-- string.find, match, gmatch and gsub run in C, where the hook below does not count: a pattern with several repeats on
+-- a long text can run for minutes. While the app's code runs, the work such a pattern can cost is estimated first.
+local inapp = false
+local find, match, gmatch, gsub, sub = string.find, string.match, string.gmatch, string.gsub, string.sub   -- the real ones
+local function share(a, b)   -- can the two items match the same byte?
+  for c = 0, 255 do
+    local ch = string.char(c)
+    if match(ch, "^" .. a .. "$") and match(ch, "^" .. b .. "$") then return true end
+  end
+  return false
+end
+local function cost(s, p)
+  if type(s) ~= "string" or type(p) ~= "string" then return end
+  -- the longest run of repeats that could share the same characters. An item the repeat before it cannot match ends a
+  -- run ("%d+:%d+" is two runs of one, ".-.-.-x" one run of three). A repeat with nothing after it that could fail
+  -- never goes back, so it does not count.
+  local run, most, last, plus, open, i, n = 0, 0, nil, false, false, 1, #p
+  while i <= n do
+    local c, item = sub(p, i, i), nil
+    if c == "%" then
+      item = sub(p, i, i + 1); i = i + 2
+      if match(item, "^%%[1-9bf]$") then item = nil; if most < run then most = run end; run, last, open = 0, nil, false end
+    elseif c == "[" then
+      local j = i + 1
+      if sub(p, j, j) == "^" then j = j + 1 end
+      j = find(p, "]", j + 1, true) or n
+      item, i = sub(p, i, j), j + 1
+    else
+      if c ~= "(" and c ~= ")" and not (c == "^" and i == 1) then
+        if c == "$" and i == n then open = false
+        else item = c == "." and "." or (match(c, "%w") and c or "%" .. c) end
+      end
+      i = i + 1
+    end
+    if item then
+      local q = i <= n and sub(p, i, i) or ""
+      if q ~= "" and find("*+-?", q, 1, true) then
+        i = i + 1
+        local ok, hit = true, true
+        if last and plus then ok, hit = pcall(share, last, item) end
+        if ok and not hit then if most < run then most = run end; run = 0 end
+        run, last, plus, open = run + 1, item, q == "+", true
+      else
+        open = false
+        if last then
+          local ok, hit = pcall(share, last, item)
+          if ok and not hit then if most < run then most = run end; run, last = 0, nil end
+        end
+      end
+    end
+  end
+  if open then run = run - 1 end   -- the last repeat, with only ")" behind it
+  if most < run then most = run end
+  if most < 1 then return end
+  local e = math.min(most + (sub(p, 1, 1) == "^" and 0 or 1), 5)
+  if #p > 200 or (e >= 2 and (#s + 1) ^ e > 1e9) then error("this pattern takes too long on so much text") end
+end
+
+do
+  string.find = function(s, p, i, plain) if inapp and not plain then cost(s, p) end return find(s, p, i, plain) end
+  string.match = function(s, p, i) if inapp then cost(s, p) end return match(s, p, i) end
+  string.gmatch = function(s, p, i) if inapp then cost(s, p) end return gmatch(s, p, i) end
+  string.gsub = function(s, p, r, n) if inapp then cost(s, p) end return gsub(s, p, r, n) end
+end
+
 local function guarded(f, ...)
   local n = 0
   sethook(function()
@@ -24,7 +89,9 @@ local function guarded(f, ...)
     local why = (n > LIMIT and "the app took too long") or (gc("count") > MEM_KB and "the app used too much memory")
     if why then sethook(); error(why, 0) end   -- unhook first, or it fires again outside the pcall
   end, "", 10)
+  inapp = true
   local r = table.pack(pcall(f, ...))
+  inapp = false
   sethook()
   return table.unpack(r, 1, r.n)
 end
@@ -75,7 +142,7 @@ end
 local function widget(n, y)
   if type(n) ~= "table" then return y end
   if n.kind == "text" then
-    for part in (n.s .. "\n"):gmatch("(.-)\n") do
+    for part in gmatch(n.s .. "\n", "(.-)\n") do
       if y > H - 12 then break end
       write(fit(part, W - 8), 4, y); y = y + 12
     end

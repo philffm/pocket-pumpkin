@@ -51,7 +51,7 @@ api() {  # api OUTFILE SITE LANG name=value...
   if [ -n "$WIKI_API" ]; then u=$WIKI_API/$3.$2/api.php; else u=https://$3.$2.org/w/api.php; fi
   shift 3
   gn=$#; while [ $gn -gt 0 ]; do set -- "$@" --data-urlencode "$1"; shift; gn=$((gn - 1)); done
-  curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1 (+https://github.com/philffm/kindle-palmos)" --data format=json --data action=${ACT:-query} "$@" -o "$o" "$u" 2>>"$LOG"
+  curl -fsS -G -m 40 --compressed -A "palmos-wiki/0.1 (+https://github.com/philffm/pocket-pumpkin)" --data format=json --data action=${ACT:-query} "$@" -o "$o" "$u" 2>>"$LOG"
 }
 wifi() {   # as maps.sh: the pack comes only over Wi-Fi
   case ${WIKI_WIFI:-} in 1) return 0;; 0) return 1;; @*) [ "$(cat "${WIKI_WIFI#@}" 2>/dev/null)" = 1 ]; return;; esac

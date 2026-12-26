@@ -2357,7 +2357,7 @@ static void tap(Coord x, Coord yy) {
     case B_QUIET: quiet = !quiet; saveSounds(); kToggleSet(b, quiet); break;
     case B_SSH:
       if (!StrNCompare(ssh, "on ", 3)) { if (kAlert(SshOffAlert) == 0) { request("sshoff"); StrCopy(ssh, "..."); } }
-      else { request("sshon"); StrCopy(ssh, "..."); }
+      else if (kAlert(SshOnAlert) == 0) { request("sshon"); StrCopy(ssh, "..."); }
       sig[0] = 0; draw(); break;
     case B_UPDATE:
       if (!StrNCompare(state, "ready ", 6)) { askRestart(); return; }

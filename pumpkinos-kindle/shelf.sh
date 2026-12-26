@@ -25,7 +25,7 @@ PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Shelf
-SHELF_URL=${SHELF_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/store}
+SHELF_URL=${SHELF_URL:-https://raw.githubusercontent.com/philffm/pocket-pumpkin/main/store}
 VELIN_URL=${VELIN_URL:-https://raw.githubusercontent.com/philffm/velin-nav/main/palmos/store}
 [ -f ./shelf.conf ] && . ./shelf.conf
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./shelf.log; }
@@ -37,7 +37,7 @@ get() {  # slow Wi-Fi: up to 10 minutes and two retries for a big app (Puzzles i
   vget "$1" "$2" -m 600 --retry 2 2>>./shelf.log   # curl's code: tls_bad tells a certificate failure
 }
 U=./vfs/app_card/PALM/Update
-UPDATE_URL=${UPDATE_URL:-https://raw.githubusercontent.com/philffm/kindle-palmos/main/dist}
+UPDATE_URL=${UPDATE_URL:-https://raw.githubusercontent.com/philffm/pocket-pumpkin/main/dist}
 HOME_P=${PUMPKIN_HOME:-$(pwd)}   # pumpkin/ on the drive (Palm OS may run from RAM when encrypted)
 PKG=$(dirname "$HOME_P")/pumpkin-update.tgz
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else openssl dgst -sha256 "$1" | sed 's/.*= //'; fi; }
@@ -315,7 +315,15 @@ ssh_on() {
   (cd "$dir" && $cmd) >> ./shelf.log 2>&1
   log "ssh on: $cmd"
 }
-ssh_off() { [ -s /tmp/dropbear_koreader.pid ] && kill "$(cat /tmp/dropbear_koreader.pid)" 2>/dev/null; pkill dropbear 2>/dev/null; log "ssh off"; }
+ssh_off() {
+  _p=$(ssh_cmd 2>/dev/null | sed -n 's/.* -p \([0-9]*\).*/\1/p')
+  [ -s /tmp/dropbear_koreader.pid ] && kill "$(cat /tmp/dropbear_koreader.pid)" 2>/dev/null; pkill dropbear 2>/dev/null
+  # the port is closed again (every copy of the two rules that ssh_on adds)
+  if [ -n "$_p" ]; then
+    while iptables -D INPUT -p tcp --dport "$_p" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null; do :; done
+    while iptables -D OUTPUT -p tcp --sport "$_p" -m conntrack --ctstate ESTABLISHED -j ACCEPT 2>/dev/null; do :; done
+  fi
+  log "ssh off"; }
 
 mkdir -p "$D" "$U"
 # after a start: an installed package, or a download that was cut off, shows as it is now
