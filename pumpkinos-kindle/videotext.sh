@@ -7,18 +7,20 @@
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Videotext
 CARD=./vfs/app_card/PALM
+CACHE=./cache/videotext   # the station files: several MB, nothing private, so not on the card (it may be in RAM)
 UA="pocket-pumpkin-videotext"
+. ./tlsget.sh             # vget: the Kindle's own certificate bundles, always checked
 
 log() { echo "videotext: $*" >> ./videotext.log; }
 status() { echo "$1" > "$D/.status" && mv "$D/.status" "$D/status"; }
 get() {  # get URL FILE MAXBYTES: https only, certificates checked, no fallback
-  curl -sS -f -m 60 --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$3" \
-    -A "$UA" -o "$2" --url "$1" 2>>./videotext.log
+  vget "$1" "$2" -m 60 --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$3" \
+    -A "$UA" 2>>./videotext.log
 }
-snapshot() {  # snapshot NAME: the station's file in $D/cache, refreshed when older than 3 hours
-  f="$D/cache/$1.ndjson"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
+snapshot() {  # snapshot NAME: the station's file in $CACHE, refreshed when older than 3 hours
+  f="$CACHE/$1.ndjson"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
   [ -s "$f" ] && [ $((now - ${then:-0})) -lt 10800 ] && return 0
-  mkdir -p "$D/cache"
+  mkdir -p "$CACHE"
   # a new repository each year; VIDEOTEXT_YEAR is for tests
   y=${VIDEOTEXT_YEAR:-$(date +%Y)}
   for year in "$y" $((y - 1)); do
@@ -40,7 +42,7 @@ page() {  # page STATION PAGE SUB N
     ard|wdr|ndr|swr_bw|sr)
       status "busy $4"
       snapshot "$1" || { status "error $4: couldn't load the station"; return; }
-      lua ./videotext.lua snap "$D/cache/$1.ndjson" "$1" "$2" "$3" > "$D/.page" 2>>./videotext.log ;;
+      lua ./videotext.lua snap "$CACHE/$1.ndjson" "$1" "$2" "$3" > "$D/.page" 2>>./videotext.log ;;
     *) status "error $4: no such station"; return;;
   esac
   [ -s "$D/.page" ] || { status "error $4: couldn't read the page"; return; }

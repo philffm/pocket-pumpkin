@@ -165,6 +165,13 @@ static void drawCell(UInt16 r, UInt16 c) {
   }
 }
 
+static Boolean leftHanded(void) {
+  FileRef f;
+  if (VFSFileOpen(vol, "/PALM/lefthand", vfsModeRead, &f) != errNone) return false;
+  VFSFileClose(f);
+  return true;
+}
+
 static void draw(void) {
   KButton *b;
   UInt16 r, c, i;
@@ -194,10 +201,13 @@ static void draw(void) {
   gy = KTITLE + 6;
   if (have) for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) drawCell(r, c);
   else if (!waiting) kText("No page yet. Tap 100.", 16, KTITLE + 20, boldFont, false);
-  b = kAdd(B_STATION, stName[station], 6, H - 38, 120, 34); kDrawButton(b, boldFont);
-  b = kAdd(B_PREV, "<", W - 190, H - 38, 56, 34); b->off = !prevPage; kDrawButton(b, boldFont);
-  b = kAdd(B_HOME, "100", W - 128, H - 38, 60, 34); kDrawButton(b, boldFont);
-  b = kAdd(B_NEXT, ">", W - 62, H - 38, 56, 34); b->off = !nextPage && !nextSub; kDrawButton(b, boldFont);
+  {   // the page buttons in the corner of your hand (PALM/lefthand: System > Dock), the station in the other
+    Coord x0 = leftHanded() ? 6 : W - 190;
+    b = kAdd(B_STATION, stName[station], leftHanded() ? W - 126 : 6, H - 38, 120, 34); kDrawButton(b, boldFont);
+    b = kAdd(B_PREV, "<", x0, H - 38, 56, 34); b->off = !prevPage; kDrawButton(b, boldFont);
+    b = kAdd(B_HOME, "100", x0 + 62, H - 38, 60, 34); kDrawButton(b, boldFont);
+    b = kAdd(B_NEXT, ">", x0 + 128, H - 38, 56, 34); b->off = !nextPage && !nextSub; kDrawButton(b, boldFont);
+  }
 }
 
 // ------------------------------------------------------------------ input
