@@ -64,7 +64,7 @@ static UInt32 shownHash;
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS };
 enum { B_VISITED = 300, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 320 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_CHIP = 22, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_CHIP = 30, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
@@ -186,7 +186,11 @@ static Boolean visAdd(double la, double lo, const char *nm) {   // false when th
     if (!vis[i].name[0] && nm[0]) { StrNCopy(vis[i].name, nm, sizeof(vis[i].name) - 1); return true; }
     return false;
   }
-  if (nvis == MAXVIS) { MemMove(&vis[0], &vis[1], (MAXVIS - 1) * sizeof(Vis)); nvis--; }
+  if (nvis == MAXVIS) {   // full: the oldest "Last position" goes first, so that places you put in yourself stay
+    for (i = 0; i + 1 < MAXVIS && StrCompare(vis[i].name, "Last position"); i++) ;
+    if (i + 1 >= MAXVIS) i = 0;
+    MemMove(&vis[i], &vis[i + 1], (MAXVIS - 1 - i) * sizeof(Vis)); nvis--;
+  }
   v = &vis[nvis++];
   MemSet(v, sizeof(Vis), 0);
   v->lat = (float)la; v->lon = (float)lo;
@@ -230,6 +234,29 @@ static Boolean visLine(char *s, double *la, double *lo, char **nm) {   // "lat,l
   *nm = (char *)c;
   return !(*la < -90 || *la > 90 || *lo < -180 || *lo > 180 || (*la == 0 && *lo == 0));
 }
+// Removed places (PALM/Departures/removed, "lat<TAB>lon" lines): Offgrid, Mesh and the last position do not bring them back.
+static Boolean visRemoved(double la, double lo) {
+  static char buf[4000];
+  char *p, *line;
+  readFile(BASE "/removed", buf, sizeof buf);
+  for (p = buf; (line = nextLine(&p)); ) {
+    const char *a = field(&line), *b = field(&line);
+    if (absf((float)number(&a) - (float)la) < 0.003f && absf((float)number(&b) - (float)lo) < 0.004f) return true;
+  }
+  return false;
+}
+static void visForget(float la, float lo) {   // remember the removal; the list keeps its newest ~150
+  static char buf[4000];
+  char a[16], b[16], l[40], *p = buf;
+  UInt32 n;
+  readFile(BASE "/removed", buf, sizeof buf);
+  fmtDeg(la, a); fmtDeg(lo, b);
+  StrPrintF(l, "%s\t%s\n", a, b);
+  n = StrLen(buf);
+  while (n + StrLen(l) >= sizeof buf - 1 && (p = StrChr(buf, '\n')) != NULL) { MemMove(buf, p + 1, StrLen(p + 1) + 1); n = StrLen(buf); }
+  StrCat(buf, l);
+  kWriteFile(BASE, BASE "/removed", buf, StrLen(buf));
+}
 static Boolean visTake(const char *path, Boolean keepAsDone) {   // the lines of a file into the list; the file is renamed import.done or deleted
   UInt32 size = 0, got = 0;
   FileRef f;
@@ -249,7 +276,7 @@ static Boolean visTake(const char *path, Boolean keepAsDone) {   // the lines of
     MemPtrFree(buf);
   }
   VFSFileClose(f);
-  if (keepAsDone) { VFSFileDelete(vol, BASE "/import.done"); VFSFileRename(vol, path, "import.done"); }
+  if (keepAsDone) { VFSFileDelete(vol, BASE "/import.done"); VFSFileRename(vol, path, BASE "/import.done"); }
   else VFSFileDelete(vol, path);
   return any;
 }
@@ -272,7 +299,7 @@ static Boolean visPoints(void) {   // Offgrid's marked points "name|lat|lon|alt"
       if ((e = StrChr(b, '|')) != NULL) *e = 0;
       c = a; la = number(&c); c = b; lo = number(&c);
       if (la < -90 || la > 90 || lo < -180 || lo > 180 || (la == 0 && lo == 0)) continue;
-      if (visAdd(la, lo, pass ? "My node" : nm)) any = true;
+      if (!visRemoved(la, lo) && visAdd(la, lo, pass ? "My node" : nm)) any = true;
     }
   }
   return any;
@@ -285,7 +312,7 @@ static void visSources(void) {   // what other apps and you have put in since th
   if (visPoints()) any = true;
   if (visTake(BASE "/import.txt", true)) any = true;
   readFile("/PALM/Offgrid/last", t, sizeof t);
-  if (visLine(t, &la, &lo, &nm) && visAdd(la, lo, "Last position")) any = true;
+  if (visLine(t, &la, &lo, &nm) && !visRemoved(la, lo) && visAdd(la, lo, "Last position")) any = true;
   if (any) visSave();
 }
 static void visFromFound(const char *line) {   // a place from a search that was tapped: "id<TAB>name<TAB>lat,lon"
@@ -680,12 +707,18 @@ static void loadLive(void) {
   UInt32 size = 0, got = 0;
   FileRef f;
   char *buf, *p, *line, *h;
+  Veh was;
+  Boolean open = vsel >= 0 && vsel < (Int16)nveh;
+  UInt16 k;
+  if (open) was = veh[vsel];
+  vsel = -1;
   nveh = 0; liveFetched = 0;
   if (VFSFileOpen(vol, BASE "/live", vfsModeRead, &f) != errNone) return;
   VFSFileSize(f, &size);
-  if (size > 6000) size = 6000;
+  if (size > 14000) size = 14000;
   if ((buf = MemPtrNew(size + 1)) != NULL) {
     VFSFileRead(f, size, buf, &got);
+    while (got && buf[got - 1] != '\n') got--;   // only whole lines
     buf[got] = 0;
     p = buf;
     if ((h = nextLine(&p)) && h[0] == '#') {
@@ -713,6 +746,8 @@ static void loadLive(void) {
     MemPtrFree(buf);
   }
   VFSFileClose(f);
+  for (k = 0; open && k < nveh; k++)   // the same line on the same stretch, wherever it is in the list now
+    if (!StrCompare(veh[k].line, was.line) && !StrCompare(veh[k].to, was.to) && !StrCompare(veh[k].from, was.from)) { vsel = k; break; }
 }
 static void load(void) {
   char *p = foundText, *line;
@@ -1338,7 +1373,8 @@ static Boolean liveInPack(double la, double lo) {
 // around it, fetched once and kept as an offline pack that every app's map uses). The status line shows how far it is; when it is done the
 // map is there.
 static UInt32 mapWait;   // when Get map was tapped, 0 when nothing is asked
-static char mapMsg[80];
+static char mapMsg[80], mapOld[160];
+static void mapStatusLine(char *st, UInt16 max) { char *p; readFile("/PALM/Offgrid/mapstatus", st, max); for (p = st; *p; p++) if (*p == '\n' || *p == '\r') { *p = 0; break; } }
 static void mapAsk(double la, double lo) {
   FileRef f;
   UInt32 size = 0;
@@ -1346,6 +1382,7 @@ static void mapAsk(double la, double lo) {
   fmtDeg(la, a); fmtDeg(lo, b);
   StrPrintF(line, "area %s %s\n", a, b);
   VFSDirCreate(vol, "/PALM/Offgrid");
+  mapStatusLine(mapOld, sizeof mapOld);
   if (VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) {
     if (VFSFileCreate(vol, "/PALM/Offgrid/mapreq") != errNone || VFSFileOpen(vol, "/PALM/Offgrid/mapreq", vfsModeReadWrite, &f) != errNone) return;
   }
@@ -1361,14 +1398,22 @@ static Boolean mapPoll(void) {   // while a map is asked for: the helper's statu
   char st[160], old[80];
   if (!mapWait) return false;
   StrCopy(old, mapMsg);
-  readFile("/PALM/Offgrid/mapstatus", st, sizeof st);
-  { char *p; for (p = st; *p; p++) if (*p == '\n' || *p == '\r') { *p = 0; break; } }
+  mapStatusLine(st, sizeof st);
+  if (mapOld[0] && !StrCompare(st, mapOld)) {
+    if (now() - mapWait > 30) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
+    return StrCompare(old, mapMsg) != 0;
+  }
+  mapOld[0] = 0;
   if (!StrNCompare(st, "busy get ", 9)) {
     char *q = st + 9; UInt16 pc;
     while (*q && *q != ' ') q++;
     pc = (UInt16)StrAToI(q); if (pc > 100) pc = 100;
     StrPrintF(mapMsg, "Getting the map: %u%%", pc);
-  } else if (!StrNCompare(st, "ok ", 3)) { mapWait = 0; mapMsg[0] = 0; liveEnter(); return true; }
+  } else if (!StrNCompare(st, "ok ", 3)) {   // done only when a pack holds the place now (another app's request also answers "ok")
+    liveEnter();
+    if (mapHave) { mapWait = 0; mapMsg[0] = 0; return true; }
+    if (now() - mapWait > 60) { mapWait = 0; StrNCopy(mapMsg, st + 3, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
+  }
   else if (!StrNCompare(st, "error: ", 7)) { mapWait = 0; StrNCopy(mapMsg, st + 7, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
   else if (now() - mapWait > 30 && !StrNCompare(st, "idle", 4)) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
   else if (!StrNCompare(st, "busy", 4)) StrCopy(mapMsg, "Getting the map ...");
@@ -1444,6 +1489,7 @@ static void drawLive(void) {
   mL = 0; mT = top; mR = W; mB = bottom;
   WinGetClip(&old);
   RctSetRectangle(&clip, mL, mT, mR - mL, mB - mT);
+  for (i = 0; i < MAXVEH; i++) vsx[i] = vsy[i] = -1000;   // only what is drawn now can be tapped
   if (f->placed && mapHave) {
     Int32 cx, cy;
     toMap(f->lat, f->lon, &cx, &cy);
@@ -1485,10 +1531,12 @@ static void drawLive(void) {
   if (f->placed && mapHave && vsel < 0) scaleBar(H - 68);
   WinSetClip(&old);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
-  button(B_ZOUT, "-", 108, H - 40, 52, 34);
-  button(B_ZIN, "+", 168, H - 40, 52, 34);
+  { Coord zb = vsel >= 0 ? mB - 112 : mB - 44;   // zoom: stacked at the map's bottom right, above the card when one is open
+    kFill(W - 58, zb - 94, 52, 94, false);
+    button(B_ZIN, "+", W - 54, zb - 92, 44, 42);
+    button(B_ZOUT, "-", W - 54, zb - 46, 44, 42); }
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
-  if (f->placed && !mapHave && !mapWait) button(B_GETMAP, "Get map", 228, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
+  if (f->placed && !mapHave && !mapWait) button(B_GETMAP, "Get map", 112, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
 }
 
 static void drawPlace(void) {
@@ -1648,7 +1696,7 @@ static void tap(Coord x, Coord y) {
         }
         break;
       case B_VDEL:
-        if (visSel >= 0 && visSel < (Int16)nvis) { MemMove(&vis[visSel], &vis[visSel + 1], (nvis - visSel - 1) * sizeof(Vis)); nvis--; visSave(); }
+        if (visSel >= 0 && visSel < (Int16)nvis) { visForget(vis[visSel].lat, vis[visSel].lon); MemMove(&vis[visSel], &vis[visSel + 1], (nvis - visSel - 1) * sizeof(Vis)); nvis--; visSave(); }
         visSel = -1; refreshScreen(true);
         break;
       case B_VPREV: visTop = visTop > per ? visTop - per : 0; refreshScreen(true); break;

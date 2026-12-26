@@ -262,8 +262,10 @@ start() {  # start <offset seconds>: the queue entry $IDX
   dec="-af volume=$vf$tone -ac 2 -ar $AR -f s16le pipe:1"
   DUR=0
   case $kind in
-    radio) SRC=radio; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -i pipe:0 $dec";;
-    pod) SRC=podcast; src="curl -sSL -k --connect-timeout 15 $(q "$ref") | $ff -ss $off -i pipe:0 $dec";;
+    radio|pod)   # the address comes from a feed or a directory: a web address only
+      case $ref in http://?*|https://?*) ;; *) log "play refused: not a web address"; status "error: not a web address"; STATE=stop; now; return;; esac
+      web="curl -sSL -k --proto =http,https --proto-redir =http,https --connect-timeout 15 --url $(q "$ref")"
+      if [ $kind = radio ]; then SRC=radio; src="$web | $ff -i pipe:0 $dec"; else SRC=podcast; src="$web | $ff -ss $off -i pipe:0 $dec"; fi;;
     local) SRC=offline; f="$MUSIC/$ref"
            probe "$f" /tmp/audio-probe; DUR=$(probedur /tmp/audio-probe); [ -n "$(tagget "$ref")" ] || tagput "$ref" /tmp/audio-probe
            src="$ff -ss $off -i $(q "$f") $dec";;

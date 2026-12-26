@@ -253,10 +253,16 @@ static Boolean kWriteFile(const char *dir, const char *path, const char *data, U
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return false;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, dir);
-  VFSFileDelete(vol, path);
-  if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeWrite, &f) != errNone) return false;
+  char tmp[128];
+  if (StrLen(path) > sizeof(tmp) - 5) return false;
+  StrCopy(tmp, path); StrCat(tmp, ".new");
+  VFSFileDelete(vol, tmp);
+  if (VFSFileCreate(vol, tmp) != errNone || VFSFileOpen(vol, tmp, vfsModeWrite, &f) != errNone) return false;
+  n = 0;
   VFSFileWrite(f, len, data, &n);
   VFSFileClose(f);
+  if (n != len) { VFSFileDelete(vol, tmp); return false; }   // full: the old file stays
+  if (VFSFileRename(vol, tmp, path) != errNone) { VFSFileDelete(vol, path); if (VFSFileRename(vol, tmp, path) != errNone) return false; }
   return n == len;
 }
 

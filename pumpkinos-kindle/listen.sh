@@ -62,8 +62,8 @@ mkdir -p "$D" "$P"
 # get URL OUT [curl args]: the HTTP code on stdout; a certificate the Kindle can't check is tried again without the check
 get() {
   u=$1 o=$2; shift 2
-  c=$(curl -sSL -m 60 -A "$UA" --max-filesize 30000000 -o "$o" -w '%{http_code}' "$@" "$u" 2>>"$LOG"); r=$?
-  if [ $r = 60 ] || [ $r = 77 ] || [ $r = 35 ]; then c=$(curl -sSL -k -m 60 -A "$UA" --max-filesize 30000000 -o "$o" -w '%{http_code}' "$@" "$u" 2>>"$LOG"); fi
+  c=$(curl -sSL --proto =http,https --proto-redir =http,https -m 60 -A "$UA" --max-filesize 30000000 -o "$o" -w '%{http_code}' "$@" --url "$u" 2>>"$LOG"); r=$?
+  if [ $r = 60 ] || [ $r = 77 ] || [ $r = 35 ]; then c=$(curl -sSL -k --proto =http,https --proto-redir =http,https -m 60 -A "$UA" --max-filesize 30000000 -o "$o" -w '%{http_code}' "$@" --url "$u" 2>>"$LOG"); fi
   echo "${c:-000}"
 }
 
@@ -188,8 +188,12 @@ books() {   # books WORDS: LibriVox's own API; no account, no key
   w=$(utf8 "$1"); [ -n "$w" ] || return
   status "busy looking"
   n=0
+  : > "$D/podfound"; mkdir -p "$P"; : > "$P/found"
   for q in title author; do
-    c=$(get "${LISTEN_LVAPI:-https://librivox.org/api/feed/audiobooks}/?format=json&limit=30&$q=%5E$(urlenc "$w")" "$ANS")
+    a=$w
+    [ $q = author ] && a=${w##* }   # "Jane Austen": LibriVox matches the last name only
+    c=$(get "${LISTEN_LVAPI:-https://librivox.org/api/feed/audiobooks}/?format=json&limit=30&$q=%5E$(urlenc "$a")" "$ANS")
+    [ "$c" = 404 ] && continue   # its way of saying "no match"
     if [ "$c" = 200 ] && n=$(L librivox "$ANS" "$D" 2>>"$LOG"); then [ "${n:-0}" -gt 0 ] && break; else log "books: HTTP $c"; n=-1; break; fi
   done
   if [ "$n" -ge 0 ]; then status "ok $n found"; else status "error: LibriVox did not answer"; fi

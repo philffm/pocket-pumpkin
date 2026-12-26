@@ -64,7 +64,7 @@ expand() {
   esac
 }
 UA='Mozilla/5.0 (X11; Linux armv7l) PalmOS-Kindle-News'   # reddit turns plain curl away
-get() { curl -fsSL -m 60 -A "$UA" "$1" 2>/dev/null || curl -fsSL -k -m 60 -A "$UA" "$1" 2>>./rss.log; }
+get() { curl -fsSL --proto =http,https --proto-redir =http,https -m 60 -A "$UA" --url "$1" 2>/dev/null || curl -fsSL -k --proto =http,https --proto-redir =http,https -m 60 -A "$UA" --url "$1" 2>>./rss.log; }
 
 # one feed (RSS 2.0 or Atom) on stdin -> "id<TAB>time<TAB>title<TAB>html" lines, then a "#title<TAB>feed title" line
 parse_feed() {
@@ -195,7 +195,7 @@ fetch_audio() {
   out="$dir/$(safe "$title").$ext"; [ -n "$(safe "$title")" ] || out="$dir/episode-$id.$ext"
   [ -s "$out" ] && { echo "$id saved" > "$D/audio.status"; return; }
   mkdir -p "$dir"; echo "$id loading" > "$D/audio.status"
-  if curl -fsSL -m 3600 -C - -A "$UA" -o "$out.part" "$url" 2>>./rss.log && [ -s "$out.part" ]; then mv "$out.part" "$out"; echo "$id saved" > "$D/audio.status"
+  if curl -fsSL --proto =http,https --proto-redir =http,https -m 3600 -C - -A "$UA" -o "$out.part" --url "$url" 2>>./rss.log && [ -s "$out.part" ]; then mv "$out.part" "$out"; echo "$id saved" > "$D/audio.status"
   else rm -f "$out.part"; echo "$id error" > "$D/audio.status"; log "audio failed: $url"; fi
 }
 mark_manual() {  # read|unread|saved|unsaved <id>

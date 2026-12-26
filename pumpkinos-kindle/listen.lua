@@ -181,6 +181,7 @@ local function parsefeed(x)
     secs = dur(xmltext(elem(block, "itunes:duration") or ""))
     if not url or url == "" then return end
     url = oneline(unent(url)):gsub(" ", "%%20")
+    if not url:match("^[Hh][Tt][Tt][Pp][Ss]?://") then return end   -- nothing but web addresses goes on to the player
     guid = oneline(guid); if guid == "" then guid = url end
     if t == "" then t = "Episode" end
     eps[#eps + 1] = { guid = guid:gsub("\t", " "), url = url, pub = pub, secs = secs, title = t:gsub("\t", " ") }

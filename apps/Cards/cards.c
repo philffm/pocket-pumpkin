@@ -44,8 +44,17 @@ static void writeText(const char *path, const char *t, UInt32 len) {
   FileRef f;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
-  VFSFileDelete(vol, path);
-  if (VFSFileCreate(vol, path) == errNone && VFSFileOpen(vol, path, vfsModeWrite, &f) == errNone) { VFSFileWrite(f, len, t, NULL); VFSFileClose(f); }
+  {   // written aside, then renamed: a full disk leaves the old file (the progress) as it was
+    char tmp[80];
+    UInt32 n = 0;
+    StrPrintF(tmp, "%s.new", path);
+    VFSFileDelete(vol, tmp);
+    if (VFSFileCreate(vol, tmp) != errNone || VFSFileOpen(vol, tmp, vfsModeWrite, &f) != errNone) return;
+    VFSFileWrite(f, len, t, &n);
+    VFSFileClose(f);
+    if (n != len) { VFSFileDelete(vol, tmp); return; }
+    if (VFSFileRename(vol, tmp, path) != errNone) { VFSFileDelete(vol, path); VFSFileRename(vol, tmp, path); }
+  }
 }
 static void paths(const char *name, char *txt, char *prg) {
   if (txt) StrPrintF(txt, BASE "/%s.txt", name);
@@ -80,17 +89,17 @@ static void writeStarters(void) {
 }
 // "My words": the words you kept in Dict (PALM/Dict/words) become a deck, each with its first translations from the dictionary in use. Only
 // words not in the deck yet are added (at the end, so the progress of the others stays); a word the dictionary does not have is left for later.
-static void syncWords(void) {
+static Boolean syncWords(void) {   // true when the deck got new words
   char *words = readAll("/PALM/Dict/words"), *deck, *out, *p, *line;
   UInt32 dl, wl, lines = 1;
   Boolean added = false;
-  if (!words) return;
-  if (!dlOpen(vol)) { MemPtrFree(words); return; }
+  if (!words) return false;
+  if (!dlOpen(vol)) { MemPtrFree(words); return false; }
   deck = readAll(BASE "/mywords.txt");
   dl = deck ? StrLen(deck) : 0; wl = StrLen(words);
   for (p = words; *p; p++) if (*p == '\n') lines++;
-  if (dl + 260UL * lines + 64 > 90000UL) { dlClose(); MemPtrFree(words); if (deck) MemPtrFree(deck); return; }
-  if ((out = MemPtrNew(dl + 260UL * lines + 64)) == NULL) { dlClose(); MemPtrFree(words); if (deck) MemPtrFree(deck); return; }
+  if (dl + 260UL * lines + 64 > 90000UL) { dlClose(); MemPtrFree(words); if (deck) MemPtrFree(deck); return false; }
+  if ((out = MemPtrNew(dl + 260UL * lines + 64)) == NULL) { dlClose(); MemPtrFree(words); if (deck) MemPtrFree(deck); return false; }
   if (deck && dl) StrCopy(out, deck); else StrCopy(out, "# My words\n");
   if (out[StrLen(out) - 1] != '\n') StrCat(out, "\n");
   (void)wl;
@@ -109,6 +118,7 @@ static void syncWords(void) {
   if (added) writeText(BASE "/mywords.txt", out, StrLen(out));
   dlClose();
   MemPtrFree(out); MemPtrFree(words); if (deck) MemPtrFree(deck);
+  return added;
 }
 static void sortDecks(void) {   // by title, a simple insertion sort
   UInt16 i, j;
@@ -130,7 +140,9 @@ static void scan(Boolean again) {
   if (VFSFileOpen(vol, BASE, vfsModeRead, &dir) == errNone) {
     info.nameP = fn; info.nameBufLen = sizeof(fn);
     while (it != vfsIteratorStop && ndecks < MAXD && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
-      UInt16 l = StrLen(fn);
+      UInt16 l;
+      fn[sizeof(fn) - 1] = 0;
+      l = StrLen(fn);
       if (l < 5 || l - 4 >= sizeof(decks[0].name) || StrCaselessCompare(fn + l - 4, ".txt")) continue;
       StrNCopy(decks[ndecks].name, fn, l - 4); decks[ndecks].name[l - 4] = 0;
       ndecks++;
@@ -325,8 +337,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   clSeed = TimGetSeconds() | 1;
   cur = -1;
-  syncWords();
-  scan(false);
+  scan(false);   // first: a new folder gets the starter decks
+  if (syncWords()) scan(true);
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {

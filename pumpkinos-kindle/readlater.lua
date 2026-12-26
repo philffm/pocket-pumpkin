@@ -12,6 +12,7 @@ local t = json.decode(slurp(file) or "")
 if type(t) ~= "table" then io.stderr:write("bad answer\n"); os.exit(1) end
 if mode == "token" then
   local a = t.access_token
+  if type(a) == "string" and a:match("[^%w%._~%+/=%-]") then io.stderr:write("odd token\n"); os.exit(1) end   -- it goes into curl's config file
   if type(a) ~= "string" or a == "" then io.stderr:write(tostring(t.error_description or t.error or "no token"), "\n"); os.exit(1) end
   print(a)
 elseif mode == "entries" then

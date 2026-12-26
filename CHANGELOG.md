@@ -2,6 +2,10 @@
 
 ## Next
 
+- **Accounts by category.** The list and Add account are grouped into AI, Cloud and Communication; Mastodon and Bluesky are picked there directly (the extra Social media screen is gone).
+- **Transit fixes.** Get map works (it opened a favourite instead) and so does zooming out; + and - sit at the bottom right of the live map, one above the other. The vehicle card stays with its vehicle across refreshes, long vehicle lists are no longer cut off, places you remove from Visited stay removed, and a full list drops old "Last position" rows first.
+- **Fixes.** Audiobook search finds authors. Cards makes its starter decks also when you already have words in Dict. Storage is sturdier with long file names and offers Remove only for real dictionaries. A full disk no longer leaves a saved file empty.
+- **Safer downloads.** Podcasts, radio, feeds and Wallabag accept web addresses and sign-in tokens only in the expected form.
 - **System: Storage.** Settings > About this device > Storage shows what takes the room: each app's data, every map pack and dictionary on its own, and the music kept offline, biggest first, with the free space on top. Maps and dictionaries (they are fetched from the net) have a Remove button (asks twice) and are fetched again when needed; your own data is listed, not deleted here.
 - **Listen: audiobooks from LibriVox.** Podcasts > Add podcast > Find audiobooks: search by title or author, subscribe, and the chapters are the episodes (in reading order; your place is kept). Free public domain recordings through LibriVox's own API, no account. Streamed from archive.org, not kept offline yet. A feed without dates is now listed by its chapter numbers.
 - **Cards: a "My words" deck from Dict.** The words you keep in Dict become cards with their translations from the dictionary in use (new words are added at the end, the progress stays). `apps/dictlook.h` is a small reader of Dict packs for other apps.

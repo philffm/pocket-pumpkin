@@ -15,8 +15,7 @@
 
 typedef struct { char id[32], name[32], kind[12], uses[80]; } Acct;
 typedef struct { char use[12], label[40]; Boolean on; } Use;
-enum { S_LIST, S_PICK, S_SIGN, S_USES, S_DETAIL, S_SOCIAL };
-#define KBLUESKY 7   // the services before it are picked directly, the social networks on a screen of their own
+enum { S_LIST, S_PICK, S_SIGN, S_USES, S_DETAIL };
 static Boolean noMastodon;
 enum { W_NONE, W_LIST, W_PROBE, W_SAVE, W_SHOW, W_EDIT, W_CODE };
 // a Kaivou library lies in one of three places
@@ -33,6 +32,14 @@ static const char *kinds[NKIND][3] = {
   { "kaivou", "Kaivou library", "Your saved articles" },
   { "ai", "AI server", "OpenRouter or compatible, for Create" },
   { "bluesky", "Bluesky", "Handle and app password" } };
+
+// the categories of the list and of Add account
+#define NCAT 3
+static const char *cats[NCAT] = { "AI", "Cloud", "Communication" };
+static UInt16 catOf(const char *kind) {
+  if (!StrCompare(kind, "ai")) return 0;
+  return !StrCompare(kind, "bluesky") || !StrCompare(kind, "mastodon") ? 2 : 1;
+}
 
 static Acct acc[MAXA];
 static Use use[MAXU];
@@ -184,48 +191,58 @@ static void draw(void) {
   if (scr == S_LIST) {
     kTitle("Accounts", "");
     if (!nacc) kText("No account yet.", 16, y + 6, boldFont, false);
-    for (i = 0; i < nacc; i++, y += 58) {
-      char line[100], *w = acc[i].uses, one[14];
-      UInt16 n = 0;
-      line[0] = 0;
-      while (*w) {   // "calendar contacts" -> "Calendar, Contacts"
-        UInt16 k = 0;
-        while (*w == ' ') w++;
-        while (*w && *w != ' ' && k < 12) one[k++] = *w++;
-        one[k] = 0;
-        if (k && n < 4) { if (n) StrCat(line, ", "); StrCat(line, useLabel(one)); n++; }
+    {   // by category, each with its heading; the rows shrink when all six accounts are there
+      Coord rh;
+      UInt16 c, heads = 0;
+      for (c = 0; c < NCAT; c++) for (i = 0; i < nacc; i++) if (catOf(acc[i].kind) == c) { heads++; break; }
+      rh = nacc ? (Coord)((H - 56 - y - heads * 27) / nacc) : 58;
+      if (rh > 58) rh = 58;
+      for (c = 0; c < NCAT; c++) {
+        Boolean head = false;
+        for (i = 0; i < nacc; i++) {
+          if (catOf(acc[i].kind) != c) continue;
+          if (!head) { kText(cats[c], 12, y, boldFont, false); kFill(0, y + 19, W, 2, true); y += 27; head = true; }
+          {
+            char line[100], *w = acc[i].uses, one[14];
+            UInt16 n = 0;
+            line[0] = 0;
+            while (*w) {   // "calendar contacts" -> "Calendar, Contacts"
+              UInt16 k = 0;
+              while (*w == ' ') w++;
+              while (*w && *w != ' ' && k < 12) one[k++] = *w++;
+              one[k] = 0;
+              if (k && n < 4) { if (n) StrCat(line, ", "); StrCat(line, useLabel(one)); n++; }
+            }
+            if (!line[0]) StrCopy(line, "not used for anything yet");
+            b = kAdd(100 + i, "", 0, y - 4, W, rh - 2); b->off = false;
+            kText(acc[i].name, 12, y, boldFont, false);
+            kText(line, 12, y + 20, stdFont, false);
+            kFill(0, y + rh - 8, W, 1, true);
+              y += rh;
+          }
+        }
       }
-      if (!line[0]) StrCopy(line, "not used for anything yet");
-      b = kAdd(100 + i, "", 0, y - 4, W, 56); b->off = false;
-      kText(acc[i].name, 12, y, boldFont, false);
-      kText(line, 12, y + 22, stdFont, false);
-      kFill(0, y + 50, W, 1, true);
     }
     b = kAdd(1, "Add account...", 12, H - 50, W - 24, 38); kDrawButton(b, boldFont);
   } else if (scr == S_PICK) {
-    kTitle("Add account", "");
-    kText("Which service?", 12, y, boldFont, false);
-    y += 26;
-    b = kAdd(8, "", 0, y + KBLUESKY * 42 - 2, W, 42);
-    kText("Social media", 12, y + KBLUESKY * 42, boldFont, false);
-    kText("Mastodon, Bluesky", 12, y + KBLUESKY * 42 + 19, stdFont, false);
-    for (i = 0; i < KBLUESKY; i++, y += 42) {   // with Social media eight rows fit above Back
-      b = kAdd(200 + i, "", 0, y - 2, W, 42);
-      kText(kinds[i][1], 12, y, boldFont, false);
-      kText(kinds[i][2], 12, y + 19, stdFont, false);
-      kFill(0, y + 39, W, 1, true);
+    Coord rh = (Coord)((H - 54 - y - NCAT * 27) / (NKIND + 1));   // every service and Mastodon, one screen
+    UInt16 c;
+    if (rh > 42) rh = 42;
+    kTitle("Add account", noMastodon ? "Get Mastodon from App Shelf" : "");
+    for (c = 0; c < NCAT; c++) {
+      kText(cats[c], 12, y, boldFont, false); kFill(0, y + 19, W, 2, true); y += 27;
+      for (i = 0; i <= NKIND; i++) {   // i == NKIND: Mastodon, listed with Communication
+        const char *kind = i < NKIND ? kinds[i][0] : "mastodon";
+        const char *name = i < NKIND ? kinds[i][1] : "Mastodon";
+        const char *what = i < NKIND ? kinds[i][2] : "Sign in with your phone";
+        if (catOf(kind) != c) continue;
+        b = kAdd(i < NKIND ? 200 + i : 600, "", 0, y, W, rh);
+        if (rh >= 40) { kText(name, 12, y + 2, boldFont, false); kText(what, 12, y + 20, stdFont, false); }
+        else kText(name, 12, y + (rh - 18) / 2, boldFont, false);
+        kFill(0, y + rh - 1, W, 1, true);
+        y += rh;
+      }
     }
-    b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
-  } else if (scr == S_SOCIAL) {
-    static const char *nets[2][2] = { { "Mastodon", "Any Fediverse server: sign in with your phone" }, { "Bluesky", "Handle and app password" } };
-    kTitle("Social media", "");
-    for (i = 0; i < 2; i++, y += 46) {
-      b = kAdd(600 + i, "", 0, y - 2, W, 46);
-      kText(nets[i][0], 12, y, boldFont, false);
-      kText(nets[i][1], 12, y + 20, stdFont, false);
-      kFill(0, y + 43, W, 1, true);
-    }
-    if (noMastodon) kText("Get the Mastodon app from App Shelf first.", 12, y + 8, stdFont, false);
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
   } else if (scr == S_SIGN) {
     char t[40], shownv[24];
@@ -303,7 +320,6 @@ static void tap(Coord x, Coord y) {
   UInt16 i;
   if (!b || wait) return;
   if (b->id == 1) { scr = S_PICK; draw(); return; }
-  if (b->id == 8) { noMastodon = false; scr = S_SOCIAL; draw(); return; }
   if (b->id == 600) {   // Mastodon signs in inside its own app (a QR code for the phone)
     DmSearchStateType st;
     UInt16 card;
@@ -312,9 +328,6 @@ static void tap(Coord x, Coord y) {
     else { noMastodon = true; draw(); }
     return;
   }
-  if (b->id == 601) { kindIx = KBLUESKY; editId[0] = 0; place = P_WEBDAV; resetFields(); scr = S_SIGN; draw(); return; }
-  if (b->id == 2 && scr == S_SOCIAL) { scr = S_PICK; draw(); return; }
-  if (b->id == 2 && scr == S_SIGN && !editId[0] && kindIx == KBLUESKY) { scr = S_SOCIAL; draw(); return; }
   if (b->id == 2) { if (scr == S_USES) scr = S_SIGN; else if (scr == S_SIGN && editId[0]) scr = S_DETAIL; else if (scr == S_SIGN) scr = S_PICK; else { confirmDel = false; scr = S_LIST; } draw(); return; }
   if (b->id >= 100 && b->id < 100 + MAXA && scr == S_LIST) {
     current = b->id - 100; confirmDel = false; editId[0] = 0;

@@ -2089,6 +2089,8 @@ static UInt32 stDir(const char *dir, UInt16 depth, UInt16 *budget) {   // the by
   info.nameP = fn; info.nameBufLen = sizeof(fn);
   while (it != vfsIteratorStop && *budget && VFSDirEntryEnumerate(d, &it, &info) == errNone) {
     (*budget)--;
+    fn[sizeof(fn) - 1] = 0;
+    if (StrLen(dir) + StrLen(fn) + 2 > sizeof(path)) continue;
     StrPrintF(path, "%s/%s", dir, fn);
     if (info.attributes & vfsFileAttrDirectory) sum += stDir(path, depth + 1, budget);
     else { FileRef f; UInt32 sz = 0; if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileSize(f, &sz); VFSFileClose(f); } sum += sz; }
@@ -2110,12 +2112,17 @@ static UInt32 stSubs(const char *dir, const char *prefix, char kind, UInt16 *bud
   FileRef d;
   FileInfoType info;
   UInt32 it = vfsIteratorStart, sum = 0;
-  char fn[40], path[100], label[40];
+  char fn[40], path[100], label[48];
   if (VFSFileOpen(vol, dir, vfsModeRead, &d) != errNone) return 0;
   info.nameP = fn; info.nameBufLen = sizeof(fn);
   while (it != vfsIteratorStop && VFSDirEntryEnumerate(d, &it, &info) == errNone) {
     UInt32 b;
-    if (!(info.attributes & vfsFileAttrDirectory) || fn[0] == '.' || StrLen(fn) > 31) continue;
+    fn[sizeof(fn) - 1] = 0;
+    if (!(info.attributes & vfsFileAttrDirectory) || fn[0] == '.' || StrLen(fn) > 31 || StrLen(dir) + StrLen(fn) + 8 > sizeof(path)) continue;
+    if (kind == 'd') {   // only a dictionary pack has an info file; anything else in Dict gets no Remove
+      StrPrintF(path, "%s/%s/info", dir, fn);
+      if (!fileThere(path)) continue;
+    }
     StrPrintF(path, "%s/%s", dir, fn);
     b = stDir(path, 0, budget);
     StrPrintF(label, "%s%s", prefix, fn);
@@ -2135,6 +2142,7 @@ static void stScan(void) {
   if (VFSFileOpen(vol, "/PALM", vfsModeRead, &d) != errNone) { stN = 0; return; }
   info.nameP = fn; info.nameBufLen = sizeof(fn);
   while (it != vfsIteratorStop && VFSDirEntryEnumerate(d, &it, &info) == errNone) {
+    fn[sizeof(fn) - 1] = 0;
     if (!(info.attributes & vfsFileAttrDirectory) || fn[0] == '.' || StrLen(fn) > 24) continue;
     StrPrintF(path, "/PALM/%s", fn);
     b = stDir(path, 0, &budget);
