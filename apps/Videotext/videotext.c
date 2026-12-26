@@ -15,13 +15,13 @@
 enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 40, B_LAND = 60 };
 #define NJUMP 12
 
-static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR", "HR", "BBC", "NOS", "SVT" };
-static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr", "hr", "bbc", "nos", "svt" };
-#define NST 14   // saved as a number: new stations go at the end
+static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR", "HR", "BBC", "NOS", "SVT", "SRF", "CT", "RTVE", "ABC AU", "RNZ", "Japan" };
+static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr", "hr", "bbc", "nos", "svt", "srf", "ct", "rtve", "abc", "rnz", "jt" };
+#define NST 20   // saved as a number: new stations go at the end
 // the station picker's filter chips, and the country of each station
-static const char *landName[] = { "All", "DE", "AT", "NL", "SE", "UK", "Mine" };
-static const UInt8 land[NST] = { 6, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 5, 3, 4 };
-#define NLAND 7
+static const char *landName[] = { "All", "DE", "AT", "CH", "NL", "SE", "UK", "CZ", "ES", "APAC", "Mine" };
+static const UInt8 land[NST] = { 10, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 6, 4, 5, 3, 7, 8, 9, 9, 9 };
+#define NLAND 11
 static UInt16 filter;
 
 static UInt16 vol = 0xffff;
@@ -223,24 +223,25 @@ static void draw(void) {
   kClear();
   if (picking) {
     kTitle("Videotext", "Station");
-    for (i = 0; i < NLAND; i++) {   // countries
-      b = kAdd(B_LAND + i, landName[i], 4 + i * ((W - 6) / NLAND), KTITLE + 8, (W - 6) / NLAND - 3, 34);
+    for (i = 0; i < NLAND; i++) {   // countries, in two rows
+      UInt16 per = (NLAND + 1) / 2;
+      b = kAdd(B_LAND + i, landName[i], 4 + (i % per) * ((W - 6) / per), KTITLE + 6 + (i / per) * 36, (W - 6) / per - 3, 32);
       b->on = i == filter;
       kDrawButton(b, boldFont);
     }
     {
-      UInt16 n = 0;
+      UInt16 n = 0, cols = W > 2 * H ? 7 : W > H + H / 2 ? 5 : 4, step = H >= 380 ? 44 : 38;
       for (i = 0; i < NST; i++) {
         if (filter && land[i] != filter) continue;
-        b = kAdd(B_PICK + i, stName[i], 10 + (n % 3) * ((W - 14) / 3), KTITLE + 52 + (n / 3) * 48, (W - 14) / 3 - 6, 40);
+        b = kAdd(B_PICK + i, stName[i], 10 + (n % cols) * ((W - 14) / cols), KTITLE + 84 + (n / cols) * step, (W - 14) / cols - 6, step - 6);
         b->on = i == station;
         kDrawButton(b, boldFont);
         n++;
       }
     }
-    if (H >= 380) {   // room below five rows of stations
+    if (H >= 440) {   // room below seven rows of stations
       kText("WDR NDR SWR SR: a few hours old.", 14, H - 46, stdFont, false);
-      kText("BBC: its news feed. The rest is live.", 14, H - 24, stdFont, false);
+      kText("BBC ABC RNZ Japan: from news feeds.", 14, H - 24, stdFont, false);
     }
     return;
   }

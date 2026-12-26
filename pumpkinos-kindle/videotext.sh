@@ -2,11 +2,12 @@
 # videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
 # and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
 # text.orf.at, one page per request; ARD, HR, NOS (Netherlands) and SVT (Sweden, via texttv.nu) likewise from their
-# web teletext. WDR, NDR, SWR and SR come from the community scraper
+# web teletext; also SRF (Switzerland, raw teletext), CT (Czechia, one file) and RTVE (Spain). WDR, NDR, SWR and SR come from the community scraper
 # github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is kept, and fetched
 # again when the server has a newer one. BBC has
 # no teletext any more: its pages are made from the BBC's news feeds, fetched again after a minute. Without a connection the kept files and pages
-# are shown. No account, nothing sent but the page number.
+# are shown. ABC (Australia), RNZ (New Zealand) and the Japan Times are made from news feeds like the BBC's. No account,
+# nothing sent but the page number.
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Videotext
 CARD=./vfs/app_card/PALM
@@ -45,15 +46,31 @@ snapshot() {  # snapshot NAME: the station's file in $CACHE. With a connection, 
   rm -f "$f.tmp"
   [ -s "$f" ] && echo $((now - 240)) > "$f.at"   # offline: the old one will do, and another try in a minute
 }
-bbcfeeds() {  # the BBC's four news feeds in $CACHE, fetched again when older than a minute
+feeds() {  # feeds STATION: its news feeds in $CACHE, fetched again when older than a minute (BBC, ABC, RNZ, Japan Times)
   mkdir -p "$CACHE"
-  for s in top:news/rss.xml world:news/world/rss.xml tech:news/technology/rss.xml sport:sport/rss.xml; do
-    f="$CACHE/bbc_${s%%:*}.xml"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
+  case $1 in
+    bbc) list="top=https://feeds.bbci.co.uk/news/rss.xml world=https://feeds.bbci.co.uk/news/world/rss.xml
+               tech=https://feeds.bbci.co.uk/news/technology/rss.xml sport=https://feeds.bbci.co.uk/sport/rss.xml" ;;
+    abc) list="top=https://www.abc.net.au/news/feed/51120/rss.xml" ;;
+    rnz) list="top=https://www.rnz.co.nz/rss/national.xml business=https://www.rnz.co.nz/rss/business.xml
+               sport=https://www.rnz.co.nz/rss/sport.xml" ;;
+    jt)  list="top=https://www.japantimes.co.jp/feed/" ;;
+  esac
+  for e in $list; do
+    f="$CACHE/$1_${e%%=*}.xml"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
     [ -s "$f" ] && [ $((now - ${then:-0})) -lt 60 ] && continue
-    if get "https://feeds.bbci.co.uk/${s#*:}" "$f.tmp" 1000000 && [ -s "$f.tmp" ]; then mv "$f.tmp" "$f"; echo "$now" > "$f.at"
+    if get "${e#*=}" "$f.tmp" 1000000 && [ -s "$f.tmp" ]; then mv "$f.tmp" "$f"; echo "$now" > "$f.at"
     else rm -f "$f.tmp"; fi
   done
-  [ -s "$CACHE/bbc_top.xml" ]   # offline: the old ones will do
+  [ -s "$CACHE/$1_top.xml" ]   # offline: the old ones will do
+}
+ctfile() {  # CT's one file with every page (about 0.8 MB), fetched again when older than ten minutes
+  mkdir -p "$CACHE"; f="$CACHE/ct.json"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
+  [ -s "$f" ] && [ $((now - ${then:-0})) -lt 600 ] && return 0
+  if get "https://api-teletext.ceskatelevize.cz/pages/text" "$f.tmp" 4000000 --compressed && [ -s "$f.tmp" ]; then
+    mv "$f.tmp" "$f"; echo "$now" > "$f.at"
+  else rm -f "$f.tmp"; fi
+  [ -s "$f" ]   # offline: the old one will do
 }
 # ORF and HR are read page by page: every page seen is kept, and shown when there is no connection
 live() {  # live STATION PAGE SUB: the converted page to stdout
@@ -65,6 +82,10 @@ live() {  # live STATION PAGE SUB: the converted page to stdout
           lua ./videotext.lua nos "$D/.raw" "$2" "$s" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
     svt) get "https://api.texttv.nu/api/get/$2" "$D/.raw" 500000 &&
           lua ./videotext.lua svt "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
+    srf) get "https://api.teletext.ch/channels/SRF1/pages/$2" "$D/.raw" 200000 &&
+          lua ./videotext.lua srf "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
+    rtve) get "https://www.rtve.es/teletexto/$2/" "$D/.raw" 500000 --compressed &&
+          lua ./videotext.lua rtve "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
     hr) get "https://www.hr-text.hr-fernsehen.de/ttxweb/?page=$2&sub=$((${3#0}))" "$D/.raw" 500000 &&
           lua ./videotext.lua hr "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
     *)  get "https://text.orf.at/channel/$1/page/$2/$3.html" "$D/.raw" 500000 &&
@@ -119,16 +140,20 @@ page() {  # page STATION PAGE SUB N
   kind=$1; [ "$1" = ard ] && [ "$2" != 0 ] && kind=live   # ARD: pages live, contents from the archive
   case $kind in
     me) lua ./videotext.lua own "$CARD" "$2" > "$D/.page" 2>>./videotext.log ;;
-    live|orf1|orf2|orfiii|sportplus|hr|nos|svt)
+    live|orf1|orf2|orfiii|sportplus|hr|nos|svt|srf|rtve)
       mkdir -p "$CACHE/pages"
       keep="$CACHE/pages/${1}_${2}_$((${3#0}))"
       if live "$1" "$2" "$3" > "$D/.page" && [ -s "$D/.page" ]; then cp "$D/.page" "$keep"; ahead=$1
       elif [ -s "$keep" ]; then sed '1s/$/ offline/' "$keep" > "$D/.page"   # seen before
       else status "error $4: no page $2, or no connection"; return; fi ;;
-    bbc)
+    bbc|abc|rnz|jt)
       status "busy $4"
-      bbcfeeds || { status "error $4: couldn't load the BBC feeds"; return; }
-      lua ./videotext.lua bbc "$CACHE" "$2" "$(date '+%d.%m %H:%M')" > "$D/.page" 2>>./videotext.log ;;
+      feeds "$1" || { status "error $4: couldn't load the news feed"; return; }
+      lua ./videotext.lua feed "$CACHE" "$1" "$2" "$(date '+%d.%m %H:%M')" > "$D/.page" 2>>./videotext.log ;;
+    ct)
+      status "busy $4"
+      ctfile || { status "error $4: couldn't load the pages"; return; }
+      lua ./videotext.lua ct "$CACHE/ct.json" "$2" "$3" "$(date '+%d.%m %H:%M')" > "$D/.page" 2>>./videotext.log ;;
     ard|wdr|ndr|swr_bw|sr)
       status "busy $4"
       snapshot "$1" || { status "error $4: couldn't load the station"; return; }

@@ -3,7 +3,9 @@
 --   lua videotext.lua orf  page.html  STATION PAGE SUB STAMP
 --   lua videotext.lua snap file.ndjson STATION PAGE SUB
 --   lua videotext.lua hr   page.html  PAGE SUB STAMP    (HR's own web teletext)
---   lua videotext.lua bbc  DIR        PAGE STAMP        (pages made from the BBC news feeds in DIR)
+--   lua videotext.lua feed DIR STATION PAGE STAMP       (pages made from the news feeds in DIR: BBC, ABC, RNZ, Japan Times)
+--   lua videotext.lua srf|rtve file PAGE SUB STAMP      (SRF's raw teletext, RTVE's web pages)
+--   lua videotext.lua ct   all.json PAGE SUB STAMP      (CT's file with every page)
 --   lua videotext.lua toc  file.ndjson STATION SUB     (contents of a station file)
 --   lua videotext.lua sources STATION                  (where the pages come from)
 --   lua videotext.lua own  APPCARD    PAGE              (APPCARD: the folder that holds Weather/ and Departures/)
@@ -51,6 +53,13 @@ end
 local special = { [0x20AC] = 128, [0x201A] = 130, [0x201E] = 132, [0x2026] = 133, [0x0160] = 138, [0x2039] = 139,
   [0x0152] = 140, [0x017D] = 142, [0x2018] = 145, [0x2019] = 146, [0x201C] = 147, [0x201D] = 148, [0x2022] = 149,
   [0x2013] = 150, [0x2014] = 151, [0x0161] = 154, [0x203A] = 155, [0x0153] = 156, [0x017E] = 158, [0x0178] = 159 }
+local fold = {}
+for plain, list in pairs({ c = { 0x10D, 0x107 }, C = { 0x10C, 0x106 }, d = { 0x10F, 0x111 }, D = { 0x10E, 0x110 }, e = { 0x11B },
+  E = { 0x11A }, l = { 0x13A, 0x13E, 0x142 }, L = { 0x139, 0x13D, 0x141 }, n = { 0x148, 0x144 }, N = { 0x147, 0x143 }, o = { 0x151 },
+  r = { 0x159, 0x155 }, R = { 0x158, 0x154 }, s = { 0x15B }, t = { 0x165 }, T = { 0x164 }, u = { 0x16F, 0x171 }, U = { 0x16E },
+  z = { 0x17A, 0x17C } }) do
+  for _, cp in ipairs(list) do fold[cp] = plain end
+end
 local sextant = {}
 do
   local cp = 0x1FB00
@@ -89,7 +98,7 @@ local function segment(r, c, s, bg, hidden)
       local out
       if cp == 0xA0 or cp < 32 then out = " "
       elseif cp < 127 or (cp > 0xA0 and cp < 256) then out = string.char(cp)
-      else out = special[cp] and string.char(special[cp]) or " " end
+      else out = special[cp] and string.char(special[cp]) or fold[cp] or " " end
       cell(r, c, hidden and " " or out, "t", bg)
     end
     c = c + 1
@@ -375,7 +384,9 @@ end
 -- ---- HR's own web teletext (hr-text): the page is server-made HTML, 24 <pre class="ttxRow"> with spans "bg4 fg7";
 -- a block graphic is a span "g1c470": colour 4, teletext mosaic code 0x70.
 local named = { nbsp = 160, amp = 38, lt = 60, gt = 62, quot = 34, apos = 39, auml = 228, ouml = 246, uuml = 252,
-  Auml = 196, Ouml = 214, Uuml = 220, szlig = 223, eacute = 233, egrave = 232, agrave = 224, aacute = 225, ccedil = 231,
+  Auml = 196, Ouml = 214, Uuml = 220, szlig = 223, iacute = 237, oacute = 243, uacute = 250, ntilde = 241, iquest = 191, iexcl = 161, Aacute = 193,
+  Eacute = 201, Iacute = 205, Oacute = 211, Uacute = 218, Ntilde = 209, ordm = 186, ordf = 170, deg = 176, euro = 8364,
+  middot = 183, laquo = 171, raquo = 187, eacute = 233, egrave = 232, agrave = 224, aacute = 225, ccedil = 231,
   deg = 176, sect = 167, euro = 0x20AC, ndash = 0x2013, mdash = 0x2014, hellip = 0x2026, lsquo = 0x2018, rsquo = 0x2019,
   ldquo = 0x201C, rdquo = 0x201D, bdquo = 0x201E, pound = 163, frac12 = 189, plusmn = 177, micro = 181, sup2 = 178, sup3 = 179 }
 local function decode(t)
@@ -435,7 +446,15 @@ end
 
 -- ---- BBC: there is no Ceefax any more; these pages are made here from the BBC's news feeds.
 -- 100 index, 101..104 the headlines of a section, 110..147 a story each.
-local bbcSections = { { "top", "Top stories" }, { "world", "World" }, { "tech", "Technology" }, { "sport", "Sport" } }
+-- stations without teletext: their pages are made from news feeds (CACHE/<station>_<section>.xml, see videotext.sh)
+local feeds = {
+  bbc = { name = "BBC", head = "BBC NEWS", from = "the BBC's news feeds",
+    sections = { { "top", "Top stories" }, { "world", "World" }, { "tech", "Technology" }, { "sport", "Sport" } } },
+  abc = { name = "ABC", head = "ABC NEWS, AUSTRALIA", from = "ABC's news feed", sections = { { "top", "Top stories" } } },
+  rnz = { name = "RNZ", head = "RNZ NEWS, NEW ZEALAND", from = "Radio New Zealand's feeds",
+    sections = { { "top", "National" }, { "business", "Business" }, { "sport", "Sport" } } },
+  jt = { name = "Japan Times", head = "JAPAN TIMES", from = "the Japan Times feed", sections = { { "top", "Top stories" } } },
+}
 local function feed(path)
   local f = io.open(path, "rb")
   local x = f and f:read("*a") or ""
@@ -462,16 +481,19 @@ local function wrap(s, width)
   if line ~= "" then out[#out + 1] = line end
   return out
 end
-local function fromBbc(dir, page, stamp)
+local function fromFeed(dir, station, page, stamp)
+  local src = feeds[station]
+  if not src then os.exit(1) end
+  local sections = src.sections
   clear()
   local function put(r, c, s) segment(r, c, s, false, false) end
   local list, have = { 100 }, {}
-  for n, sec in ipairs(bbcSections) do
-    have[n] = feed(dir .. "/bbc_" .. sec[1] .. ".xml")
+  for n, sec in ipairs(sections) do
+    have[n] = feed(dir .. "/" .. station .. "_" .. sec[1] .. ".xml")
     list[#list + 1] = 100 + n
   end
   if #have[1] == 0 then os.exit(1) end
-  for n = 1, #bbcSections do for i = 1, #have[n] do list[#list + 1] = 100 + n * 10 + i - 1 end end
+  for n = 1, #sections do for i = 1, #have[n] do list[#list + 1] = 100 + n * 10 + i - 1 end end
   local prev, nxt, found = 0, 0, false
   for _, p in ipairs(list) do
     if p == page then found = true elseif p < page then prev = p elseif nxt == 0 then nxt = p end
@@ -479,9 +501,10 @@ local function fromBbc(dir, page, stamp)
   if not found then os.exit(1) end
   local n, i = math.floor(page / 10) % 10, page % 10
   if page == 100 then
-    bar(2, "BBC NEWS")
-    put(4, 2, "Made from the BBC's news feeds")
-    for k, sec in ipairs(bbcSections) do put(4 + k * 2, 2, sec[2] .. " " .. string.rep(".", 33 - #sec[2]) .. " " .. (100 + k)) end
+    bar(2, src.head)
+    put(4, 2, "No teletext here: pages made from")
+    put(5, 2, src.from)
+    for k, sec in ipairs(sections) do put(5 + k * 2, 2, sec[2] .. " " .. string.rep(".", 33 - #sec[2]) .. " " .. (100 + k)) end
     local r = 15
     for k, it in ipairs(have[1]) do
       for _, l in ipairs(wrap(it.title, 34)) do if r <= ROWS then put(r, 2, l); r = r + 1 end end
@@ -490,7 +513,7 @@ local function fromBbc(dir, page, stamp)
       r = r + 1
     end
   elseif n == 0 then
-    bar(2, "BBC " .. bbcSections[i][2])
+    bar(2, src.name .. " " .. sections[i][2])
     local r = 4
     for k, it in ipairs(have[i]) do
       local lines = wrap(it.title, 34)
@@ -501,14 +524,15 @@ local function fromBbc(dir, page, stamp)
     end
   else
     local it = have[n][i + 1]
-    bar(2, "BBC " .. bbcSections[n][2])
+    bar(2, src.name .. " " .. sections[n][2])
     local r = 4
-    for _, l in ipairs(wrap(it.title, 38)) do if r <= 9 then bar(r, l); r = r + 1 end end
+    for _, l in ipairs(wrap(it.title, 38)) do if r <= 9 then bar(r, ""); segment(r, 2, l, "bar", false); r = r + 1 end end
     r = r + 1
     for _, l in ipairs(wrap(it.text, 38)) do if r <= ROWS - 2 then put(r, 2, l); r = r + 1 end end
-    put(ROWS, 2, "Back to " .. bbcSections[n][2] .. " " .. string.rep(".", 26 - #bbcSections[n][2]) .. " " .. (100 + n))
+    put(ROWS, 2, "Back to " .. sections[n][2] .. " " .. string.rep(".", 26 - #sections[n][2]) .. " " .. (100 + n))
   end
-  emit(string.format("bbc %d 1 %d %d 0 %s", page, prev, nxt, stamp))
+  text(1, 2, "Not teletext: made from a news feed")
+  emit(string.format("%s %d 1 %d %d 0 %s", station, page, prev, nxt, stamp))
 end
 
 -- ---- a station file's table of contents, made from its raw pages: each page's number and first telling line, twenty to
@@ -572,7 +596,11 @@ local function sources(station)
     { { "ard" }, "ARD, live (contents: archive)", "https://www.ard-text.de" },
     { { "nos" }, "NOS Teletekst, live", "https://teletekst-data.nos.nl" },
     { { "svt" }, "SVT Text-TV, live via texttv.nu", "https://texttv.nu" },
+    { { "srf" }, "SRF, live", "https://api.teletext.ch" },
+    { { "ct" }, "CT, live", "https://teletext.ceskatelevize.cz" },
+    { { "rtve" }, "RTVE, live", "https://www.rtve.es/teletexto" },
     { { "bbc" }, "BBC, made from its news feeds", "https://feeds.bbci.co.uk" },
+    { { "abc", "rnz", "jt" }, "ABC RNZ JapanTimes: news feeds", "abc.net.au rnz.co.nz japantimes.co.jp" },
     { { "wdr", "ndr", "swr_bw", "sr" }, "WDR NDR SWR SR, community archive", "github.com/defgsus/teletext-archive-*" },
     { { "me" }, "My pages", "open-meteo.com, transitous.org" },
   }
@@ -580,9 +608,8 @@ local function sources(station)
   for _, g in ipairs(groups) do
     local here = false
     for _, id in ipairs(g[1]) do if id == station then here = true end end
-    if here then bar(r, g[2]) else text(r, 2, g[2]) end
-    text(r + 1, 2, g[3])
-    r = r + (#groups > 6 and 2 or 3)
+    if here then bar(r, g[2]); r = r + 1; text(r, 2, g[3]) else text(r, 2, g[2]) end
+    r = r + 1
   end
   text(22, 2, "The pages belong to their broadcasters.")
   text(23, 2, "Fetched by your Kindle, for reading.")
@@ -734,6 +761,141 @@ local function fromSvt(file, page, sub, stamp)
     tonumber(jsonField(t, "next_page")) or 0, parts[shown + 1] and shown + 1 or 0, stamp))
 end
 
+-- SRF: the raw teletext bytes (level 1, German set), base64 in JSON. Control codes take one cell.
+local b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function unbase64(v)
+  local out, have, n = {}, 0, 0
+  for c in v:gmatch("[%w+/]") do
+    have = have * 64 + b64:find(c, 1, true) - 1
+    n = n + 6
+    if n >= 8 then
+      n = n - 8
+      local d = 2 ^ n
+      out[#out + 1] = string.char(math.floor(have / d))
+      have = have % d
+    end
+  end
+  return table.concat(out)
+end
+local national = { [64] = "\167", [91] = "\196", [92] = "\214", [93] = "\220", [96] = "\176", [123] = "\228", [124] = "\246",
+  [125] = "\252", [126] = "\223" }
+local alpha = { [0] = "k", "r", "g", "y", "b", "m", "c", "w" }
+local function level1Row(r, row)
+  local fg, bg, mosaic, hold, held, hidden = "w", false, false, false, 0, false
+  local double = false
+  for c = 1, math.min(#row, COLS) do
+    local b = row:byte(c) % 128
+    if b < 32 then
+      if b == 28 then bg = false elseif b == 29 then bg = fg ~= "k" and fg or false
+      elseif b == 30 then hold = true elseif b == 24 then hidden = true end
+      if hold and mosaic and held > 0 and not hidden then mask(r, c, held, bg) else cell(r, c, " ", "t", bg) end
+      if b <= 7 then fg, mosaic, hidden, held = alpha[b], false, false, 0
+      elseif b >= 16 and b <= 23 then fg, mosaic, hidden = alpha[b - 16], true, false
+      elseif b == 31 then hold = false
+      elseif b == 13 then double = true end
+    elseif mosaic and (b < 64 or b >= 96) then
+      local m = b % 32 + (b >= 96 and 32 or 0)
+      held = m
+      if hidden or m == 0 then cell(r, c, " ", "t", bg) else mask(r, c, m, bg) end
+    else
+      cell(r, c, hidden and " " or national[b] or (b == 127 and " " or string.char(b)), "t", bg)
+    end
+  end
+  return double
+end
+local function fromSrf(file, page, sub, stamp)
+  local t = readAll(file)
+  local parts = {}
+  for at in t:gmatch('"ep1Format"%s*:%s*{()') do
+    local i = t:match('"content"%s*:%s*()"', at)
+    if i then parts[#parts + 1] = (jsonString(t, i)) end
+  end
+  if not parts[1] then os.exit(1) end
+  local shown = parts[sub] and sub or 1
+  local raw = unbase64(parts[shown])
+  clear()
+  text(1, 2, "SRF 1  " .. page)
+  local skip = false   -- under a row of double height nothing is shown
+  for n = 0, math.min(math.ceil(#raw / COLS), ROWS - 1) - 1 do
+    if skip then skip = false else skip = level1Row(n + 2, raw:sub(n * COLS + 1, (n + 1) * COLS)) end
+  end
+  emit(string.format("srf %d %d %d %d %d %s", page, shown, tonumber(t:match('"previousPage"%s*:%s*(%d+)')) or 0,
+    tonumber(t:match('"nextPage"%s*:%s*(%d+)')) or 0, parts[shown + 1] and shown + 1 or 0, stamp))
+end
+
+-- CT: one file with every page as plain text, keyed "110", or "100A", "100B" for subpages
+local function fromCt(file, page, sub, stamp)
+  local t = readAll(file)
+  local function find(key) local _, e = t:find('"' .. key .. '"%s*:%s*"<pre>'); return e end
+  local at, shown, more = find(page), 1, false
+  if not at then
+    shown = sub
+    at = find(page .. string.char(64 + shown))
+    if not at then shown = 1; at = find(page .. "A") end
+    more = at and find(page .. string.char(65 + shown))
+  end
+  if not at then os.exit(1) end
+  local stop = t:find("</pre>", at + 1, true)
+  local body = t:sub(at + 1, (stop or at + 1) - 1):gsub("\\n", "\n"):gsub('\\(["\\/])', "%1")
+  clear()
+  local r = 1
+  for line in (body .. "\n"):gmatch("([^\n]*)\n") do
+    if r > ROWS then break end
+    segment(r, 1, line, false, false)
+    r = r + 1
+  end
+  local prev, nxt = 0, 0
+  for p in t:gmatch('"(%d%d%d)"%s*:%s*{') do
+    p = tonumber(p)
+    if p < page and p > prev then prev = p elseif p > page and (nxt == 0 or p < nxt) then nxt = p end
+  end
+  emit(string.format("ct %d %d %d %d %d %s", page, shown, prev, nxt, more and shown + 1 or 0, stamp))
+end
+
+-- RTVE: web pages without a grid: an index is a list of titles and page numbers, an article a few paragraphs
+local function fromRtve(file, page, sub, stamp)
+  local t = readAll(file)
+  local from = t:find("container_txt", 1, true)
+  if not from then os.exit(1) end
+  t = t:sub(from, (t:find("footer_menu", from, true) or #t + 1) - 1)
+  local function plain(v) return (decode((v:gsub("<[^>]*>", " "))):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
+  local title = ""
+  for v in t:gmatch('class="maintitle"[^>]*>(.-)</span>') do title = plain(v) end
+  local rows = {}   -- { text, page number or nil, heading }
+  for item in t:gmatch('<li class="list_item[^"]*"(.-)</li>') do
+    local head = item:match('class="title_index"[^>]*>(.-)</span>')
+    local name = item:match('class="list_item_title"[^>]*>(.-)</span>')
+    local num = item:match('class="list_item_link"[^>]*>%s*(%d%d%d)')
+    if head then rows[#rows + 1] = { "", nil }; rows[#rows + 1] = { plain(head), nil, true }
+    elseif name then
+      local lines = wrap(plain(name), 33)
+      for k, l in ipairs(lines) do rows[#rows + 1] = { l, k == #lines and num or nil } end
+    end
+  end
+  for par in t:gmatch("<p[^>]*>(.-)</p>") do
+    for _, l in ipairs(wrap(plain(par), 38)) do rows[#rows + 1] = { l } end
+    rows[#rows + 1] = { "" }
+  end
+  while rows[#rows] and rows[#rows][1] == "" do rows[#rows] = nil end
+  if #rows == 0 then os.exit(1) end
+  local PER = ROWS - 5
+  local count = math.ceil(#rows / PER)
+  local shown = (sub >= 1 and sub <= count) and sub or 1
+  clear()
+  text(1, 2, "RTVE  " .. page)
+  bar(2, "")
+  segment(2, 2, title, "bar", false)
+  for k = 1, PER do
+    local row = rows[(shown - 1) * PER + k]
+    if not row then break end
+    if row[3] then bar(3 + k, ""); segment(3 + k, 2, row[1], "bar", false) else segment(3 + k, 2, row[1], false, false) end
+    if row[2] then text(3 + k, 37, row[2]) end
+  end
+  if count > 1 then text(ROWS, 34, shown .. "/" .. count) end
+  emit(string.format("rtve %d %d %d %d %d %s", page, shown, page > 100 and page - 1 or 0, page < 899 and page + 1 or 0,
+    shown < count and shown + 1 or 0, stamp))
+end
+
 local mode = arg[1]
 if mode == "orf" then fromOrf(arg[2], arg[3], tonumber(arg[4]), tonumber(arg[5]), (arg[6] or "-"))
 elseif mode == "hr" then fromHr(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
@@ -743,6 +905,9 @@ elseif mode == "svt" then fromSvt(arg[2], tonumber(arg[3]), tonumber(arg[4]), ar
 elseif mode == "links" then links(arg[2])
 elseif mode == "toc" then fromToc(arg[2], arg[3], tonumber(arg[4]))
 elseif mode == "sources" then sources(arg[2])
-elseif mode == "bbc" then fromBbc(arg[2], tonumber(arg[3]), arg[4] or "-")
+elseif mode == "feed" then fromFeed(arg[2], arg[3], tonumber(arg[4]), arg[5] or "-")
+elseif mode == "srf" then fromSrf(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "ct" then fromCt(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "rtve" then fromRtve(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
 elseif mode == "snap" then fromSnap(arg[2], arg[3], tonumber(arg[4]), tonumber(arg[5]))
 else own(arg[2], tonumber(arg[3])) end
