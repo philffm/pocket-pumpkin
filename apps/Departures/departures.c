@@ -9,13 +9,14 @@
 #include "DateDB.h"
 #include "Datebook.h"
 #include "resource.h"
+#define KMAXB 64   // a map with every place on it
 #include "../kui.h"
 #include "map.h"
 
 #define CREATOR 'Kdep'
 #define BASE "/PALM/Departures"
 #define UNIX_1904 2082844800UL
-#define MAXFAV 10
+#define MAXFAV 40
 #define MAXROW 100
 #define GONE 600   // the board keeps what has left in the last ten minutes, in gray
 
@@ -44,7 +45,7 @@ static UInt16 vol;
 #include "../mapui.h" // the zoom buttons and Get map, as in Mesh
 static Fav fav[MAXFAV];
 static UInt16 nfav;
-static char favText[2400], foundText[700], statusText[64], hereKey[16];
+static char favText[8000], foundText[700], statusText[64], hereKey[16];
 static char *found[6];
 static UInt16 nfound;
 static Sug sug[MAXSUG];
@@ -65,10 +66,10 @@ static UInt32 asked, sent, scanned, lastTap;   // when data was last asked for, 
 static UInt32 shownHash;
 
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS };
-enum { B_VISITED = 300, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 320 };
+enum { B_VISITED = 600, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 620 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_CHIP = 30, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
-  B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_PLPREV = 90, B_PLNEXT, B_EARLIER = 260, B_LATER, B_CAL, B_CONN = 270 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
 #define MAXLABEL 14
@@ -1165,6 +1166,7 @@ static void drawRoute(void) {
 }
 
 // all your places with their labels (also: where are you?); in Places a label at the top narrows the list
+static UInt16 plTop, plPer, plCount;   // the places list, a page at a time
 static void drawPlaces(Boolean pickHere) {
   UInt16 i, k, m, ord[MAXFAV];
   Coord x = 8, y = KTITLE + 4, h = 40, last = H - 46;
@@ -1181,9 +1183,14 @@ static void drawPlaces(Boolean pickHere) {
     y += 38;
   }
   m = inOrder(ord);
-  for (k = 0; k < m; k++) {
+  if (!pickHere && filter[0]) { UInt16 n = 0; for (k = 0; k < m; k++) if (hasLabel(fav[ord[k]].cat, filter)) ord[n++] = ord[k]; m = n; }
+  plCount = m;
+  plPer = (last - y) / h;
+  if (m > plPer) plPer = (last - 38 - y) / h;   // a line for turning the pages
+  if (!plPer) plPer = 1;
+  if (plTop >= m) plTop = 0;
+  for (k = plTop; k < m && k < plTop + plPer; k++) {
     i = ord[k];
-    if (y + h > last || (!pickHere && filter[0] && !hasLabel(fav[i].cat, filter))) continue;
     rowTap(B_ROW + i, y, h);
     StrNCopy(s, fav[i].cat, sizeof(s) - 1); s[sizeof(s) - 1] = 0;
     for (c = s; *c; c++) if (*c == ',') *c = ' ';
@@ -1196,9 +1203,15 @@ static void drawPlaces(Boolean pickHere) {
     y += h;
   }
   if (!nfav) kTextC("No places yet: tap Add", W / 2, 120, boldFont);
+  if (m > plPer) {
+    StrPrintF(s, "%u-%u of %u", plTop + 1, k, m);
+    kText(s, 10, H - 76, stdFont, false);
+    button(B_PLPREV, "<", W - 108, H - 80, 46, 32);
+    button(B_PLNEXT, ">", W - 56, H - 80, 46, 32);
+  }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   if (!pickHere) {
-    if (nfav < MAXFAV) button(B_ADD, "Add", 108, H - 40, 76, 34);
+    button(B_ADD, "Add", 108, H - 40, 76, 34);
     button(B_VISITED, "Visited", 190, H - 40, 100, 34);
     button(B_OFFLINE, "Save offline", W - 158, H - 40, 150, 34);
   }
@@ -1633,7 +1646,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
+  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1734,6 +1747,7 @@ static void tap(Coord x, Coord y) {
   }
   if (k->id >= B_LABEL && k->id < B_FILTER) { toggleLabel(editLabels, sizeof(editLabels), labels[k->id - B_LABEL]); refreshScreen(true); return; }
   if (k->id >= B_FILTER && k->id < B_ROW) {
+    plTop = 0;
     if (k->id == B_FILTER) filter[0] = 0; else StrCopy(filter, labels[k->id - B_FILTER - 1]);
     refreshScreen(true);
     return;
@@ -1793,7 +1807,10 @@ static void tap(Coord x, Coord y) {
     case B_MAP: visSources(); open(V_MAP); break;
     case B_REFRESH: ask(); refreshScreen(true); break;
     case B_OFFLINE: request("offline"); refreshScreen(true); break;
+    case B_PLPREV: plTop = plTop >= plPer ? plTop - plPer : 0; refreshScreen(true); break;
+    case B_PLNEXT: if (plTop + plPer < plCount) plTop += plPer; refreshScreen(true); break;
     case B_ADD:
+      if (nfav >= MAXFAV) { kTitle("Places", "the list is full"); break; }
       if (askText("Stop or address:", text, sizeof(text))) search(text, false);
       else refreshScreen(true);
       back = V_PLACES;
@@ -1880,6 +1897,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent) { scanCalendar(); load(); visLoad(); visSources(); ask(); refreshScreen(true); continue; }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { refreshScreen(true); continue; }
     if (e.eType == penDownEvent) { lastTap = now(); tap(e.screenX, e.screenY); continue; }
+    if (e.eType == keyDownEvent && (view == V_PLACES || view == V_HERE) && (e.data.keyDown.chr == vchrPageDown || e.data.keyDown.chr == vchrPageUp)) {
+      if (e.data.keyDown.chr == vchrPageDown) { if (plTop + plPer < plCount) plTop += plPer; } else plTop = plTop >= plPer ? plTop - plPer : 0;
+      refreshScreen(true); continue;
+    }
     if (e.eType == keyDownEvent && view == V_BOARD && (e.data.keyDown.chr == vchrPageDown || e.data.keyDown.chr == vchrPageUp)) {
       if (e.data.keyDown.chr == vchrPageDown) boardTop = boardShown + boardPer < board.n ? boardShown + boardPer : boardShown;
       else boardTop = boardShown > boardPer ? boardShown - boardPer : 0;
