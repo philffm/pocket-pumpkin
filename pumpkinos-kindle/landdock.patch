@@ -16,10 +16,10 @@
 +// kindle-palmos: the dock on a screen turned onto its side with Width: Full screen. The strip's 320 columns are not stretched over the long side
 +// (round buttons would turn into ovals): every picture keeps its size, the pictures are spread. The icon row: Home, Menu, Find stay at the left
 +// edge, Settings and the input key at the right edge, the page keys at the middle; the five round buttons sit in the middle of five equal parts.
-+// land_kx: panel pixels per strip column (the short side is 1072 or 1264 px), the same as on the upright screen. The same in libkindle.c.
-+static double land_kx(int sw) { return (sw > 1600 ? 1264 : 1072) / 320.0; }
-+static int land_col(int c, int sw, int iconrow) {
-+  double kx = land_kx(sw), mid = sw / 2.0, h = (PK_X1 - PK_X0) / 2.0 + 3;
++// kx: pixels per strip column. The pictures shrink with the height (the screen is less high on its side), so this is the upright figure
++// times the same factor, or round buttons turn into ovals. The same in libkindle.c.
++static int land_col(int c, int sw, double kx, int iconrow) {
++  double mid = sw / 2.0, h = (PK_X1 - PK_X0) / 2.0 + 3;
 +  int t, i;
 +  if (iconrow) {
 +    if (c < 120 * kx) t = (int)(c / kx);
@@ -57,7 +57,7 @@
    // the dock is stretched the same way
 +  if (dock_land && dia->screen_width > dia->width && dia->dbl && dia->width == DOCK_W &&
 +      y >= (dia->height - dia->taskbar_height) && y < dia->height) {
-+    x = land_col((x + dia->xoff) * 2, dia->screen_width * 2, y - (dia->height - DOCK_H) < DOCK_ROW);   // land_col counts in panel pixels, a unit here is two   // the dock on its side: pictures keep their size
++    x = land_col((x + dia->xoff) * 2, dia->screen_width * 2, 2.0 * dia->height * dia->height / (dia->screen_width * DOCK_W), y - (dia->height - DOCK_H) < DOCK_ROW);   // land_col counts in panel pixels, a unit here is two   // the dock on its side: pictures keep their size
 +  } else
    if (dia->screen_width > dia->width && y < dia->height &&
        ((dia->dbl && dia->width == DOCK_W && (dock_full || lean(dia)) && y >= (dia->height - dia->taskbar_height)) ||
