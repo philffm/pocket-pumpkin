@@ -5,6 +5,7 @@
 #include <PalmOS.h>
 
 #include "language.h"
+#include "../emoji.h"
 
 #define BASE 0x3000
 
@@ -17,8 +18,17 @@ static UInt32 nextChar(UInt8 *s, UInt32 i, UInt32 len, UInt32 *w, void *data) {
   UInt32 c1 = s[i], c2 = i + 1 < len ? s[i+1] : 0, c3 = i + 2 < len ? s[i+2] : 0, c4 = i + 3 < len ? s[i+3] : 0;
   if (!(c1 & 0x80)) { *w = c1; return 1; }
   if ((c1 & 0xE0) == 0xC0 && (c2 & 0xC0) == 0x80) { *w = ((c1 & 0x1F) << 6) | (c2 & 0x3F); return 2; }
-  if ((c1 & 0xF0) == 0xE0 && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80) { *w = ((c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F); return 3; }
-  if ((c1 & 0xF8) == 0xF0 && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80 && (c4 & 0xC0) == 0x80) { *w = 0x1FFFF; return 4; }   // beyond the BMP: no font
+  UInt32 cp = 0, n = 0;
+  if ((c1 & 0xF0) == 0xE0 && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80) { cp = ((c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F); n = 3; }
+  else if ((c1 & 0xF8) == 0xF0 && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80 && (c4 & 0xC0) == 0x80) { cp = ((c1 & 0x07) << 18) | ((c2 & 0x3F) << 12) | ((c3 & 0x3F) << 6) | (c4 & 0x3F); n = 4; }
+  if (n) {
+    int ix = cp >= 0x2000 ? emo_find(cp) : -1;
+    if (ix >= 0) {   // an emoji with a picture: drawn in every app that uses this plug-in
+      *w = 0xE000 + ix;
+      if (i + n + 2 < len && s[i+n] == 0xEF && s[i+n+1] == 0xB8 && s[i+n+2] == 0x8F) n += 3;   // and its "as a picture" mark
+    } else *w = cp < 0x10000 ? cp : 0x1FFFF;   // beyond the BMP: no font
+    return n;
+  }
   *w = c1;   // not UTF-8 (a lone Latin-1 byte): shown as it is
   return 1;
 }

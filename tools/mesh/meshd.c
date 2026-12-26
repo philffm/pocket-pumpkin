@@ -18,7 +18,7 @@
 // (it writes DIR/utf8; then emoji and other scripts come through as they are). DIR/enc says which one the files hold.
 // Messages are never logged.
 #include <ctype.h>
-#include "emo.h"
+#include "../../apps/emoji.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -73,15 +73,6 @@ static void set_state(const char *s, const char *w) {
 // ---- text: the network speaks UTF-8, Palm OS Windows-1252; '|' and line ends never reach the files ----
 static int u8mode;   // the files hold UTF-8: the Unicode plug-in is on in the app
 // emoji the plug-in has a picture for live in the files as U+E000 + picture number (the Unicode plug-in's emoji pages)
-static int emo_find(unsigned cp) {
-  int lo = 0, hi = NEMO - 1;
-  while (lo <= hi) { int mid = (lo + hi) / 2; if (emo_cp[mid] == cp) return emo_ix[mid]; if (emo_cp[mid] < cp) lo = mid + 1; else hi = mid - 1; }
-  return -1;
-}
-static unsigned emo_back(unsigned cp) {   // a picture code point to the emoji it stands for; others stay
-  if (cp >= 0xE000 && cp < 0xE000 + 1000) for (int i = 0; i < NEMO; i++) if (emo_ix[i] == cp - 0xE000) return emo_cp[i];
-  return cp;
-}
 static void to_palm(char *out, int room, const uint8_t *in, int n) {
   int k = 0;
   if (u8mode) {   // UTF-8 stays UTF-8: bad bytes, line ends, '|' and joiners go; everything else is kept

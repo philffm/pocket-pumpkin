@@ -12,6 +12,7 @@
 #include "../kui.h"
 #include "../kchat.h"
 #include "../tz.h"
+#include "../emoji.h"
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define DIR "/PALM/Chat"
@@ -28,7 +29,7 @@ static const char *svcDir[NSVC] = { "xmpp", "matrix", "bitchat" };
 static const char *svcName[NSVC + 1] = { "XMPP", "Matrix", "bitchat", "Mesh" };
 typedef struct { UInt8 svc, room; UInt16 unread; UInt32 at; const char *id, *name, *when, *last; } Conv;
 typedef struct { UInt8 svc; UInt16 unread; const char *id, *name, *group, *show, *status; } Person;
-typedef struct { const char *when, *who, *text; Boolean mine; } Msg;
+typedef struct { const char *when, *who, *text; Boolean mine; const char *ref; } Msg;   // ref: what a reaction names (Bluetooth chats)
 typedef struct { UInt16 msg, from, len; } Piece;
 
 enum { V_LIST, V_CHAT, V_PEOPLE, V_NEAR, V_SERVICES, V_PIC };
@@ -70,6 +71,21 @@ static void writeFile(const char *name, const char *data) {
   StrPrintF(path, DIR "/%s", name);
   kWriteFile(DIR, path, data, StrLen(data));
 }
+// The app writes emoji as their pictures' code points; what leaves the Kindle must be the real ones.
+static void realEmoji(char *out, UInt16 room, const char *in) {
+  UInt16 k = 0;
+  const UInt8 *p = (const UInt8 *)in;
+  while (*p && k + 5 < room) {
+    if (p[0] == 0xEE && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+      UInt32 cp = emo_back(0xE000 + (((p[1] & 0x3F) << 6) | (p[2] & 0x3F)));
+      if (cp >= 0x10000) { out[k++] = 0xF0 | (cp >> 18); out[k++] = 0x80 | ((cp >> 12) & 0x3F); }
+      else out[k++] = 0xE0 | (cp >> 12);
+      out[k++] = 0x80 | ((cp >> 6) & 0x3F); out[k++] = 0x80 | (cp & 0x3F);
+      p += 3;
+    } else out[k++] = *p++;
+  }
+  out[k] = 0;
+}
 static void request(UInt8 svc, const char *cmd, const char *arg, const char *text) {   // one line, appended
   static char line[520];
   char path[48];
@@ -78,7 +94,11 @@ static void request(UInt8 svc, const char *cmd, const char *arg, const char *tex
   StrPrintF(path, DIR "/%s/request", svcDir[svc]);
   StrCopy(line, cmd);
   if (arg) { StrCat(line, " "); StrNCat(line, arg, 180); }
-  if (text) { StrCat(line, " "); StrNCat(line, text, sizeof(line) - 2); }
+  if (text) {
+    static char real[520];
+    if (u8) realEmoji(real, sizeof(real), text); else StrCopy(real, "");
+    StrCat(line, " "); StrNCat(line, u8 ? real : text, sizeof(line) - 2);
+  }
   StrCat(line, "\n");
   VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, DIR);
   { char d[32]; StrPrintF(d, DIR "/%s", svcDir[svc]); VFSDirCreate(vol, d); }
@@ -219,7 +239,7 @@ static Boolean load(void) {
         meshAgo(StrAToI(f[4]), ago);
         if (mine) StrPrintF(stamp[nmsg], "%s%s%s", !StrCompare(f[3], "wait") ? "sending" : !StrCompare(f[3], "failed") ? "NOT SENT" : f[3], ago[0] ? ", " : "", ago);
         else copy(stamp[nmsg], ago, 32);
-        msgs[nmsg].when = stamp[nmsg]; msgs[nmsg].mine = mine; msgs[nmsg].who = f[2]; msgs[nmsg].text = f[5];
+        msgs[nmsg].when = stamp[nmsg]; msgs[nmsg].mine = mine; msgs[nmsg].who = f[2]; msgs[nmsg].text = f[5]; msgs[nmsg].ref = NULL;
         nmsg++;
         if (StrAToI(f[0]) > newest) newest = StrAToI(f[0]);
       }
@@ -235,6 +255,8 @@ static Boolean load(void) {
     if (f[1][0]) copy(curName, f[1], 17);
     while (nmsg < MAXMS && fields(&p, f, 4)) {
       msgs[nmsg].when = f[0]; msgs[nmsg].mine = f[1][0] == 'o'; msgs[nmsg].who = f[2]; msgs[nmsg].text = f[3];
+      msgs[nmsg].ref = NULL;
+      { char *tab = StrChr(f[0], '\t'); if (tab) { *tab = 0; if (tab[1]) msgs[nmsg].ref = tab + 1; } }
       nmsg++;
     }
   }
@@ -365,6 +387,28 @@ static void drawQuick(Coord top, Coord bottom) {
     kFill(0, y + 43, W, 1, true);
   }
 }
+static char reactRef[9];   // the message a reaction is being picked for; "": none
+static const UInt8 REACT_PIC[6] = { 57, 28, 11, 46, 20, 63 };   // thumb, heart, laugh, wow, sad, fire (apps/emoji.h)
+static void drawReact(Coord bottom) {
+  static const char *const word[6] = { "+1", "<3", ":D", ":o", ":(", "fire" };
+  Coord cw = (W - 16) / 6, y = bottom - 64;
+  UInt16 i;
+  kFill(8, y - 30, W - 16, 90, false);
+  kText("React:", 12, y - 24, stdFont, false);
+  for (i = 0; i < 6; i++) {
+    Coord x = 8 + i * cw;
+    kAdd((UInt16)(2600 + i), "", x, y, cw, 52);
+    kFrame(x + 2, y + 2, cw - 4, 48, 1);
+    if (u8) {
+      UInt16 c = 0xE000 + REACT_PIC[i];
+      char e[4];
+      FontID old = FntSetFont(largeFont);
+      e[0] = 0xE0 | (c >> 12); e[1] = 0x80 | ((c >> 6) & 0x3F); e[2] = 0x80 | (c & 0x3F); e[3] = 0;
+      WinDrawChars(e, 3, x + cw / 2 - FntCharsWidth(e, 3) / 2, y + 12);
+      FntSetFont(old);
+    } else kText(word[i], x + 12, y + 18, boldFont, false);
+  }
+}
 static void drawChat(void) {
   char t[120], foot[64];
   Int16 i;
@@ -390,11 +434,15 @@ static void drawChat(void) {
     if (curSvc == 2 && cur[0] == '~' && !StrNCompare(part, "[picture ", 9)) {
       h = kcBubble("Picture. Tap to see it.", foot, m->mine, KTITLE + 34, y, PIECE);
       if (h >= 0) kAdd(2400 + (part[9] - '0'), "", 8, h, W - 16, y - h);
-    } else h = kcBubble(part, foot, m->mine, KTITLE + 34, y, PIECE);
+    } else {
+      h = kcBubble(part, foot, m->mine, KTITLE + 34, y, PIECE);
+      if (h >= 0 && m->ref && !reactRef[0]) kAdd((UInt16)(2700 + i), "", 8, h, W - 16, y - h);   // tap: react
+    }
     if (h < 0) break;
     y = h;
     shown++;
   }
+  if (reactRef[0]) drawReact(bottom);
   if (!nmsg && !quick) kText("No messages yet.", 8, KTITLE + 40, stdFont, false);
   { KButton *b = kAdd(2010, "", 8, H - 94, W - 16, 42); kDrawButton(b, stdFont); }
   { RectangleType r;
@@ -533,7 +581,7 @@ static void draw(void) {
 static void go(UInt8 v) {
   if (typing) stopTyping();
   if ((view == V_CHAT || view == V_PIC) && v != V_CHAT && v != V_PIC) { if (curSvc != MESH) request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
-  quick = false; note[0] = 0;
+  quick = false; note[0] = 0; reactRef[0] = 0;
   if (view == V_NEAR && v != V_NEAR) request(2, "look", "off", NULL);
   if (v == V_NEAR && view != V_NEAR) { VFSFileDelete(vol, DIR "/bitchat/near"); request(2, "look", "on", NULL); }
   view = v; page = 0; kFocus = 0;
@@ -615,7 +663,16 @@ static Boolean tap(Coord x, Coord y) {
     VFSFileDelete(vol, DIR "/bitchat/pic.kim");
     request(2, "pic", n, NULL);
     go(V_PIC);
+  } else if (id >= 2700 && id < 2700 + npiece && view == V_CHAT) {
+    Msg *m = &msgs[pieces[id - 2700].msg];
+    if (m->ref) { copy(reactRef, m->ref, sizeof(reactRef)); draw(); }
+  } else if (id >= 2600 && id < 2606 && view == V_CHAT && reactRef[0]) {
+    char arg[24];
+    StrPrintF(arg, "%s %s %d", cur, reactRef, id - 2600);
+    request(2, "react", arg, NULL);
+    reactRef[0] = 0; draw();
   } else if (id == 2000 && view == V_PIC) go(V_CHAT);
+  else if (id == 2000 && reactRef[0]) { reactRef[0] = 0; draw(); }
   else if (id == 2000) { if (view == V_LIST) return true; go(view == V_CHAT ? backTo : V_LIST); }
   else if (id == 2019 && view == V_NEAR) openChat(2, "~ble", "Bluetooth");
   else if (id >= 2300 && id < 2306 && view == V_NEAR) openChat(2, bleId[id - 2300], blePeer[id - 2300]);

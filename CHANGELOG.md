@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Chat: Bluetooth chats are in the chat list** and are kept; reactions (bitchat's six) show under a message, and a tap on a message sends one (not yet tried with a phone).
+- **Emoji show wherever the Unicode plug-in is on**, sent by others as real emoji; emoji typed in Chat leave as real ones.
 - **Chat: pictures from bitchat** over Bluetooth are received and shown in 16 grays on a tap (not yet tried with a real phone).
 - **Widgets: the lock screen clock is under Clock and date > Style**; the separate Lock clock button is gone. The lowest rows of that page respond again.
 - **Chat** (new): XMPP, Matrix and [bitchat](https://bitchat.free/) location channels in one list. A channel is a place (`#u33d`): no account, public, over the internet. bitchat's Bluetooth mesh and private messages are not included. Tested against stand-in servers; not yet on a device ([docs/CHAT.md](docs/CHAT.md)).

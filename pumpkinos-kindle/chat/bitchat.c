@@ -415,9 +415,9 @@ static void write_roster(void) {
 }
 #define BLE_P 24
 #define BLE_WHOLE 220000   // the longest packet put together: a picture as bitchat sends it (about 45 KB), with room
-#define BLE_M 30
+#define BLE_M 80
 static struct { uint8_t id[8]; char nick[40]; time_t at; } bp[BLE_P];
-static struct { uint8_t id[8]; uint64_t ts; time_t at; int mine; char who[40], text[240]; uint8_t peer[8]; } bm[BLE_M];   // peer: 0 for a public one
+static struct { uint8_t id[8]; uint64_t ts; time_t at; int mine; char who[40], text[240]; uint8_t peer[8]; int fresh; char name[40], mid[9]; } bm[BLE_M];   // name: the other one, in a private chat   // peer: 0 for a public one
 static int ble_link, ble_new;   // connected to a phone; something to show
 static char ble_wait[240];   // a message not yet sent, and until when to try
 static time_t ble_wait_till, ble_announced, ble_said;
@@ -434,18 +434,90 @@ static struct Sess {
 static struct Sess *sess(const uint8_t *id, int make);
 static const char *ble_who(const uint8_t *id);
 static int ble_peer_of(const char *g, uint8_t *id);
+static void ble_history(int save);
+// Reactions, as bitchat writes them: an ordinary message "[react:<8 of the target's id>:<emoji>]". The same one
+// again takes it back.
+static int react_parse(const char *t, char *target, char *emoji) {
+  size_t n = strlen(t);
+  if (n < 11 || strncmp(t, "[react:", 7) || t[n - 1] != ']') return 0;
+  const char *c = strchr(t + 7, ':');
+  if (!c || c == t + 7 || c - (t + 7) > 8 || (t + n - 1) - (c + 1) < 1 || (t + n - 1) - (c + 1) > 32) return 0;
+  if (target) { int k = c - (t + 7); for (int i = 0; i < k; i++) target[i] = tolower((unsigned char)t[7 + i]); target[k] = 0; }
+  if (emoji) { int k = (t + n - 1) - (c + 1); memcpy(emoji, c + 1, k); emoji[k] = 0; }
+  return 1;
+}
+static void react_word(const char *emoji, FILE *f) {   // a picture where the app has one, else the few usual ones in letters
+  static const char *const known[6][2] = { { "\xf0\x9f\x91\x8d", "+1" }, { "\xe2\x9d\xa4", "<3" }, { "\xf0\x9f\x98\x82", ":D" },
+    { "\xf0\x9f\x98\xae", ":o" }, { "\xf0\x9f\x98\xa2", ":(" }, { "\xf0\x9f\x94\xa5", "fire" } };
+  if (!utf8_files()) for (int i = 0; i < 6; i++) if (!strncmp(emoji, known[i][0], strlen(known[i][0]))) { fputs(known[i][1], f); return; }
+  to_app(emoji, f);
+}
+static void react_sum(int m, FILE *f) {   // the reactions on message m of the same chat
+  char em[8][40];
+  int count[8] = { 0 }, ne = 0;
+  if (!bm[m].mid[0]) return;
+  for (int j = 0; j < BLE_M; j++) {
+    char target[9], emoji[40];
+    int times = 0, first = 1;
+    if (!bm[j].ts || memcmp(bm[j].peer, bm[m].peer, 8) || !react_parse(bm[j].text, target, emoji) || strcmp(target, bm[m].mid)) continue;
+    for (int k = 0; k < BLE_M; k++) {   // the same one by the same person: every second time takes it back
+      if (!bm[k].ts || memcmp(bm[k].peer, bm[m].peer, 8) || strcmp(bm[k].text, bm[j].text) || bm[k].mine != bm[j].mine || memcmp(bm[k].id, bm[j].id, 8)) continue;
+      times++;
+      if (k < j) first = 0;
+    }
+    if (!first || !(times & 1)) continue;
+    int e = 0;
+    while (e < ne && strcmp(em[e], emoji)) e++;
+    if (e == ne) { if (ne == 8) continue; snprintf(em[ne++], 40, "%s", emoji); }
+    count[e]++;
+  }
+  for (int e = 0; e < ne; e++) { fputs(e ? " " : "   ", f); react_word(em[e], f); if (count[e] > 1) fprintf(f, "%d", count[e]); }
+}
+static void ble_line(const char *text, FILE *f) {   // a message as a list shows it
+  char emoji[40];
+  if (react_parse(text, NULL, emoji)) { fputs("reacted ", f); react_word(emoji, f); } else to_app(text, f);
+}
+static void ble_mid(char *mid, const uint8_t *sender, uint64_t ts, const uint8_t *text, int n) {   // bitchat's id of a public message
+  char in[700], *p = in;
+  uint8_t h[32];
+  while (n > 0 && isspace(text[n - 1])) n--;
+  while (n > 0 && isspace(*text)) { text++; n--; }
+  if (n > 600) n = 600;
+  for (int i = 0; i < 8; i++) p += sprintf(p, "%02x", sender[i]);
+  p += sprintf(p, "|%llu|", (unsigned long long)ts);
+  memcpy(p, text, n); p += n;
+  SHA256((const unsigned char *)in, p - in, h);
+  snprintf(mid, 9, "%02x%02x%02x%02x", h[0], h[1], h[2], h[3]);
+}
 static void write_views(void) {
   char t[400], p[400], w[16];
   FILE *f;
   int i, k;
+  ble_history(0); ble_history(1);
   if ((f = view("convs", t, p, sizeof(t)))) {
     for (i = 0; i < nch; i++) {
       Chan *c = &ch[i];
       Msg *m = c->n ? &c->m[c->n - 1] : NULL;
       if (m) stamp(m->at, w, sizeof(w)); else w[0] = 0;
       fprintf(f, "%s|#%s|%s|%d|1|o|", c->gh, c->gh, w, c->unread);
-      if (m) { to_app(m->mine ? "You" : m->who, f); fputs(": ", f); to_app(m->text, f); }
+      if (m) { to_app(m->mine ? "You" : m->who, f); fputs(": ", f); ble_line(m->text, f); }
       fprintf(f, "|%lld\n", m ? (long long)m->at : 0);
+    }
+    for (k = BLE_M - 1; k >= 0; k--) {   // the Bluetooth chats, each once, with its newest message
+      static const uint8_t none[8];
+      int j, unread = 0, pub, later = 0;
+      char id[20] = "~ble";
+      if (!bm[k].ts) continue;
+      for (j = k + 1; j < BLE_M; j++) if (bm[j].ts && !memcmp(bm[j].peer, bm[k].peer, 8)) later = 1;
+      if (later) continue;
+      for (j = 0; j <= k; j++) if (bm[j].ts && !memcmp(bm[j].peer, bm[k].peer, 8) && !react_parse(bm[j].text, NULL, NULL)) unread += bm[j].fresh;
+      pub = !memcmp(bm[k].peer, none, 8);
+      if (!pub) for (j = 0; j < 8; j++) sprintf(id + 1 + 2 * j, "%02x", bm[k].peer[j]);
+      stamp(bm[k].at, w, sizeof(w));
+      fprintf(f, "%s|", id); to_app(pub ? "Bluetooth" : ble_who(bm[k].peer), f);
+      fprintf(f, "|%s|%d|%d|o|", w, unread, pub);
+      to_app(bm[k].mine ? "You" : bm[k].who, f); fputs(": ", f); ble_line(bm[k].text, f);
+      fprintf(f, "|%lld\n", (long long)bm[k].at);
     }
     fclose(f);
     rename(t, p);
@@ -460,13 +532,13 @@ static void write_views(void) {
       to_app(note[0] ? note : !ble_link ? "Looking for a phone in range..." : !priv ? (ble_wait[0] ? "Sending..." : "Public: everyone in range reads this")
              : x && x->state == 3 ? "Private, encrypted end to end" : "Exchanging keys...", f);
       fputc('\n', f);
-      for (k = 0; k < BLE_M; k++) if (bm[k].ts && !memcmp(bm[k].peer, id, 8)) {
+      for (k = 0; k < BLE_M; k++) if (bm[k].ts && !memcmp(bm[k].peer, id, 8) && !react_parse(bm[k].text, NULL, NULL)) {
         stamp(bm[k].at, w, sizeof(w));
-        fprintf(f, "%s|%c|", w, bm[k].mine ? 'o' : 'i');
+        fprintf(f, "%s\t%s|%c|", w, bm[k].mid, bm[k].mine ? 'o' : 'i');   // after the tab: what a reaction names
         to_app(bm[k].who, f); fputc('|', f);
-        to_app(bm[k].text, f); fputc('\n', f);
+        to_app(bm[k].text, f); react_sum(k, f); fputc('\n', f);
       }
-      if (x && x->wait[0]) { fputs("...|o|You|", f); to_app(x->wait, f); fputc('\n', f); }
+      if (x && x->wait[0] && !react_parse(x->wait, NULL, NULL)) { fputs("...|o|You|", f); to_app(x->wait, f); fputc('\n', f); }
     }
     if (c) {
       fprintf(f, "%s|#%s|1|o|", c->gh, c->gh);
@@ -476,7 +548,7 @@ static void write_views(void) {
         stamp(c->m[k].at, w, sizeof(w));
         fprintf(f, "%s|%c|", w, c->m[k].mine ? 'o' : 'i');
         to_app(c->m[k].who, f); fputc('|', f);
-        to_app(c->m[k].text, f); fputc('\n', f);
+        ble_line(c->m[k].text, f); fputc('\n', f);
       }
     }
     fclose(f);
@@ -1117,6 +1189,8 @@ static void ble_packet(const uint8_t *d, int n, int depth) {
     snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "someone");
     for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, sender, 8)) snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "%s", bp[j].nick);
     ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), pay, len);
+    bm[BLE_M - 1].fresh = strcmp(openGh, "~ble") != 0;
+    ble_mid(bm[BLE_M - 1].mid, sender, ts, pay, len);
     ble_new = 1;
   } else if (type == 0x22 && !(flags & 1)) {
     ble_picture(sender, NULL, pay, len);
@@ -1232,7 +1306,17 @@ static struct Sess *sess(const uint8_t *id, int make) {
   memcpy(ps[old].id, id, 8); ps[old].at = time(NULL);
   return &ps[old];
 }
-static const char *ble_who(const uint8_t *id) { for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, id, 8)) return bp[j].nick; return "someone"; }
+static const char *ble_who(const uint8_t *id) {
+  for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, id, 8)) return bp[j].nick;
+  for (int j = BLE_M - 1; j >= 0; j--) if (bm[j].name[0] && !memcmp(bm[j].peer, id, 8)) return bm[j].name;   // out of range: as we knew them
+  return "someone";
+}
+static int ble_is_open(const uint8_t *peer) {
+  char id[20] = "~ble";
+  static const uint8_t none[8];
+  if (memcmp(peer, none, 8)) for (int i = 0; i < 8; i++) sprintf(id + 1 + 2 * i, "%02x", peer[i]);
+  return !strcmp(openGh, id);
+}
 static char ble_dir[300];   // kbt's folder, for answers from inside the reader
 static int ble_direct(const uint8_t *to, int type, const uint8_t *pay, int len) {   // to one person, unsigned, padded as bitchat does
   uint8_t p[560];
@@ -1259,12 +1343,18 @@ static int ble_box(struct Sess *s, int kind, const uint8_t *data, int n) {   // 
   return l > 0 && ble_direct(s->id, 0x11, out, l + 4);
 }
 static void ble_add(const uint8_t *peer, int mine, const char *who, const uint8_t *text, int n) {
+  char from[40];
+  snprintf(from, sizeof(from), "%s", who);   // may point into the list that moves now
+  who = from;
   memmove(bm, bm + 1, sizeof(bm[0]) * (BLE_M - 1));
   struct timeval tv;
   memset(&bm[BLE_M - 1], 0, sizeof(bm[0]));
   gettimeofday(&tv, NULL);
   bm[BLE_M - 1].ts = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
   bm[BLE_M - 1].at = tv.tv_sec; bm[BLE_M - 1].mine = mine;
+  memcpy(bm[BLE_M - 1].peer, peer, 8);
+  bm[BLE_M - 1].fresh = !mine && !ble_is_open(peer);
+  { const char *n = ble_who(peer); if (strcmp(n, "someone")) { char c[40]; snprintf(c, sizeof(c), "%s", n); memcpy(bm[BLE_M - 1].name, c, sizeof(c)); } }
   memcpy(bm[BLE_M - 1].id, peer, 8); memcpy(bm[BLE_M - 1].peer, peer, 8);
   snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "%s", who);
   ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), text, n);
@@ -1307,6 +1397,36 @@ static void ble_picture(const uint8_t *sender, const uint8_t *peer, const uint8_
   fclose(f);
   snprintf(text, sizeof(text), "[picture %d]", pic_next % BLE_PICS);
   ble_add(peer ? peer : none, 0, ble_who(sender), (const uint8_t *)text, strlen(text));
+}
+// The Bluetooth messages are kept in the app's folder (inside the encrypted storage), so their chats stay in the list.
+static void ble_history(int save) {
+  static int loaded;
+  static uint8_t last[32];
+  char p[400], t[410];
+  uint8_t h[32];
+  uint32_t head[3] = { 0x62743101, sizeof(bm[0]), (uint32_t)pic_next };
+  FILE *f;
+  snprintf(p, sizeof(p), "%s/history", dir);
+  if (!save) {
+    if (loaded) return;
+    loaded = 1;
+    if ((f = fopen(p, "r"))) {
+      uint32_t got[3];
+      if (fread(got, sizeof(got), 1, f) == 1 && got[0] == head[0] && got[1] == head[1] && fread(bm, sizeof(bm), 1, f) == 1) pic_next = got[2] % (1u << 30);
+      else memset(bm, 0, sizeof(bm));
+      fclose(f);
+      for (int i = 0; i < BLE_M; i++) { bm[i].who[39] = 0; bm[i].text[239] = 0; bm[i].name[39] = 0; }
+    }
+    SHA256((const unsigned char *)bm, sizeof(bm), last);
+    return;
+  }
+  SHA256((const unsigned char *)bm, sizeof(bm), h);
+  if (!memcmp(h, last, 32)) return;
+  snprintf(t, sizeof(t), "%s.new", p);
+  if (!(f = fopen(t, "w"))) return;
+  chmod(t, 0600);
+  int ok = fwrite(head, sizeof(head), 1, f) == 1 && fwrite(bm, sizeof(bm), 1, f) == 1;
+  if (!fclose(f) && ok && !rename(t, p)) memcpy(last, h, 32);
 }
 static void ble_show(int n) {   // picture n to DIR/pic.kim; "pic.kim" without a picture: it could not be read
   char in[600], out[600], work[] = "/tmp/bcpic.XXXXXX", a[64], b[64];
@@ -1406,6 +1526,7 @@ static void ble_private(const uint8_t *sender, int type, const uint8_t *pay, int
   }
   if (!mid || !text) return;
   ble_add(sender, 0, ble_who(sender), text, tl);
+  for (int i = 0; i < 8 && i < ml; i++) bm[BLE_M - 1].mid[i] = tolower(mid[i]);
   { char open[20] = "~"; for (int i = 0; i < 8; i++) sprintf(open + 1 + 2 * i, "%02x", sender[i]); if (strcmp(open, openGh)) s->unread++; }
   ble_box(s, 3, mid, ml);   // "delivered"
 }
@@ -1444,6 +1565,7 @@ static void ble_private_tick(time_t now) {
     tlv[n++] = 1; tlv[n++] = l; memcpy(tlv + n, s->wait, l); n += l;
     if (!ble_box(s, 1, tlv, n)) continue;
     ble_add(s->id, 1, "You", (const uint8_t *)s->wait, l);
+    for (int i = 0; i < 8; i++) bm[BLE_M - 1].mid[i] = tolower((unsigned char)mid[i]);
     s->wait[0] = 0; note[0] = 0;
   }
 }
@@ -1476,6 +1598,7 @@ static void ble_send_waiting(const char *k) {
   memcpy(bm[BLE_M - 1].id, me_.id, 8); bm[BLE_M - 1].ts = ts; bm[BLE_M - 1].at = now; bm[BLE_M - 1].mine = 1;
   snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "You");
   snprintf(bm[BLE_M - 1].text, sizeof(bm[0].text), "%s", ble_wait);
+  ble_mid(bm[BLE_M - 1].mid, me_.id, ts, (const uint8_t *)ble_wait, strlen(ble_wait));
   ble_wait[0] = 0; note[0] = 0; dirty = 1;
 }
 // Bluetooth (kbt, it only listens): while "Around you" is open, ask for the scan and copy its count to
@@ -1510,7 +1633,7 @@ static void ble_poll(int off) {
     for (int j = 0; j < 8; j++) fprintf(f, "%02x", bp[i].id[j]);
     fprintf(f, "|%d\n", s ? s->unread : 0);
   }
-  for (int i = BLE_M - 4; i < BLE_M; i++) if (bm[i].ts && !memcmp(bm[i].peer, "\0\0\0\0\0\0\0\0", 8)) {
+  for (int i = BLE_M - 4; i < BLE_M; i++) if (bm[i].ts && !memcmp(bm[i].peer, "\0\0\0\0\0\0\0\0", 8) && !react_parse(bm[i].text, NULL, NULL)) {
     fputs("m|", f); ble_app(bm[i].who, f); fputs(": ", f); ble_app(bm[i].text, f); fputc('\n', f);
   }
   fclose(f);
@@ -1518,6 +1641,7 @@ static void ble_poll(int off) {
 static void requests(void) {
   char p[400], r[410], line[TEXTMAX];
   FILE *f;
+  ble_history(0);
   snprintf(p, sizeof(p), "%s/request", dir);
   snprintf(r, sizeof(r), "%s.run", p);
   if (rename(p, r)) return;
@@ -1533,11 +1657,26 @@ static void requests(void) {
     if (!id) continue;
     if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else if (!shown()) look_stop(); continue; }
     if (!strcmp(cmd, "pic")) { ble_show(atoi(id)); continue; }
+    if (!strcmp(cmd, "react") && id[0] == '~') {   // react <chat> <message> <which of the six>
+      static const char *const six[6] = { "\xf0\x9f\x91\x8d", "\xe2\x9d\xa4\xef\xb8\x8f", "\xf0\x9f\x98\x82", "\xf0\x9f\x98\xae", "\xf0\x9f\x98\xa2", "\xf0\x9f\x94\xa5" };
+      char *ref = strchr(id, ' '), *which, text[64];
+      uint8_t pid[8];
+      if (!ref) continue;
+      *ref++ = 0;
+      if (!(which = strchr(ref, ' '))) continue;
+      *which++ = 0;
+      if (strlen(ref) != 8 || strspn(ref, "0123456789abcdef-") != 8 || *which < '0' || *which > '5') continue;
+      snprintf(text, sizeof(text), "[react:%s:%s]", ref, six[*which - '0']);
+      note[0] = 0;
+      if (!strcmp(id, "~ble")) ble_say(text); else if (ble_peer_of(id, pid)) ble_tell(pid, text);
+      continue;
+    }
     if (!strcmp(cmd, "open") && id[0] == '~') {
       uint8_t pid[8];
       struct Sess *x;
       note[0] = 0; snprintf(openGh, sizeof(openGh), "%s", id);
       if (ble_peer_of(id, pid) && (x = sess(pid, 0))) x->unread = 0;
+      for (int i = 0; i < BLE_M; i++) if (ble_is_open(bm[i].peer)) bm[i].fresh = 0;
       dirty = 1; continue;
     }
     if (!strcmp(cmd, "send") && id[0] == '~') {
@@ -1628,10 +1767,7 @@ static void run(void) {
       cpath(l, sizeof(l), "relays.csv");
       for (i = 0; i < nch; i++) if (!ch[i].nrel) missing = 1;
       if (missing && access(l, R_OK)) { status("busy getting the list of relays"); write_views(); return; } }   // chat.sh fetches it
-    { static int was;   // Bluetooth while "Around you" or its chat is open
-      int want = viewing || openGh[0] == '~';
-      if (want) ble_poll(0); else if (was) ble_poll(1);
-      was = want; }
+    ble_poll(0);   // Bluetooth as long as Chat is open and bitchat is on: its messages come into the list
     if (neardirty || (nlook && now % 10 == 0)) { neardirty = 0; write_near(); }
     if (!nch && !nlook) strcpy(st, "setup");
     else if (up) snprintf(st, sizeof(st), "ok %s|o|", nick[0] ? nick : "anon");
@@ -1640,6 +1776,7 @@ static void run(void) {
     if (strcmp(st, last)) { status(st); strcpy(last, st); }
     if (dirty) { dirty = 0; write_views(); }
   }
+  ble_poll(1);   // the radio off again
 }
 
 static int bip340(const char *csv) {

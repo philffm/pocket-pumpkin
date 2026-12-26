@@ -30,3 +30,5 @@ Work in days of one person, including checks in the simulator; the Kindle tests 
 **The cheapest useful order:** better Cyrillic/Greek pages, then reading in Wiki, Reader and News (all text comes from outside, nothing stored in Palm databases), then Cyrillic typing, then Han/kana/Hangul pages for reading. Typing Chinese and moving the old data come last.
 
 Not decided: whether UTF-8 should become the system default one day (one switch in Settings, all apps at once), or stay a choice per app as it is now.
+
+Emoji: `apps/emoji.h` is the one list of which emoji has a picture (made by `tools/mesh/gen_emoji.py`). The plug-in draws the real characters itself, so programs pass emoji through unchanged; an app that lets one be typed as its picture code turns it back before it leaves the Kindle.

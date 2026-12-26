@@ -218,9 +218,9 @@ MeshCore's companion radio over TCP: '<' len(2, little end first) to the radio, 
 frame is the command or answer. One command at a time; codes from 0x80 come by themselves. Included by meshd.c.
 ```
 
-## tools/mesh/emo.h
+## apps/emoji.h
 
-`tools/mesh/emo.h`
+`apps/emoji.h`
 
 ```text
 made by gen_emoji.py from emoji_pic.lua: do not edit
@@ -241,8 +241,8 @@ fake_node.py test ./meshd  runs both against meshd and checks what it writes.
 `tools/mesh/gen_emoji.py`
 
 ```text
-Makes emo.h from pumpkinos-kindle/emoji_pic.lua: emoji code point -> picture index on the Unicode plug-in's emoji pages
-(shown as U+E000 + index). meshd turns incoming emoji into those and outgoing ones back.  python3 gen_emoji.py > emo.h
+Makes apps/emoji.h from pumpkinos-kindle/emoji_pic.lua: emoji code point -> picture index on the Unicode plug-in's emoji pages
+(shown as U+E000 + index). meshd turns incoming emoji into those and outgoing ones back.  python3 gen_emoji.py > ../../apps/emoji.h
 ```
 
 ## tools/mesh/meshd.c
