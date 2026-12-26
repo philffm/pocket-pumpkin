@@ -438,6 +438,7 @@ static void drawNear(void) {
   else if (!nble) StrCopy(t, "No bitchat device heard so far.");
   else StrPrintF(t, nble == 1 ? "1 bitchat device heard." : "%ld bitchat devices heard.", nble);
   kText(t, 8, y + 26, stdFont, false);
+  if (nble >= 0) btn(2000 + 19, "Write", 92, 44, false);
   y += 46;
   { char names[120], *q = ble, *e;
     UInt16 lines = 0;
@@ -448,12 +449,12 @@ static void drawNear(void) {
       *e = 0;
       if (q[0] == 'p') { if (StrLen(names) + StrLen(q + 2) + 3 < sizeof(names)) { if (names[0]) StrCat(names, ", "); StrCat(names, q + 2); } }
       else {
-        if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 44, y, boldFont, false); names[0] = 0; y += 20; }
+        if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 52, y, boldFont, false); names[0] = 0; y += 20; }
         if (lines < 4) { StrNCopy(t, q + 2, 58); t[58] = 0; kText(t, 8, y, stdFont, false); y += 18; lines++; }
       }
       *e = '\n'; q = e;
     }
-    if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 44, y, boldFont, false); y += 20; }
+    if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 52, y, boldFont, false); y += 20; }
   }
   if (ble) MemPtrFree(ble);
   y += 8;
@@ -585,6 +586,7 @@ static Boolean tap(Coord x, Coord y) {
   if (!b) return false;
   id = b->id;
   if (id == 2000) { if (view == V_LIST) return true; go(view == V_CHAT ? backTo : V_LIST); }
+  else if (id == 2019 && view == V_NEAR) openChat(2, "~ble", "Bluetooth");
   else if (id == 2001) { if (view == V_CHAT) older(); else if (page) { page--; draw(); } }
   else if (id == 2002) { if (view == V_CHAT) newer(); else if (page + 1 < pages) { page++; draw(); } }
   else if (id == 2003) go(V_PEOPLE);

@@ -44,6 +44,7 @@ static void bc_rx(const uint8_t *d, int n) {   // one notification, a line of he
 static int le_logging(void) { return le.state > LE_OFF && le.state < LE_READY; }
 static void le_set(int st, const char *why) {
   if (st != LE_READY && !le.bc && mesh_cl >= 0) { close(mesh_cl); mesh_cl = -1; }   // the app sees the link go
+  if (bc_link != (st == LE_READY && le.bc)) { bc_link = !bc_link; le.state = st; bc_write(); }
   le.state = st; snprintf(le.why, sizeof(le.why), "%s", why ? why : ""); le.until = now_ms() + 30000; dirty = 1; }
 static void le_att(const uint8_t *d, int n) { if (le.l) l2_send(le.l, 4, d, n); }
 static void le_smp(const uint8_t *d, int n) { if (le.l) l2_send(le.l, 6, d, n); }
@@ -326,6 +327,16 @@ static void bc_connect(const uint8_t *a, int atype) {   // one phone is enough: 
   cmd(0x200d, p, 25);
   le_set(LE_CONNECTING, NULL);
 }
+static void bc_send(const char *hex) {   // one packet of the channel program, as a write without a response
+  uint8_t p[520] = { 0x52 };
+  int n = 3;
+  unsigned v;
+  if (!le.bc || le.state != LE_READY) return;
+  while (n < (int)sizeof(p) && n < le.mtu && sscanf(hex, "%2x", &v) == 1) { p[n++] = v; hex += 2; }
+  if (*hex || n <= 3) return;
+  put16(p + 1, le.h_rx);
+  le_att(p, n);
+}
 static void bc_drop(void) {
   if (!le.bc) return;
   if (le.state == LE_CONNECTING) { cmd(0x200e, NULL, 0); if (le.l) { le.l->used = 0; le.l = NULL; } }
@@ -334,6 +345,7 @@ static void bc_drop(void) {
 }
 static void le_gone(link_t *l) {
   if (l != le.l) return;
+  if (bc_link) { bc_link = 0; bc_write(); }
   le.l = NULL;
   if (le.state != LE_FAILED) le_set(LE_OFF, NULL);
 }

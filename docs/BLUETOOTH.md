@@ -116,7 +116,7 @@ BTstack's licence allows **personal, non-commercial use** without a commercial l
 
 `tools/scoprobe.sh` (where voice would go), `tools/btsnoop.sh` and `tools/btsnoop_read.py` (log Amazon's Bluetooth traffic; the log holds the pairing key, never share it).
 
-## bitchat over Bluetooth (receiving only)
+## bitchat over Bluetooth
 
 While Chat shows "Around you", the channel helper writes `bc on` to `/var/local/kbt/ctl` (and `bc off` on leaving;
 kbt also stops three minutes after the last `bc on`). kbt scans ten seconds out of every thirty, with a random address
@@ -125,5 +125,9 @@ appends every notification, in hex, to `/var/local/kbt/bc.rx`; `bc` holds how ma
 
 The helper reads `bc.rx`: announcements whose signature verifies give names (bitchat signs the packet with ttl 0 and no
 signature, filled up to a block size; the released app pads, the current source does not say so), public messages give
-their text; compressed and fragmented packets are put together. Nothing is sent: the Kindle does not announce itself,
-and it does not answer. Message signatures are not checked yet.
+their text; compressed and fragmented packets are put together. Message signatures are not checked yet.
+
+Writing ("Around you" > Write): the helper makes keys of its own (`ble-key` in the cache), and only when a first message
+is written sends a signed announcement with the nickname, then the signed public message, through kbt
+(`bcsend HEX` on the control pipe, a write without response). Everyone in range can read it. The Kindle still does not
+advertise, so it only reaches phones it is connected to and those they pass it on to. No private messages.

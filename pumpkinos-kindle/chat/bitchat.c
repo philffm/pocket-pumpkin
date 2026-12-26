@@ -410,6 +410,13 @@ static void write_roster(void) {
   fclose(f);
   rename(t, p);
 }
+#define BLE_P 24
+#define BLE_M 30
+static struct { uint8_t id[8]; char nick[40]; time_t at; } bp[BLE_P];
+static struct { uint8_t id[8]; uint64_t ts; time_t at; int mine; char who[40], text[240]; } bm[BLE_M];
+static int ble_link, ble_new;   // connected to a phone; something to show
+static char ble_wait[240];   // a message not yet sent, and until when to try
+static time_t ble_wait_till, ble_announced, ble_said;
 static void write_views(void) {
   char t[400], p[400], w[16];
   FILE *f;
@@ -428,6 +435,17 @@ static void write_views(void) {
   }
   if ((f = view("chat", t, p, sizeof(t)))) {
     Chan *c = chan(openGh);
+    if (!strcmp(openGh, "~ble")) {
+      fputs("~ble|Bluetooth|1|o|", f);
+      to_app(note[0] ? note : ble_wait[0] ? "Sending when a phone answers..." : ble_link ? "Public: everyone in range reads this" : "Looking for a phone in range...", f);
+      fputc('\n', f);
+      for (k = 0; k < BLE_M; k++) if (bm[k].ts) {
+        stamp(bm[k].at, w, sizeof(w));
+        fprintf(f, "%s|%c|", w, bm[k].mine ? 'o' : 'i');
+        to_app(bm[k].who, f); fputc('|', f);
+        to_app(bm[k].text, f); fputc('\n', f);
+      }
+    }
     if (c) {
       fprintf(f, "%s|#%s|1|o|", c->gh, c->gh);
       to_app(note[0] ? note : "Public: anyone can read this", f);
@@ -907,10 +925,6 @@ done:
 }
 // What a bitchat phone near by tells over Bluetooth (kbt writes each notification to bc.rx): signed announces give
 // names, public messages their text. Nothing is answered.
-#define BLE_P 24
-#define BLE_M 4
-static struct { uint8_t id[8]; char nick[40]; time_t at; } bp[BLE_P];
-static struct { uint8_t id[8]; uint64_t ts; char text[120]; } bm[BLE_M];
 static struct { uint8_t id[8]; int total, got; uint8_t *part[64]; int len[64]; time_t at; } frag;
 static int inf_bit(const uint8_t *in, int n, int *pos) { if (*pos >= n * 8) return -1; int b = in[*pos >> 3] >> (*pos & 7) & 1; (*pos)++; return b; }
 static int inf_bits(const uint8_t *in, int n, int *pos, int c) { int v = 0; for (int i = 0; i < c; i++) { int b = inf_bit(in, n, pos); if (b < 0) return -1; v |= b << i; } return v; }
@@ -1073,8 +1087,12 @@ static void ble_packet(const uint8_t *d, int n, int depth) {
     for (int i = 3; i < 11; i++) ts = ts << 8 | d[i];
     for (int i = 0; i < BLE_M; i++) if (bm[i].ts == ts && !memcmp(bm[i].id, sender, 8)) return;
     memmove(bm, bm + 1, sizeof(bm[0]) * (BLE_M - 1));
-    memcpy(bm[BLE_M - 1].id, sender, 8); bm[BLE_M - 1].ts = ts;
+    memset(&bm[BLE_M - 1], 0, sizeof(bm[0]));
+    memcpy(bm[BLE_M - 1].id, sender, 8); bm[BLE_M - 1].ts = ts; bm[BLE_M - 1].at = time(NULL);
+    snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "someone");
+    for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, sender, 8)) snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "%s", bp[j].nick);
     ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), pay, len);
+    ble_new = 1;
   } else if (type == 3) {
     for (int i = 0; i < BLE_P; i++) if (!memcmp(bp[i].id, sender, 8)) memset(&bp[i], 0, sizeof(bp[i]));
   }
@@ -1096,6 +1114,113 @@ static void ble_take(const char *k) {
   fclose(f); unlink(take);
 }
 static void ble_app(const char *s, FILE *f) { to_app(s, f); }
+// ---- writing: our own keys (kept in the cache), an announcement so that our messages verify, then the message. Public:
+// everyone in range reads it. Nothing of this is sent before the first message is written.
+static struct { uint8_t xsk[32], xpub[32], esk[32], epub[32], id[8]; int have; } me_;
+static int raw_pub(int type, const uint8_t *sk, uint8_t *pub) {
+  EVP_PKEY *p = EVP_PKEY_new_raw_private_key(type, NULL, sk, 32);
+  size_t n = 32;
+  int ok = p && EVP_PKEY_get_raw_public_key(p, pub, &n) == 1;
+  EVP_PKEY_free(p);
+  return ok;
+}
+static int ble_keys(void) {
+  char p[600];
+  uint8_t h[32], k[64];
+  FILE *f;
+  if (me_.have) return 1;
+  snprintf(p, sizeof(p), "%s/ble-key", cache);
+  f = fopen(p, "r");
+  if (!f || fread(k, 1, 64, f) != 64) {
+    if (RAND_bytes(k, 64) != 1) { if (f) fclose(f); return 0; }
+    if (f) fclose(f);
+    umask(077);
+    if ((f = fopen(p, "w"))) { if (fwrite(k, 1, 64, f) != 64) {} }
+  }
+  if (f) fclose(f);
+  memcpy(me_.xsk, k, 32); memcpy(me_.esk, k + 32, 32);
+  if (!raw_pub(EVP_PKEY_X25519, me_.xsk, me_.xpub) || !raw_pub(EVP_PKEY_ED25519, me_.esk, me_.epub)) return 0;
+  SHA256(me_.xpub, 32, h); memcpy(me_.id, h, 8);   // who we are on the mesh
+  return me_.have = 1;
+}
+static const char *ble_name(char *out, size_t max) {
+  if (nick[0]) snprintf(out, max, "%s", nick);
+  else snprintf(out, max, "anon%04u", (unsigned)(me_.id[0] << 8 | me_.id[1]) % 10000);
+  return out;
+}
+static int ble_build(uint8_t type, uint64_t ts, const uint8_t *pay, int len, uint8_t *out) {   // a signed packet; its length
+  uint8_t pre[1024];
+  size_t sl = 64;
+  int n = 22 + len, block = 256;
+  if (len > 400) return 0;
+  out[0] = 1; out[1] = type; out[2] = 0;
+  for (int i = 0; i < 8; i++) out[3 + i] = ts >> (56 - 8 * i);
+  out[11] = 0; out[12] = len >> 8; out[13] = len;
+  memcpy(out + 14, me_.id, 8); memcpy(out + 22, pay, len);
+  memcpy(pre, out, n);
+  while (block < n + 16) block *= 2;   // signed: ttl 0, no signature, filled to a block
+  if (block - n <= 255) { memset(pre + n, block - n, block - n); }
+  EVP_PKEY *k = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, me_.esk, 32);
+  EVP_MD_CTX *c = EVP_MD_CTX_new();
+  int ok = k && c && EVP_DigestSignInit(c, NULL, NULL, NULL, k) == 1 && EVP_DigestSign(c, out + n, &sl, pre, block - n <= 255 ? block : n) == 1;
+  EVP_MD_CTX_free(c); EVP_PKEY_free(k);
+  out[2] = 7; out[11] = 2;
+  return ok ? n + 64 : 0;
+}
+static int ble_write(const char *k, const uint8_t *d, int n) {
+  char path[600], line[1100] = "bcsend ";
+  int fd, at = 7, ok;
+  if (n <= 0 || at + 2 * n + 2 > (int)sizeof(line)) return 0;
+  for (int i = 0; i < n; i++) at += snprintf(line + at, sizeof(line) - at, "%02x", d[i]);
+  line[at++] = '\n';
+  snprintf(path, sizeof(path), "%s/ctl", k);
+  if ((fd = open(path, O_WRONLY | O_NONBLOCK)) < 0) return 0;
+  ok = write(fd, line, at) == at;
+  close(fd);
+  return ok;
+}
+static void ble_announce(const char *k) {
+  uint8_t pay[128], pkt[1024];
+  char name[40];
+  struct timeval tv;
+  int p = 0, n;
+  if (!ble_keys()) return;
+  ble_name(name, sizeof(name));
+  n = strlen(name);
+  pay[p++] = 1; pay[p++] = n; memcpy(pay + p, name, n); p += n;
+  pay[p++] = 2; pay[p++] = 32; memcpy(pay + p, me_.xpub, 32); p += 32;
+  pay[p++] = 3; pay[p++] = 32; memcpy(pay + p, me_.epub, 32); p += 32;
+  gettimeofday(&tv, NULL);
+  if ((n = ble_build(1, (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000, pay, p, pkt)) && ble_write(k, pkt, n)) ble_announced = time(NULL);
+}
+static void ble_say(const char *text) {   // shown at once, sent as soon as a phone is connected
+  if (!ble_keys() || !*text) return;
+  snprintf(ble_wait, sizeof(ble_wait), "%.200s", text);
+  ble_wait_till = time(NULL) + 90;
+  dirty = 1;
+}
+static void ble_send_waiting(const char *k) {
+  uint8_t pkt[1024];
+  struct timeval tv;
+  time_t now = time(NULL);
+  int n;
+  if (ble_announced && !ble_link) ble_announced = 0;   // a new connection needs a new announcement
+  if (ble_announced && now - ble_announced >= 30) ble_announce(k);
+  if (!ble_wait[0]) return;
+  if (now > ble_wait_till) { ble_wait[0] = 0; snprintf(note, sizeof(note), "Not sent: nobody in range"); dirty = 1; return; }
+  if (!ble_link) return;
+  if (!ble_announced) { ble_announce(k); ble_said = now; return; }
+  if (now - ble_said < 2) return;   // let the announcement be checked first
+  gettimeofday(&tv, NULL);
+  uint64_t ts = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+  if (!(n = ble_build(2, ts, (const uint8_t *)ble_wait, strlen(ble_wait), pkt)) || !ble_write(k, pkt, n)) return;
+  memmove(bm, bm + 1, sizeof(bm[0]) * (BLE_M - 1));
+  memset(&bm[BLE_M - 1], 0, sizeof(bm[0]));
+  memcpy(bm[BLE_M - 1].id, me_.id, 8); bm[BLE_M - 1].ts = ts; bm[BLE_M - 1].at = now; bm[BLE_M - 1].mine = 1;
+  snprintf(bm[BLE_M - 1].who, sizeof(bm[0].who), "You");
+  snprintf(bm[BLE_M - 1].text, sizeof(bm[0].text), "%s", ble_wait);
+  ble_wait[0] = 0; note[0] = 0; dirty = 1;
+}
 // Bluetooth (kbt, it only listens): while "Around you" is open, ask for the scan and copy its count to
 // DIR/ble. No DIR/ble: this Kindle's Bluetooth is not ours to ask (no kbt, or it is not running).
 static void ble_poll(int off) {
@@ -1115,14 +1240,15 @@ static void ble_poll(int off) {
   if (!off && (f = fopen(path, "r"))) { if (!fgets(n, sizeof(n), f)) n[0] = 0; fclose(f); }
   if (!n[0]) { unlink(out); return; }
   if (off) return;
+  { int count = 0, link = 0; if (sscanf(n, "%d %d", &count, &link) < 1) return; if (link != ble_link) { ble_link = link; dirty = 1; } snprintf(n, sizeof(n), "%d\n", count); }
   ble_take(k);
+  ble_send_waiting(k);
+  if (ble_new) { ble_new = 0; dirty = 1; }
   if (!(f = fopen(out, "w"))) return;
   fputs(n, f);
   for (int i = 0; i < BLE_P; i++) if (bp[i].at && now - bp[i].at < 300) { fputs("p|", f); ble_app(bp[i].nick, f); fputc('\n', f); }
-  for (int i = 0; i < BLE_M; i++) if (bm[i].ts) {
-    const char *who = "someone";
-    for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, bm[i].id, 8)) who = bp[j].nick;
-    fputs("m|", f); ble_app(who, f); fputs(": ", f); ble_app(bm[i].text, f); fputc('\n', f);
+  for (int i = BLE_M - 4; i < BLE_M; i++) if (bm[i].ts) {
+    fputs("m|", f); ble_app(bm[i].who, f); fputs(": ", f); ble_app(bm[i].text, f); fputc('\n', f);
   }
   fclose(f);
 }
@@ -1142,7 +1268,9 @@ static void requests(void) {
     if (id) *id++ = 0;
     if (!strcmp(cmd, "close")) { openGh[0] = 0; dirty = 1; continue; }
     if (!id) continue;
-    if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else { ble_poll(1); if (!shown()) look_stop(); } continue; }
+    if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else if (!shown()) look_stop(); continue; }
+    if (!strcmp(cmd, "open") && !strcmp(id, "~ble")) { note[0] = 0; snprintf(openGh, sizeof(openGh), "~ble"); dirty = 1; continue; }
+    if (!strcmp(cmd, "send") && !strncmp(id, "~ble ", 5)) { char utf[TEXTMAX]; from_app(id + 5, utf, sizeof(utf)); note[0] = 0; ble_say(utf); continue; }
     if (!strcmp(cmd, "nick")) {
       char pth[400];
       FILE *n;
@@ -1223,7 +1351,10 @@ static void run(void) {
       cpath(l, sizeof(l), "relays.csv");
       for (i = 0; i < nch; i++) if (!ch[i].nrel) missing = 1;
       if (missing && access(l, R_OK)) { status("busy getting the list of relays"); write_views(); return; } }   // chat.sh fetches it
-    if (viewing) ble_poll(0);
+    { static int was;   // Bluetooth while "Around you" or its chat is open
+      int want = viewing || !strcmp(openGh, "~ble");
+      if (want) ble_poll(0); else if (was) ble_poll(1);
+      was = want; }
     if (neardirty || (nlook && now % 10 == 0)) { neardirty = 0; write_near(); }
     if (!nch && !nlook) strcpy(st, "setup");
     else if (up) snprintf(st, sizeof(st), "ok %s|o|", nick[0] ? nick : "anon");

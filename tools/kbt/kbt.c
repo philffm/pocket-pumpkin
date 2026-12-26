@@ -953,7 +953,7 @@ static void pair_fail(const char *why) {
 // advertises bitchat's service (its release or test UUID) and writes to DIR/bc how many were heard in the last 90 s.
 // It ends by itself three minutes after the last "bc on". Nothing is sent but what an active scan asks for.
 #define BCN 32
-static int bc_on;
+static int bc_on, bc_link;   // bc_link: connected to a phone and listening, so packets can be sent
 static uint32_t bc_next, bc_until;
 static struct { uint8_t addr[6]; uint32_t at; } bc_dev[BCN];
 static void bc_write(void) {
@@ -963,10 +963,11 @@ static void bc_write(void) {
   if (!bc_on) { unlink(path); return; }
   for (int i = 0; i < BCN; i++) if (bc_dev[i].at && now_ms() - bc_dev[i].at < 90000) n++;
   FILE *f = fopen(tmp, "w");
-  if (f) { fprintf(f, "%d\n", n); fclose(f); rename(tmp, path); }
+  if (f) { fprintf(f, "%d %d\n", n, bc_link); fclose(f); rename(tmp, path); }
 }
 static uint8_t bc_own[6];   // a random address for this: the Kindle's own is not shown to strangers
 static void bc_connect(const uint8_t *addr, int atype);
+static void bc_send(const char *hex);
 static void bc_drop(void);
 static void bc_hear(const uint8_t *addr, int test, int rssi, int atype, int connectable) {
   int old = 0;
@@ -1274,6 +1275,7 @@ static void command(char *line) {
   else if (!strcmp(line, "hangup")) call_end(NULL);
   else if (!strcmp(line, "lescan")) { le_scan(1); le_until = now_ms() + 30000; }   // the list is kept: entries not heard for a while drop out of the state
   else if (!strcmp(line, "lestop")) le_scan(0);
+  else if (!strcmp(line, "bcsend") && arg) bc_send(arg);
   else if (!strcmp(line, "bc") && arg) {
     int on = !strcmp(arg, "on");
     bc_until = now_ms() + 180000;
@@ -1333,7 +1335,7 @@ static void command(char *line) {
   dirty = 1;
 }
 static void ctl_read(void) {
-  static char buf[256];
+  static char buf[1400];
   static int have;
   int n = read(ctl_fd, buf + have, sizeof(buf) - 1 - have);
   if (n <= 0) return;
