@@ -283,6 +283,29 @@ github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated);
 the station is opened and kept for 3 hours. No account, nothing sent but the page number.
 ```
 
+## web.lua
+
+`pumpkinos-kindle/web.lua`
+
+```text
+web.lua: a web page cut down to its article for the Web app (apps/Web), which draws it with apps/khtml.h. No script is
+run. Text that a script-built page embeds for search engines (JSON-LD articleBody, <noscript>, the description) is used
+when the page itself has next to none.
+  lua web.lua address WORDS         the address for what was typed: an address, or a search for the words
+  lua web.lua page FILE URL TYPE    the title (Windows-1252), the address, then the article as small UTF-8 HTML
+```
+
+## web.sh
+
+`pumpkinos-kindle/web.sh`
+
+```text
+web.sh: the pages for the Web app, a small reading browser. Waits for its request (PALM/Web/request: a number, a tab,
+then an address or search words), fetches the page over http or https and writes it cut down to the article
+(web.lua) to PALM/Web/page, with status "ok n" or "error n: why". No cookies, no scripts, nothing kept but that page.
+Words that are not an address are searched at lite.duckduckgo.com.
+```
+
 ## wiki.lua
 
 `pumpkinos-kindle/wiki.lua`

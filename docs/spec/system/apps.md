@@ -762,6 +762,16 @@ scraper, a few times a day), and pages of your own made from the weather and dep
 The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
 ```
 
+## apps/Web/web.c
+
+`apps/Web/web.c`
+
+```text
+Web: a small browser for reading. Type an address or words to search, and the page comes as its article: headings,
+text, lists, quotes and links, black on white, turned page by page. No JavaScript, pictures or cookies. The helper
+web.sh fetches and cuts down the page (PALM/Web/page); apps/khtml.h draws it. Kept pages are in PALM/Web/bookmarks.
+```
+
 ## apps/Wiki/wiki.c
 
 `apps/Wiki/wiki.c`

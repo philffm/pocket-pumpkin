@@ -34,7 +34,7 @@ GROUPS = [
                       'wifi.sh', 'weather.sh', 'games.sh', 'games/*', 'phone.sh', 'message.sh', 'share.sh', 'screen.sh', 'screen/*', 'cast.*', 'ride*', 'ride/*')]
      + ['apps/NCSync/*.sh', 'bridge/*', 'pumpkinos-kindle/lib/*']),
     ('media-and-reading', 'Sound, books and reference', 'Playback, the library, dictionaries and the wiki.',
-     [P + n for n in ('audio.sh', 'mpd.sh', 'listen.*', 'books.*', 'booktext.*', 'pdftext.lua', 'dict.sh', 'wiki.*', 'highlights.sh', 'videotext.*', 'survival-*')]
+     [P + n for n in ('audio.sh', 'mpd.sh', 'listen.*', 'books.*', 'booktext.*', 'pdftext.lua', 'dict.sh', 'wiki.*', 'highlights.sh', 'videotext.*', 'web.*', 'survival-*')]
      + ['tools/dictbuild/*', 'tools/audio*']),
     ('maps-and-travel', 'Maps, transit, offgrid and mesh', 'Offline map packs, live transit, routing and radio nodes.',
      [P + n for n in ('maps.sh', 'departures.*', 'route.sh', 'offgrid.sh', 'mesh.sh')]

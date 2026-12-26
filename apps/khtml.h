@@ -15,8 +15,12 @@
 #define KH_MAXBLK 3000
 #define KH_MAXLN  7000
 #define KH_MAXCHG 5000
+#ifndef KH_MAXURL
 #define KH_MAXURL 160
+#endif
+#ifndef KH_URLBUF
 #define KH_URLBUF 9000
+#endif
 #define KH_HITS   96
 enum { KH_P, KH_H1, KH_H2, KH_H3, KH_LI, KH_Q, KH_PRE, KH_HR };
 
@@ -336,6 +340,16 @@ static UInt16 khtmlLayout(KHtml *d, Coord w, FontID body) {
       prev = k->kind; continue;
     }
     if (k->kind == KH_LI) { UInt16 n = 0; while (p[n] && p[n] != ' ') n++; hang = FntCharsWidth(p, n + 1); }
+    {   // a block with bold words is wrapped by the bold width, so that no line runs off the screen
+      UInt32 end = k->off + StrLen(p);
+      UInt16 i;
+      Boolean bold = false;
+      for (i = 0; i < d->nc && d->chg[i].pos < end; i++) {
+        if (d->chg[i].pos < k->off) bold = (d->chg[i].style & 1) != 0;   // still bold where the block begins
+        else if (d->chg[i].style & 1) bold = true;
+      }
+      if (bold) FntSetFont(khBoldOf(f));
+    }
     while (*p && d->nl < KH_MAXLN) {
       UInt16 n, len;
       KLine *L = &d->ln[d->nl];
