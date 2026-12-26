@@ -483,6 +483,8 @@ vault_logs_out() {
     [ -f "$RAM/$_f" ] && vault_scrub < "$RAM/$_f" > "$P/$_f" 2>/dev/null
   done
   [ -f "$RAM/died.log" ] && cat "$RAM/died.log" >> "$P/died.log" 2>/dev/null
+  # where a crash happened (libkindle writes it in the folder Palm OS runs in): addresses only; the last one is kept
+  [ -s "$RUN/crash.log" ] && cp "$RUN/crash.log" "$P/crash.log" 2>/dev/null && : > "$RUN/crash.log"
   rm -f "$RAM/died.log"; return 0
 }
 

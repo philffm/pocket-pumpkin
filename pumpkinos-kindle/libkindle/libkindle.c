@@ -970,20 +970,34 @@ static void ct_handler(int sig, siginfo_t *si, void *ucv) {
   ucontext_t *uc = (ucontext_t *)ucv;
   fd = open("crash.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
   if (fd >= 0) {
-    n = backtrace(bt, 48);
 #ifdef __arm__
-    dprintf(fd, "=== signal %d at %p, pc %p lr %p sp %p, %d frames\n", sig, si->si_addr, (void *)uc->uc_mcontext.arm_pc, (void *)uc->uc_mcontext.arm_lr, (void *)uc->uc_mcontext.arm_sp, n);
+    dprintf(fd, "=== signal %d at %p, pc %p lr %p sp %p\n", sig, si->si_addr, (void *)uc->uc_mcontext.arm_pc, (void *)uc->uc_mcontext.arm_lr, (void *)uc->uc_mcontext.arm_sp);
 #else
     (void)uc;
-    dprintf(fd, "=== signal %d at %p, %d frames\n", sig, si->si_addr, n);
+    dprintf(fd, "=== signal %d at %p\n", sig, si->si_addr);
 #endif
-    backtrace_symbols_fd(bt, n, fd);
     m = open("/proc/self/maps", O_RDONLY);
     if (m >= 0) {
       ssize_t r;
       while ((r = read(m, buf, sizeof(buf))) > 0) if (write(fd, buf, r) < 0) break;
       close(m);
     }
+#ifdef __arm__
+    // the stack, to read return addresses from (the libraries have no unwind tables); through /proc so that its end does no harm
+    if ((m = open("/proc/self/mem", O_RDONLY)) >= 0) {
+      uint32_t w[256];
+      ssize_t r = pread(m, w, sizeof(w), (off_t)uc->uc_mcontext.arm_sp);
+      int i;
+      dprintf(fd, "--- stack\n");
+      for (i = 0; i < r / 4; i++) dprintf(fd, "%08x%c", (unsigned)w[i], i % 8 == 7 ? '\n' : ' ');
+      close(m);
+      dprintf(fd, "\n");
+    }
+#endif
+    // last: it can fault by itself on a broken stack, and everything above is in the file by then
+    n = backtrace(bt, 48);
+    dprintf(fd, "--- %d frames\n", n);
+    backtrace_symbols_fd(bt, n, fd);
     close(fd);
   }
   sigaction(sig, &ct_old, NULL);   // back to the old handler: it runs when the instruction faults again
