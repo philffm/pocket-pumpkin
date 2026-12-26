@@ -1396,6 +1396,13 @@ static void mapAsk(double la, double lo) {
 static void liveEnter(void);
 static Boolean mapPoll(void) {   // while a map is asked for: the helper's status as one line; true when the line changed or the map came
   char st[160], old[80];
+  if (view == V_LIVE && mapHave && StrLen(mapPack) > 2 && !StrCompare(mapPack + StrLen(mapPack) - 2, "-s")) {   // the small map is up: take the large one once it is there
+    char path[80];
+    FileRef f;
+    StrPrintF(path, MAPS "/%s", mapPack);
+    path[StrLen(path) - 2] = 0; StrCat(path, "/info");
+    if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); mapWait = 0; mapMsg[0] = 0; liveEnter(); return true; }
+  }
   if (!mapWait) return false;
   StrCopy(old, mapMsg);
   mapStatusLine(st, sizeof st);
@@ -1858,7 +1865,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == penDownEvent) { lastTap = now(); tap(e.screenX, e.screenY); continue; }
     if (e.eType == nilEvent) {
       if (view == V_BOARD && now() - asked >= 120) ask();
-      if (mapWait && mapPoll()) refreshScreen(true);
+      if (mapPoll()) refreshScreen(true);
       if (view == V_LIVE && now() - asked >= 15 && now() - lastTap < 600) ask();   // every 15 s while the map is looked at; ten minutes after the last tap it stops until the next one
       refreshScreen(false);
       continue;

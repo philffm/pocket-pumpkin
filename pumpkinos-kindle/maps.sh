@@ -134,6 +134,7 @@ views() {
     [ -f "$d/info" ] || continue
     id=${d##*/}; okid "$id" || continue
     case $seen in *" $id "*) continue;; esac
+    case $id in *-s) [ -f "$MD/${id%-s}/info" ] && continue;; esac   # replaced, goes at the next start
     n=$(sed -n 's/^name //p' "$d/info" | head -1 | tr -d '\r|'); kb=$(du -sk "$d/" 2>/dev/null | cut -f1)
     echo "$id|${n:-$id}|$(( ${kb:-0} * 1024 ))|local" >> "$LIST.tmp"
   done
@@ -337,7 +338,7 @@ build() {
 # The same pack as from an extract (mapbuild), named "Around LAT,LON"; a download of 3 to 15 MB (gzip on the wire), a minute or two.
 OVERPASS="${MAPS_OVERPASS:-https://overpass-api.de/api/interpreter https://overpass.kumi.systems/api/interpreter}"
 astream() {   # astream SERVER [-k]: the answer of one Overpass server into mapbuild; the percent in the status; like stream
-  { curl -fsS $2 --compressed -m 300 -A "$UA" --data-urlencode "data@$aq" -o - "$1" 2>"$meter" &
+  { curl -fsS $2 --compressed -m 300 -A "$UA" -D "$hdr" --data-urlencode "data@$aq" -o - "$1" 2>"$meter" &
     echo $! > "$cpid"; wait $!; echo $? > "$cst"; } |
     "$MB" "$new" "$work" --name "$NAME" --date "$(date +%Y-%m-%d)" --source "OpenStreetMap data from the Overpass API" --progress "$prog" 2>"$err" & bp=$!
   while kill -0 $bp 2>/dev/null; do
@@ -350,14 +351,28 @@ astream() {   # astream SERVER [-k]: the answer of one Overpass server into mapb
       grep -v '^stop' "$REQ" > "$REQ.tmp"; mv "$REQ.tmp" "$REQ"
       return 100
     fi
+    if [ -n "${MORE:-}" ] && [ -s "$REQ" ]; then halt; return 100; fi   # something new is asked for: that comes first
     if [ ! -s "$cst" ] && ! wifi; then halt; return 101; fi
   done
   wait $bp; r=$?; bp=
   [ $r != 0 ] && halt
   return $r
 }
+# A place is fetched in two steps, so that the map is there soon and the free servers are not asked for more than
+# needed: first a box of about 4 km (the pack <id>-s), then, when nothing else waits, the box of about 8 km (<id>).
+# The small pack stays where it is until the next start, because a map on the screen may be reading it; the apps take
+# <id> as soon as it is there. The second step says nothing when it fails and stops for a new request.
 area() {
-  la=$1 lo=$2 km=${3:-4}
+  if [ -n "${3:-}" ]; then area_get "$1" "$2" "$3" ""; return; fi
+  area_get "$1" "$2" 2 -s || return
+  [ -f "$MD/${ID%-s}/info" ] && return
+  [ -s "$REQ" ] && return
+  pause "${MAPS_MORE_WAIT:-8}"
+  MORE=1; area_get "$1" "$2" 4 ""; MORE=
+}
+quiet() { if [ -n "${MORE:-}" ]; then status "ok $NAME is on the Kindle."; else status "$1"; fi; }
+area_get() {
+  la=$1 lo=$2 km=$3 sfx=$4
   num "$km" && [ "$km" -ge 1 ] && [ "$km" -le 8 ] || km=4
   set -- $(awk -v la="$la" -v lo="$lo" -v km="$km" 'BEGIN {
     if (la !~ /^-?[0-9]+(\.[0-9]+)?$/ || lo !~ /^-?[0-9]+(\.[0-9]+)?$/ || la < -85 || la > 85 || lo < -180 || lo > 180) exit
@@ -366,17 +381,18 @@ area() {
     cla = (la < 0 ? -1 : 1) * ca / 100; clo = (lo < 0 ? -1 : 1) * co / 100
     dl = km / 111; r = cla * 0.0174533; c = 1 - r * r / 2 + r * r * r * r / 24; dn = km / (111 * c)
     printf "a%s%d%s%d %.4f %.4f %.4f %.4f %.2f %.2f\n", (la < 0 ? "s" : "n"), ca, (lo < 0 ? "w" : "e"), co, cla - dl, clo - dn, cla + dl, clo + dn, cla, clo }')
-  [ $# = 7 ] || { status "error: That place has no usable position."; return; }
+  [ $# = 7 ] || { status "error: That place has no usable position."; return 1; }
   ID=$1 s=$2 w=$3 n=$4 e=$5 NAME="Around $6,$7"
-  okid "$ID" || { status "error: That place has no usable position."; return; }
-  if [ -f "$MD/$ID/info" ]; then status "ok $NAME is on the Kindle already."; views; return; fi
-  wifi || { status "error: No Wi-Fi. Maps come only over Wi-Fi."; return; }
-  [ -x "$MB" ] || { log "area $ID: no mapbuild"; status "error: The map builder is missing (bin/mapbuild). Install Palm OS again."; return; }
+  [ -f "$MD/$ID/info" ] || ID=$ID$sfx   # the large pack, when it is there, serves the small step too
+  okid "$ID" || { status "error: That place has no usable position."; return 1; }
+  if [ -f "$MD/$ID/info" ]; then status "ok $NAME is on the Kindle already."; views; return 0; fi
+  wifi || { quiet "error: No Wi-Fi. Maps come only over Wi-Fi."; return 1; }
+  [ -x "$MB" ] || { log "area $ID: no mapbuild"; quiet "error: The map builder is missing (bin/mapbuild). Install Palm OS again."; return 1; }
   mkdir -p "$MD" "$MK"
   need=$(( 60 * 1024 )) free=$(freekb)
-  if num "$free" && [ "$free" -lt $need ]; then status "error: Not enough room on the Kindle for a map (60 MB needed)."; return; fi
-  new=$MK/.$ID.new work=$MK/.$ID.work prog=$MK/.$ID.prog meter=$MK/.$ID.meter cpid=$MK/.$ID.cpid cst=$MK/.$ID.cst gzs=$MK/.$ID.gzst err=$MK/.$ID.err aq=$MK/.$ID.q
-  clean() { rm -rf "$MK/.$ID.part" "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq"; }
+  if num "$free" && [ "$free" -lt $need ]; then quiet "error: Not enough room on the Kindle for a map (60 MB needed)."; return 1; fi
+  new=$MK/.$ID.new work=$MK/.$ID.work prog=$MK/.$ID.prog meter=$MK/.$ID.meter cpid=$MK/.$ID.cpid cst=$MK/.$ID.cst gzs=$MK/.$ID.gzst err=$MK/.$ID.err aq=$MK/.$ID.q hdr=$MK/.$ID.hdr
+  clean() { rm -rf "$MK/.$ID.part" "$new" "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq" "$hdr"; }
   clean
   # what a map draws: roads, rails, water, woods, parks and so on (ways, with the nodes they run along), places and the points
   # of the places list (amenities, shops, tourism, natural points), and the water and land use areas that are relations
@@ -394,24 +410,24 @@ area() {
       rm -rf "$new" "$work" "$prog" "$cst"
       astream "$srv" $k; r=$?
       case $r in
-        100) clean; log "area $ID: stopped"; status "ok Stopped."; return;;
-        101) clean; log "area $ID: Wi-Fi gone"; status "error: Wi-Fi went away while getting the map. Nothing was changed. Try again."; return;;
+        100) clean; log "area $ID: stopped"; quiet "ok Stopped."; return 1;;
+        101) clean; log "area $ID: Wi-Fi gone"; quiet "error: Wi-Fi went away while getting the map. Nothing was changed. Try again."; return 1;;
       esac
       c=$(cat "$cst" 2>/dev/null)
       if [ -z "$k" ] && { [ "$c" = 60 ] || [ "$c" = 77 ] || [ "$c" = 35 ]; }; then log "area $ID: curl $c, again with -k"; continue; fi
       break
     done
     [ "$c" = 0 ] && [ $r = 0 ] && [ -f "$new/info" ] && break
-    log "area $ID: server failed (curl ${c:-?}, mapbuild $r)"
+    log "area $ID: server failed (curl ${c:-?}, HTTP $(awk '/^HTTP/ { h = $2 } END { print h ? h : "-" }' "$hdr" 2>/dev/null), mapbuild $r)"
   done
   cat "$err" >> "$LOG" 2>/dev/null
   if [ $r != 0 ] || [ "$c" != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/l0.idx" ]; then
     clean
-    case $c in 22) status "error: The map server is busy or does not answer. Try again in a minute.";; 0|'') status "error: The map for this place could not be made. Nothing was installed.";; *) status "error: Getting the map stopped (curl $c). Nothing was installed.";; esac
-    return
+    case $c in 22) quiet "error: The map server is busy or does not answer. Try again in a minute.";; 0|'') quiet "error: The map for this place could not be made. Nothing was installed.";; *) quiet "error: Getting the map stopped (curl $c). Nothing was installed.";; esac
+    return 1
   fi
-  rm -rf "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq"
-  putpack "$ID" || return
+  rm -rf "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq" "$hdr"
+  putpack "$ID" || return 1
   log "area $ID: installed"
   status "ok $NAME is on the Kindle."
   views
@@ -448,6 +464,13 @@ cp= bp= cpid=
 trap '[ -n "$cp" ] && kill $cp 2>/dev/null; [ -n "$cpid" ] && [ -f "$cpid" ] && kill "$(cat "$cpid")" 2>/dev/null; [ -n "$bp" ] && kill $bp 2>/dev/null; rm -f "$REQ.run"; exit 0' INT TERM HUP
 if [ -z "${MAPS_ONCE:-}" ]; then rm -f "$REQ"; status idle; fi   # what was asked before a restart is old
 views
+# at the start no app has a map open: small packs that their large one replaced go now
+for d in "$MD"/*-s; do
+  b=${d%-s}; id=${d##*/}
+  [ -f "$b/info" ] && okid "$id" || continue
+  [ "$MK" != "$MD" ] && rm -rf "$MK/$id"
+  rm -rf "$d"
+done
 while :; do
   if [ -s "$REQ" ]; then
     mv "$REQ" "$REQ.run"

@@ -146,6 +146,12 @@ static void mapFind(void) {   // the packs in PALM/Offgrid/maps
     StrPrintF(path, MAPS "/%s/info", fn);
     if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) continue;
     VFSFileClose(f);
+    if (StrLen(fn) > 2 && !StrCompare(fn + StrLen(fn) - 2, "-s")) {   // the first, small fetch of a place (maps.sh): not when the large one is there
+      StrPrintF(path, MAPS "/%s/info", fn);
+      path[StrLen(path) - 7] = 0; StrCat(path, "/info");
+      if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); continue; }
+      StrPrintF(path, MAPS "/%s/info", fn);
+    }
     StrCopy(packs[npacks], fn); StrCopy(packLab[npacks], fn);
     { char *d = mapReadMax(path, 1000), *p, nm[40] = "", dt[16] = "";   // "Frankfurt am Main, 2026-12-20"
       for (p = d; p && *p; ) {
