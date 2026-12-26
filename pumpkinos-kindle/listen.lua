@@ -190,7 +190,8 @@ local function parsefeed(x)
   if #eps == 0 then for block in x:gmatch("<entry[%s>].-</entry>") do add(block, true) end end
   -- newest first; a feed without dates (LibriVox's chapters) is in reading order: by the first number of the title
   local undated = true
-  for i, e in ipairs(eps) do e.i = i; e.n = tonumber(str(e.title):match("(%d+)")) or 1e9; if e.pub ~= 0 then undated = false end end
+  local last = 0   -- a title without a number ("Preface", "Epilogue") stays where the feed has it, after the chapter before it
+  for i, e in ipairs(eps) do e.i = i; e.n = tonumber(str(e.title):match("(%d+)")) or last; last = e.n; if e.pub ~= 0 then undated = false end end
   table.sort(eps, function(a, b)
     if undated then if a.n ~= b.n then return a.n < b.n end return a.i < b.i end
     if a.pub ~= b.pub then return a.pub > b.pub end

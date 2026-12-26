@@ -46,8 +46,18 @@ static void writeText(const char *path, const char *t) {
   FileRef f;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
-  VFSFileDelete(vol, path);
-  if (VFSFileCreate(vol, path) == errNone && VFSFileOpen(vol, path, vfsModeWrite, &f) == errNone) { VFSFileWrite(f, StrLen(t), t, NULL); VFSFileClose(f); }
+  {   // written aside, then renamed: a full disk leaves the old file as it was
+    char tmp[128];
+    UInt32 n = 0;
+    if (StrLen(path) > sizeof(tmp) - 5) return;
+    StrPrintF(tmp, "%s.new", path);
+    VFSFileDelete(vol, tmp);
+    if (VFSFileCreate(vol, tmp) != errNone || VFSFileOpen(vol, tmp, vfsModeWrite, &f) != errNone) return;
+    VFSFileWrite(f, StrLen(t), t, &n);
+    VFSFileClose(f);
+    if (n != StrLen(t)) { VFSFileDelete(vol, tmp); return; }
+    if (VFSFileRename(vol, tmp, path) != errNone) { VFSFileDelete(vol, path); VFSFileRename(vol, tmp, path); }
+  }
 }
 static int today(void) { return (int)(TimGetSeconds() / 86400UL); }
 static void save(void) {

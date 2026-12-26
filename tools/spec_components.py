@@ -182,7 +182,7 @@ def entry(path):
 
 def main():
     check = '--check' in sys.argv
-    files = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=ROOT).decode().split('\n')
+    files = subprocess.check_output(['git', 'ls-files'], cwd=ROOT).decode().split('\n')
     files = [f for f in files if CODE.search(f) and not SKIP.search(f) and os.path.isfile(os.path.join(ROOT, f))]
     files = [f for f in files if not f.startswith(('docs/', 'design/', 'store/apps/', 'dist/'))]
     taken, pages, problems = set(), {}, []
