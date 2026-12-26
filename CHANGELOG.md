@@ -2,6 +2,7 @@
 
 ## Next
 
+- Mail shows HTML messages with the shared reader for e-ink: headings, bold, lists, quotes and underlined links (tap one to see its address), page by page; no pictures, colours or hidden text.
 - **Departures is now called Transit.** Only the name changes; your places and settings stay.
 - **Accounts by category.** The list and Add account are grouped into AI, Cloud and Communication; Mastodon and Bluesky are picked there directly (the extra Social media screen is gone).
 - **Transit fixes.** Get map works (it opened a favourite instead) and so does zooming out; + and - sit at the bottom right of the live map, one above the other. The vehicle card stays with its vehicle across refreshes, long vehicle lists are no longer cut off, places you remove from Visited stay removed, and a full list drops old "Last position" rows first.

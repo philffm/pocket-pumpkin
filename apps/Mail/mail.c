@@ -11,6 +11,7 @@
 #include "AddressDB.h"
 #include "AddrTools.h"
 #include "../kui.h"
+#include "../khtml.h"   // the shared HTML reader, for messages that come as HTML
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define BASE "/PALM/Mail"
@@ -31,7 +32,15 @@ static UInt8 tab;   // triage: 0 Today, 1 Later, 2 Done
 static UInt16 top, ddOpen;
 static Int16 cur = -1;     // the message shown in full (index in msgs)
 static char *text;         // its text
-static UInt16 lineAt[MAXL + 1], nlines, tpage;   // one more: lineAt[n] is the end of the last line
+static UInt16 lineAt[MAXL + 1], nlines, tpage;
+// a message that has HTML is shown with the reader from khtml.h; the plain text stays for Reply and for messages without
+#define HPAGES 120
+static KHtml *kd;
+static UInt16 hstart[HPAGES + 1], hpages;
+static Coord hW, hH;            // the screen the pages were made for
+static Boolean mailU8;          // the Unicode plug-in is on: texts stay UTF-8
+static char linkMsg[64];        // the address of the link last tapped
+static UInt16 linkPage;   // one more: lineAt[n] is the end of the last line
 static UInt8 lineB[MAXL];   // 1 = the paragraph is drawn bold (the helper puts byte 1 in front of headings)
 // an invitation in the message (the helper's first line, \2EVENT|...): shown as a card, added to Date Book on a tap
 typedef struct { Boolean ok, added, allDay, rsvp; DateTimeType s, e; UInt8 rtype, rfreq, ron; UInt16 rend; char title[60], place[60], org[40], msg[48]; } Ev;
@@ -406,7 +415,24 @@ static UInt16 cardH(void) { return CARDH + (ev.rsvp ? RSVPH : 0); }
 static UInt16 cardsH(void) { return (ev.ok ? cardH() : 0) + nbk * BOOKH; }
 static UInt16 cap0(void) { UInt16 n = pageLines(), c = (cardsH() + 21) / 22; return c < n ? n - c : 1; }
 static UInt16 firstLineOf(UInt16 p) { return p == 0 ? 0 : cap0() + (p - 1) * pageLines(); }
-static UInt16 pagesOfText(void) { UInt16 c = cap0(), n = pageLines(); return nlines <= c ? 1 : 1 + (nlines - c + n - 1) / n; }
+static UInt16 pagesOfText(void) { UInt16 c = cap0(), n = pageLines(); if (kd) return hpages; return nlines <= c ? 1 : 1 + (nlines - c + n - 1) / n; }
+static void htmlPages(void) {   // where each page of the HTML view starts; the first one is under the invitation and book cards
+  UInt16 at = 0, k;
+  Coord full = H - 62 - (KTITLE + 6), first = full - cardsH();
+  khtmlLayout(kd, W - 20, stdFont);
+  hpages = 0;
+  if (first < 30) first = 30;
+  while (at < kd->nl && hpages < HPAGES) {
+    hstart[hpages] = at;
+    k = khtmlFit(kd, at, hpages ? full : first);
+    hpages++; at += k ? k : 1;
+  }
+  hstart[hpages] = at;
+  if (!hpages) { hstart[0] = hstart[1] = 0; hpages = 1; }
+  hW = W; hH = H;
+  if (tpage >= hpages) tpage = hpages - 1;
+}
+static void htmlDrop(void) { if (kd) { khtmlFree(kd); kd = NULL; } linkMsg[0] = 0; }
 
 // ---- the invitation: parse, show, add to Date Book
 static UInt32 secsOf(const char *ts, Boolean *utc, DateTimeType *dt) {   // "YYYYMMDDHHMM" or with a Z
@@ -611,6 +637,7 @@ static void drawMessage(void) {
   kTitle("Mail", "Message");
   if (waiting || !text) { kText("Loading\x85", 14, KTITLE + 16, stdFont, false); }
   else {
+    if (kd && (hW != W || hH != H)) { htmlPages(); pages = hpages; }
     if (tpage == 0 && (ev.ok || nbk)) {   // the invitation card, then a card for each EPUB
      if (ev.ok) {
       RectangleType r;
@@ -655,7 +682,11 @@ static void drawMessage(void) {
     } else {
       a = firstLineOf(tpage); e = a + (tpage == 0 ? c0 : n); if (e > nlines) e = nlines;
     }
-    for (i = a; i < e; i++) {
+    if (kd) {
+      khtmlDraw(kd, hstart[tpage], hstart[tpage + 1] - hstart[tpage], 10, y0);
+      if (linkPage != tpage) linkMsg[0] = 0;
+      if (linkMsg[0]) kText(linkMsg, 10, H - 62, stdFont, false);
+    } else for (i = a; i < e; i++) {
       char buf[220];   // a line of CJK characters is three bytes each
       UInt16 l = lineAt[i + 1] - lineAt[i];
       if (i + 1 >= nlines) l = StrLen(text) - lineAt[i];
@@ -781,7 +812,7 @@ static Boolean pollCards(void) {   // true: something changed, draw again
   }
   return ch;
 }
-static void closeMsg(void) { cur = -1; if (text) { MemPtrFree(text); text = NULL; } waiting = false; }
+static void closeMsg(void) { cur = -1; if (text) { MemPtrFree(text); text = NULL; } htmlDrop(); waiting = false; }
 static void loadMsgText(void) {
   char path[64];
   if (text) { MemPtrFree(text); text = NULL; }
@@ -795,7 +826,17 @@ static void loadMsgText(void) {
     if (text[0] == 2) parseEvent(text); else parseBook(text);
     MemMove(text, nl + 1, StrLen(nl + 1) + 1);
   }
-  if (text) { nlines = wrapLines(text); tpage = 0; waiting = false; }
+  htmlDrop();
+  if (text) {
+    char *html;
+    nlines = wrapLines(text); tpage = 0; waiting = false;
+    StrPrintF(path, BASE "/msg/%lu.html", msgs[cur].uid);
+    if ((html = readAll(path)) != NULL) {
+      kd = khtmlNew(html, StrLen(html), mailU8);
+      MemPtrFree(html);
+      if (kd) htmlPages();
+    }
+  }
 }
 static void openMsg(UInt16 idx) {
   char cmd[48], path[64];
@@ -803,6 +844,7 @@ static void openMsg(UInt16 idx) {
   cur = idx; tpage = 0; ev.ok = false; nbk = 0;
   if (cardUid != msgs[idx].uid) { cardUid = msgs[idx].uid; rsvpSt = 0; rsvpAns = 0; rsvpMsg[0] = 0; MemSet(bkSt, sizeof(bkSt), 0); MemSet(bkMsg, sizeof(bkMsg), 0); }
   if (text) { MemPtrFree(text); text = NULL; }
+  htmlDrop();
   StrPrintF(path, BASE "/msg/%lu", msgs[idx].uid);
   if (VFSFileOpen(vol, path, vfsModeRead, &f) == errNone) { VFSFileClose(f); loadMsgText(); StrPrintF(cmd, "read %s %lu", box, msgs[idx].uid); request(cmd); }
   else { waiting = true; StrPrintF(cmd, "open %s %lu", box, msgs[idx].uid); request(cmd); }
@@ -841,6 +883,10 @@ static void tap(Coord x, Coord y) {
   if (ddOpen) {
     if (b && b->id >= 40 && b->id < 45) switchView(b->id - 40);
     ddOpen = 0; draw(); return;
+  }
+  if (!b && cur >= 0 && kd) {   // a tap on a link shows its address
+    const char *u = khtmlLinkAt(kd, x, y);
+    if (u) { StrNCopy(linkMsg, u, sizeof(linkMsg) - 1); linkMsg[sizeof(linkMsg) - 1] = 0; linkPage = tpage; draw(); }
   }
   if (!b) return;
   if (b->id >= 200 && b->id < 206) { provider(b->id - 200); draw(); return; }
@@ -962,7 +1008,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (!StrNCompare(status, "ok", 2)) { char c[40]; StrPrintF(c, "check %s", box); request(c); }
   // with the Unicode plug-in installed the text is UTF-8 (Cyrillic, Greek, ...); mail.sh follows the file PALM/Mail/utf8
   lang = LanguageInit(langUTF8);
-  if (lang) { LanguageSelect(lang); kWriteFile(BASE, BASE "/utf8", "1", 1); }
+  if (lang) { LanguageSelect(lang); kWriteFile(BASE, BASE "/utf8", "1", 1); mailU8 = true; }
   else VFSFileDelete(vol, BASE "/utf8");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

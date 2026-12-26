@@ -246,7 +246,12 @@ local function walk(head, body, acc)
   elseif mime == "text/plain" then
     if not acc.plain then acc.plain = to_cp(data, param(h["content-type"] or "", "charset")) end
   elseif mime == "text/html" then
-    if not acc.html then acc.html = strip_html(to_cp(data, param(h["content-type"] or "", "charset"))) end
+    if not acc.html then
+      local cs = param(h["content-type"] or "", "charset")
+      acc.html = strip_html(to_cp(data, cs))
+      local c = (cs or "utf-8"):lower()   -- the page itself for the app's HTML reader, which reads UTF-8
+      acc.page = (c:find("8859") or c:find("1252") or c == "latin1" or c == "us-ascii") and cp1252_to_u(data) or data
+    end
   elseif fname then acc.att[#acc.att + 1] = { name = decode_header(fname), size = #data }
   end
 end
@@ -315,6 +320,35 @@ end
 local function readall(f) local fh = f == "-" and io.stdin or assert(io.open(f, "rb")); local s = fh:read("*a"); if fh ~= io.stdin then fh:close() end; return s end
 local function clean(s) return (s:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[%z\2-\8\11\12\14-\31]", "")) end
 
+-- the message as a page for the Mail app's HTML reader (apps/khtml.h): who, when and what on top, without the parts that are
+-- never shown, and short enough for the Kindle's memory
+local PAGEMAX = 48000
+local function page(h, acc)
+  local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+  local function utf(s) return U8 and s or cp1252_to_u(s) end   -- header texts come in the app's charset
+  local t = acc.page:gsub("%z", ""):gsub("<!%-%-.-%-%->", "")
+  for _, n in ipairs({ "[sS][tT][yY][lL][eE]", "[sS][cC][rR][iI][pP][tT]", "[hH][eE][aA][dD]" }) do t = t:gsub("<" .. n .. "[%s>].-</" .. n .. "%s*>", "") end
+  -- what a sender hides (preview text, filler for phones) would be plain text here
+  for _, n in ipairs({ "[dD][iI][vV]", "[sS][pP][aA][nN]", "[pP]" }) do
+    t = t:gsub("<" .. n .. "%s[^>]->.-</" .. n .. "%s*>", function(e)
+      local open = e:match("^<[^>]*>"):lower():gsub("%s", "")
+      if open:find("display:none", 1, true) or open:find("visibility:hidden", 1, true) then return "" end
+    end)
+  end
+  t = t:gsub("&zwnj;", ""):gsub("&zwj;", ""):gsub("&shy;", ""):gsub("\226\128[\139\140\141]", "")
+  t = t:gsub("%s+", " ")
+  if #t > PAGEMAX then t = t:sub(1, PAGEMAX):gsub("<[^>]*$", ""):gsub("[\128-\255]+$", "") .. "<p><i>(cut here: the message is longer)</i></p>" end
+  local name, addr = address(h["from"]); local tn = address(h["to"])
+  local out = { "<p><b>From:</b> ", esc(utf(name)), " &lt;", esc(addr), "&gt;<br><b>To:</b> ", esc(utf(tn)), "<br><b>Date:</b> ",
+    esc((h["date"] or ""):gsub(" [+-]%d%d%d%d.*$", "")), "<br><b>Subject:</b> ", esc(utf(decode_header(h["subject"] or ""))), "</p><hr>", t }
+  if #acc.att > 0 then
+    out[#out + 1] = "<hr><p><b>Attached:</b></p><ul>"
+    for _, a in ipairs(acc.att) do out[#out + 1] = "<li>" .. esc(utf(a.name)) .. string.format(" (%d KB)</li>", math.max(1, math.floor(a.size / 1024 + 0.5))) end
+    out[#out + 1] = "</ul>"
+  end
+  return table.concat(out)
+end
+
 local cmd = arg[1]
 if cmd == "hdr" then
   for i = 2, #arg do
@@ -332,6 +366,10 @@ elseif cmd == "body" then
   local h = parse_headers(head); local acc = { att = {}, books = {} }
   walk(head, body, acc)
   local text = clean(acc.plain or acc.html or "")
+  if arg[3] and acc.page then
+    local f = io.open(arg[3], "wb")
+    if f then f:write(page(h, acc)); f:close() end
+  end
   if acc.ics then local ok, evl = pcall(ics_event, acc.ics); if ok and evl then io.write(evl, "\n") end end
   -- books (EPUB) in the message: \3BOOK|number|name|KB, one line each (the app shows a card with Add to Reader; the first three)
   for i, bk in ipairs(acc.books) do

@@ -29,7 +29,7 @@ OLDCONF=/mnt/us/mail.conf; OLDNETRC=/mnt/us/mail.netrc
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> ./mail.log; }   # never a password, never a message
 status() { echo "$*" > "$D/status.tmp"; mv "$D/status.tmp" "$D/status"; }
 # the app asks for UTF-8 text (it has the Unicode plugin) with the file PALM/Mail/utf8; texts kept in the other form are dropped
-u8() { m=0; [ -f "$D/utf8" ] && m=1; [ "$(cat "$D/.mode" 2>/dev/null)" = "$m" ] || { rm -rf "$D/msg"; echo $m > "$D/.mode"; }; echo $m; }
+u8() { m=0; [ -f "$D/utf8" ] && m=1; [ "$(cat "$D/.mode" 2>/dev/null)" = "h$m" ] || { rm -rf "$D/msg"; echo "h$m" > "$D/.mode"; }; echo $m; }
 # the account of the Mail app: MAIL_CONF (a test) or accounts/<id>.conf with the use "mail"; the first time the old files are taken over
 resolve() {
   if [ -n "${MAIL_CONF:-}" ]; then CONF=$MAIL_CONF; return; fi
@@ -119,7 +119,10 @@ openmsg() {  # openmsg BOX UID
   box_ok "$1" && uid_ok "$2" || return
   b=$(echo "$1" | sed 's/ /%20/g'); status "busy opening"
   cu "$(imap_url)/$b;UID=$2" -o "$D/.eml" || { status "error: couldn't load the message"; return; }
-  mkdir -p "$D/msg"; MAIL_UTF8=$(u8) lua ./mail.lua body "$D/.eml" > "$D/msg/$2.tmp" 2>>./mail.log && mv "$D/msg/$2.tmp" "$D/msg/$2"
+  mkdir -p "$D/msg"; rm -f "$D/msg/$2.html" "$D/msg/$2.html.tmp"
+  # the page first: the app takes the plain text's arrival as "the message is here"
+  MAIL_UTF8=$(u8) lua ./mail.lua body "$D/.eml" "$D/msg/$2.html.tmp" > "$D/msg/$2.tmp" 2>>./mail.log && {
+    [ -s "$D/msg/$2.html.tmp" ] && mv "$D/msg/$2.html.tmp" "$D/msg/$2.html"; mv "$D/msg/$2.tmp" "$D/msg/$2"; }
   rm -f "$D/.eml"; cu -X "UID STORE $2 +FLAGS (\\Seen)" "$(imap_url)/$b" >/dev/null
   status "ok $MAIL_USER"
 }
