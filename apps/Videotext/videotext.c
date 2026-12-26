@@ -12,7 +12,8 @@
 #define ROWS 24
 #define COLS 40
 
-enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20 };
+enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 40 };
+#define NJUMP 12
 
 static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR" };
 static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr" };
@@ -121,6 +122,35 @@ static Boolean poll(void) {
   return changed;
 }
 
+// ------------------------------------------------------------------ jump marks
+static Boolean digit(UInt16 r, Int16 c) { return c >= 0 && c < COLS && at[r][c] != 'm' && at[r][c] != 'n' && ch[r][c] >= '0' && ch[r][c] <= '9'; }
+static UInt16 jump[NJUMP], njump;
+static char jumpName[NJUMP][4];
+
+static char cell(UInt16 r, Int16 c) { return c < 0 || c >= COLS || at[r][c] == 'm' || at[r][c] == 'n' ? ' ' : (char)ch[r][c]; }
+
+// the page numbers the page points to: three digits that end a line or a column, or follow dot leaders or ">"
+// (not prices, times or "500 Euro" in a sentence). Row 0 is the station's header.
+static void findJumps(void) {
+  UInt16 r, i, n;
+  Int16 c;
+  njump = 0;
+  if (!have) return;
+  for (r = 1; r < ROWS; r++) for (c = 0; c + 2 < COLS; c++) {
+    char a = cell(r, c - 1), z = cell(r, c + 3);
+    Boolean ends, led;
+    if (!digit(r, c) || !digit(r, c + 1) || !digit(r, c + 2) || digit(r, c - 1) || digit(r, c + 3)) continue;
+    ends = z == ' ' && cell(r, c + 4) == ' ';
+    led = (a == ' ' && cell(r, c - 2) == '>') || a == '>' || (cell(r, c - 2) == '.' && (a == '.' || a == ' '));
+    if (!ends && !led) continue;
+    if (a == ':' || a == ',') continue;
+    n = (ch[r][c] - '0') * 100 + (ch[r][c + 1] - '0') * 10 + (ch[r][c + 2] - '0');
+    if (n <= 100 || n > 899 || n == pageNo || n == prevPage || n == nextPage) continue;   // those have buttons already
+    for (i = 0; i < njump && jump[i] != n; i++) ;
+    if (i == njump && njump < NJUMP) { jump[njump] = n; StrPrintF(jumpName[njump++], "%u", n); }
+  }
+}
+
 // ------------------------------------------------------------------ drawing
 static UInt8 plain(UInt8 c) {   // Windows-1252 punctuation the font does not have
   if (c < 128) return c;
@@ -174,7 +204,7 @@ static Boolean leftHanded(void) {
 
 static void draw(void) {
   KButton *b;
-  UInt16 r, c, i;
+  UInt16 r, c, i, lines;
   char head[64];
   kScreen();
   kFill(0, 0, W, H, false);
@@ -195,12 +225,21 @@ static void draw(void) {
   else StrPrintF(head, "P%u  %s", pageNo, station && stamp[0] != '-' ? stamp : "");
   kTitle("Videotext", note[0] ? note : head);
   cw = W / COLS;
-  rh = (H - KTITLE - 6 - 44) / ROWS;
+  findJumps();
+  lines = njump ? (njump > 6 && H >= 440 ? 2 : 1) : 0;   // rows of jump marks above the buttons
+  if (lines && njump > lines * 6) njump = lines * 6;
+  if (lines == 1 && njump > 6) njump = 6;
+  if (lines && (H - KTITLE - 6 - 44 - lines * 40) / ROWS < 8) lines = njump = 0;   // too short (keyboard open): the page first
+  rh = (H - KTITLE - 6 - 44 - lines * 40) / ROWS;
   if (rh > cw * 3 / 2) rh = cw * 3 / 2;
   gx = (W - cw * COLS) / 2;
   gy = KTITLE + 6;
   if (have) for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) drawCell(r, c);
   else if (!waiting) kText("No page yet. Tap 100.", 16, KTITLE + 20, boldFont, false);
+  for (i = 0; i < njump; i++) {
+    b = kAdd(B_JUMP + i, jumpName[i], 6 + (i % 6) * ((W - 8) / 6), H - 38 - (lines - i / 6) * 40, (W - 8) / 6 - 4, 34);
+    kDrawButton(b, boldFont);
+  }
   {   // the page buttons in the corner of your hand (PALM/lefthand: System > Dock), the station in the other
     Coord x0 = leftHanded() ? 6 : W - 190;
     b = kAdd(B_STATION, stName[station], leftHanded() ? W - 126 : 6, H - 38, 120, 34); kDrawButton(b, boldFont);
@@ -213,8 +252,6 @@ static void draw(void) {
 // ------------------------------------------------------------------ input
 static void next(void) { if (nextSub) request(station, pageNo, nextSub); else if (nextPage) request(station, nextPage, 1); }
 static void prev(void) { if (prevPage) request(station, prevPage, 1); }
-
-static Boolean digit(UInt16 r, Int16 c) { return c >= 0 && c < COLS && at[r][c] != 'm' && at[r][c] != 'n' && ch[r][c] >= '0' && ch[r][c] <= '9'; }
 
 // the three digits under the pen (or right beside it) are a page number
 static UInt16 pageAt(Coord x, Coord y) {
@@ -241,7 +278,8 @@ static void tap(Coord x, Coord y) {
   if (!b) {
     if (!picking && (n = pageAt(x, y)) != 0) request(station, n, 1);
     else return;
-  } else if (b->id >= B_PICK) request(b->id - B_PICK, 100, 1);
+  } else if (b->id >= B_JUMP) request(station, jump[b->id - B_JUMP], 1);
+  else if (b->id >= B_PICK) request(b->id - B_PICK, 100, 1);
   else if (b->id == B_STATION) picking = true;
   else if (b->id == B_PREV) prev();
   else if (b->id == B_NEXT) next();
@@ -306,6 +344,8 @@ UInt32 PilotMain(UInt16 cmd, void *cmdPBP, UInt16 launchFlags) {
   FrmSetActiveForm(frm);
   FrmSetEventHandler(frm, handler);
   FrmDrawForm(frm);
+  FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
+  PINSetInputAreaState(pinInputAreaClosed);   // the whole screen for the page; the dock opens the keyboard
   seq = TimGetSeconds() % 100000;
   load();                              // the last page at once
   request(station, pageNo, 1);         // and a fresh one

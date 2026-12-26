@@ -157,7 +157,10 @@ local function fromSnap(file, station, page, sub)
       if r < ROWS and line:sub(1, 1) == "[" then rows[#rows + 1] = line; r = r + 1 end
     elseif stamp == "" then
       local y, mo, d, h, mi = line:match('"timestamp":%s*"(%d+)-(%d+)-(%d+)T(%d+):(%d+)')
-      if y then stamp = d .. "." .. mo .. " " .. h .. ":" .. mi .. " UTC" end
+      if y then   -- the archive keeps UTC; shown in local time, as run.sh sets TZ
+        local t = os.time({ year = y, month = mo, day = d, hour = h, min = mi })   -- read as local, then corrected
+        stamp = os.date("%d.%m %H:%M", t + os.difftime(t, os.time(os.date("!*t", t))))
+      end
     end
   end
   local prev, nxt = 0, 0
