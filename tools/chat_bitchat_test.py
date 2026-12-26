@@ -192,6 +192,8 @@ open(T + "/PALM/Chat/active", "w").close()
 open(T + "/PALM/Chat/utf8", "w").close()
 with open(T + "/PALM/Departures/favs", "w") as f:
     f.write("Home\tx\tMain Station\tHome\tk\t52.5251,13.3694\n")
+with open(T + "/PALM/Departures/favs", "ab") as f:
+    f.write(b"Trip\tx\tStop\tX\xe0tiva\tk\t38.99,-0.52\n")
 with open(C + "/relays.csv", "w") as f:
     f.write("Relay URL,Latitude,Longitude\nlocalhost:%d,52.5,13.4\n" % port)
 
@@ -226,7 +228,8 @@ def start():
 p = start()
 try:
     check("with no place joined nothing is contacted", wait(lambda: read("status") == "setup\n") and not conns)
-    check("the saved places are offered", "|Near Home|" in read("roster") and read("roster").count("\n") == 2)
+    check("the saved places are offered", "|Near Home|" in read("roster") and read("roster").count("\n") == 4)
+    check("a Latin-1 place name is kept", "Near X\u00e0tiva" in read("roster"))
     ask("open #U33D")
     check("the place is joined and asked for", wait(lambda: got_reqs) and got_reqs[0][2]["#g"] == ["u33d"] and got_reqs[0][2]["kinds"] == [20000])
     check("the status says connected", wait(lambda: read("status") == "ok anon|o|\n"))
@@ -271,8 +274,9 @@ try:
     open(T + "/PALM/Chat/active", "w").close()
     del got_reqs[:]
     p = start()
+    busy = wait(lambda: "busy" in read("status"))   # the status of the run before is replaced
     time.sleep(3)
-    check("a relay with the wrong certificate is not used", not got_reqs and "busy" in read("status"))
+    check("a relay with the wrong certificate is not used", busy and not got_reqs and "busy" in read("status"))
 finally:
     if p.poll() is None:
         p.kill()

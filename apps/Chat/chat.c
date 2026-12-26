@@ -1,4 +1,4 @@
-// Chat: XMPP, Matrix and bitchat's location channels in one list, as Pidgin does with several accounts. The app only reads and writes /PALM/Chat;
+// Chat: every message in one list: XMPP, Matrix, bitchat's places and your radio mesh (meshsvc.h; set up in Mesh), as Pidgin does with several accounts. The app only reads and writes /PALM/Chat;
 // chat.sh and its helpers talk to the servers (docs/CHAT.md). Each service has a folder with the same files:
 //   status    "ok me|show|note", "setup", "busy ..." or "error: ..."
 //   convs     id|name|when|unread|room|show|last|seconds        newest first
@@ -11,10 +11,12 @@
 #include "resource.h"
 #include "../kui.h"
 #include "../kchat.h"
+#include "../tz.h"
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define DIR "/PALM/Chat"
-#define NSVC 3
+#define NSVC 3           // the services with a folder of their own
+#define MESH NSVC        // and the radio mesh, read from PALM/Mesh
 #define MAXCV 200
 #define MAXPP 300
 #define MAXMS 101
@@ -23,7 +25,7 @@
 #define PAGERH 40
 
 static const char *svcDir[NSVC] = { "xmpp", "matrix", "bitchat" };
-static const char *svcName[NSVC] = { "XMPP", "Matrix", "bitchat" };
+static const char *svcName[NSVC + 1] = { "XMPP", "Matrix", "bitchat", "Mesh" };
 typedef struct { UInt8 svc, room; UInt16 unread; UInt32 at; const char *id, *name, *when, *last; } Conv;
 typedef struct { UInt8 svc; UInt16 unread; const char *id, *name, *group, *show, *status; } Person;
 typedef struct { const char *when, *who, *text; Boolean mine; } Msg;
@@ -46,6 +48,7 @@ static const char *chatShow = "", *chatStat = "";
 static Boolean chatRoom;
 
 // ------------------------------------------------------------------ files
+static Boolean quick, u8;   // the ready-made lines (and emoji) over the messages; u8: the text is UTF-8
 static char *readAll(const char *path, UInt32 *h) {
   FileRef f;
   UInt32 size = 0, got = 0, i;
@@ -101,6 +104,7 @@ static Boolean fields(char **p, char **part, UInt16 n) {
 }
 static void copy(char *to, const char *from, UInt16 room) { StrNCopy(to, from, room - 1); to[room - 1] = 0; }
 
+#include "meshsvc.h"
 static void cutPieces(void) {   // the messages as bubbles of at most PIECE lines
   UInt16 i;
   FontID old = FntSetFont(stdFont);
@@ -136,6 +140,9 @@ static Boolean load(void) {
     fresh[s * 4 + k] = readAll(path, &h);
     h = h * 33 + 7;
   }
+  { Boolean mesh = meshLoad();
+    if (mesh) sum = 0;
+    h = h * 33 + meshOn; }
   if (h == sum) { for (i = 0; i < NSVC * 4; i++) if (fresh[i]) MemPtrFree(fresh[i]); return false; }
   sum = h;
   for (i = 0; i < NSVC * 4; i++) { if (file[i]) MemPtrFree(file[i]); file[i] = fresh[i]; }
@@ -157,6 +164,50 @@ static Boolean load(void) {
       q->svc = s; q->id = f[0]; q->name = f[1]; q->group = f[2]; q->show = f[3]; q->status = f[4]; q->unread = StrAToI(f[5]);
       npeople++;
     }
+  }
+  for (k = 0; k < nmeshCv && nconv < MAXCV; k++) {   // the mesh's chats among the others, newest first
+    static char when[MMAXCV][12];
+    MeshConv *m = &meshCv[k];
+    Conv c;
+    meshAgo(m->at, when[k]);
+    c.svc = MESH; c.id = m->key; c.name = m->name[0] ? m->name : m->key; c.when = when[k]; c.unread = m->unread; c.room = m->key[0] == 'c';
+    c.last = m->line[0] ? m->line : m->key[0] == 'c' ? "Channel" : ""; c.at = m->at;
+    for (i = 0; i < nconv && convs[i].at >= c.at; i++);
+    for (j = nconv++; j > i; j--) convs[j] = convs[j - 1];
+    convs[i] = c;
+  }
+  for (k = 0; k < nmeshNd && npeople < MAXPP; k++) if (meshNd[k].key[0] == 'd' && !meshNd[k].hidden) {
+    Person *q = &people[npeople++];
+    q->svc = MESH; q->id = meshNd[k].key; q->name = meshNd[k].name; q->group = "Mesh"; q->show = ""; q->status = "Over your radio node"; q->unread = 0;
+  }
+  if (curSvc == MESH) {
+    if (cur[0]) {
+      static char stamp[MAXMS][32];
+      static char *work;
+      UInt32 newest = 0;
+      if (work) MemPtrFree(work);
+      work = meshMsgs ? MemPtrNew(StrLen(meshMsgs) + 1) : NULL;
+      chatRoom = false;
+      chatStat = cur[0] == 'c' ? "Everyone on this channel" : "Only the two of you";
+      if (work) StrCopy(work, meshMsgs);
+      for (p = work; p && fields(&p, f, 6); ) {
+        char ago[12];
+        Boolean mine;
+        if (StrCompare(f[1], cur) || !f[5][0]) continue;
+        if (nmsg == MAXMS) { MemMove(msgs, msgs + 1, (MAXMS - 1) * sizeof(Msg)); MemMove(stamp, stamp + 1, (MAXMS - 1) * 32); nmsg--; }
+        mine = !StrCompare(f[3], "wait") || !StrCompare(f[3], "sent") || !StrCompare(f[3], "heard") || !StrCompare(f[3], "delivered") || (!StrCompare(f[3], "failed") && !f[2][0]);
+        meshAgo(StrAToI(f[4]), ago);
+        if (mine) StrPrintF(stamp[nmsg], "%s%s%s", !StrCompare(f[3], "wait") ? "sending" : !StrCompare(f[3], "failed") ? "NOT SENT" : f[3], ago[0] ? ", " : "", ago);
+        else copy(stamp[nmsg], ago, 32);
+        msgs[nmsg].when = stamp[nmsg]; msgs[nmsg].mine = mine; msgs[nmsg].who = f[2]; msgs[nmsg].text = f[5];
+        nmsg++;
+        if (StrAToI(f[0]) > newest) newest = StrAToI(f[0]);
+      }
+      for (i = 0; i < nmsg; i++) msgs[i].when = stamp[i];
+      if (newest) meshSeenMark(cur, newest);
+    }
+    cutPieces();
+    return true;
   }
   p = file[curSvc * 4 + 3];
   if (cur[0] && fields(&p, f, 5) && !StrCompare(f[0], cur)) {
@@ -189,11 +240,14 @@ static void stopTyping(void) {
 }
 
 // ------------------------------------------------------------------ screens
+static char note[64];   // what the last Send ran into
 static const char *showWord(const char *s) { return *s == 'o' ? "Online" : *s == 'a' ? "Away" : *s == 'd' ? "Do not disturb" : *s == 'x' ? "Offline" : ""; }
-static const char *statusOf(UInt8 s) { return file[s * 4] ? file[s * 4] : ""; }
+static const char *statusOf(UInt8 s) { return s < NSVC && file[s * 4] ? file[s * 4] : ""; }
 static void trouble(char *t, UInt16 room) {   // what the services report, the worst first
   UInt16 s, none = 0;
   t[0] = 0;
+  if (meshOn && !StrCompare(meshState, "failed")) { StrPrintF(t, "Mesh: "); StrNCat(t, meshWhy, room - 1); return; }
+  if (meshOn && !StrCompare(meshState, "pin")) { copy(t, "Mesh: pair your node in the Mesh app.", room); return; }
   for (s = 0; s < NSVC; s++) {
     const char *st = statusOf(s);
     if (!StrNCompare(st, "error", 5)) { StrPrintF(t, "%s: ", svcName[s]); StrNCat(t, kStatusText(st), room - 1); return; }
@@ -207,7 +261,7 @@ static void trouble(char *t, UInt16 room) {   // what the services report, the w
       if (s == 0) copy(t, showWord(p + 1), room);
     }
   }
-  if (none == NSVC) copy(t, "No chat account yet.", room);
+  if (none == NSVC && !meshOn && !nconv) copy(t, view == V_PEOPLE ? "Places need no account." : "No chat account yet.", room);
   else if (!t[0]) copy(t, "Online", room);
 }
 static KButton *btn(UInt16 id, const char *label, Coord x, Coord w, Boolean filled) {
@@ -244,7 +298,7 @@ static void drawList(void) {
     kcRow(100 + i, y, c->name, c->last, c->when, c->unread, both ? svcName[c->svc] : NULL);
   }
   if (!nconv) {
-    if (!StrCompare(t, "No chat account yet.")) { kText("Add an XMPP or Matrix account", 8, y + 6, stdFont, false); kText("in Accounts, under Communication,", 8, y + 28, stdFont, false); kText("or join a place under Contacts.", 8, y + 50, stdFont, false); }
+    if (!StrCompare(t, "No chat account yet.")) { kText("Join a place under Contacts, set up", 8, y + 6, stdFont, false); kText("your radio node in Mesh, or add an", 8, y + 28, stdFont, false); kText("XMPP or Matrix account in Accounts.", 8, y + 50, stdFont, false); }
     else kText("No chats yet. Tap Contacts to start one.", 8, y + 6, stdFont, false);
   }
   btn(2000, "Done", 8, 78, false);
@@ -252,6 +306,41 @@ static void drawList(void) {
   btn(2003, "Contacts", W - 120, 112, true);
 }
 
+// the emoji the Unicode plug-in has pictures for sit at U+E000 + picture number; meshd turns them into the real ones
+static const UInt8 EMOJI_PIC[16] = { 57, 58, 4, 11, 20, 46, 28, 61, 62, 64, 63, 82, 86, 96, 55, 159 };
+static char EMOJI[16][4], qline[10][44];
+static UInt16 nq;
+static void quickLoad(void) {   // PALM/Mesh/quick: one line each; without it the ready-made lines below
+  static const char *const std[] = { "I'm here", "OK", "On my way", "Need help", "Thanks", "Where are you?", "Arrived safely", "Back soon" };
+  UInt32 h = 0;
+  char *data = readAll(MDIR "/quick", &h), *p = data, *f[1];
+  UInt16 i;
+  nq = 0;
+  while (p && nq < 10 && fields(&p, f, 1)) if (f[0][0]) copy(qline[nq++], f[0], sizeof(qline[0]));
+  if (data) MemPtrFree(data);
+  if (!nq) for (i = 0; i < 8; i++) copy(qline[nq++], std[i], sizeof(qline[0]));
+  for (i = 0; i < 16; i++) { UInt16 c = 0xE000 + EMOJI_PIC[i]; EMOJI[i][0] = 0xE0 | (c >> 12); EMOJI[i][1] = 0x80 | ((c >> 6) & 0x3F); EMOJI[i][2] = 0x80 | (c & 0x3F); EMOJI[i][3] = 0; }
+}
+static void drawQuick(Coord top, Coord bottom) {
+  Coord y = top, cw = (W - 16) / 8, rh = 52;
+  UInt16 i;
+  if (u8 && curSvc == MESH) {
+    FontID old = FntSetFont(largeFont);
+    for (i = 0; i < 16; i++) {
+      Coord x = 8 + (i % 8) * cw, yy = top + (i / 8) * rh;
+      kAdd(2050 + i, "", x, yy, cw, rh);
+      kFrame(x + 2, yy + 2, cw - 4, rh - 4, 1);
+      WinDrawChars(EMOJI[i], StrLen(EMOJI[i]), x + cw / 2 - FntCharsWidth(EMOJI[i], StrLen(EMOJI[i])) / 2, yy + 12);
+    }
+    FntSetFont(old);
+    y += 2 * rh + 6;
+  }
+  for (i = 0; i < nq && y + 44 <= bottom; i++, y += 44) {
+    kAdd(2070 + i, "", 0, y, W, 44);
+    kcFit(qline[i], 12, y + 10, W - 24, largeFont, false);
+    kFill(0, y + 43, W, 1, true);
+  }
+}
 static void drawChat(void) {
   char t[120], foot[64];
   Int16 i;
@@ -262,9 +351,11 @@ static void drawChat(void) {
   else if (chatStat[0]) copy(t, chatStat, sizeof(t));
   else if (chatRoom) copy(t, "Everyone in this room", sizeof(t));
   else copy(t, showWord(chatShow), sizeof(t));
+  if (note[0]) copy(t, note, sizeof(t));
   kcStatus(t);
   shown = 0;
-  for (i = (Int16)npiece - 1 - skip; i >= 0; i--) {
+  if (quick) drawQuick(KTITLE + 38, bottom);
+  for (i = (Int16)npiece - 1 - skip; i >= 0 && !quick; i--) {
     Piece *q = &pieces[i];
     Msg *m = &msgs[q->msg];
     static char part[800];
@@ -277,7 +368,7 @@ static void drawChat(void) {
     y = h;
     shown++;
   }
-  if (!nmsg) kText("No messages yet.", 8, KTITLE + 40, stdFont, false);
+  if (!nmsg && !quick) kText("No messages yet.", 8, KTITLE + 40, stdFont, false);
   { KButton *b = kAdd(2010, "", 8, H - 94, W - 16, 42); kDrawButton(b, stdFont); }
   { RectangleType r;
     FormType *frm = FrmGetActiveForm();
@@ -287,6 +378,7 @@ static void drawChat(void) {
   btn(2000, "Back", 8, 90, false);
   { KButton *b = kAdd(2001, "<", 118, H - 46, 56, 40); b->off = skip + shown >= npiece; kDrawButton(b, boldFont); }
   { KButton *b = kAdd(2002, ">", 182, H - 46, 56, 40); b->off = !skip; kDrawButton(b, boldFont); }
+  btn(2012, "Quick", 256, 100, quick);
   btn(2011, "Send", W - 104, 96, true);
 }
 
@@ -322,9 +414,10 @@ static void draw(void) {
 // ------------------------------------------------------------------ what a tap does
 static void go(UInt8 v) {
   if (typing) stopTyping();
-  if (view == V_CHAT && v != V_CHAT) { request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
+  if (view == V_CHAT && v != V_CHAT) { if (curSvc != MESH) request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
+  quick = false; note[0] = 0;
   view = v; page = 0; kFocus = 0;
-  sum = 0; load();
+  sum = 0; meshSum = 0; load();
   draw();
 }
 static void openChat(UInt8 svc, const char *id, const char *name) {
@@ -333,13 +426,18 @@ static void openChat(UInt8 svc, const char *id, const char *name) {
   copy(cur, id, sizeof(cur));
   copy(curName, name, 17);
   skip = nback = 0;
-  request(svc, "open", cur, NULL);
+  if (svc != MESH) request(svc, "open", cur, NULL);
   go(V_CHAT);
 }
 static void send(void) {
   const char *t = fieldText();
   if (!t[0]) return;
-  request(curSvc, "send", cur, t);
+  if (curSvc == MESH) {
+    if (StrLen(t) > meshMax) { StrPrintF(note, "Too long for the mesh: %u of %u", (UInt16)StrLen(t), meshMax); draw(); return; }
+    if (StrCompare(meshState, "on")) { copy(note, "The node is not connected: not sent.", sizeof(note)); draw(); return; }
+    meshRequest("send", cur, t);
+  } else request(curSvc, "send", cur, t);
+  note[0] = 0; quick = false;
   fieldClear();
   skip = nback = 0;
   draw();
@@ -399,6 +497,9 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2005) add(true);
   else if (id == 2010) { type(); draw(); }
   else if (id == 2011) send();
+  else if (id == 2012 && view == V_CHAT) { if (typing) stopTyping(); quick = !quick; draw(); }
+  else if (id >= 2050 && id < 2066 && view == V_CHAT) { FldInsert(field(), EMOJI[id - 2050], StrLen(EMOJI[id - 2050])); quick = false; draw(); }
+  else if (id >= 2070 && id < 2080 && view == V_CHAT && id - 2070 < nq) { fieldClear(); FldInsert(field(), qline[id - 2070], StrLen(qline[id - 2070])); quick = false; draw(); }
   else if (id >= 100 && view == V_LIST && id - 100 < nconv) { Conv c = convs[id - 100]; openChat(c.svc, c.id, c.name); }
   else if (id >= 100 && view == V_PEOPLE && id - 100 < npeople) { Person q = people[id - 100]; openChat(q.svc, q.id, q.name); }
   return false;
@@ -412,10 +513,16 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   convs = MemPtrNew(MAXCV * sizeof(Conv));
   people = MemPtrNew(MAXPP * sizeof(Person));
-  if (!convs || !people) return 0;
+  meshNd = MemPtrNew(MMAXND * sizeof(MeshNode));
+  if (!convs || !people || !meshNd) return 0;
+  quickLoad();
   VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, DIR); VFSDirCreate(vol, DIR "/xmpp"); VFSDirCreate(vol, DIR "/matrix"); VFSDirCreate(vol, DIR "/bitchat");
   { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in the text is UTF-8; the helpers follow PALM/Chat/utf8
-    if (ul) { LanguageSelect(ul); writeFile("utf8", "1"); } else VFSFileDelete(vol, DIR "/utf8"); }
+    if (ul) { LanguageSelect(ul); u8 = true; writeFile("utf8", "1"); } else VFSFileDelete(vol, DIR "/utf8"); }
+  if (meshThere(MDIR "/account")) {   // meshd runs while "active" is there, and writes text the way utf8 says
+    kWriteFile(MDIR, MDIR "/active", "1", 1);
+    if (u8) kWriteFile(MDIR, MDIR "/utf8", "1", 1); else VFSFileDelete(vol, MDIR "/utf8");
+  }
   writeFile("active", "1");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -431,7 +538,16 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) {
-      if (e.eType == frmOpenEvent) { FrmDrawForm(FrmGetActiveForm()); load(); }
+      if (e.eType == frmOpenEvent) {
+        UInt32 h = 0;
+        char *n = readAll(DIR "/open", &h), *p = n, *f[3];
+        FrmDrawForm(FrmGetActiveForm()); load(); draw();   // draw first: the text is broken into lines for this width
+        if (n) {
+          VFSFileDelete(vol, DIR "/open");
+          if (fields(&p, f, 3) && !StrCompare(f[0], "mesh") && f[1][0]) { openChat(MESH, f[1], f[2]); MemPtrFree(n); continue; }
+          MemPtrFree(n);
+        }
+      }
       draw();
       continue;
     }
@@ -468,19 +584,23 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (m == contactsCmd) { go(V_PEOPLE); continue; }
       if (m == nickCmd) { static char n[25]; if (askText("Name shown in places", n, sizeof(n))) request(2, "nick", n, NULL); draw(); continue; }
       if (m == availableCmd || m == awayCmd || m == dndCmd) request(0, "status", m == availableCmd ? "o" : m == awayCmd ? "a" : "d", NULL);
+      if (m == clearCmd && view == V_CHAT && curSvc == MESH && kAlert(ClearAlert) == 0) { meshRequest("clear", cur, NULL); go(V_LIST); continue; }
       if (m == leaveCmd && view == V_CHAT && chatRoom && kAlert(LeaveAlert) == 0) { request(curSvc, "leave", cur, NULL); go(V_LIST); continue; }
       draw();
       continue;
     }
     FrmDispatchEvent(&e);
   }
-  if (cur[0]) request(curSvc, "close", NULL, NULL);
+  if (cur[0] && curSvc != MESH) request(curSvc, "close", NULL, NULL);
   VFSFileDelete(vol, DIR "/active");
+  if (meshThere(MDIR "/active")) VFSFileDelete(vol, MDIR "/active");
   if (typing) PINSetInputAreaState(pinInputAreaClosed);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   { UInt16 i; for (i = 0; i < NSVC * 4; i++) if (file[i]) MemPtrFree(file[i]); }
   MemPtrFree(convs);
+  MemPtrFree(meshNd);
+  if (meshMsgs) MemPtrFree(meshMsgs);
   MemPtrFree(people);
   return 0;
 }

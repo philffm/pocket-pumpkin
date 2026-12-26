@@ -11,6 +11,7 @@ BEGIN
     MENUITEM "Do not disturb" dndCmd
     MENUITEM SEPARATOR
     MENUITEM "Leave this room" leaveCmd
+    MENUITEM "Clear this mesh chat" clearCmd
     MENUITEM "Name in places..." nickCmd
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -40,8 +41,16 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Chat"
-  MESSAGE "XMPP, Matrix and bitchat places in one app. Connected while Chat is open. No end-to-end encryption. Places (#u33d) are public: anyone can read them."
+  MESSAGE "Every message in one place: XMPP, Matrix, bitchat places and your radio mesh (set up in Mesh). Connected while Chat is open. No end-to-end encryption here. Places are public."
   BUTTONS "OK"
+END
+
+ALERT ID ClearAlert
+CONFIRMATION
+BEGIN
+  TITLE "Clear this chat?"
+  MESSAGE "Its messages are deleted from the Kindle. The nodes keep nothing of them."
+  BUTTONS "Clear" "Cancel"
 END
 
 ALERT ID LeaveAlert

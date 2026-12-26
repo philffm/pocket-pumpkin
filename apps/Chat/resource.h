@@ -15,3 +15,5 @@
 #define leaveCmd    5
 #define aboutCmd    6
 #define nickCmd     7
+#define clearCmd     8
+#define ClearAlert   1002

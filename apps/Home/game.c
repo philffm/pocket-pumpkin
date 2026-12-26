@@ -287,7 +287,7 @@ static void updGo(void) {
   { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); }
 }
 static void updTap(void) {
-  if (cardIsMesh) { launchCreator('Kmsh'); return; }
+  if (cardIsMesh) { launchCreator(haveApp('Kcht') ? 'Kcht' : 'Kmsh'); return; }
   if (!StrNCompare(updState, "ready ", 6)) {
     if (FrmCustomAlert(UpdateAlert, updState + 6, "", "") == 0) {
       writeLine("/PALM/Kindle", "/PALM/Kindle/launch", "update");

@@ -9,10 +9,13 @@ Messages over LoRa through your own node. The Kindle has no LoRa radio, so the n
 | Meshtastic | a board with Wi-Fi (ESP32) or Ethernet, Wi-Fi switched on (which switches its Bluetooth off) | 4403 |
 | MeshCore | a companion radio build with Wi-Fi or Ethernet | 5000 |
 
+**Messages are read and written in [Chat](CHAT.md)**, beside the other services; Mesh is the radio itself: nodes, map,
+sensors and setup. Chat keeps the link up while it is open.
+
 Open **Mesh**, choose the network, enter the node's address (`192.168.1.40`, or `address:port`) and tap Connect. `.local` names are not found.
 
 - A node takes **one** network client at a time. While Mesh is connected, a phone using the same node over Wi-Fi is dropped, and the other way round.
-- The link stays up while the app is open and for ten minutes after.
+- The link stays up while Mesh or Chat is open and for ten minutes after.
 - Messages are kept in `PALM/Mesh` (the last 200), in the encrypted data when encryption is on.
 - Channel messages have no delivery confirmation: Meshtastic shows "heard" when another node repeated it, MeshCore only "sent". Direct messages show "delivered".
 - Nodes: tap the square for a star (favourites sit at the top), tap the dots for the node's page: what is known about it, a name of your own for it (shown in the list and the chats), Star and Hide. Hidden nodes leave the list; "Show hidden" brings them back. These marks stay on the Kindle (PALM/Mesh/marks) and are never sent to the mesh.

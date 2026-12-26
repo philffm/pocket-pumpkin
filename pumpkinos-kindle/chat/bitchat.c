@@ -339,7 +339,9 @@ static void to_app(const char *s, FILE *f) {   // UTF-8 as it is, or Latin-1 wit
   while (*p) {
     unsigned cp = *p; int n = 1;
     if (cp >= 0xf0) { n = 4; cp &= 7; } else if (cp >= 0xe0) { n = 3; cp &= 15; } else if (cp >= 0xc0) { n = 2; cp &= 31; }
-    { int i; for (i = 1; i < n && (p[i] & 0xc0) == 0x80; i++) cp = cp << 6 | (p[i] & 63); n = i; }
+    { int i; for (i = 1; i < n && (p[i] & 0xc0) == 0x80; i++) cp = cp << 6 | (p[i] & 63);
+      // a byte that starts no whole UTF-8 sequence is already the app's own (Latin-1: a saved place from Transit)
+      if (i < n || (n == 1 && *p >= 0x80)) { if (u && *p >= 0xa0) { fputc(0xc0 | *p >> 6, f); fputc(0x80 | (*p & 63), f); } else fputc(*p >= 0xa0 ? *p : '?', f); p++; continue; } }
     if (cp == '|' || cp < 32) fputc(' ', f);
     else if (u) fwrite(p, 1, n, f);
     else fputc(cp < 128 || (cp >= 0xa0 && cp <= 0xff) ? (int)cp : '?', f);
@@ -391,9 +393,9 @@ static void write_roster(void) {
       if (!col[5] || sscanf(col[5], "%lf,%lf", &la, &lo) != 2 || la < -90 || la > 90 || lo < -180 || lo > 180) continue;
       for (len = 4; len <= 5; len++, n++) {   // id|name|group|show|status|unread
         gh_of(la, lo, len, g);
-        fprintf(f, "%s|#%s|Near ", g, g);
+        fprintf(f, "%s|#%s|%s||Near ", g, g, len == 4 ? "40 km" : "5 km");   // the tag, then the line under the name
         to_app(col[3] && *col[3] ? col[3] : col[2], f);
-        fprintf(f, "||%s|0\n", len == 4 ? "the wider area, about 40 km" : "the city, about 5 km");
+        fputs("|0\n", f);
       }
     }
     fclose(in);

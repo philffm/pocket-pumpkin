@@ -1,6 +1,6 @@
 # Chat
 
-One list of conversations for three services, in `apps/Chat`. The app only reads and writes `PALM/Chat`; `chat.sh` and
+Every message in one list, in `apps/Chat`: XMPP, Matrix, bitchat places and your radio mesh. The app only reads and writes `PALM/Chat`; `chat.sh` and
 its helpers talk to the servers, and only while the app is open and the screen is not locked.
 
 | Service | Helper | Account | Encryption |
@@ -8,6 +8,17 @@ its helpers talk to the servers, and only while the app is open and the screen i
 | XMPP | `bin/pumpkin-chat` (`chat/chat.c`) | Accounts, under Communication | TLS to the server only |
 | Matrix | `curl` and `matrix.lua` | Accounts, under Communication | TLS only; nothing is sent into encrypted rooms |
 | bitchat | `bin/pumpkin-bitchat` (`chat/bitchat.c`) | none | none: channels are public |
+
+## The radio mesh and bitchat's places
+
+Two more services are in the same list:
+
+- **Mesh** (Meshtastic or MeshCore through your own node, [MESH.md](MESH.md)): set up in the Mesh app. Chat reads and
+  writes the files of `PALM/Mesh` (`apps/Chat/meshsvc.h`) and keeps `meshd` running while it is open. A "Write" button in
+  Mesh opens the chat here, through the note `PALM/Chat/open` (`mesh|KEY|NAME`).
+- **bitchat's places**, below.
+
+**Quick** under a chat puts a ready-made line into the field (`PALM/Mesh/quick`, one a line); in mesh chats also emoji.
 
 ## The files
 
