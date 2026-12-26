@@ -225,6 +225,34 @@ static void khTag(KHtml *d, const char *nm, const char *attr, Boolean close) {
 
 static Boolean khSkipTag(const char *nm) { return khIn(nm, "script style head title svg noscript template iframe object select textarea button"); }
 
+// what the sender hides (preview text, the copy for phones) would show up here as junk
+static Boolean khHidden(const char *attr) {
+  char v[200], t[200];
+  UInt16 i, n = 0;
+  if (!khAttr(attr, "style", v, sizeof(v))) return false;
+  for (i = 0; v[i]; i++) if (v[i] != ' ') t[n++] = (v[i] >= 'A' && v[i] <= 'Z') ? v[i] + 32 : v[i];
+  t[n] = 0;
+  return StrStr(t, "display:none") != NULL || StrStr(t, "visibility:hidden") != NULL;
+}
+// the end of the element whose start tag ends at p (the same tag may sit inside it); NULL when it is never closed
+static const char *khElementEnd(const char *p, const char *end, const char *nm) {
+  UInt16 l = StrLen(nm), depth = 1;
+  while (p < end) {
+    const char *f = StrStr(p, "<"), *q;
+    Boolean close;
+    if (!f || f >= end) break;
+    close = f[1] == '/';
+    q = f + (close ? 2 : 1);
+    p = f + 1;
+    if (StrNCaselessCompare(q, nm, l) || (q[l] != '>' && q[l] != ' ' && q[l] != '/' && q[l] != '\n' && q[l] != '\r' && q[l] != '\t')) continue;
+    if (!close) { depth++; continue; }
+    if (--depth) continue;
+    while (f < end && *f != '>') f++;
+    return f < end ? f + 1 : end;
+  }
+  return NULL;
+}
+
 // the parse: html (len bytes) into blocks of text, style changes and link addresses
 static KHtml *khtmlNew(const char *html, UInt32 len, Boolean u8) {
   KHtml *d = MemPtrNew(sizeof(KHtml));
@@ -265,6 +293,10 @@ static KHtml *khtmlNew(const char *html, UInt32 len, Boolean u8) {
         while (e < end) { const char *f = StrStr(e, "</"); if (!f || f >= end) { e = end; break; } if (!StrNCaselessCompare(f, cl, StrLen(cl))) { while (f < end && *f != '>') f++; e = f < end ? f + 1 : end; break; } e = f + 2; }
         p = e;
         continue;
+      }
+      if (!close && !selfEnd && !khIn(nm, "br hr img input meta link area col wbr source") && khHidden(attr)) {
+        const char *e = khElementEnd(p, end, nm);
+        if (e) { p = e; continue; }
       }
       khTag(d, nm, attr, close);
       continue;

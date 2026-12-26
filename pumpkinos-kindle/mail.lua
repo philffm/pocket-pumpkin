@@ -328,13 +328,7 @@ local function page(h, acc)
   local function utf(s) return U8 and s or cp1252_to_u(s) end   -- header texts come in the app's charset
   local t = acc.page:gsub("%z", ""):gsub("<!%-%-.-%-%->", "")
   for _, n in ipairs({ "[sS][tT][yY][lL][eE]", "[sS][cC][rR][iI][pP][tT]", "[hH][eE][aA][dD]" }) do t = t:gsub("<" .. n .. "[%s>].-</" .. n .. "%s*>", "") end
-  -- what a sender hides (preview text, filler for phones) would be plain text here
-  for _, n in ipairs({ "[dD][iI][vV]", "[sS][pP][aA][nN]", "[pP]" }) do
-    t = t:gsub("<" .. n .. "%s[^>]->.-</" .. n .. "%s*>", function(e)
-      local open = e:match("^<[^>]*>"):lower():gsub("%s", "")
-      if open:find("display:none", 1, true) or open:find("visibility:hidden", 1, true) then return "" end
-    end)
-  end
+  -- invisible filler takes room under the limit (hidden elements are skipped by the reader itself)
   t = t:gsub("&zwnj;", ""):gsub("&zwj;", ""):gsub("&shy;", ""):gsub("\226\128[\139\140\141]", "")
   t = t:gsub("%s+", " ")
   if #t > PAGEMAX then t = t:sub(1, PAGEMAX):gsub("<[^>]*$", ""):gsub("[\128-\255]+$", "") .. "<p><i>(cut here: the message is longer)</i></p>" end
