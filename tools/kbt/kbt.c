@@ -965,16 +965,21 @@ static void bc_write(void) {
   FILE *f = fopen(tmp, "w");
   if (f) { fprintf(f, "%d\n", n); fclose(f); rename(tmp, path); }
 }
-static void bc_hear(const uint8_t *addr, int test, int rssi) {
+static uint8_t bc_own[6];   // a random address for this: the Kindle's own is not shown to strangers
+static void bc_connect(const uint8_t *addr, int atype);
+static void bc_drop(void);
+static void bc_hear(const uint8_t *addr, int test, int rssi, int atype, int connectable) {
   int old = 0;
   for (int i = 0; i < BCN; i++) {
-    if (bc_dev[i].at && !memcmp(bc_dev[i].addr, addr, 6)) { int fresh = now_ms() - bc_dev[i].at >= 90000; bc_dev[i].at = now_ms() | 1; if (fresh) bc_write(); return; }
+    if (bc_dev[i].at && !memcmp(bc_dev[i].addr, addr, 6)) { int fresh = now_ms() - bc_dev[i].at >= 90000; bc_dev[i].at = now_ms() | 1; if (fresh) bc_write(); if (connectable) bc_connect(addr, atype); return; }
     if ((int32_t)(bc_dev[i].at - bc_dev[old].at) < 0 || !bc_dev[i].at) old = i;
   }
   memcpy(bc_dev[old].addr, addr, 6); bc_dev[old].at = now_ms() | 1;
   say("bitchat: a device heard, rssi %d%s", rssi, test ? " (test build)" : "");
   bc_write();
+  if (connectable) bc_connect(addr, atype);
 }
+static int bc_connecting(void);
 static void le_report(const uint8_t *a, uint8_t atype, uint8_t evt, const uint8_t *data, int dn, int8_t rssi) {
   le_t *x = NULL;
   for (int i = 0; i < 24 && !x; i++) if (lefound[i].at && !memcmp(lefound[i].addr, a, 6)) x = &lefound[i];
@@ -986,7 +991,7 @@ static void le_report(const uint8_t *a, uint8_t atype, uint8_t evt, const uint8_
     if (data[i + 1] != 0x06 && data[i + 1] != 0x07) continue;
     for (int k = 0; k + 16 <= data[i] - 1; k += 16) {
       const uint8_t *v = data + i + 2 + k;
-      if (!memcmp(v + 1, "\x4b\x3a\x2c\x1d\x8e\x3f\x9b\x5a\x4c\x9e\x4a\x2d\x5e\x7b\xf4", 15) && (v[0] == 0x5c || v[0] == 0x5a)) bc_hear(a, v[0] == 0x5a, rssi);
+      if (!memcmp(v + 1, "\x4b\x3a\x2c\x1d\x8e\x3f\x9b\x5a\x4c\x9e\x4a\x2d\x5e\x7b\xf4", 15) && (v[0] == 0x5c || v[0] == 0x5a)) bc_hear(a, v[0] == 0x5a, rssi, atype, evt == 0 || evt == 1);
     }
   }
   x->atype = atype; x->rssi = rssi; x->at = now_ms() | 1;
@@ -1025,7 +1030,7 @@ static void le_meta(const uint8_t *p, int n) {
 }
 static void le_scan(int on) {
   uint8_t prm[7] = { 1, 0x60, 0, 0x12, 0, 0, 0 }, en[2] = { (uint8_t)on, 0 };
-  if (on && !le_scanning) { cmd(0x200b, prm, 7); cmd(0x200c, en, 2); le_scanning = 1; le_until = now_ms() + 30000; }
+  if (on && !le_scanning) { if (bc_on) { cmd(0x2005, bc_own, 6); prm[5] = 1; } cmd(0x200b, prm, 7); cmd(0x200c, en, 2); le_scanning = 1; le_until = now_ms() + 30000; }
   else if (!on && le_scanning) { cmd(0x200c, en, 2); le_scanning = 0; }
   dirty = 1;
 }
@@ -1272,7 +1277,7 @@ static void command(char *line) {
   else if (!strcmp(line, "bc") && arg) {
     int on = !strcmp(arg, "on");
     bc_until = now_ms() + 180000;
-    if (on != bc_on) { bc_on = on; bc_next = now_ms(); memset(bc_dev, 0, sizeof(bc_dev)); if (!on) le_scan(0); bc_write(); say("bitchat: listening %s", on ? "on" : "off"); }
+    if (on != bc_on) { if (!on) bc_drop(); bc_on = on; bc_next = now_ms(); memset(bc_dev, 0, sizeof(bc_dev)); if (!on) le_scan(0); else { for (int i = 0; i < 6; i++) bc_own[i] = rand() >> 7; { FILE *r = fopen("/dev/urandom", "r"); if (r) { if (fread(bc_own, 1, 6, r) != 6) {} fclose(r); } } bc_own[5] |= 0xc0; } bc_write(); say("bitchat: listening %s", on ? "on" : "off"); }
   }
   else if (!strcmp(line, "leconnect") && arg) {
     char *ty = strchr(arg, ' ');
@@ -1357,8 +1362,8 @@ static void idle_tick(void) {
   uint32_t now = now_ms();
   if (is_pairing && (int32_t)(now - pairing_until) > 0) pair_fail("Pairing took too long");
   if (le_scanning && (int32_t)(now - le_until) > 0) { le_scan(0); if (bc_on) bc_write(); }
-  if (bc_on && (int32_t)(now - bc_until) > 0) { bc_on = 0; le_scan(0); bc_write(); say("bitchat: listening off (nobody asked for a while)"); }
-  if (bc_on && !le_scanning && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; le_scan(1); le_until = now + 10000; }
+  if (bc_on && (int32_t)(now - bc_until) > 0) { bc_drop(); bc_on = 0; le_scan(0); bc_write(); say("bitchat: listening off (nobody asked for a while)"); }
+  if (bc_on && !le_scanning && !bc_connecting() && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; le_scan(1); le_until = now + 10000; }
   le_tick();
   { static uint32_t lt; if (le_scanning && now - lt > 1000) { lt = now; dirty = 1; } }
   for (int i = 0; i < 4; i++) {

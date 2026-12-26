@@ -434,13 +434,29 @@ static void drawNear(void) {
   kcStatus(StrCompare(t, "Online") ? t : "Listening. It takes a minute or two.");
   // round you: what Bluetooth hears, wherever you are; no place and no internet
   kText("In Bluetooth range", 8, y + 4, boldFont, false);
-  if (ble) MemPtrFree(ble);
   if (nble < 0) StrCopy(t, "Bluetooth does not answer here yet.");
   else if (!nble) StrCopy(t, "No bitchat device heard so far.");
   else StrPrintF(t, nble == 1 ? "1 bitchat device heard." : "%ld bitchat devices heard.", nble);
   kText(t, 8, y + 26, stdFont, false);
-  if (nble >= 0) kText("Their names and messages are not read yet.", 8, y + 46, stdFont, false);
-  y += nble >= 0 ? 76 : 56;
+  y += 46;
+  { char names[120], *q = ble, *e;
+    UInt16 lines = 0;
+    names[0] = 0;
+    while (q && (q = StrChr(q, '\n')) != NULL) {   // "p|name" and "m|name: text"
+      q++;
+      if ((q[0] != 'p' && q[0] != 'm') || q[1] != '|' || !(e = StrChr(q, '\n'))) continue;
+      *e = 0;
+      if (q[0] == 'p') { if (StrLen(names) + StrLen(q + 2) + 3 < sizeof(names)) { if (names[0]) StrCat(names, ", "); StrCat(names, q + 2); } }
+      else {
+        if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 44, y, boldFont, false); names[0] = 0; y += 20; }
+        if (lines < 4) { StrNCopy(t, q + 2, 58); t[58] = 0; kText(t, 8, y, stdFont, false); y += 18; lines++; }
+      }
+      *e = '\n'; q = e;
+    }
+    if (names[0]) { kText("Here:", 8, y, stdFont, false); kText(names, 44, y, boldFont, false); y += 20; }
+  }
+  if (ble) MemPtrFree(ble);
+  y += 8;
   kText("Internet rooms of a saved place", 8, y, boldFont, false);
   y += 22;
   for (i = 0; i < n && y + KC_ROW <= H - 104; i++, y += KC_ROW) {

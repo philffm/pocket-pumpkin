@@ -905,7 +905,198 @@ done:
   free(tags.p); free(ev.p);
   dirty = 1;
 }
-// Bluetooth (kbt, stage 1: it only listens): while "Around you" is open, ask for the scan and copy its count to
+// What a bitchat phone near by tells over Bluetooth (kbt writes each notification to bc.rx): signed announces give
+// names, public messages their text. Nothing is answered.
+#define BLE_P 24
+#define BLE_M 4
+static struct { uint8_t id[8]; char nick[40]; time_t at; } bp[BLE_P];
+static struct { uint8_t id[8]; uint64_t ts; char text[120]; } bm[BLE_M];
+static struct { uint8_t id[8]; int total, got; uint8_t *part[64]; int len[64]; time_t at; } frag;
+static int inf_bit(const uint8_t *in, int n, int *pos) { if (*pos >= n * 8) return -1; int b = in[*pos >> 3] >> (*pos & 7) & 1; (*pos)++; return b; }
+static int inf_bits(const uint8_t *in, int n, int *pos, int c) { int v = 0; for (int i = 0; i < c; i++) { int b = inf_bit(in, n, pos); if (b < 0) return -1; v |= b << i; } return v; }
+static int inf_sym(const uint8_t *in, int n, int *pos, const uint16_t *cnt, const uint16_t *sym) {
+  int code = 0, first = 0, index = 0;
+  for (int len = 1; len < 16; len++) {
+    int b = inf_bit(in, n, pos);
+    if (b < 0) return -1;
+    code |= b;
+    if (code - first < cnt[len]) return sym[index + code - first];
+    index += cnt[len]; first = (first + cnt[len]) << 1; code <<= 1;
+  }
+  return -1;
+}
+static void inf_build(const uint8_t *len, int n, uint16_t *cnt, uint16_t *sym) {
+  uint16_t off[16];
+  memset(cnt, 0, 16 * sizeof(*cnt));
+  for (int i = 0; i < n; i++) cnt[len[i]]++;
+  cnt[0] = 0; off[1] = 0;
+  for (int i = 1; i < 15; i++) off[i + 1] = off[i] + cnt[i];
+  for (int i = 0; i < n; i++) if (len[i]) sym[off[len[i]]++] = i;
+}
+static int inflate_raw(const uint8_t *in, int n, uint8_t *out, int max) {   // raw deflate (RFC 1951); -1: not it
+  static const uint16_t lb[29] = { 3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258 };
+  static const uint8_t le_[29] = { 0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0 };
+  static const uint16_t db[30] = { 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577 };
+  static const uint8_t de[30] = { 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13 };
+  static const uint8_t order[19] = { 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15 };
+  uint16_t lc[16], ls[288], dc[16], ds[32];
+  uint8_t len[320];
+  int pos = 0, o = 0, last = 0;
+  while (!last) {
+    last = inf_bit(in, n, &pos);
+    int type = inf_bits(in, n, &pos, 2);
+    if (last < 0 || type < 0 || type == 3) return -1;
+    if (type == 0) {
+      pos = (pos + 7) & ~7;
+      int l = inf_bits(in, n, &pos, 16);
+      if (l < 0 || inf_bits(in, n, &pos, 16) < 0 || pos / 8 + l > n || o + l > max) return -1;
+      memcpy(out + o, in + pos / 8, l); o += l; pos += l * 8;
+      continue;
+    }
+    if (type == 1) {
+      for (int i = 0; i < 288; i++) len[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
+      inf_build(len, 288, lc, ls);
+      for (int i = 0; i < 30; i++) len[i] = 5;
+      inf_build(len, 30, dc, ds);
+    } else {
+      int nl = inf_bits(in, n, &pos, 5) + 257, nd = inf_bits(in, n, &pos, 5) + 1, nc = inf_bits(in, n, &pos, 4) + 4;
+      if (nl > 286 || nd > 30 || nc < 4) return -1;
+      uint8_t cl[19] = { 0 };
+      uint16_t cc[16], cs[19];
+      for (int i = 0; i < nc; i++) cl[order[i]] = inf_bits(in, n, &pos, 3) & 7;
+      inf_build(cl, 19, cc, cs);
+      for (int i = 0; i < nl + nd;) {
+        int s = inf_sym(in, n, &pos, cc, cs), rep = 0, val = 0;
+        if (s < 0) return -1;
+        if (s < 16) { len[i++] = s; continue; }
+        if (s == 16) { if (!i) return -1; val = len[i - 1]; rep = 3 + inf_bits(in, n, &pos, 2); }
+        else if (s == 17) rep = 3 + inf_bits(in, n, &pos, 3);
+        else rep = 11 + inf_bits(in, n, &pos, 7);
+        if (rep < 0 || i + rep > nl + nd) return -1;
+        while (rep--) len[i++] = val;
+      }
+      inf_build(len, nl, lc, ls);
+      inf_build(len + nl, nd, dc, ds);
+    }
+    for (;;) {
+      int s = inf_sym(in, n, &pos, lc, ls);
+      if (s < 0 || s > 285) return -1;
+      if (s == 256) break;
+      if (s < 256) { if (o >= max) return -1; out[o++] = s; continue; }
+      int l = lb[s - 257] + inf_bits(in, n, &pos, le_[s - 257]), d = inf_sym(in, n, &pos, dc, ds);
+      if (d < 0 || d > 29) return -1;
+      int dist = db[d] + inf_bits(in, n, &pos, de[d]);
+      if (dist > o || o + l > max) return -1;
+      for (; l; l--, o++) out[o] = out[o - dist];
+    }
+  }
+  return o;
+}
+static void ble_text(char *to, size_t max, const uint8_t *s, int n) {   // one line, no separators
+  int k = 0;
+  for (int i = 0; i < n && k + 1 < (int)max; i++) to[k++] = s[i] < 32 || s[i] == '|' || s[i] == 127 ? ' ' : s[i];
+  while (k && ((uint8_t)to[k - 1] & 0xc0) == 0x80 && k + 1 >= (int)max) k--;
+  to[k] = 0;
+}
+static int ed_ok(const uint8_t *key, const uint8_t *sig, const uint8_t *m, size_t n) {
+  EVP_PKEY *p = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, key, 32);
+  EVP_MD_CTX *c = EVP_MD_CTX_new();
+  int ok = p && c && EVP_DigestVerifyInit(c, NULL, NULL, NULL, p) == 1 && EVP_DigestVerify(c, sig, 64, m, n) == 1;
+  EVP_MD_CTX_free(c); EVP_PKEY_free(p);
+  return ok;
+}
+// What bitchat signs is the packet with ttl 0 and no signature, filled up to a block size the way PKCS#7 does it: the
+// next 256, or in other versions the next of 256, 512, 1024, 2048 with 16 to spare. Unpadded is tried too.
+static int sig_ok(const uint8_t *key, const uint8_t *sig, const uint8_t *m, int n) {
+  static uint8_t buf[2048];
+  int to[3] = { n, (n + 255) / 256 * 256, 256 }, i, k;
+  while (to[2] < n + 16 && to[2] < 2048) to[2] *= 2;
+  for (i = 0; i < 3; i++) {
+    k = to[i];
+    if (k < n || k - n > 255 || k > (int)sizeof(buf)) continue;
+    memcpy(buf, m, n); memset(buf + n, k - n, k - n);
+    if (ed_ok(key, sig, buf, k)) return 1;
+  }
+  return 0;
+}
+static void ble_packet(const uint8_t *d, int n, int depth) {
+  static uint8_t big[8192], signed_[8192];
+  if (n < 22 || (d[0] != 1 && d[0] != 2)) return;
+  int head = d[0] == 2 ? 16 : 14, flags = d[11], type = d[1];
+  long plen = d[0] == 2 ? (long)d[12] << 24 | d[13] << 16 | d[14] << 8 | d[15] : d[12] << 8 | d[13];
+  int at = head, end;
+  const uint8_t *sender = d + at, *pay;
+  at += 8;
+  if (flags & 1) at += 8;
+  if (d[0] == 2 && (flags & 8)) { if (at >= n) return; at += 1 + d[at] * 8; }
+  if (plen < 0 || plen > n || at + plen > n) return;
+  end = at + plen;
+  pay = d + at;
+  int len = plen;
+  if ((flags & 2) && end + 64 > n) return;
+  if (flags & 4) {   // compressed: the size it had, then deflate
+    int lf = d[0] == 2 ? 4 : 2;
+    if (len < lf) return;
+    int want = lf == 4 ? pay[0] << 24 | pay[1] << 16 | pay[2] << 8 | pay[3] : pay[0] << 8 | pay[1];
+    if (want < 0 || want > (int)sizeof(big) || inflate_raw(pay + lf, len - lf, big, want) != want) return;
+    pay = big; len = want;
+  }
+  if (type == 0x20 && !depth && len > 13) {   // a piece of a longer packet
+    int i = pay[8] << 8 | pay[9], total = pay[10] << 8 | pay[11];
+    if (total < 1 || total > 64 || i >= total) return;
+    if (memcmp(frag.id, pay, 8) || frag.total != total) { for (int k = 0; k < 64; k++) free(frag.part[k]); memset(&frag, 0, sizeof(frag)); memcpy(frag.id, pay, 8); frag.total = total; }
+    if (frag.part[i] || !(frag.part[i] = malloc(len - 13))) return;
+    memcpy(frag.part[i], pay + 13, len - 13); frag.len[i] = len - 13;
+    if (++frag.got < total) return;
+    static uint8_t whole[8192];
+    int w = 0;
+    for (int k = 0; k < total; k++) { if (w + frag.len[k] > (int)sizeof(whole)) return; memcpy(whole + w, frag.part[k], frag.len[k]); w += frag.len[k]; }
+    ble_packet(whole, w, 1);
+    return;
+  }
+  if (type == 1) {   // announce: type, length, value: 1 the name, 3 the key that signs
+    const uint8_t *nick = NULL, *key = NULL;
+    int nn = 0;
+    for (int i = 0; i + 2 <= len && i + 2 + pay[i + 1] <= len; i += 2 + pay[i + 1]) {
+      if (pay[i] == 1) { nick = pay + i + 2; nn = pay[i + 1]; }
+      if (pay[i] == 3 && pay[i + 1] == 32) key = pay + i + 2;
+    }
+    if (!nick || !key || !(flags & 2) || end > (int)sizeof(signed_)) return;
+    memcpy(signed_, d, end); signed_[2] = 0; signed_[11] &= ~(2 | 0x10);   // as signed: ttl 0, no signature
+    if (!sig_ok(key, d + end, signed_, end)) return;
+    int x = 0;
+    for (int i = 0; i < BLE_P; i++) { if (bp[i].at && !memcmp(bp[i].id, sender, 8)) { x = i; break; } if (bp[i].at < bp[x].at) x = i; }
+    memcpy(bp[x].id, sender, 8); bp[x].at = time(NULL);
+    ble_text(bp[x].nick, sizeof(bp[x].nick), nick, nn);
+  } else if (type == 2 && len > 0) {
+    uint64_t ts = 0;
+    for (int i = 3; i < 11; i++) ts = ts << 8 | d[i];
+    for (int i = 0; i < BLE_M; i++) if (bm[i].ts == ts && !memcmp(bm[i].id, sender, 8)) return;
+    memmove(bm, bm + 1, sizeof(bm[0]) * (BLE_M - 1));
+    memcpy(bm[BLE_M - 1].id, sender, 8); bm[BLE_M - 1].ts = ts;
+    ble_text(bm[BLE_M - 1].text, sizeof(bm[0].text), pay, len);
+  } else if (type == 3) {
+    for (int i = 0; i < BLE_P; i++) if (!memcmp(bp[i].id, sender, 8)) memset(&bp[i], 0, sizeof(bp[i]));
+  }
+}
+static void ble_take(const char *k) {
+  char path[600], take[620];
+  static char line[1100];
+  static uint8_t pkt[540];
+  snprintf(path, sizeof(path), "%s/bc.rx", k); snprintf(take, sizeof(take), "%s.take", path);
+  if (rename(path, take)) return;
+  FILE *f = fopen(take, "r");
+  if (!f) return;
+  while (fgets(line, sizeof(line), f)) {
+    int n = 0;
+    unsigned v;
+    while (n < (int)sizeof(pkt) && sscanf(line + 2 * n, "%2x", &v) == 1) pkt[n++] = v;
+    ble_packet(pkt, n, 0);
+  }
+  fclose(f); unlink(take);
+}
+static void ble_app(const char *s, FILE *f) { to_app(s, f); }
+// Bluetooth (kbt, it only listens): while "Around you" is open, ask for the scan and copy its count to
 // DIR/ble. No DIR/ble: this Kindle's Bluetooth is not ours to ask (no kbt, or it is not running).
 static void ble_poll(int off) {
   static time_t asked_at;
@@ -923,7 +1114,17 @@ static void ble_poll(int off) {
   snprintf(path, sizeof(path), "%s/bc", k);
   if (!off && (f = fopen(path, "r"))) { if (!fgets(n, sizeof(n), f)) n[0] = 0; fclose(f); }
   if (!n[0]) { unlink(out); return; }
-  if ((f = fopen(out, "w"))) { fputs(n, f); fclose(f); }
+  if (off) return;
+  ble_take(k);
+  if (!(f = fopen(out, "w"))) return;
+  fputs(n, f);
+  for (int i = 0; i < BLE_P; i++) if (bp[i].at && now - bp[i].at < 300) { fputs("p|", f); ble_app(bp[i].nick, f); fputc('\n', f); }
+  for (int i = 0; i < BLE_M; i++) if (bm[i].ts) {
+    const char *who = "someone";
+    for (int j = 0; j < BLE_P; j++) if (bp[j].at && !memcmp(bp[j].id, bm[i].id, 8)) who = bp[j].nick;
+    fputs("m|", f); ble_app(who, f); fputs(": ", f); ble_app(bm[i].text, f); fputc('\n', f);
+  }
+  fclose(f);
 }
 static void requests(void) {
   char p[400], r[410], line[TEXTMAX];

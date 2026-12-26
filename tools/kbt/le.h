@@ -19,16 +19,31 @@ static struct {
   uint8_t preq[7], pres[7], tk[16], mrand[16], sconf[16], stk[16];
   uint8_t ltk[16], rnd[8], ediv[2];
   int have_ltk;
+  int bc;   // this link is to a bitchat phone, not to a mesh radio: no pairing, its own service
   uint32_t until;
 } le;
 static uint8_t own_addr[6];
 static int mesh_listen = -1, mesh_cl = -1;
 static const uint8_t NUS_SVC[16] = { 0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0, 0x93, 0xf3, 0xa3, 0xb5, 0x01, 0x00, 0x40, 0x6e };
+static const uint8_t BC_SVC[16] = { 0x5c, 0x4b, 0x3a, 0x2c, 0x1d, 0x8e, 0x3f, 0x9b, 0x5a, 0x4c, 0x9e, 0x4a, 0x2d, 0x5e, 0x7b, 0xf4 };
+static const uint8_t BC_CHR[16] = { 0x5d, 0x4c, 0x3b, 0x2a, 0x1f, 0x0e, 0x9d, 0x8c, 0x5b, 0x4a, 0xf6, 0xe5, 0xd4, 0xc3, 0xb2, 0xa1 };
+static uint8_t bc_peer[6];
+static uint32_t bc_tried;
+static int bc_connecting(void) { return le.bc && le.state == LE_CONNECTING; }
+static void bc_rx(const uint8_t *d, int n) {   // one notification, a line of hex in DIR/bc.rx for the channel program
+  char path[300];
+  snprintf(path, sizeof(path), "%s/bc.rx", dir);
+  FILE *f = fopen(path, "a");
+  if (!f) return;
+  if (ftell(f) > 65536) { fclose(f); if (!(f = fopen(path, "w"))) return; }
+  for (int i = 0; i < n; i++) fprintf(f, "%02x", d[i]);
+  fputc('\n', f); fclose(f);
+}
 #define NUS_RX 2   // the 13th byte of the UUID differs: 6e400002 is what we write, 6e400003 what we hear
 
 static int le_logging(void) { return le.state > LE_OFF && le.state < LE_READY; }
 static void le_set(int st, const char *why) {
-  if (st != LE_READY && mesh_cl >= 0) { close(mesh_cl); mesh_cl = -1; }   // the app sees the link go
+  if (st != LE_READY && !le.bc && mesh_cl >= 0) { close(mesh_cl); mesh_cl = -1; }   // the app sees the link go
   le.state = st; snprintf(le.why, sizeof(le.why), "%s", why ? why : ""); le.until = now_ms() + 30000; dirty = 1; }
 static void le_att(const uint8_t *d, int n) { if (le.l) l2_send(le.l, 4, d, n); }
 static void le_smp(const uint8_t *d, int n) { if (le.l) l2_send(le.l, 6, d, n); }
@@ -126,10 +141,10 @@ static void bridge_open(void) {
 }
 
 // ---- ATT: find the serial service, switch on its notifications
-static void att_mtu(void) { uint8_t p[3] = { 0x02, 247, 0 }; le_set(LE_MTU, NULL); le_att(p, 3); }
+static void att_mtu(void) { uint8_t p[3] = { 0x02, 247, 0 }; if (le.bc) put16(p + 1, 517); le_set(LE_MTU, NULL); le_att(p, 3); }
 static void att_find_service(void) {
   uint8_t p[23] = { 0x06, 1, 0, 0xff, 0xff, 0x00, 0x28 };
-  memcpy(p + 7, NUS_SVC, 16);
+  memcpy(p + 7, le.bc ? BC_SVC : NUS_SVC, 16);
   le_set(LE_SVC, NULL);
   le_att(p, 23);
 }
@@ -157,16 +172,20 @@ static void att_rx(const uint8_t *d, int n) {
         else att_ready_check();
       } else if (d[1] == 0x04 || d[1] == 0x12) le_fail(d[4] == 0x05 || d[4] == 0x0f || d[4] == 0x08 ? "The node wants a pairing" : "The node refused");
       break;
-    case 0x02: { uint8_t p[3] = { 0x03, 23, 0 }; le_att(p, 3); break; }
-    case 0x03: if (n >= 3 && le.state == LE_MTU) { uint16_t m = le16(d + 1); le.mtu = m < 23 ? 23 : m > 247 ? 247 : m; att_find_service(); } break;
+    case 0x02: { uint8_t p[3] = { 0x03, 23, 0 }; if (le.bc) put16(p + 1, 517); le_att(p, 3); break; }
+    case 0x04: case 0x06: case 0x08: case 0x0a: case 0x10:   // the phone looks at what we offer: nothing
+      if (le.bc && n >= 3) { uint8_t p[5] = { 0x01, d[0], d[1], d[2], 0x0a }; le_att(p, 5); }
+      break;
+    case 0x03: if (n >= 3 && le.state == LE_MTU) { uint16_t m = le16(d + 1); le.mtu = m < 23 ? 23 : m > (le.bc ? 517 : 247) ? (le.bc ? 517 : 247) : m; att_find_service(); } break;
     case 0x07: if (n >= 5 && le.state == LE_SVC) { le.svc_s = le16(d + 1); le.svc_e = le16(d + 3); att_chars(le.svc_s); } break;
     case 0x09:   // characteristics: length, then handle, properties, value handle, UUID
       if (n < 2 || le.state != LE_CHR) break;
       for (int i = 2; i + d[1] <= n; i += d[1]) {
-        if (d[1] == 21 && !memcmp(d + i + 5, NUS_SVC, 12) && !memcmp(d + i + 18, NUS_SVC + 13, 3)) {   // the same UUID but for the 13th byte
+        if (!le.bc && d[1] == 21 && !memcmp(d + i + 5, NUS_SVC, 12) && !memcmp(d + i + 18, NUS_SVC + 13, 3)) {   // the same UUID but for the 13th byte
           if (d[i + 17] == NUS_RX) { le.h_rx = le16(d + i + 3); le.rx_props = d[i + 2]; }
           else if (d[i + 17] == 3) le.h_tx = le16(d + i + 3);
         }
+        if (le.bc && d[1] == 21 && !memcmp(d + i + 5, BC_CHR, 16)) le.h_rx = le.h_tx = le16(d + i + 3);
         le.chr_from = le16(d + i) + 1;
       }
       if (le.h_rx && le.h_tx) att_ready_check(); else if (le.chr_from <= le.svc_e) att_chars(le.chr_from); else att_ready_check();
@@ -178,8 +197,8 @@ static void att_rx(const uint8_t *d, int n) {
       if (!le.h_cccd) { le_fail("The node cannot notify"); break; }
       { uint8_t p[5] = { 0x12 }; put16(p + 1, le.h_cccd); p[3] = 1; p[4] = 0; le_set(LE_SUB, NULL); le_att(p, 5); }
       break;
-    case 0x13: if (le.state == LE_SUB) { le_set(LE_READY, NULL); say("le: ready"); } break;
-    case 0x1b: if (n > 3 && le16(d + 1) == le.h_tx && le.state == LE_READY) bridge_out(d + 3, n - 3); break;
+    case 0x13: if (le.state == LE_SUB) { le_set(LE_READY, NULL); say(le.bc ? "bitchat: connected, listening (mtu %d)" : "le: ready (mtu %d)", le.mtu); } break;
+    case 0x1b: if (n > 3 && le16(d + 1) == le.h_tx && le.state == LE_READY) { if (le.bc) bc_rx(d + 3, n - 3); else bridge_out(d + 3, n - 3); } break;
     case 0x1d: { uint8_t p = 0x1e; le_att(&p, 1); break; }
   }
 }
@@ -288,7 +307,30 @@ static void le_connected(const uint8_t *p, int enhanced) {   // LE Connection Co
   cmd_handle(0x1405, l->handle, -1);   // does the chip know the link, and how loud is the node
   cmd_handle(0x2015, l->handle, -1);
   say("le: connected, handle %03x, role %u, interval %u, latency %u, timeout %u", l->handle, p[3], le16(p + o), le16(p + o + 2), le16(p + o + 4));
-  if (le.have_ltk) le_start_enc(le.ltk, le.rnd, le.ediv); else le_pair_request();
+  if (le.bc) att_mtu(); else if (le.have_ltk) le_start_enc(le.ltk, le.rnd, le.ediv); else le_pair_request();
+}
+static void bc_connect(const uint8_t *a, int atype) {   // one phone is enough: it passes on what the others say
+  uint8_t p[25] = { 0 };
+  if (le.state != LE_OFF && le.state != LE_FAILED) return;
+  if (!memcmp(bc_peer, a, 6) && now_ms() - bc_tried < 8000) return;   // a first attempt often fails (reason 3e)
+  memcpy(bc_peer, a, 6); bc_tried = now_ms();
+  if (le.l) { cmd_handle(0x0406, le.l->handle, 0x13); le.l->used = 0; }
+  memset(&le, 0, sizeof(le));
+  memcpy(le.addr, a, 6); le.atype = atype; le.bc = 1;
+  le_scan(0);
+  if (!(le.l = link_new(a, 1))) return;
+  le.l->le = 1;
+  put16(p, 0x60); put16(p + 2, 0x30); p[4] = 0; p[5] = atype; memcpy(p + 6, a, 6); p[12] = 1;
+  put16(p + 13, 0x18); put16(p + 15, 0x28); put16(p + 17, 0); put16(p + 19, 0xc8);
+  cmd(0x2005, bc_own, 6);
+  cmd(0x200d, p, 25);
+  le_set(LE_CONNECTING, NULL);
+}
+static void bc_drop(void) {
+  if (!le.bc) return;
+  if (le.state == LE_CONNECTING) { cmd(0x200e, NULL, 0); if (le.l) { le.l->used = 0; le.l = NULL; } }
+  else if (le.l) cmd_handle(0x0406, le.l->handle, 0x13);
+  le_set(LE_OFF, NULL);
 }
 static void le_gone(link_t *l) {
   if (l != le.l) return;
@@ -296,6 +338,7 @@ static void le_gone(link_t *l) {
   if (le.state != LE_FAILED) le_set(LE_OFF, NULL);
 }
 static void le_tick(void) {
+  if (bc_connecting() && (int32_t)(now_ms() - le.until + 20000) > 0) { say("bitchat: the phone did not answer"); bc_drop(); return; }
   if (le.state == LE_PAIR && le.l && !le.probe && (int32_t)(now_ms() - le.at) > 2500) { uint8_t m[3] = { 0x02, 247, 0 }; le.probe = 1; say("le: no answer yet, trying a plain ATT request"); le_att(m, 3); }
   if (le.state && le.state != LE_FAILED && le.state != LE_PIN && le.state != LE_READY && (int32_t)(now_ms() - le.until) > 0) le_fail("The node did not answer");
   if (le.state == LE_PIN && (int32_t)(now_ms() - le.until) > 120000) le_fail("No number typed");
@@ -303,7 +346,7 @@ static void le_tick(void) {
 static void le_state_write(FILE *f) {
   static const char *name[] = { "off", "connecting", "pairing", "pin", "pairing", "pairing", "finding", "finding", "finding", "finding", "finding", "ready", "failed" };
   char a[18];
-  if (!le.state) return;
+  if (!le.state || le.bc) return;
   addr_str(le.addr, a);
   fprintf(f, "lec|%s|%s|%s\n", name[le.state], a, le.why);
 }
