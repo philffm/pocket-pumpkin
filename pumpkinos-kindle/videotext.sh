@@ -1,0 +1,60 @@
+#!/bin/sh
+# videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
+# and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
+# text.orf.at, one page per request. ARD, WDR, NDR, SWR and SR come from the community scraper
+# github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is fetched when
+# the station is opened and kept for 3 hours. No account, nothing sent but the page number.
+cd "$(dirname "$0")"
+D=./vfs/app_card/PALM/Videotext
+CARD=./vfs/app_card/PALM
+UA="pocket-pumpkin-videotext"
+
+log() { echo "videotext: $*" >> ./videotext.log; }
+status() { echo "$1" > "$D/.status" && mv "$D/.status" "$D/status"; }
+get() {  # get URL FILE MAXBYTES: https only, certificates checked, no fallback
+  curl -sS -f -m 60 --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$3" \
+    -A "$UA" -o "$2" --url "$1" 2>>./videotext.log
+}
+snapshot() {  # snapshot NAME: the station's file in $D/cache, refreshed when older than 3 hours
+  f="$D/cache/$1.ndjson"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
+  [ -s "$f" ] && [ $((now - ${then:-0})) -lt 10800 ] && return 0
+  mkdir -p "$D/cache"
+  # a new repository each year; VIDEOTEXT_YEAR is for tests
+  y=${VIDEOTEXT_YEAR:-$(date +%Y)}
+  for year in "$y" $((y - 1)); do
+    if get "https://raw.githubusercontent.com/defgsus/teletext-archive-$year/master/docs/snapshots/$1.ndjson" "$f.tmp" 8000000 && [ -s "$f.tmp" ]; then
+      mv "$f.tmp" "$f"; echo "$now" > "$f.at"; return 0
+    fi
+  done
+  rm -f "$f.tmp"
+  [ -s "$f" ]   # offline: the old one will do
+}
+page() {  # page STATION PAGE SUB N
+  case $2 in [1-8][0-9][0-9]) ;; *) status "error $4: no such page"; return;; esac
+  case $3 in [0-9]|[0-9][0-9]) ;; *) status "error $4: no such page"; return;; esac
+  case $1 in
+    me) lua ./videotext.lua own "$CARD" "$2" > "$D/.page" 2>>./videotext.log ;;
+    orf1|orf2|orfiii|sportplus)
+      get "https://text.orf.at/channel/$1/page/$2/$3.html" "$D/.orf" 500000 || { status "error $4: ORF has no page $2, or no connection"; return; }
+      lua ./videotext.lua orf "$D/.orf" "$1" "$2" "$3" "$(date '+%d.%m %H:%M')" > "$D/.page" 2>>./videotext.log ;;
+    ard|wdr|ndr|swr_bw|sr)
+      status "busy $4"
+      snapshot "$1" || { status "error $4: couldn't load the station"; return; }
+      lua ./videotext.lua snap "$D/cache/$1.ndjson" "$1" "$2" "$3" > "$D/.page" 2>>./videotext.log ;;
+    *) status "error $4: no such station"; return;;
+  esac
+  [ -s "$D/.page" ] || { status "error $4: couldn't read the page"; return; }
+  mv "$D/.page" "$D/page"; status "ok $4"
+}
+
+mkdir -p "$D"
+[ -f ./videotext.log ] && [ "$(wc -c < ./videotext.log)" -gt 100000 ] && rm -f ./videotext.log
+rm -f "$D/request"
+while :; do
+  if [ -f "$D/request" ]; then
+    read -r st pg sub n < "$D/request"; rm -f "$D/request"
+    page "$st" "$pg" "$sub" "$n"
+  fi
+  [ "${1:-}" = once ] && exit 0
+  sleep 1
+done

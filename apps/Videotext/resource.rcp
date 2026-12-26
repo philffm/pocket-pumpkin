@@ -1,0 +1,32 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Videotext"
+  BEGIN
+    MENUITEM "Refresh" refreshCmd "R"
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Videotext"
+  MESSAGE "Teletext on e-ink. ORF pages come live from text.orf.at; ARD, WDR, NDR, SWR and SR from the community scraper github.com/defgsus/teletext-archive. The pages belong to the broadcasters. Tap a page number or type three digits."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

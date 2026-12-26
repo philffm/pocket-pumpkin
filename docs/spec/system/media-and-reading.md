@@ -256,6 +256,33 @@ What it cannot do: scanned pages (pictures), text in fonts without ToUnicode and
 columns (read in the order the file draws them), protected files. A best effort, for reading, not for copying a layout.
 ```
 
+## videotext.lua
+
+`pumpkinos-kindle/videotext.lua`
+
+```text
+videotext.lua: one teletext page as a 40x24 grid for the Videotext app (apps/Videotext), from ORF's text page,
+from the community scraper's station file, or made here from the weather and departures files.
+  lua videotext.lua orf  page.html  STATION PAGE SUB STAMP
+  lua videotext.lua snap file.ndjson STATION PAGE SUB
+  lua videotext.lua own  APPCARD    PAGE              (APPCARD: the folder that holds Weather/ and Departures/)
+Output: "station page sub prev next nextsub stamp", then for each of the 24 rows a line of 40 characters and a line
+of 40 attributes. Characters are Windows-1252; a block graphic is '0' + its mask (bit 0 top left, 1 top right, 2 middle
+left, 3 middle right, 4 bottom left, 5 bottom right). Attributes: t text, i text on black, m graphic, n graphic on black.
+```
+
+## videotext.sh
+
+`pumpkinos-kindle/videotext.sh`
+
+```text
+videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
+and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
+text.orf.at, one page per request. ARD, WDR, NDR, SWR and SR come from the community scraper
+github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is fetched when
+the station is opened and kept for 3 hours. No account, nothing sent but the page number.
+```
+
 ## wiki.lua
 
 `pumpkinos-kindle/wiki.lua`

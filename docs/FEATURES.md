@@ -100,6 +100,10 @@ Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the p
 |---|---|---|---|---|
 | ![Calculator](calculator.png) | ![Note Pad](notepad.png) | ![Expense](expense.png) | ![Clock](clock.png) | ![Beam](beam.png) |
 
+## Videotext
+
+*Videotext* shows teletext in its 40-column block characters: tap a page number or type three digits. ORF's four channels are read live from text.orf.at. ARD, WDR, NDR, SWR and SR come from the community scraper [teletext-archive](https://github.com/defgsus/teletext-archive-2026), which updates a few times a day; the header shows the time of the data. *My pages* are made on the Kindle: an index, the weather and the departures Transit last fetched. The teletext pages belong to their broadcasters.
+
 ## Create and Community apps
 
 - **Create** (*App Shelf*): describe an app and an AI writes it, with its icon; it runs sandboxed and keeps what you put into it. You can type the description or, with a headset microphone and the Claude bridge, speak it. It asks your AI account (**Accounts > AI server**: OpenRouter or any OpenAI-compatible server) or else the Claude bridge on your computer ([apps/Create](../apps/Create/README.md)).

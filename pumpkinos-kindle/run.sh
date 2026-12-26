@@ -26,7 +26,7 @@ echo $$ > "$RUNPID"
 for j in $(cat "$JOBS" 2>/dev/null); do cat "/proc/$j/cmdline" 2>/dev/null | tr '\0' ' ' | grep -qE 'run\.sh|pumpkin-update\.sh' && kill "$j" 2>/dev/null; done
 rm -f "$JOBS"
 for h in accounts alarm audio bluesky books btvoice claude create departures dict ha highlights mail listen maps mastodon mesh monitor mpd ncsync offgrid phone \
-         power quiet readlater ride route rss share shelf usb weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
+         power quiet readlater ride route rss share shelf usb videotext weather wifi wiki; do pkill -f "\./$h\.sh" 2>/dev/null; done
 pkill -f '\./local-[^ /]*\.sh' 2>/dev/null
 pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
 # guard end
@@ -503,6 +503,8 @@ DEVEOF
   WKPID=$!
   # Highlights: what was marked in books here, and the looked-up words (only read), for that app
   ./highlights.sh &
+  # Videotext: teletext pages, fetched when the app asks (PALM/Videotext)
+  ./videotext.sh &
   HLPID=$!
   ./wifi.sh &
   WFPID=$!
@@ -611,6 +613,7 @@ DEVEOF
   pkill -f departures.sh 2>/dev/null
   pkill -f wiki.sh 2>/dev/null
   pkill -f highlights.sh 2>/dev/null
+  pkill -f videotext.sh 2>/dev/null
   pkill -f wifi.sh 2>/dev/null
   pkill -f share.sh 2>/dev/null
   pkill -f ride.sh 2>/dev/null

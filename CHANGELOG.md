@@ -2,6 +2,7 @@
 
 ## Next
 
+- New app Videotext: teletext on e-ink, with ORF live, ARD, WDR, NDR, SWR and SR from a community scraper, and own pages for weather and departures.
 - Mail shows HTML messages with the shared reader for e-ink: headings, bold, lists, quotes and underlined links (tap one to see its address), page by page; no pictures, colours or hidden text.
 - News and Mail skip what a page hides (preview text, the copy for phones).
 - **Departures is now called Transit.** Only the name changes; your places and settings stay.

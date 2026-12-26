@@ -752,6 +752,16 @@ fonts in this file: one font per block of 256 characters (resource 0x3000 + high
 Unscii (Cyrillic, Greek, ...) or, for Chinese, Japanese and Korean, from GNU Unifont. See docs/SCRIPTS.md.
 ```
 
+## apps/Videotext/videotext.c
+
+`apps/Videotext/videotext.c`
+
+```text
+Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF (live) and from German stations (a community
+scraper, a few times a day), and pages of your own made from the weather and departures the Kindle already has.
+The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
+```
+
 ## apps/Wiki/wiki.c
 
 `apps/Wiki/wiki.c`
