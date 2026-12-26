@@ -2270,10 +2270,9 @@ static void tap(Coord x, Coord yy) {
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_KBCLOSED || b->id == B_SHARPKBD || b->id == B_WIDTH || b->id == B_HAND || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { ret = page >= 10 ? page : 4; openPage(7); draw(); return; }
-  if (b->id == B_RESTART) {   // run.sh starts Palm OS again: no update is installed, and no passphrase is asked
+  if (b->id == B_RESTART) {   // no passphrase is asked; a downloaded update is installed on the way
     if (!restartSure) { restartSure = true; draw(); return; }
-    writeText("/PALM/Kindle", "/PALM/Kindle/launch", "restart");
-    closePalm(false);
+    closePalm(true);   // the update path: run.sh starts Palm OS again, also one that has been running since before this button
     return;
   }
   restartSure = false;   // any other tap
