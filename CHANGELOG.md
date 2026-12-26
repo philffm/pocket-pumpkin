@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Departures is now called Transit.** Only the name changes; your places and settings stay.
 - **Accounts by category.** The list and Add account are grouped into AI, Cloud and Communication; Mastodon and Bluesky are picked there directly (the extra Social media screen is gone).
 - **Transit fixes.** Get map works (it opened a favourite instead) and so does zooming out; + and - sit at the bottom right of the live map, one above the other. The vehicle card stays with its vehicle across refreshes, long vehicle lists are no longer cut off, places you remove from Visited stay removed, and a full list drops old "Last position" rows first.
 - **Fixes.** Audiobook search finds authors. Cards makes its starter decks also when you already have words in Dict. Storage is sturdier with long file names and offers Remove only for real dictionaries. A full disk no longer empties the files of Cards, the learning apps or Visited. Audiobook chapters without a number (Preface, Epilogue) stay where they belong.

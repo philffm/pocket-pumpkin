@@ -1,4 +1,6 @@
-# Departures
+# Transit
+
+The app was called Departures; files and folders still use that name, so your places carry over.
 
 Trains and buses from where you are, on *App Shelf* ▸ Cloud. No account needed.
 

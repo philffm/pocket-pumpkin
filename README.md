@@ -28,7 +28,7 @@
 |---|---|
 | **Organizer** | Home · Date Book · Address Book · To Do · Memo Pad · Today · Lock screen · Emergency pass |
 | **Reading** | Wiki · Wikivoyage · Highlights · News · Reader · Knowledge |
-| **Services** | Nextcloud · Mail · Mastodon · Home Assistant · Phone · Departures · Claude |
+| **Services** | Nextcloud · Mail · Mastodon · Home Assistant · Phone · Transit · Claude |
 | **Sound** | Listen: music · internet radio · Bluetooth speakers and headphones · Alarm |
 | **Games** | Mahjong · Mainhattan · Synergy · FreeCell · Nonogram · 2048 · MineHunt · Vexed · Lights Out |
 | **Tools** | Calculator · Clock · Note Pad · Expense · Graffiti teacher · Settings |
@@ -151,4 +151,4 @@ PumpkinOS is GPL-3.0, and so are the PumpkinOS changes and Kindle modules here (
 
 The Bluetooth kernel module in `tools/btmic/kmod` is GPL-2.0. `kbt` (`tools/kbt`) and `meshd` (`tools/mesh`) are our own code, statically linked with musl (MIT), and go into the package. The older `btphone` and `btmusic` in `tools/btmic` are built on [BTstack](https://github.com/bluekitchen/btstack), which is free for personal, non-commercial use only and not included here; they are not needed with `kbt`, and no ready-made binaries of them are distributed.
 
-The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Departures, Emergency, Travel, Wiki, Body, Intro and Lock are GPL-3.0. Departures uses timetables from [Transitous](https://transitous.org/sources/) (address data © OpenStreetMap contributors) and map outlines from Natural Earth (public domain). Body's health texts contain public sector information licensed under the Open Government Licence v3.0 ([docs/BODY.md](docs/BODY.md)). Wiki shows text by the Wikipedia and Wikivoyage authors (CC BY-SA 4.0). The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.
+The games written for this port (Mainhattan, Synergy, 2048, Four in a Row, Lights Out), Home, Nextcloud, Deck, Claude, Calculator, Note Pad, Expense, Clock, Transit, Emergency, Travel, Wiki, Body, Intro and Lock are GPL-3.0. Transit uses timetables from [Transitous](https://transitous.org/sources/) (address data © OpenStreetMap contributors) and map outlines from Natural Earth (public domain). Body's health texts contain public sector information licensed under the Open Government Licence v3.0 ([docs/BODY.md](docs/BODY.md)). Wiki shows text by the Wikipedia and Wikivoyage authors (CC BY-SA 4.0). The Claude app is a fan project, not made by Anthropic. The Intro's pictures are drawn in the project's design canvas (pixel font: Press Start 2P, SIL OFL); `apps/Intro/tools` renders and packs them.

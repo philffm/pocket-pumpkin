@@ -1,4 +1,4 @@
-// Departures: trains and buses from where you are (kindle-palmos).
+// Transit (the database is still called Departures): trains and buses from where you are (kindle-palmos).
 // Start: where to? A chip each for your calendar and your places, and Search to type it; only what you tap is
 // fetched; tap a connection for its changes, platforms and stops. The top right says where you are and changes it. Places keeps your stops, each with any labels you
 // like (Home and Work are where the automatic choices come from),
@@ -852,7 +852,7 @@ static void drawMain(void) {
   char s[80], t[8], a[8];
   UInt16 i, k, n = 0;
   Boolean byEvent = pick == P_SUG && pickN < nsug;
-  hereTitle("Departures");
+  hereTitle("Transit");
   if (!nfav) {
     kTextC("Add your Home under Places.", W / 2, 120, boldFont);
   } else {
