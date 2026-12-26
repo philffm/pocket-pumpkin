@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Transit: Lines.** On the map, **Lines** draws the suburban, underground and tram network around the place, made from the timetable data; stations where you are and their neighbours are named, **-** shows all of it. It is fetched once per place (about 600 KB) and kept (about 10 KB); **Reload** fetches it again. It is a geographic plan with a spread centre, not a designed network map, and a line can be missing around holidays or building work.
+- **Transit: the live map shows suburban trains as such**, not as underground.
 - **Today: a weather page.** Tap the weather: warnings (Germany, from the German Weather Service), feels-like and wind, what to wear, sunrise, sunset and day length, moon phase, air quality, pollen, seven days with rain chance, and when it was fetched.
 - **Chat: Bluetooth chats are in the chat list** and are kept; reactions (bitchat's six) show under a message, and a tap on a message sends one (not yet tried with a phone).
 - **Emoji show wherever the Unicode plug-in is on**, sent by others as real emoji; emoji typed in Chat leave as real ones.

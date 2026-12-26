@@ -65,10 +65,10 @@ static UInt16 bySug;
 static UInt32 asked, sent, scanned, lastTap;   // when data was last asked for, a request sent, the calendar read
 static UInt32 shownHash;
 
-enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS };
+enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS, V_NET };
 enum { B_VISITED = 600, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 620 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_NET, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_PLPREV = 90, B_PLNEXT, B_EARLIER = 260, B_LATER, B_CAL, B_CONN = 270 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
@@ -720,6 +720,7 @@ static Boolean liveCentre(float *la, float *lo) {
   return fav[sel].placed;
 }
 static void liveEnter(void);
+static void netLoad(void);   // net.h
 static Boolean liveInPack(double la, double lo);
 static void loadLive(void) {
   UInt32 size = 0, got = 0;
@@ -791,6 +792,7 @@ static void load(void) {
   }
   if (view == V_ROUTE || (view == V_LIVE && follow)) loadRoute();
   if (view == V_LIVE) loadLive();
+  if (view == V_NET) netLoad();
 }
 
 // ------------------------------------------------------------------ drawing
@@ -1391,7 +1393,10 @@ static void drawMap(void) {
     { RGBColorType gray = { 0, 0x80, 0x80, 0x80 }, old; WinSetForeColorRGB(&gray, &old); kBar(234, fy + 4, 9, 9); WinSetForeColorRGB(&old, NULL); }
     kText("visited", 248, fy, stdFont, false); }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
-  if (n) button(B_LIVE, "Live", (W - 92) / 2, H - 40, 92, 34);   // what moves around the place you are at
+  if (n) {   // what moves around the place you are at, and the lines there
+    button(B_LIVE, "Live", 106, H - 40, 74, 34);
+    button(B_NET, "Lines", 188, H - 40, 74, 34);
+  }
   button(B_PLACES, "Places", W - 100, H - 40, 92, 34);
 }
 
@@ -1424,6 +1429,8 @@ static void drawVisited(void) {
     if (visTop + per < nvis) button(B_VNEXT, ">", W - 50, H - 40, 44, 34);
   }
 }
+
+#include "net.h"
 
 // the vehicles moving around the place, on the offline map when a pack covers it, else on a plain sheet with the place in the middle
 static Boolean liveInPack(double la, double lo) {
@@ -1628,6 +1635,7 @@ static void draw(void) {
     case V_LEGS: drawLegs(); break;
     case V_ROUTE: drawRoute(); break;
     case V_LIVE: drawLive(); break;
+    case V_NET: drawNet(); break;
     case V_VIS: drawVisited(); break;
   }
   WinScreenUnlock();
@@ -1649,12 +1657,12 @@ static void refreshScreen(Boolean always) {
     nearest = false;
     if (nfound) { addN = 1; editLabels[0] = 0; view = V_LABELS; always = true; }
   }
-  minute = view == V_MAP || view == V_LIVE ? 0 : now() / 60; b = busy();
+  minute = view == V_MAP || view == V_LIVE || view == V_NET ? 0 : now() / 60; b = busy();
   h = hash(&minute, 4, h); h = hash(&b, sizeof(b), h); h = hash(&view, 2, h);
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
+  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h); h = hash(&netSum, 4, h); h = hash(&netLvl, 1, h); h = hash(&netSel, 2, h); h = hash(&netCx, 4, h); h = hash(&netCy, 4, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1664,6 +1672,7 @@ static void ask(void) {
   if (view == V_BOARD && sel < nfav) requestN("board", sel + 1);
   else if (view == V_LIVE && sel < nfav && follow) { char r[48]; StrPrintF(r, "follow %u %lu %s", sel + 1, routeLeaves, routeLine); request(r); }
   else if (view == V_LIVE && sel < nfav) requestN("live", sel + 1);
+  else if (view == V_NET && sel < nfav) { char path[48]; netPath(path); if (!exists(path)) requestN("net", sel + 1); }   // kept: Reload fetches it again
   else if (view == V_MAIN) {
     if (pick == P_FAV && pickN < nfav) requestN("trip", pickN + 1);
     else if (pick == P_SUG && pickN < nsug && sug[pickN].place >= 0) {
@@ -1705,7 +1714,11 @@ static void search(const char *text, Boolean toGo) {
 static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
-  if (!k) { if (view == V_LIVE) selectVeh(x, y); return; }
+  if (!k) {
+    if (view == V_LIVE) selectVeh(x, y);
+    else if (view == V_NET && y > KTITLE && y < H - 46) { netTap(x, y); refreshScreen(true); }
+    return;
+  }
   if (k->id == B_CAL) { addToCalendar(); refreshScreen(true); return; }
   if (k->id >= B_VISITED) {   // the Visited list
     UInt16 per = (H - 46 - (KTITLE + 6)) / 46;
@@ -1843,6 +1856,7 @@ static void tap(Coord x, Coord y) {
       else if (view == V_BOARD) open(V_PLACE);
       else if (view == V_ROUTE) open(V_BOARD);
       else if (view == V_LIVE) open(liveFrom);
+      else if (view == V_NET) open(V_MAP);
       else show(V_MAIN);
       break;
     case B_FROMHERE: if ((Int16)sel != here()) { pick = P_FAV; pickN = sel; show(V_MAIN); } break;
@@ -1856,14 +1870,22 @@ static void tap(Coord x, Coord y) {
       } else liveFrom = V_BOARD;
       follow = false;
       MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; mapMsg[0] = 0; vsel = -1; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
+    case B_NET:
+      if (view == V_MAP) {   // the network around the place you are at, else the last one looked at, else the first with a position
+        Int16 h = here(); UInt16 i;
+        if (h >= 0 && fav[h].placed) sel = h;
+        else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
+        netSum = 0; netN = netNE = 0; statusText[0] = 0; show(V_NET);
+      } else if (sel < nfav) { requestN("net", sel + 1); refreshScreen(true); }
+      break;
     case B_GETMAP: { float la, lo; if (liveCentre(&la, &lo)) { mapAsk(la, lo); refreshScreen(true); } } break;
     case B_STOPS:
       VFSFileDelete(vol, BASE "/route");
       StrPrintF(line, "route %u %lu %s", sel + 1, routeLeaves, routeLine);
       request(line);
       open(V_ROUTE); break;
-    case B_ZIN: if (liveLvl > 0) liveLvl--; refreshScreen(true); break;
-    case B_ZOUT: if (liveLvl < 2) liveLvl++; refreshScreen(true); break;
+    case B_ZIN: if (view == V_NET) { if (netLvl < 2) netLvl++; } else if (liveLvl > 0) liveLvl--; refreshScreen(true); break;
+    case B_ZOUT: if (view == V_NET) { netOut(); } else if (liveLvl < 2) liveLvl++; refreshScreen(true); break;
     case B_IAMHERE: setHere(sel); pick = P_NONE; open(V_MAIN); break;
     case B_MAIN: requestN("top", sel + 1); pick = P_NONE; open(V_PLACES); break;
     case B_NICK:

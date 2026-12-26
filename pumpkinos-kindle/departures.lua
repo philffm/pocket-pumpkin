@@ -113,8 +113,106 @@ if mode == "utf8" then
   io.write((s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(high[b] or b) end)))
   os.exit(0)
 end
+if mode == "net" then skip.polyline = true end   -- the network is drawn stop to stop; a long train's way is huge
 local j = value()
-if mode == "find" then
+if mode == "net" then
+  -- (the answer of /v1/map/trips over a few minutes; arg 3, 4: the place's lat and lon) -> the rail network of the area:
+  -- "H<TAB>x<TAB>y" (the place), "S<TAB>x<TAB>y<TAB>1 where kinds meet, else 0<TAB>name<TAB>lines ending here" per station,
+  -- "E<TAB>a<TAB>b<TAB>kind" per stretch between two of them (a, b: station numbers from 0; kind T tram, S suburban,
+  -- U underground, in the order they are drawn). x, y: km east and south of the network's middle, spread (r^0.6) so the
+  -- centre is readable, times 100
+  local kinds = { TRAM = "T", SUBWAY = "U", METRO = "S", SUBURBAN = "S" }
+  local rank = { S = 1, U = 2, T = 3 }
+  local segs = {}
+  for _, t in ipairs(j) do
+    local k = kinds[t.mode or ""]
+    if k and t.from and t.to and t.from.lat and t.to.lat then
+      segs[#segs + 1] = { k = k, from = t.from, to = t.to, line = t.trips and t.trips[1] and t.trips[1].routeShortName or "" }
+    end
+  end
+  if #segs == 0 then os.exit(1) end
+  table.sort(segs, function(a, b)   -- rail first, so a station takes its station name; the same answer for the same data
+    if a.k ~= b.k then return rank[a.k] < rank[b.k] end
+    if a.from.name ~= b.from.name then return a.from.name < b.from.name end
+    return a.to.name < b.to.name
+  end)
+  -- the town's name in front of most stops says nothing: "Town (River) " goes
+  local pre, total = {}, 0
+  for _, g in ipairs(segs) do
+    total = total + 1
+    local p = g.from.name:match("^(%S+ %b() )") or g.from.name:match("^(%S+ )")
+    if p then pre[p] = (pre[p] or 0) + 1 end
+  end
+  local town
+  for p, n in pairs(pre) do if n > total * 0.4 then town = p end end
+  local function clean(n)
+    if town and n:sub(1, #town) == town then n = n:sub(#town + 1) end
+    n = n:gsub(" tief$", ""):gsub(" Bahnhof$", ""):gsub(" %(Taunus%)", "")
+    return n
+  end
+  local st = {}
+  local function station(x)
+    local n = clean(x.name)
+    for i, s in ipairs(st) do
+      local dy, dx = (x.lat - s.lat) * 111000, (x.lon - s.lon) * 111000 * math.cos(math.rad(x.lat))
+      local d = dx * dx + dy * dy
+      if d < 90 * 90 or (s.name == n and d < 450 * 450) then return i end
+    end
+    st[#st + 1] = { name = n, lat = x.lat, lon = x.lon, kinds = {}, nk = 0, nb = {} }
+    return #st
+  end
+  local edges, order = {}, {}
+  for _, g in ipairs(segs) do
+    local a, b = station(g.from), station(g.to)
+    if a ~= b then
+      local key = math.min(a, b) .. " " .. math.max(a, b) .. " " .. g.k
+      if not edges[key] then edges[key] = { a = a, b = b, k = g.k }; order[#order + 1] = edges[key] end
+      for _, p in ipairs({ { a, b }, { b, a } }) do
+        local s = st[p[1]]
+        if not s.kinds[g.k] then s.kinds[g.k] = true; s.nk = s.nk + 1 end
+        s.nb[g.line] = s.nb[g.line] or {}
+        s.nb[g.line][p[2]] = true
+      end
+    end
+  end
+  local function median(f)
+    local v = {}
+    for _, s in ipairs(st) do v[#v + 1] = f(s) end
+    table.sort(v)
+    return v[math.floor((#v + 1) / 2)]
+  end
+  local cla, clo = median(function(s) return s.lat end), median(function(s) return s.lon end)
+  local cs = math.cos(math.rad(cla))
+  local function spread(la, lo)
+    local x, y = (lo - clo) * cs * 111, -(la - cla) * 111
+    local r = math.sqrt(x * x + y * y)
+    if r > 0 then local f = r ^ 0.6 / r; x, y = x * f, y * f end
+    return math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5)
+  end
+  io.write(string.format("H\t%d\t%d\n", spread(tonumber(arg[3]) or cla, tonumber(arg[4]) or clo)))
+  local function lineorder(a, b)
+    local pa, na = a:match("^(%D*)(%d*)")
+    local pb, nb = b:match("^(%D*)(%d*)")
+    if pa ~= pb then return pa < pb end
+    return (tonumber(na) or 0) < (tonumber(nb) or 0)
+  end
+  for _, s in ipairs(st) do
+    local ends = {}
+    for line, nb in pairs(s.nb) do
+      local n = 0
+      for _ in pairs(nb) do n = n + 1 end
+      if n == 1 then ends[#ends + 1] = line end
+    end
+    table.sort(ends, lineorder)
+    local x, y = spread(s.lat, s.lon)
+    io.write(string.format("S\t%d\t%d\t%d\t%s\t%s\n", x, y, s.nk > 1 and 1 or 0, palm(s.name):sub(1, 27), palm(table.concat(ends, " ")):sub(1, 27)))
+  end
+  for _, k in ipairs({ "T", "S", "U" }) do
+    for _, e in ipairs(order) do
+      if e.k == k then io.write(string.format("E\t%d\t%d\t%s\n", e.a - 1, e.b - 1, k)) end
+    end
+  end
+elseif mode == "find" then
   local seen, n = {}, 0
   for _, x in ipairs(j) do
     local area = nil
@@ -204,7 +302,7 @@ elseif mode == "live" then
   -- known; dep, arr: Unix seconds of the stretch; from, to: its stops), the nearest to the box's centre first, up to 80
   local now = tonumber(arg[3]) or os.time()
   local la0, lo0, la1, lo1 = tonumber(arg[4]), tonumber(arg[5]), tonumber(arg[6]), tonumber(arg[7])
-  local kinds = { TRAM = "T", SUBWAY = "U", METRO = "U", BUS = "B", SUBURBAN = "S", REGIONAL_RAIL = "R", RAIL = "R", HIGHSPEED_RAIL = "F",
+  local kinds = { TRAM = "T", SUBWAY = "U", METRO = "S", BUS = "B", SUBURBAN = "S", REGIONAL_RAIL = "R", RAIL = "R", HIGHSPEED_RAIL = "F",
     LONG_DISTANCE = "F", NIGHT_RAIL = "F", COACH = "C", FERRY = "W" }
   local function decode(q)   -- Google's encoded polyline, 5 digits
     local pts, i, la, lo = {}, 1, 0, 0

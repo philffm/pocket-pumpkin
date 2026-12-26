@@ -15,6 +15,7 @@
 #   here <n>                you are at your n-th place (0: automatic)
 #   route <n> <leaves> <line>   the stops of the service on row <leaves> <line> of the board of place n -> route
 #   live <n>                    the vehicles moving around place n now (a box of about 4.5 km), placed on their way by the time -> live
+#   net <n>                     the suburban, underground and tram network around place n -> net_<key>
 #   trip <n> [epoch]        from here to your n-th place, or arriving there by then -> trip_<key>
 #   go <n> [epoch]          from here to the n-th thing found, without keeping it -> go, trip_go
 #   again                   the same once more ("keep": add it to your places, under Other)
@@ -106,6 +107,24 @@ follow() {  # follow N LEAVES LINE: the vehicles around one departure of the boa
   set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.4f %.4f %.4f %.4f", a - 0.02, o - 0.032, a + 0.02, o + 0.032 }')
   get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
   parse live "$n" "$1" "$2" "$3" "$4" "$id" < $T.json > $T.new && put live "$lat" "$lon" "$state" && status "ok $(date +%H:%M)"
+}
+network() {  # network N: the rail network around place N, into the file "net_<its key>" (kept for offline use)
+  b=$(fav "$1"); [ -n "$b" ] || return 1
+  ll=$(col "$b" 6); lat=${ll%%,*}; lon=${ll#*,}
+  [ -n "$lat" ] && [ "$lat" != "$ll" ] || { status "error: this place has no position"; return 1; }
+  status "busy the network"
+  set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.3f %.3f %.3f %.3f", a - 0.065, o - 0.13, a + 0.065, o + 0.13 }')
+  # ten minutes of the next working day at about nine in the morning there (15 degrees east is an hour earlier):
+  # every line runs then, and ten minutes hold nearly every stretch
+  d=$(( $(now) + 86400 ))
+  while [ "$(date -u -d "@$d" +%u)" -ge 6 ]; do d=$(( d + 86400 )); done
+  s=$(awk -v d="$d" -v o="$lon" 'BEGIN { printf "%d", d - d % 86400 + 9 * 3600 - o * 240 }')
+  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$s" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( s + 600 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
+  status "busy drawing the network"
+  parse net "$lat" "$lon" < $T.json > $T.new; ok=$?
+  rm -f $T.json
+  [ $ok = 0 ] && [ -s $T.new ] || { status "error: no rail lines found here"; return 1; }
+  put "net_$(col "$b" 5)" && status "ok $(date +%H:%M)"
 }
 live() {  # live N: the vehicles moving around place N right now, into the file "live" (headed by the time, the place's lat and lon)
   b=$(fav "$1"); [ -n "$b" ] || return 1
@@ -272,6 +291,7 @@ while :; do
         again) again;;
         keep) keep;;
         live) [ -n "$a" ] && live "$a";;
+        net) [ -n "$a" ] && network "$a";;
         route) [ -n "$a" ] && route "$a" "${rest%% *}" "${rest#* }";;
         follow) [ -n "$a" ] && follow "$a" "${rest%% *}" "${rest#* }";;
         board) [ -n "$a" ] && { board "$(fav $a)" "" 100 && status "ok $(date +%H:%M)" || status offline; };;
