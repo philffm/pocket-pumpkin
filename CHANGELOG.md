@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Restart Palm OS** under System > About this device (tap twice). It only restarts: no update is installed and no passphrase is asked.
 - **Transit: Add is back under Places.** It disappeared once ten places were saved. Now up to 40 places, and the list turns pages (buttons or the dock arrows).
 - **One map control everywhere.** Mesh and Offgrid have Transit's zoom buttons at the bottom right of the map; Mesh also gets Get map where no map is stored yet.
 - **More countries in Videotext.** SRF (Switzerland), CT (Czechia) and RTVE (Spain) live; ABC (Australia), RNZ (New Zealand) and the Japan Times as pages made from news feeds. Accented headlines on feed pages are no longer garbled.

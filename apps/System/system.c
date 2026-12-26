@@ -19,6 +19,7 @@ static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
 static void closePalm(Boolean install);
+static Boolean restartSure;   // Restart Palm OS was tapped once
 static char ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
 static char model[40];             // the device (device.sh: "model NAME" in PALM/System/info), empty when not known
 static Boolean noBT, noLight;      // PALM/System/caps says "bluetooth 0" / "frontlight 0": that part is left out (no file: all shown)
@@ -50,6 +51,7 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_SHARPKBD 4604   // Accessibility: Sharp keyboard (PALM/sharpkbd; libpumpkin makes the sharp pictures when the keyboard is next opened)
 #define B_RESET 4610   // About > Reset OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
 #define B_RNEXT 4611
+#define B_RESTART 4720   // About > Restart Palm OS: two taps
 #define B_RKEEP 4612
 #define B_RDEL 4613
 #define B_RGO 4614
@@ -337,6 +339,8 @@ static void drawPage(void) {
   row("Battery", v);
   kAdd(B_SETUP, "", 0, y, W, 36);
   row("Set up, step by step  >", "");
+  kAdd(B_RESTART, "", 0, y, W, 36);
+  row(restartSure ? "Restart Palm OS: tap again" : "Restart Palm OS", "");
   kAdd(B_RESET, "", 0, y, W, 36);
   row("Reset OS  >", "");
   bar(true, "Back");
@@ -740,6 +744,7 @@ static void drawGroup(void) {
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   item(B_SYS, "Battery", v);
   item(B_SETUP, "Set up, step by step", ">");
+  item(B_RESTART, restartSure ? "Restart Palm OS: tap again" : "Restart Palm OS", "");
   }
   bar(false, "Back");
 }
@@ -1878,6 +1883,7 @@ static void drawCast(void) {
 }
 
 static void openPage(UInt8 p) {
+  restartSure = false;
   page = p;
   PINSetInputAreaState(p == 31 ? pinInputAreaOpen : pinInputAreaClosed);   // Reset: the word is typed
   if (p == 7) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Wifi"); VFSFileCreate(vol, "/PALM/Wifi/active"); wtop = 0; wpick[0] = 0; }
@@ -2264,6 +2270,13 @@ static void tap(Coord x, Coord yy) {
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_KBCLOSED || b->id == B_SHARPKBD || b->id == B_WIDTH || b->id == B_HAND || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
   if (b->id == B_WIFI) { ret = page >= 10 ? page : 4; openPage(7); draw(); return; }
+  if (b->id == B_RESTART) {   // run.sh starts Palm OS again: no update is installed, and no passphrase is asked
+    if (!restartSure) { restartSure = true; draw(); return; }
+    writeText("/PALM/Kindle", "/PALM/Kindle/launch", "restart");
+    closePalm(false);
+    return;
+  }
+  restartSure = false;   // any other tap
   if (b->id == B_RESET) { rAll = false; openPage(30); draw(); return; }
   if (b->id == B_RKEEP || b->id == B_RDEL) { rAll = b->id == B_RDEL; draw(); return; }
   if (b->id == B_RCANCEL) { openPage(0); draw(); return; }
