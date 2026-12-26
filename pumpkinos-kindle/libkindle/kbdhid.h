@@ -49,6 +49,21 @@ static void hid_flag(void) {
   else remove("vfs/app_card/PALM/hwkbd");
 }
 
+// Nodes already looked at and found to be no keyboard. They are not opened again while the node stays the same one:
+// each open of an input device asks the kernel for a large block in one piece, and doing that for every node every other
+// second once ended with the kernel killing Palm OS when memory was fragmented. stat() asks for nothing.
+static struct { ino_t ino; struct timespec ctim; } hid_no[HID_NODES];
+
+static int hid_seen(int i, const struct stat *st) {
+  return hid_no[i].ino == st->st_ino && hid_no[i].ctim.tv_sec == st->st_ctim.tv_sec && hid_no[i].ctim.tv_nsec == st->st_ctim.tv_nsec;
+}
+
+static void hid_reject(int i, const struct stat *st, int fd) {
+  hid_no[i].ino = st->st_ino;
+  hid_no[i].ctim = st->st_ctim;
+  close(fd);
+}
+
 // open keyboards that appeared since the last look
 static void hid_scan(void) {
   unsigned long bits[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))];
@@ -62,19 +77,22 @@ static void hid_scan(void) {
     for (s = 0; s < HID_MAX && hid_fd[s] >= 0; s++);
     if (s == HID_MAX) return;
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
+    struct stat st;
+    if (stat(dev, &st) == -1) { hid_no[i].ino = 0; continue; }
+    if (hid_seen(i, &st)) continue;
     if ((fd = open(dev, O_RDONLY | O_NONBLOCK)) == -1) continue;
     xmemset(bits, 0, sizeof(bits));
     // a keyboard has letters, space and Return; the power key and page turners do not
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) < 0 || !hid_bit(bits, KEY_A) || !hid_bit(bits, KEY_Z) ||
         !hid_bit(bits, KEY_SPACE) || !hid_bit(bits, KEY_ENTER)) {
-      close(fd);
+      hid_reject(i, &st, fd);
       continue;
     }
     xmemset(&id, 0, sizeof(id));
     xmemset(name, 0, sizeof(name));
     if (ioctl(fd, EVIOCGID, &id) < 0) id.vendor = 0;
     if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) < 0) name[0] = 0;
-    if (strstr(name, "Media Remote")) { close(fd); continue; }   // a headset's buttons, though it claims all the keys
+    if (strstr(name, "Media Remote")) { hid_reject(i, &st, fd); continue; }   // a headset's buttons, though it claims all the keys
     hid_fd[s] = fd;
     hid_node[s] = i;
     hid_apple[s] = id.vendor == 0x05ac || id.vendor == 0x004c;   // USB and Bluetooth ids of Apple
