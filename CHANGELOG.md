@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Transit board.** Up to 100 departures with paging, the last ten minutes in gray, long-distance trains by their name (ICE 314), and a tap on a departure opens the map where it is now and follows it.
 - **Videotext loads ahead for offline use.** Opening a page of ORF, ARD, HR, NOS or SVT now loads the rest of that station in the background, so it can be read without a connection.
 - **Small fixes and hardening.** Updates and the store are fetched from the repository under its new name (pocket-pumpkin). System asks before the SSH server is switched on, and closes its port again when it is switched off. Own apps: a text pattern that would run for minutes is refused. News keeps long feed addresses, and Today, Dict and News are sturdier with unusual data. Games: removing a player in the middle of a party game starts the open round again. "Apps on the drive" knows the new apps.
 - Fixed: a badly formed message could crash the HTML reader in Mail.

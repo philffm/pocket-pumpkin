@@ -90,6 +90,17 @@ local function epoch(t)   -- "2026-12-13T01:53:00Z" -> Unix seconds
   local days = era * 146097 + yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy - 719468
   return days * 86400 + H * 3600 + M * 60 + (tonumber(S) or 0)
 end
+-- a long-distance train's routeShortName is only its line number ("79"): what is on the platform is the train's name
+-- ("ICE 314", in displayName), without the space when that is longer than the app's 7 characters
+local LONG = { HIGHSPEED_RAIL = true, LONG_DISTANCE = true, NIGHT_RAIL = true }
+local function linename(x)
+  local n = x.displayName
+  if not (LONG[x.mode or ""] and type(n) == "string" and n ~= "") then return x.routeShortName end
+  n = n:gsub("%s*%(.-%)$", "")
+  if #n > 7 then n = n:gsub("%s+", "") end
+  return n
+end
+
 local function line(leaves, sched, name, to, arrives, changes, live, gone)
   local delay = sched and math.floor((leaves - sched) / 60 + 0.5) or 0
   io.write(string.format("%d\t%d\t%s\t%s\t%d\t%d\t%s\n", leaves + offset, delay, palm(name):sub(1, 7), palm(to):sub(1, 40),
@@ -153,6 +164,38 @@ elseif mode == "route" then
     stop(leg.to)
     last = (leg.to or {}).name
   end
+elseif mode == "where" then
+  -- (the answer of /v5/trip; arg 3: now) -> "lat lon state": where the service is by the times of its stops; R under way,
+  -- W not left its first stop, E arrived
+  local now, stops = tonumber(arg[3]) or os.time(), {}
+  for _, leg in ipairs(j.legs or {}) do
+    local function add(x)
+      if x and tonumber(x.lat) and tonumber(x.lon) then
+        stops[#stops + 1] = { tonumber(x.lat), tonumber(x.lon), epoch(x.arrival) or epoch(x.departure), epoch(x.departure) or epoch(x.arrival) }
+      end
+    end
+    add(leg.from)
+    for _, x in ipairs(leg.intermediateStops or {}) do add(x) end
+    add(leg.to)
+  end
+  local n = #stops
+  if n > 0 and stops[1][4] and stops[n][3] then
+    local la, lo, state = stops[n][1], stops[n][2], "E"
+    if now <= stops[1][4] then la, lo, state = stops[1][1], stops[1][2], "W"
+    elseif now < stops[n][3] then
+      state = "R"
+      for i = 1, n - 1 do
+        local a, b = stops[i], stops[i + 1]
+        if a[4] and b[3] and now <= (b[4] or b[3]) then
+          local u = b[3] > a[4] and (now - a[4]) / (b[3] - a[4]) or 1
+          u = u < 0 and 0 or u > 1 and 1 or u
+          la, lo = a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u
+          break
+        end
+      end
+    end
+    print(string.format("%.5f %.5f %s", la, lo, state))
+  end
 elseif mode == "live" then
   -- (the answer of /v1/map/trips; arg 3: now, Unix seconds; arg 4-7: the box, south west north east) -> the vehicles that are
   -- moving now, each placed on its way by the time: "lat<TAB>lon<TAB>line<TAB>kind<TAB>flag<TAB>late<TAB>kmh<TAB>dep<TAB>arr<TAB>from<TAB>to"
@@ -180,6 +223,7 @@ elseif mode == "live" then
     end
     return pts
   end
+  local want_id = arg[8]
   local out, cla, clo = {}, ((la0 or 0) + (la1 or 0)) / 2, ((lo0 or 0) + (lo1 or 0)) / 2
   for _, t in ipairs(j) do
     local dep, arr = epoch(t.departure), epoch(t.arrival)
@@ -208,8 +252,9 @@ elseif mode == "live" then
         local late = sarr and math.floor((arr - sarr) / 60 + 0.5) or 0
         local kmh = arr > dep and math.floor(len * 111195 / (arr - dep) * 3.6 + 0.5) or 0   -- the length of the polyline of this stretch (t.distance is the whole trip's)
         local from, to = t.from and t.from.name or "", t.to and t.to.name or ""
-        out[#out + 1] = { d = (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\n", la, lo,
-          palm(name):sub(1, 7), kinds[t.mode] or "?", t.realTime and "L" or "-", late, kmh, dep, arr, palm(from):sub(1, 30), palm(to):sub(1, 30)) }
+        local mine = want_id and t.trips and t.trips[1] and t.trips[1].tripId == want_id
+        out[#out + 1] = { d = mine and -1 or (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", la, lo,
+          palm(name):sub(1, 7), kinds[t.mode] or "?", t.realTime and "L" or "-", late, kmh, dep, arr, palm(from):sub(1, 30), palm(to):sub(1, 30), mine and "\t*" or "") }
       end
     end
   end
@@ -221,8 +266,8 @@ elseif mode == "board" then
     local p = x.place or {}
     local t = epoch(p.departure or p.scheduledDeparture)
     if t then
-      line(t, epoch(p.scheduledDeparture), x.routeShortName, x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled)
-      if ids and x.tripId then ids:write(string.format("%d\t%s\t%s\n", t + offset, palm(x.routeShortName):sub(1, 7), (x.tripId:gsub("[%c]", "")))) end
+      line(t, epoch(p.scheduledDeparture), linename(x), x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled)
+      if ids and x.tripId then ids:write(string.format("%d\t%s\t%s\n", t + offset, palm(linename(x)):sub(1, 7), (x.tripId:gsub("[%c]", "")))) end
     end
   end
   if ids then ids:close() end
@@ -237,7 +282,7 @@ else
         local sched = epoch(f.scheduledDeparture or leg.scheduledStartTime)
         local function place(x) local n = x.name or ""; return (n == "START" or n == "END") and "" or palm(n):sub(1, 40) end
         out:write(table.concat({ leaves, arrives, walk and "W" or "T", dep + offset, arr + offset,
-          walk and "" or palm(leg.routeShortName):sub(1, 7), walk and "" or palm(leg.headsign):sub(1, 40), place(f), place(t),
+          walk and "" or palm(linename(leg)):sub(1, 7), walk and "" or palm(leg.headsign):sub(1, 40), place(f), place(t),
           palm(f.track or f.scheduledTrack or ""):sub(1, 7), leg.intermediateStops and #leg.intermediateStops + 1 or 0,
           sched and math.floor((dep - sched) / 60 + 0.5) or 0, leg.cancelled and "C" or leg.realTime and "L" or "-" }, "\t"), "\n")
       end
@@ -250,7 +295,7 @@ else
         local t = epoch(f.departure or leg.startTime)
         if t then
           local arrives = epoch(it.endTime)
-          line(t, epoch(f.scheduledDeparture or leg.scheduledStartTime), leg.routeShortName, leg.headsign, arrives, it.transfers or 0, leg.realTime, leg.cancelled)
+          line(t, epoch(f.scheduledDeparture or leg.scheduledStartTime), linename(leg), leg.headsign, arrives, it.transfers or 0, leg.realTime, leg.cancelled)
           if out then detail(it, t + offset, arrives and arrives + offset or 0) end
         end
         break

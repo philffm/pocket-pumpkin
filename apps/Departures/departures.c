@@ -16,7 +16,8 @@
 #define BASE "/PALM/Departures"
 #define UNIX_1904 2082844800UL
 #define MAXFAV 10
-#define MAXROW 8
+#define MAXROW 100
+#define GONE 600   // the board keeps what has left in the last ten minutes, in gray
 
 #define MAXSUG 3
 #define MAXCHIP 5   // under "Where to?": the calendar ones first, then places; the rest are under Places
@@ -47,6 +48,7 @@ static char *found[6];
 static UInt16 nfound;
 static Sug sug[MAXSUG];
 static UInt16 nsug;
+static UInt16 boardTop = 0xFFFF, boardShown, boardPer = 1;   // boardTop 0xFFFF: not paged, the top follows the time   // the board: first row shown, rows that fit (the dock arrows page)
 static List trip, board;              // the place opened on the start page; a board or an arrive-by trip
 enum { P_NONE, P_FAV, P_SUG, P_GO };  // the chip tapped: a place, a calendar entry, something typed
 static UInt16 pick, pickN;
@@ -64,7 +66,7 @@ static UInt32 shownHash;
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS };
 enum { B_VISITED = 300, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 320 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_CHIP = 30, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_CHIP = 30, B_SUG = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_EARLIER = 190, B_LATER, B_CAL, B_CONN = 200 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
@@ -614,7 +616,7 @@ static void parseList(const char *path, List *l) {
     while (l->n < MAXROW && (line = nextLine(&p))) {
       Dep *d = &l->d[l->n];
       d->leaves = StrAToI(field(&line));
-      if (d->leaves + 30 < now()) continue;
+      if (d->leaves + (l == &board ? GONE : 30) < now()) continue;
       d->delay = StrAToI(field(&line));
       StrNCopy(d->line, field(&line), sizeof(d->line) - 1);
       StrNCopy(d->to, field(&line), sizeof(d->to) - 1);
@@ -696,13 +698,24 @@ static void loadRoute(void) {
 }
 // the vehicles moving around the place now: "#fetched<TAB>lat<TAB>lon", then "lat lon line kind flag" (departures.sh: live)
 #define MAXVEH 80
-typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22]; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
+typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22], mine; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
 static Veh veh[MAXVEH];
 static UInt16 liveFrom = V_BOARD;   // the view the live map was opened from: Back goes there
 static Coord vsx[MAXVEH], vsy[MAXVEH];   // where each vehicle was drawn (kept out of veh: that is hashed to see what changed)
 static Int16 vsel = -1;   // the vehicle whose card is open
 static UInt16 nveh, liveLvl = 1;   // liveLvl: 0 close, 1, 2 far (the map's levels, or 1.2, 2.5 and 5 km without a map)
 static UInt32 liveFetched;
+// following one departure of the board (routeLine, routeLeaves): the map is around where it is, not around the place
+static Boolean follow, fknown, fcard;   // fknown: its position has come; fcard: its card was opened once
+static float flat, flon;
+static char fstate;   // 'R' under way, 'W' still at its first stop, 'E' arrived
+static Boolean liveCentre(float *la, float *lo) {
+  if (sel >= nfav) return false;
+  if (follow) { *la = flat; *lo = flon; return fknown; }
+  *la = fav[sel].lat; *lo = fav[sel].lon;
+  return fav[sel].placed;
+}
+static void liveEnter(void);
 static void loadLive(void) {
   UInt32 size = 0, got = 0;
   FileRef f;
@@ -727,7 +740,9 @@ static void loadLive(void) {
       h++;
       at = StrAToI(field(&h));
       la = mapParseD(field(&h)); lo = mapParseD(field(&h));
-      if (sel < nfav && fav[sel].placed && mapAbs(la - fav[sel].lat) < 0.01 && mapAbs(lo - fav[sel].lon) < 0.01) {   // this place, not an earlier one
+      char st = field(&h)[0];   // only a "follow" answer has it
+      if (follow ? st != 0 : !st && sel < nfav && fav[sel].placed && mapAbs(la - fav[sel].lat) < 0.01 && mapAbs(lo - fav[sel].lon) < 0.01) {   // this place, not an earlier one
+        if (follow) { flat = (float)la; flon = (float)lo; fstate = st; fknown = true; }
         liveFetched = at;
         while (nveh < MAXVEH && (line = nextLine(&p))) {
           Veh *v = &veh[nveh];
@@ -739,6 +754,8 @@ static void loadLive(void) {
           v->late = (Int16)StrAToI(field(&line)); v->kmh = (Int16)StrAToI(field(&line));
           v->dep = (UInt32)StrAToI(field(&line)); v->arr = (UInt32)StrAToI(field(&line));
           StrNCopy(v->from, field(&line), sizeof(v->from) - 1); StrNCopy(v->to, field(&line), sizeof(v->to) - 1);
+          v->mine = field(&line)[0] == '*';
+          if (follow && v->mine) { flat = v->lat; flon = v->lon; }
           nveh++;
         }
       }
@@ -748,6 +765,8 @@ static void loadLive(void) {
   VFSFileClose(f);
   for (k = 0; open && k < nveh; k++)   // the same line on the same stretch, wherever it is in the list now
     if (!StrCompare(veh[k].line, was.line) && !StrCompare(veh[k].to, was.to) && !StrCompare(veh[k].from, was.from)) { vsel = k; break; }
+  for (k = 0; follow && !fcard && k < nveh; k++) if (veh[k].mine) { vsel = k; fcard = true; }
+  if (follow && fknown) liveEnter();   // it may have left the pack
 }
 static void load(void) {
   char *p = foundText, *line;
@@ -1060,9 +1079,18 @@ static void drawBoard(void) {
   if (sel >= nfav) return;
   kTitle("Board", NULL);
   trunc(name(&fav[sel]), 100, 9, W - 108, boldFont);
-  for (i = 0; i < board.n && y + 40 < H - 68; i++, y += 40) {
+  boardPer = (H - 68 - y - 1) / 40; if (!boardPer) boardPer = 1;
+  if (boardTop == 0xFFFF) {   // the two that left last above the coming ones
+    UInt16 next = 0;
+    while (next < board.n && board.d[next].leaves + 30 < now()) next++;
+    boardShown = next > 2 ? next - 2 : 0;
+  } else boardShown = boardTop < board.n ? boardTop : 0;
+  for (i = boardShown; i < board.n && i < boardShown + boardPer; i++, y += 40) {
     Dep *d = &board.d[i];
-    rowTap(B_ROW + i, y, 40);
+    Boolean gone = d->leaves + 30 < now();
+    RGBColorType gray = { 0, 0x90, 0x90, 0x90 }, oldf, oldt;
+    rowTap(B_ROW + i - boardShown, y, 40);   // the id counts from the top row shown
+    if (gone) { WinSetForeColorRGB(&gray, &oldf); WinSetTextColorRGB(&gray, &oldt); }
     hhmm(d->leaves, t);
     kText(t, 8, y + 8, largeBoldFont, false);
     kFrame(86, y + 6, 62, 28, 2);
@@ -1072,10 +1100,15 @@ static void drawBoard(void) {
     if (d->flag == 'C') StrCopy(s, "X");
     else if (d->delay > 0) StrPrintF(s, "+%d", d->delay);
     kText(s, W - 8 - kTextW(s, boldFont), y + 9, boldFont, false);
+    if (gone) { WinSetForeColorRGB(&oldf, NULL); WinSetTextColorRGB(&oldt, NULL); }
     rule(y + 39);
   }
   if (!board.n) kTextC(busy() ? "asking..." : "Nothing known", W / 2, 140, boldFont);
   footer(board.live, board.fetched);
+  if (board.n > boardPer) {
+    StrPrintF(s, "%u-%u of %u", boardShown + 1, i, board.n);
+    kText(s, W - 8 - kTextW(s, stdFont), H - 66, stdFont, false);
+  }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   button(B_REFRESH, "Refresh", 108, H - 40, 100, 34);
   if (board.live) button(B_LIVE, "Live map", W - 108, H - 40, 100, 34);
@@ -1402,7 +1435,6 @@ static void mapAsk(double la, double lo) {
   mapWait = now(); if (!mapWait) mapWait = 1;
   StrCopy(mapMsg, "Asking for the map ...");
 }
-static void liveEnter(void);
 static Boolean mapPoll(void) {   // while a map is asked for: the helper's status as one line; true when the line changed or the map came
   char st[160], old[80];
   if (view == V_LIVE && mapHave && StrLen(mapPack) > 2 && !StrCompare(mapPack + StrLen(mapPack) - 2, "-s")) {   // the small map is up: take the large one once it is there
@@ -1437,12 +1469,13 @@ static Boolean mapPoll(void) {   // while a map is asked for: the helper's statu
 }
 static void liveEnter(void) {   // the pack that holds the place, if there is one
   UInt16 i;
+  float la, lo;
   mapFind();
   mapHave = false;
-  if (sel >= nfav || !fav[sel].placed) return;
+  if (!liveCentre(&la, &lo)) return;
   for (i = 0; i < npacks; i++) {
     if (!mapLoad(packs[i])) continue;
-    if (liveInPack(fav[sel].lat, fav[sel].lon)) return;
+    if (liveInPack(la, lo)) return;
   }
   mapHave = false;
 }
@@ -1454,7 +1487,7 @@ static void vehMark(Coord x, Coord y, Veh *v) {   // the line in a box: black wh
   w = kTextW(s, boldFont) + 8;
   if (v->flag == 'L') { kFill(x - w / 2, y - 11, w, 22, true); kText(s, x - w / 2 + 4, y - 10, boldFont, true); }
   else { kFill(x - w / 2, y - 11, w, 22, false); kFrame(x - w / 2, y - 11, w, 22, 2); kText(s, x - w / 2 + 4, y - 10, boldFont, false); }
-  if (v == &veh[vsel] && vsel >= 0) kFrame(x - w / 2 - 4, y - 15, w + 8, 30, 2);   // the one whose card is open
+  if ((vsel >= 0 && v == &veh[vsel]) || v->mine) kFrame(x - w / 2 - 4, y - 15, w + 8, 30, 2);   // the one whose card is open
 }
 static const char *kindName(char k) {
   switch (k) { case 'T': return "tram"; case 'U': return "underground"; case 'B': return "bus"; case 'S': return "suburban train"; case 'R': return "regional train"; case 'F': return "fast train"; case 'C': return "coach"; case 'W': return "boat"; }
@@ -1500,15 +1533,19 @@ static void drawLive(void) {
   RectangleType clip, old;
   if (sel >= nfav) return;
   f = &fav[sel];
-  kTitle("Live", NULL);
-  trunc(name(f), 80, 9, W - 88, boldFont);
+  float la = 0, lo = 0;
+  Boolean have = liveCentre(&la, &lo), found = false;
+  for (i = 0; i < nveh; i++) if (veh[i].mine) found = true;
+  kTitle(follow ? routeLine : "Live", NULL);
+  trunc(follow ? "" : name(f), 80, 9, W - 88, boldFont);
+  if (follow) for (i = 0; i < board.n; i++) if (board.d[i].leaves == routeLeaves && !StrCompare(board.d[i].line, routeLine)) { trunc(board.d[i].to, 80, 9, W - 88, boldFont); break; }
   mL = 0; mT = top; mR = W; mB = bottom;
   WinGetClip(&old);
   RctSetRectangle(&clip, mL, mT, mR - mL, mB - mT);
   for (i = 0; i < MAXVEH; i++) vsx[i] = vsy[i] = -1000;   // only what is drawn now can be tapped
-  if (f->placed && mapHave) {
+  if (have && mapHave) {
     Int32 cx, cy;
-    toMap(f->lat, f->lon, &cx, &cy);
+    toMap(la, lo, &cx, &cy);
     mapCx = cx; mapCy = cy; mapLvl = (UInt8)liveLvl;
     mapBegin();
     mapAvoid(W - 150, mB - 28, 150, 28);
@@ -1516,26 +1553,30 @@ static void drawLive(void) {
     WinSetClip(&clip);
     mapDrawTiles();
     for (i = nveh; i-- > 0;) { Int32 x, y; toMap(veh[i].lat, veh[i].lon, &x, &y); vehMark(mapSX(x), mapSY(y), &veh[i]); }
-    ring(mapSX(cx), mapSY(cy));
-  } else if (f->placed) {
+    if (!found) ring(mapSX(cx), mapSY(cy));
+  } else if (have) {
     static const float km[3] = { 1.2f, 2.5f, 5.0f };
-    float pxKm = (W / 2) / km[liveLvl], c = cosDeg(f->lat);
+    float pxKm = (W / 2) / km[liveLvl], c = cosDeg(la);
     Coord cx = W / 2, cy = (mT + mB) / 2;
     WinSetClip(&clip);
     kFill(mL, mT, mR - mL, mB - mT, false);
     for (i = nveh; i-- > 0;) {
-      Coord x = cx + (Coord)((veh[i].lon - f->lon) * 111.2f * c * pxKm), y = cy - (Coord)((veh[i].lat - f->lat) * 111.2f * pxKm);
+      Coord x = cx + (Coord)((veh[i].lon - lo) * 111.2f * c * pxKm), y = cy - (Coord)((veh[i].lat - la) * 111.2f * pxKm);
       if (x < 12 || x > W - 12 || y < mT + 30 || y > mB - 12) continue;
       vehMark(x, y, &veh[i]);
     }
-    ring(cx, cy);
+    if (!found) ring(cx, cy);
     StrPrintF(t, "%s km across", liveLvl == 0 ? "2.4" : liveLvl == 1 ? "5" : "10");
     kText(t, W - 8 - kTextW(t, stdFont), mB - 18, stdFont, false);
   }
   // the line on top
   hhmm(liveFetched, hm);
-  if (!f->placed) StrCopy(t, "This place has no position yet.");
+  if (follow && !have) StrCopy(t, !StrNCompare(statusText, "error: ", 7) ? statusText + 7 : !StrNCompare(statusText, "offline", 7) ? "No connection" : "looking for it...");
+  else if (!follow && !f->placed) StrCopy(t, "This place has no position yet.");
   else if (mapMsg[0]) StrCopy(t, mapMsg);
+  else if (follow && fstate == 'W') StrCopy(t, "Not under way yet: at its first stop");
+  else if (follow && fstate == 'E') StrCopy(t, "It has arrived");
+  else if (follow && liveFetched) StrPrintF(t, found ? "Following, live %s" : "Where the timetable puts it, %s", hm);
   else if (busy() && !nveh) StrCopy(t, "asking...");
   else if (!liveFetched) StrCopy(t, !StrNCompare(statusText, "offline", 7) ? "No connection" : "No answer yet");
   else if (!nveh) StrPrintF(t, "Nothing moving here, %s", hm);
@@ -1544,15 +1585,16 @@ static void drawLive(void) {
   trunc(t, 8, mT + 3, W - 16, stdFont);
   if (vsel >= (Int16)nveh) vsel = -1;
   if (vsel >= 0) drawVehCard();
-  if (f->placed && mapHave && vsel < 0) scaleBar(H - 68);
+  if (have && mapHave && vsel < 0) scaleBar(H - 68);
   WinSetClip(&old);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   { Coord zb = vsel >= 0 ? mB - 112 : mB - 44;   // zoom: stacked at the map's bottom right, above the card when one is open
     kFill(W - 58, zb - 94, 52, 94, false);
     button(B_ZIN, "+", W - 54, zb - 92, 44, 42);
-    button(B_ZOUT, "-", W - 54, zb - 46, 44, 42); }
+    button(B_ZOUT, "-", W - 54, zb - 46, 44, 42);
+    if (follow) { kFill(4, zb - 94, 72, 40, false); button(B_STOPS, "Stops", 8, zb - 92, 64, 36); } }
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
-  if (f->placed && !mapHave && !mapWait) button(B_GETMAP, "Get map", 112, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
+  if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", 112, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
 }
 
 static void drawPlace(void) {
@@ -1638,7 +1680,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
+  h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1646,6 +1688,7 @@ static void refreshScreen(Boolean always) {
 static void ask(void) {
   char s[40];
   if (view == V_BOARD && sel < nfav) requestN("board", sel + 1);
+  else if (view == V_LIVE && sel < nfav && follow) { char r[48]; StrPrintF(r, "follow %u %lu %s", sel + 1, routeLeaves, routeLine); request(r); }
   else if (view == V_LIVE && sel < nfav) requestN("live", sel + 1);
   else if (view == V_MAIN) {
     if (pick == P_FAV && pickN < nfav) requestN("trip", pickN + 1);
@@ -1656,7 +1699,7 @@ static void ask(void) {
   }
   asked = now();
 }
-static void show(UInt16 v) { view = v; load(); ask(); refreshScreen(true); }
+static void show(UInt16 v) { if (v == V_BOARD) boardTop = 0xFFFF; view = v; load(); ask(); refreshScreen(true); }
 static void open(UInt16 v) { view = v; refreshScreen(true); }   // nothing to fetch
 
 static Boolean askText(const char *label, char *out, UInt16 max) {
@@ -1744,10 +1787,16 @@ static void tap(Coord x, Coord y) {
   }
   if (k->id >= B_ROW) {
     UInt16 i = k->id - B_ROW;
-    if (view == V_BOARD) {   // a departure: all the stops of that service
+    if (view == V_BOARD) {   // a departure: on the map, or all its stops
+      i += boardShown;
       if (i < board.n) {
         routeLeaves = board.d[i].leaves; StrNCopy(routeLine, board.d[i].line, sizeof(routeLine) - 1); routeLine[sizeof(routeLine) - 1] = 0;
         nstops = 0; routeTop = 0xFFFF;
+        if (board.live) {   // a live board: to the map, where it is now ("Stops" there lists its stops)
+          follow = true; fknown = fcard = false; liveFrom = V_BOARD; liveLvl = 0;
+          MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; mapMsg[0] = 0; vsel = -1; mapHave = false; VFSFileDelete(vol, BASE "/live");
+          show(V_LIVE); return;
+        }
         VFSFileDelete(vol, BASE "/route");
         StrPrintF(line, "route %u %lu %s", sel + 1, routeLeaves, routeLine);
         request(line);
@@ -1827,8 +1876,14 @@ static void tap(Coord x, Coord y) {
         else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
         liveFrom = V_MAP;
       } else liveFrom = V_BOARD;
+      follow = false;
       MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; mapMsg[0] = 0; vsel = -1; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
-    case B_GETMAP: if (sel < nfav && fav[sel].placed) { mapAsk(fav[sel].lat, fav[sel].lon); refreshScreen(true); } break;
+    case B_GETMAP: { float la, lo; if (liveCentre(&la, &lo)) { mapAsk(la, lo); refreshScreen(true); } } break;
+    case B_STOPS:
+      VFSFileDelete(vol, BASE "/route");
+      StrPrintF(line, "route %u %lu %s", sel + 1, routeLeaves, routeLine);
+      request(line);
+      open(V_ROUTE); break;
     case B_ZIN: if (liveLvl > 0) liveLvl--; refreshScreen(true); break;
     case B_ZOUT: if (liveLvl < 2) liveLvl++; refreshScreen(true); break;
     case B_IAMHERE: setHere(sel); pick = P_NONE; open(V_MAIN); break;
@@ -1872,6 +1927,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent) { scanCalendar(); load(); visLoad(); visSources(); ask(); refreshScreen(true); continue; }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { refreshScreen(true); continue; }
     if (e.eType == penDownEvent) { lastTap = now(); tap(e.screenX, e.screenY); continue; }
+    if (e.eType == keyDownEvent && view == V_BOARD && (e.data.keyDown.chr == vchrPageDown || e.data.keyDown.chr == vchrPageUp)) {
+      if (e.data.keyDown.chr == vchrPageDown) boardTop = boardShown + boardPer < board.n ? boardShown + boardPer : boardShown;
+      else boardTop = boardShown > boardPer ? boardShown - boardPer : 0;
+      refreshScreen(true); continue;
+    }
     if (e.eType == nilEvent) {
       if (view == V_BOARD && now() - asked >= 120) ask();
       if (mapPoll()) refreshScreen(true);

@@ -76,7 +76,8 @@ put() {  # put FILE [header fields]: what is in $T.new, headed by the time it wa
 }
 board() {  # board PLACE SUFFIX COUNT
   id=$(col "$1" 2); [ -n "$id" ] || return 0
-  get $T.json /v5/stoptimes "stopId=$id" "n=$3" || return 1
+  # from ten minutes ago: what has just left is on the board too (in gray)
+  get $T.json /v5/stoptimes "stopId=$id" "n=$3" "time=$(date -u -d "@$(( $(now) - 600 ))" +%Y-%m-%dT%H:%M:%SZ)" || return 1
   rm -f $T.ids; parse board $T.ids < $T.json > $T.new && put "board_$(col "$1" 5)$2"
 }
 route() {  # route N LEAVES LINE: the stops of one service of the board of place N (live boards only: they know the trip)
@@ -88,6 +89,19 @@ route() {  # route N LEAVES LINE: the stops of one service of the board of place
   parse route < $T.json > $T.new
   [ -s $T.new ] || { status "error: no route known for this one"; return 1; }
   put route "$2" "$3" && status "ok $(date +%H:%M)"
+}
+follow() {  # follow N LEAVES LINE: the vehicles around one departure of the board of place N, where that one is now
+  b=$(fav "$1"); [ -n "$b" ] || return 1
+  id=$(awk -F'\t' -v t="$2" -v l="$3" '$1 == t && $2 == l { print $3; exit }' "$D/board_$(col "$b" 5).ids" 2>/dev/null)
+  [ -n "$id" ] || { status "error: its way is not known"; return 1; }
+  get $T.json /v5/trip "tripId=$id" || { status offline; return 1; }
+  n=$(now)
+  set -- $(parse where "$n" < $T.json)
+  [ $# = 3 ] || { status "error: its position is not known"; return 1; }
+  lat=$1 lon=$2 state=$3
+  set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.4f %.4f %.4f %.4f", a - 0.02, o - 0.032, a + 0.02, o + 0.032 }')
+  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
+  parse live "$n" "$1" "$2" "$3" "$4" "$id" < $T.json > $T.new && put live "$lat" "$lon" "$state" && status "ok $(date +%H:%M)"
 }
 live() {  # live N: the vehicles moving around place N right now, into the file "live" (headed by the time, the place's lat and lon)
   b=$(fav "$1"); [ -n "$b" ] || return 1
@@ -255,7 +269,8 @@ while :; do
         keep) keep;;
         live) [ -n "$a" ] && live "$a";;
         route) [ -n "$a" ] && route "$a" "${rest%% *}" "${rest#* }";;
-        board) [ -n "$a" ] && { board "$(fav $a)" "" 14 && status "ok $(date +%H:%M)" || status offline; };;
+        follow) [ -n "$a" ] && follow "$a" "${rest%% *}" "${rest#* }";;
+        board) [ -n "$a" ] && { board "$(fav $a)" "" 100 && status "ok $(date +%H:%M)" || status offline; };;
         refresh) refresh; last=$(date +%s);;
         offline) offline;;
       esac
