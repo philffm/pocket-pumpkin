@@ -148,3 +148,4 @@ reader|1.0|Reading status: All, New, Reading, Done.
 search|1.0|Tab to the results.
 mastodon|1.0|The screens Bluesky shares; the sign-in code field.
 deck|1.0|Three lists side by side when the screen is turned.
+unicode|1.6|Real emoji are drawn in every app that uses the plug-in
