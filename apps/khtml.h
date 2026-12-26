@@ -52,7 +52,8 @@ static UInt8 khCp1252(UInt32 u) {
   if (u == 0x2212) return '-';
   return '?';
 }
-static void khPut1(KHtml *d, char c) { if (d->nt + 2 < d->capT) d->txt[d->nt++] = c; }
+// text stops short of the end by one byte per block, so that the NUL closing each block always has room
+static void khPut1(KHtml *d, char c) { if (d->nt + KH_MAXBLK + 2 < d->capT) d->txt[d->nt++] = c; }
 static void khPutU(KHtml *d, UInt32 u) {
   if (u == 0xAD || u == 0x34F || (u >= 0x200B && u <= 0x200F) || u == 0x2060 || u == 0xFEFF || (u >= 0xD800 && u < 0xE000) || u == 0xFE0F) return;
   if (u == 0xA0 || (u >= 0x2000 && u <= 0x200A) || u == 0x202F || u == 0x3000) u = ' ';
@@ -77,9 +78,10 @@ static void khClose(KHtml *d) {   // end the open block: trim, terminate; empty 
   b = &d->blk[d->nb];
   while (d->nt > b->off && (d->txt[d->nt - 1] == ' ' || d->txt[d->nt - 1] == '\n')) d->nt--;
   b->len = d->nt - b->off;
-  d->txt[d->nt++] = 0;
   d->open = false;
-  if (b->len || b->kind == KH_HR) { if (d->nb + 1 < KH_MAXBLK) d->nb++; } else d->nt = b->off;   // an empty block leaves no trace
+  // an empty block leaves no trace, and neither does one past the last there is room for
+  if ((b->len || b->kind == KH_HR) && d->nb + 1 < KH_MAXBLK && d->nt < d->capT) { d->txt[d->nt++] = 0; d->nb++; }
+  else { d->nt = b->off; if (d->nt < d->capT) d->txt[d->nt] = 0; b->len = 0; }
 }
 static void khBlock(KHtml *d, UInt8 kind, UInt8 ind) {
   KBlk *b;
@@ -264,7 +266,7 @@ static KHtml *khtmlNew(const char *html, UInt32 len, Boolean u8) {
   if (!d) return NULL;
   MemSet(d, sizeof(KHtml), 0);
   d->u8 = u8;
-  d->capT = len + len / 2 + 256;   // decoded text is never longer than the markup, plus a NUL per block and a bullet
+  d->capT = 2 * len + KH_MAXBLK + 256;   // a stray high byte becomes two in UTF-8; then the NULs and a margin
   d->txt = MemPtrNew(d->capT); d->blk = MemPtrNew(sizeof(KBlk) * (KH_MAXBLK + 1)); d->chg = MemPtrNew(sizeof(KChg) * (KH_MAXCHG + 1));
   d->url = MemPtrNew(KH_URLBUF); d->ln = MemPtrNew(sizeof(KLine) * (KH_MAXLN + 1));
   if (!d->txt || !d->blk || !d->chg || !d->url || !d->ln) { if (d->txt) MemPtrFree(d->txt); if (d->blk) MemPtrFree(d->blk); if (d->chg) MemPtrFree(d->chg); if (d->url) MemPtrFree(d->url); if (d->ln) MemPtrFree(d->ln); MemPtrFree(d); return NULL; }

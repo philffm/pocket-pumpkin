@@ -123,7 +123,7 @@ local function slim(s, base)
     if name == "a" then
       local h = attribute(" " .. attrs, "href")
       local u = h and resolve(base, h)
-      if u and #u < 600 then extra = extra .. ' href="' .. u:gsub('"', "%%22"):gsub(">", "%%3E") .. '"' end
+      if u and #u < 398 then extra = extra .. ' href="' .. u:gsub('"', "%%22"):gsub(">", "%%3E") .. '"' end
     elseif name == "img" then
       local alt = attribute(" " .. attrs, "alt")
       if not alt or alt == "" then return " " end

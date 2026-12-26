@@ -2,6 +2,7 @@
 
 ## Next
 
+- Fixed: a badly formed message could crash the HTML reader in Mail.
 - New app Web: a small reading browser, pages cut down to their article, with search, Back and kept pages; no JavaScript.
 - Fixed: Palm OS could be killed by the Kindle after some hours. The keyboard check reopened every input device every two seconds.
 - New app Videotext: teletext on e-ink, with ORF live, ARD, WDR, NDR, SWR and SR from a community scraper, and own pages for weather and departures.

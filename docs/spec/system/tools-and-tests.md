@@ -483,6 +483,15 @@ The real audio.sh runs in a temp folder with stubs for lipc and a fake ffmpeg; t
 python3 -m http.server on 127.0.0.1. A curl wrapper on the PATH logs every call (no -k, no Nextcloud request).
 ```
 
+## tools/khtml_test.sh
+
+`tools/khtml_test.sh`
+
+```text
+The shared HTML reader (apps/khtml.h) on the computer, under AddressSanitizer: hostile markup as Mail and Web may get
+it, then random markup. Palm OS calls are stood in for; nothing is drawn. Needs a C compiler with -fsanitize.
+```
+
 ## tools/library_test.sh
 
 `tools/library_test.sh`
