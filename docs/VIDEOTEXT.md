@@ -36,12 +36,15 @@ Page `0` in a request means the contents, page `1` the list of sources. Both com
 |---|---|---|---|
 | ORF 1, 2, III, Sport+ | `text.orf.at` | live | one request per page |
 | HR | `www.hr-text.de`, the broadcaster's own web teletext | live | one request per page |
-| ARD, WDR, NDR, SWR, SR | the community scraper `github.com/defgsus/teletext-archive-YEAR` | updated a few times a day | one file per station, up to 8 MB, kept 3 hours |
-| BBC | `feeds.bbci.co.uk` news feeds; the BBC has no teletext any more, the pages are made here | the feeds | four small files, kept 15 minutes |
+| ARD, WDR, NDR, SWR, SR | the community scraper `github.com/defgsus/teletext-archive-YEAR` | updated a few times a day | one file per station, up to 8 MB, fetched again only when changed (asked at most every 5 minutes) |
+| BBC | `feeds.bbci.co.uk` news feeds; the BBC has no teletext any more, the pages are made here | the feeds | four small files, fetched again after a minute |
 | My pages | the weather and departures files the Kindle already has | as those | none of its own |
 
 Nothing is committed or copied into this repository: each Kindle fetches for itself. The pages belong to their
 broadcasters. The archive states no licence.
+
+With a connection you always get what is new: ORF and HR pages are read each time, and the kept copies are only for
+being offline.
 
 Large files are kept on the drive (`cache/videotext/`), not in memory. Offline, the last fetched station file or feed is
 used. ORF and HR pages are kept as they are seen, and opening page 100 loads the pages it names in the background (up to

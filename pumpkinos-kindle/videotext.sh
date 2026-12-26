@@ -2,9 +2,10 @@
 # videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
 # and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
 # text.orf.at, one page per request. ARD, WDR, NDR, SWR and SR come from the community scraper
-# github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is fetched when
-# the station is opened and kept for 3 hours. HR is read live from its own web teletext, one page per request. BBC has
-# no teletext any more: its pages are made from the BBC's news feeds, kept for 15 minutes. No account, nothing sent but the page number.
+# github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is kept, and fetched
+# again when the server has a newer one. HR is read live from its own web teletext, one page per request. BBC has
+# no teletext any more: its pages are made from the BBC's news feeds, fetched again after a minute. Without a connection the kept files and pages
+# are shown. No account, nothing sent but the page number.
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Videotext
 CARD=./vfs/app_card/PALM
@@ -17,28 +18,37 @@ UA="pocket-pumpkin-videotext"
 log() { echo "videotext: $*" >> ./videotext.log; }
 status() { echo "$1" > "$D/.status" && mv "$D/.status" "$D/status"; }
 get() {  # get URL FILE MAXBYTES: https only, certificates checked, no fallback
-  vget "$1" "$2" -m "${TMO:-60}" --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$3" \
+  u=$1; o=$2; max=$3; shift 3
+  vget "$u" "$o" "$@" -m "${TMO:-60}" --connect-timeout 15 --proto =https --proto-redir =https --max-redirs 2 --max-filesize "$max" \
     -A "$UA" 2>>./videotext.log
 }
-snapshot() {  # snapshot NAME: the station's file in $CACHE, refreshed when older than 3 hours
+etag() {  # etag URL: what the server calls this version of the file; nothing without a connection or without the file
+  rm -f "$D/.head"
+  TMO=10 get "$1" "$D/.head" 1000000000 -I >/dev/null && sed -n 's/^[Ee][Tt]ag: *//p' "$D/.head" | tr -d '\r' | tail -n 1
+}
+snapshot() {  # snapshot NAME: the station's file in $CACHE. With a connection, asked at most every 5 minutes whether
+  # there is a newer one (only the headers), and fetched only then; without one, the kept file is used
   f="$CACHE/$1.ndjson"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
-  [ -s "$f" ] && [ $((now - ${then:-0})) -lt 10800 ] && return 0
+  [ -s "$f" ] && [ $((now - ${then:-0})) -lt 300 ] && return 0
   mkdir -p "$CACHE"
   # a new repository each year; VIDEOTEXT_YEAR is for tests
   y=${VIDEOTEXT_YEAR:-$(date +%Y)}
   for year in "$y" $((y - 1)); do
-    if get "https://raw.githubusercontent.com/defgsus/teletext-archive-$year/master/docs/snapshots/$1.ndjson" "$f.tmp" 8000000 && [ -s "$f.tmp" ]; then
-      mv "$f.tmp" "$f"; echo "$now" > "$f.at"; return 0
+    url="https://raw.githubusercontent.com/defgsus/teletext-archive-$year/master/docs/snapshots/$1.ndjson"
+    tag=$(etag "$url"); [ -n "$tag" ] || continue
+    if [ -s "$f" ] && [ "$tag" = "$(cat "$f.tag" 2>/dev/null)" ]; then echo "$now" > "$f.at"; return 0; fi
+    if get "$url" "$f.tmp" 8000000 && [ -s "$f.tmp" ]; then
+      mv "$f.tmp" "$f"; echo "$tag" > "$f.tag"; echo "$now" > "$f.at"; return 0
     fi
   done
   rm -f "$f.tmp"
-  [ -s "$f" ]   # offline: the old one will do
+  [ -s "$f" ] && echo $((now - 240)) > "$f.at"   # offline: the old one will do, and another try in a minute
 }
-bbcfeeds() {  # the BBC's four news feeds in $CACHE, refreshed when older than 15 minutes
+bbcfeeds() {  # the BBC's four news feeds in $CACHE, fetched again when older than a minute
   mkdir -p "$CACHE"
   for s in top:news/rss.xml world:news/world/rss.xml tech:news/technology/rss.xml sport:sport/rss.xml; do
     f="$CACHE/bbc_${s%%:*}.xml"; now=$(date +%s); then=$(cat "$f.at" 2>/dev/null)
-    [ -s "$f" ] && [ $((now - ${then:-0})) -lt 900 ] && continue
+    [ -s "$f" ] && [ $((now - ${then:-0})) -lt 60 ] && continue
     if get "https://feeds.bbci.co.uk/${s#*:}" "$f.tmp" 1000000 && [ -s "$f.tmp" ]; then mv "$f.tmp" "$f"; echo "$now" > "$f.at"
     else rm -f "$f.tmp"; fi
   done
