@@ -38,3 +38,7 @@ Agents is the widget that was called Claude. It still reads `PALM/Claude/feed.tx
 1. In `widgets.h`, handle `wd_is("<id>", "<style>")` where the line is built.
 2. In `apps/System/system.c`, add the look to `wdNsty`, `wdStyId`, `wdStyName` and `wdStyHelp` for that widget.
 3. Add a check to `tools/widgets_style_test.sh`.
+
+## The weather page
+
+In **Today**, tap the weather. `weather.sh` writes `PALM/Weather/full` for it from Open-Meteo (forecast and air quality) and, for warnings, brightsky.dev (German Weather Service data; the place is sent rounded to about a kilometre). `now` and `days`, which other apps and the lock screen read, are unchanged.

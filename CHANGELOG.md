@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Today: a weather page.** Tap the weather: warnings (Germany, from the German Weather Service), feels-like and wind, what to wear, sunrise, sunset and day length, moon phase, air quality, pollen, seven days with rain chance, and when it was fetched.
 - **Chat: Bluetooth chats are in the chat list** and are kept; reactions (bitchat's six) show under a message, and a tap on a message sends one (not yet tried with a phone).
 - **Emoji show wherever the Unicode plug-in is on**, sent by others as real emoji; emoji typed in Chat leave as real ones.
 - **Chat: pictures from bitchat** over Bluetooth are received and shown in 16 grays on a tap (not yet tried with a real phone).

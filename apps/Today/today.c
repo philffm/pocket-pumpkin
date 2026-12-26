@@ -9,11 +9,13 @@
 #include "../kui.h"
 #include "../wxquote.h"
 #include "../agenda.h"
+#include "../sunpos.h"
+#include "weather.h"
 
 #define CREATOR 'Ktdy'
 
 static Coord eventsTop = -1, eventsBottom = -1, todosTop = -1, todosBottom = -1;
-static char shownSig[160];   // what is on screen: redraw only when it changes (e-ink)
+static char shownSig[220];   // what is on screen: redraw only when it changes (e-ink)
 
 static void signature(char *sig, UInt16 max) {
   char wx[48], days[64];
@@ -22,6 +24,7 @@ static void signature(char *sig, UInt16 max) {
   if (!wqRead("/PALM/Weather/now", wx, sizeof(wx))) wx[0] = 0;
   if (!wqRead("/PALM/Weather/days", days, sizeof(days))) days[0] = 0;
   StrPrintF(sig, "%u.%u %u|%s|%s", dt.day, dt.month, dt.hour, wx, days);   // the hour: past events drop off
+  if (page == 1) { fullLoad(); StrPrintF(sig + StrLen(sig), "|%lu", fullSum); }
   sig[max - 1] = 0;
 }
 
@@ -106,6 +109,7 @@ static Coord drawQuoteBlock(Coord y) {
 }
 
 static void draw(void) {
+  if (page == 1) { drawFull(); signature(shownSig, sizeof(shownSig)); return; }
   DateTimeType dt;
   NextEvent ev[MAXNEXT];
   OpenTodo td[3];
@@ -119,6 +123,7 @@ static void draw(void) {
   StrPrintF(top, "%s %u %s", kDay[DayOfWeek(dt.month, dt.day, dt.year)], dt.day, kMon[dt.month]);
   kTitle("Today", top);
   y = drawWeatherBlock(KTITLE + 10, fmt);
+  weatherBottom = y;
   y = drawQuoteBlock(y + 4);
 
   // the bottom: next events and open To Dos, as much as fits
@@ -174,7 +179,7 @@ static void launch(UInt32 creator) {
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   EventType e;
   UInt16 prev;
-  char sig[160];
+  char sig[220];
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -196,6 +201,12 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == penDownEvent) {
+      if (page == 1) {
+        KButton *b = kHit(e.screenX, e.screenY);
+        if (b) { page = 0; draw(); }
+        continue;
+      }
+      if (e.screenY >= KTITLE && e.screenY < weatherBottom) { page = 1; draw(); continue; }
       if (e.screenY >= eventsTop && e.screenY < eventsBottom) { launch('date'); continue; }
       if (todosTop >= 0 && e.screenY >= todosTop && e.screenY < todosBottom) { launch('todo'); continue; }
       continue;
