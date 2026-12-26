@@ -265,6 +265,10 @@ videotext.lua: one teletext page as a 40x24 grid for the Videotext app (apps/Vid
 from the community scraper's station file, or made here from the weather and departures files.
   lua videotext.lua orf  page.html  STATION PAGE SUB STAMP
   lua videotext.lua snap file.ndjson STATION PAGE SUB
+  lua videotext.lua hr   page.html  PAGE SUB STAMP    (HR's own web teletext)
+  lua videotext.lua bbc  DIR        PAGE STAMP        (pages made from the BBC news feeds in DIR)
+  lua videotext.lua toc  file.ndjson STATION SUB     (contents of a station file)
+  lua videotext.lua sources STATION                  (where the pages come from)
   lua videotext.lua own  APPCARD    PAGE              (APPCARD: the folder that holds Weather/ and Departures/)
 Output: "station page sub prev next nextsub stamp", then for each of the 24 rows a line of 40 characters and a line
 of 40 attributes. Characters are Windows-1252; a block graphic is '0' + its mask (bit 0 top left, 1 top right, 2 middle
@@ -280,7 +284,8 @@ videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Vide
 and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
 text.orf.at, one page per request. ARD, WDR, NDR, SWR and SR come from the community scraper
 github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is fetched when
-the station is opened and kept for 3 hours. No account, nothing sent but the page number.
+the station is opened and kept for 3 hours. HR is read live from its own web teletext, one page per request. BBC has
+no teletext any more: its pages are made from the BBC's news feeds, kept for 15 minutes. No account, nothing sent but the page number.
 ```
 
 ## web.lua

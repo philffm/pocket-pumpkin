@@ -2,6 +2,10 @@
 -- from the community scraper's station file, or made here from the weather and departures files.
 --   lua videotext.lua orf  page.html  STATION PAGE SUB STAMP
 --   lua videotext.lua snap file.ndjson STATION PAGE SUB
+--   lua videotext.lua hr   page.html  PAGE SUB STAMP    (HR's own web teletext)
+--   lua videotext.lua bbc  DIR        PAGE STAMP        (pages made from the BBC news feeds in DIR)
+--   lua videotext.lua toc  file.ndjson STATION SUB     (contents of a station file)
+--   lua videotext.lua sources STATION                  (where the pages come from)
 --   lua videotext.lua own  APPCARD    PAGE              (APPCARD: the folder that holds Weather/ and Departures/)
 -- Output: "station page sub prev next nextsub stamp", then for each of the 24 rows a line of 40 characters and a line
 -- of 40 attributes. Characters are Windows-1252; a block graphic is '0' + its mask (bit 0 top left, 1 top right, 2 middle
@@ -367,7 +371,226 @@ local function own(card, page)
   emit(table.concat({ "me", page, 1, prev, nxt, 0, "-" }, " "))
 end
 
+-- ---- HR's own web teletext (hr-text): the page is server-made HTML, 24 <pre class="ttxRow"> with spans "bg4 fg7";
+-- a block graphic is a span "g1c470": colour 4, teletext mosaic code 0x70.
+local named = { nbsp = 160, amp = 38, lt = 60, gt = 62, quot = 34, apos = 39, auml = 228, ouml = 246, uuml = 252,
+  Auml = 196, Ouml = 214, Uuml = 220, szlig = 223, eacute = 233, egrave = 232, agrave = 224, aacute = 225, ccedil = 231,
+  deg = 176, sect = 167, euro = 0x20AC, ndash = 0x2013, mdash = 0x2014, hellip = 0x2026, lsquo = 0x2018, rsquo = 0x2019,
+  ldquo = 0x201C, rdquo = 0x201D, bdquo = 0x201E, pound = 163, frac12 = 189, plusmn = 177, micro = 181, sup2 = 178, sup3 = 179 }
+local function decode(t)
+  return (t:gsub("&(#?x?%w+);", function(e)
+    local n = e:match("^#x(%x+)$")
+    n = n and tonumber(n, 16) or tonumber(e:match("^#(%d+)$") or "") or named[e]
+    return n and n < 0x110000 and utf8char(n) or " "
+  end))
+end
+
+local function hrRow(r, html)
+  local c, i, stack = 1, 1, {}
+  local top = { bg = false, fg = "7", g = false }
+  while i <= #html and c <= COLS do
+    local lt = html:find("<", i, true) or #html + 1
+    if lt > i then
+      local t = decode(html:sub(i, lt - 1))
+      if top.g then
+        for _ in codepoints(t) do
+          if c > COLS then break end
+          mask(r, c, top.g % 32 + (math.floor(top.g / 64) % 2) * 32, top.bg)
+          c = c + 1
+        end
+      else c = segment(r, c, t, top.bg, top.bg and top.bg == top.fg) end
+    end
+    if lt > #html then break end
+    local gt = html:find(">", lt, true) or #html
+    local tag = html:sub(lt + 1, gt - 1)
+    if tag:match("^span") then
+      stack[#stack + 1] = top
+      local cls = tag:match('class="([^"]*)"') or ""
+      local bg, g = cls:match("bg(%d)"), cls:match("g1c%x(%x%x)")
+      top = { bg = bg and (bg ~= "0" and bg) or (not bg and top.bg), fg = cls:match("fg(%d)") or top.fg,
+        g = g and tonumber(g, 16) or false }
+    elseif tag == "/span" then top = table.remove(stack) or top end
+    i = gt + 1
+  end
+end
+
+local function fromHr(file, page, sub, stamp)
+  local f = io.open(file, "rb")
+  local html = f and f:read("*a") or ""
+  if f then f:close() end
+  local function val(id) return tonumber(html:match('<pre id="' .. id .. '">%s*(%d+)')) or 0 end
+  if val("ttxPageNum") ~= page then os.exit(1) end
+  clear()
+  local rows = 0
+  for n, row in html:gmatch('<pre class="ttxRow" id="row(%d+)">(.-)</pre>') do
+    local r = tonumber(n)
+    if r < ROWS then hrRow(r + 1, row); rows = rows + 1 end
+  end
+  if rows == 0 then os.exit(1) end
+  local subs = val("ttxNumSubpages")
+  emit(string.format("hr %d %d %d %d %d %s", page, sub, val("ttxPrevPageNum"), val("ttxNextPageNum"),
+    sub < subs and sub + 1 or 0, stamp))
+end
+
+-- ---- BBC: there is no Ceefax any more; these pages are made here from the BBC's news feeds.
+-- 100 index, 101..104 the headlines of a section, 110..147 a story each.
+local bbcSections = { { "top", "Top stories" }, { "world", "World" }, { "tech", "Technology" }, { "sport", "Sport" } }
+local function feed(path)
+  local f = io.open(path, "rb")
+  local x = f and f:read("*a") or ""
+  if f then f:close() end
+  local items = {}
+  for item in x:gmatch("<item>(.-)</item>") do
+    local function field(name)
+      local v = item:match("<" .. name .. "[^>]*>(.-)</" .. name .. ">") or ""
+      v = v:match("^%s*<!%[CDATA%[(.-)%]%]>%s*$") or v
+      return (decode(v):gsub("%s+", " "))
+    end
+    if #items < 8 then items[#items + 1] = { title = field("title"), text = field("description") } end
+  end
+  return items
+end
+local function length(s) local n = 0; for _ in codepoints(s) do n = n + 1 end; return n end
+local function wrap(s, width)
+  local out, line = {}, ""
+  for word in s:gmatch("%S+") do
+    if line == "" then line = word
+    elseif length(line) + 1 + length(word) <= width then line = line .. " " .. word
+    else out[#out + 1] = line; line = word end
+  end
+  if line ~= "" then out[#out + 1] = line end
+  return out
+end
+local function fromBbc(dir, page, stamp)
+  clear()
+  local function put(r, c, s) segment(r, c, s, false, false) end
+  local list, have = { 100 }, {}
+  for n, sec in ipairs(bbcSections) do
+    have[n] = feed(dir .. "/bbc_" .. sec[1] .. ".xml")
+    list[#list + 1] = 100 + n
+  end
+  if #have[1] == 0 then os.exit(1) end
+  for n = 1, #bbcSections do for i = 1, #have[n] do list[#list + 1] = 100 + n * 10 + i - 1 end end
+  local prev, nxt, found = 0, 0, false
+  for _, p in ipairs(list) do
+    if p == page then found = true elseif p < page then prev = p elseif nxt == 0 then nxt = p end
+  end
+  if not found then os.exit(1) end
+  local n, i = math.floor(page / 10) % 10, page % 10
+  if page == 100 then
+    bar(2, "BBC NEWS")
+    put(4, 2, "Made from the BBC's news feeds")
+    for k, sec in ipairs(bbcSections) do put(4 + k * 2, 2, sec[2] .. " " .. string.rep(".", 33 - #sec[2]) .. " " .. (100 + k)) end
+    local r = 15
+    for k, it in ipairs(have[1]) do
+      for _, l in ipairs(wrap(it.title, 34)) do if r <= ROWS then put(r, 2, l); r = r + 1 end end
+      if r <= ROWS then text(r - 1, 37, tostring(109 + k)) end
+      if k == 3 or r > ROWS - 2 then break end
+      r = r + 1
+    end
+  elseif n == 0 then
+    bar(2, "BBC " .. bbcSections[i][2])
+    local r = 4
+    for k, it in ipairs(have[i]) do
+      local lines = wrap(it.title, 34)
+      if r + math.min(#lines, 3) - 1 > ROWS then break end
+      for j = 1, math.min(#lines, 3) do put(r, 2, lines[j]); r = r + 1 end
+      text(r - 1, 37, tostring(100 + i * 10 + k - 1))
+      r = r + 1
+    end
+  else
+    local it = have[n][i + 1]
+    bar(2, "BBC " .. bbcSections[n][2])
+    local r = 4
+    for _, l in ipairs(wrap(it.title, 38)) do if r <= 9 then bar(r, l); r = r + 1 end end
+    r = r + 1
+    for _, l in ipairs(wrap(it.text, 38)) do if r <= ROWS - 2 then put(r, 2, l); r = r + 1 end end
+    put(ROWS, 2, "Back to " .. bbcSections[n][2] .. " " .. string.rep(".", 26 - #bbcSections[n][2]) .. " " .. (100 + n))
+  end
+  emit(string.format("bbc %d 1 %d %d 0 %s", page, prev, nxt, stamp))
+end
+
+-- ---- a station file's table of contents, made from its raw pages: each page's number and first telling line, twenty to
+-- a subpage. A line that heads many pages (the station's banner) does not tell them apart and is passed over.
+local function letters(s) local n = 0; for _ in s:gmatch("[%a\192-\255]") do n = n + 1 end; return n end
+local function fromToc(file, station, sub)
+  local order, found, times, page, r, stamp = {}, {}, {}, nil, 0, "-"
+  for line in io.lines(file) do
+    local p = line:match('^{"page":%s*(%d+)')
+    if p then
+      p = tonumber(p)
+      page, r = nil, 0
+      if not found[p] then page = p; found[p] = {}; order[#order + 1] = p end
+    elseif page and line:sub(1, 1) == "[" then
+      r = r + 1
+      if r > 1 and r < ROWS and #found[page] < 5 then
+        clear()
+        snapRow(1, line)
+        for c = 1, COLS do if kind[1][c] ~= "t" then ch[1][c] = " " end end
+        local t = table.concat(ch[1]):gsub("%s+", " "):gsub("^ ", ""):gsub("[ %.>]+%d*%-?%d*%s*$", "")
+        if letters(t) >= 4 then found[page][#found[page] + 1] = t; times[t] = (times[t] or 0) + 1 end
+      end
+    elseif stamp == "-" then
+      local y, mo, d, h, mi = line:match('"timestamp":%s*"(%d+)-(%d+)-(%d+)T(%d+):(%d+)')
+      if y then
+        local t = os.time({ year = y, month = mo, day = d, hour = h, min = mi })
+        stamp = os.date("%d.%m %H:%M", t + os.difftime(t, os.time(os.date("!*t", t))))
+      end
+    end
+  end
+  table.sort(order)
+  local list = {}
+  for _, p in ipairs(order) do
+    for _, t in ipairs(found[p]) do
+      if times[t] <= 3 then list[#list + 1] = { p, t }; break end
+    end
+  end
+  if #list == 0 then os.exit(1) end
+  local per = 20
+  local subs = math.floor((#list + per - 1) / per)
+  if sub > subs then sub = 1 end
+  clear()
+  bar(1, "CONTENTS  " .. sub .. "/" .. subs)
+  for i = 1, per do
+    local e = list[(sub - 1) * per + i]
+    if e then
+      local t = e[2]:sub(1, 33)
+      text(i + 2, 1, t .. " " .. string.rep(".", 35 - #t) .. " " .. e[1])
+    end
+  end
+  emit(string.format("%s 0 %d 0 0 %d %s", station, sub, sub < subs and sub + 1 or 0, stamp))
+end
+
+-- ---- where the pages come from
+local function sources(station)
+  clear()
+  bar(1, "SOURCES")
+  local groups = {
+    { { "orf1", "orf2", "orfiii", "sportplus" }, "ORF, live", "https://text.orf.at" },
+    { { "hr" }, "HR, live", "https://www.hr-text.de" },
+    { { "bbc" }, "BBC, made from its news feeds", "https://feeds.bbci.co.uk" },
+    { { "ard", "wdr", "ndr", "swr_bw", "sr" }, "ARD WDR NDR SWR SR, community archive", "github.com/defgsus/teletext-archive-*" },
+    { { "me" }, "My pages: weather", "https://open-meteo.com" },
+    { { "me" }, "My pages: departures", "https://transitous.org" },
+  }
+  local r = 3
+  for _, g in ipairs(groups) do
+    local here = false
+    for _, id in ipairs(g[1]) do if id == station then here = true end end
+    if here then bar(r, g[2]) else text(r, 2, g[2]) end
+    text(r + 1, 2, g[3])
+    r = r + 3
+  end
+  text(22, 2, "The pages belong to their broadcasters.")
+  text(23, 2, "Fetched by your Kindle, for reading.")
+  emit(station .. " 1 1 0 0 0 -")
+end
+
 local mode = arg[1]
 if mode == "orf" then fromOrf(arg[2], arg[3], tonumber(arg[4]), tonumber(arg[5]), (arg[6] or "-"))
+elseif mode == "hr" then fromHr(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "toc" then fromToc(arg[2], arg[3], tonumber(arg[4]))
+elseif mode == "sources" then sources(arg[2])
+elseif mode == "bbc" then fromBbc(arg[2], tonumber(arg[3]), arg[4] or "-")
 elseif mode == "snap" then fromSnap(arg[2], arg[3], tonumber(arg[4]), tonumber(arg[5]))
 else own(arg[2], tonumber(arg[3])) end

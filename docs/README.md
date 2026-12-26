@@ -2,6 +2,7 @@
 
 - [USING.md](USING.md): how to use it, start and stop, troubleshooting.
 - [FEATURES.md](FEATURES.md): everything in it, with screenshots.
+- [VIDEOTEXT.md](VIDEOTEXT.md): how teletext works here, its sources and how to add a station.
 - [docs/STORY.md](STORY.md): how this came about, from a Palm Tungsten E2 with a dead battery to the iterations of one long day.
 - [docs/ENCRYPTION.md](ENCRYPTION.md): the optional data encryption.
 - [docs/NEXTCLOUD.md](NEXTCLOUD.md): how the sync works, what maps to what, limits.

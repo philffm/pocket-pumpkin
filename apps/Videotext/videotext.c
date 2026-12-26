@@ -1,5 +1,5 @@
-// Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF (live) and from German stations (a community
-// scraper, a few times a day), and pages of your own made from the weather and departures the Kindle already has.
+// Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF and HR (live), from other German stations (a
+// community scraper, a few times a day), from the BBC's news feeds, and pages of your own made from the weather and departures the Kindle already has.
 // The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -15,9 +15,9 @@
 enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 40 };
 #define NJUMP 12
 
-static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR" };
-static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr" };
-#define NST 10
+static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR", "HR", "BBC" };
+static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr", "hr", "bbc" };
+#define NST 12   // saved as a number: new stations go at the end
 
 static UInt16 vol = 0xffff;
 static UInt8 ch[ROWS][COLS];
@@ -81,7 +81,7 @@ static void load(void) {
 
 static void savePrefs(void) {
   UInt16 v[2];
-  v[0] = station; v[1] = pageNo;
+  v[0] = station; v[1] = pageNo >= 100 ? pageNo : 100;   // not the contents or sources page
   PrefSetAppPreferences(CREATOR, 0, 1, v, sizeof(v), true);
 }
 
@@ -92,7 +92,8 @@ static void request(UInt16 st, UInt16 p, UInt16 s) {
   StrPrintF(line, "%s %u %u %lu\n", stId[st], p, s, seq);
   kWriteFile(BASE, BASE "/request", line, StrLen(line));
   waiting = true; askedAt = TimGetSeconds();
-  StrPrintF(note, "%s %u \x85", stName[st], p);
+  if (p < 100) StrPrintF(note, "%s \x85", p ? "Sources" : "Contents");
+  else StrPrintF(note, "%s %u \x85", stName[st], p);
 }
 
 // the helper's answer to the last request; true when there is something new to show
@@ -179,8 +180,11 @@ static void drawCell(UInt16 r, UInt16 c) {
   }
   {
     UInt8 g = plain(ch[r][c]);
+    Coord gh;
     const UInt8 *col;
     if (g <= 32) return;
+    gh = rh - rh / 6;   // air between the rows (block graphics fill the whole cell)
+    y += (rh - gh) / 2;
     col = font_8_8 + (g - 32) * 8;
     for (i = 0; i < 8; i++) {   // upright runs of each of the glyph's columns
       Coord x0 = x + (cw * i) / 8, x1 = x + (cw * (i + 1)) / 8;
@@ -188,7 +192,7 @@ static void drawCell(UInt16 r, UInt16 c) {
         UInt16 k = j;
         if (!(col[i] & (1 << j))) { j++; continue; }
         while (k < 8 && (col[i] & (1 << k))) k++;
-        kFill(x0, y + (rh * j) / 8, x1 - x0, (rh * k) / 8 - (rh * j) / 8, !dark);
+        kFill(x0, y + (gh * j) / 8, x1 - x0, (gh * k) / 8 - (gh * j) / 8, !dark);
         j = k;
       }
     }
@@ -202,9 +206,12 @@ static Boolean leftHanded(void) {
   return true;
 }
 
+static void drawUpright(void);
+static void drawLying(void);
+
 static void draw(void) {
   KButton *b;
-  UInt16 r, c, i, lines;
+  UInt16 i;
   char head[64];
   kScreen();
   kFill(0, 0, W, H, false);
@@ -212,41 +219,73 @@ static void draw(void) {
   if (picking) {
     kTitle("Videotext", "Station");
     for (i = 0; i < NST; i++) {
-      b = kAdd(B_PICK + i, stName[i], 14 + (i % 2) * ((W - 28) / 2), KTITLE + 12 + (i / 2) * 52, (W - 28) / 2 - 10, 42);
+      b = kAdd(B_PICK + i, stName[i], 10 + (i % 3) * ((W - 14) / 3), KTITLE + 12 + (i / 3) * 52, (W - 14) / 3 - 6, 42);
       b->on = i == station;
       kDrawButton(b, boldFont);
     }
-    kText("ORF is live. The German stations", 14, H - 70, stdFont, false);
-    kText("are a few hours old.", 14, H - 46, stdFont, false);
+    kText("ORF and HR are live, BBC is its news", 14, H - 70, stdFont, false);
+    kText("feed, the others a few hours old.", 14, H - 46, stdFont, false);
     return;
   }
   if (typed[0]) StrPrintF(head, "P%s_", typed);
+  else if (pageNo < 100 && have) StrPrintF(head, "%s %s", stName[station], pageNo ? "sources" : "contents");
   else if (nextSub || sub > 1) StrPrintF(head, "P%u.%u  %s", pageNo, sub, station && stamp[0] != '-' ? stamp : "");
   else StrPrintF(head, "P%u  %s", pageNo, station && stamp[0] != '-' ? stamp : "");
   kTitle("Videotext", note[0] ? note : head);
   cw = W / COLS;
   findJumps();
-  lines = njump ? (njump > 6 && H >= 440 ? 2 : 1) : 0;   // rows of jump marks above the buttons
+  if (W > H + H / 4) drawLying();   // lying down, not just a short upright screen
+  else drawUpright();
+}
+
+static void grid(void) {
+  UInt16 r, c;
+  if (have) for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) drawCell(r, c);
+  else if (!waiting) kText("No page yet. Tap 100.", gx + 10, gy + 14, boldFont, false);
+}
+
+static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h, Boolean off) {
+  KButton *b = kAdd(id, label, x, y, w, h);
+  b->off = off;
+  kDrawButton(b, boldFont);
+}
+
+static void drawUpright(void) {
+  UInt16 i, lines = njump ? (njump > 6 && H >= 440 ? 2 : 1) : 0;   // rows of jump marks above the buttons
+  Coord x0 = leftHanded() ? 6 : W - 190;   // the page buttons in the corner of your hand (PALM/lefthand: System > Dock)
   if (lines && njump > lines * 6) njump = lines * 6;
-  if (lines == 1 && njump > 6) njump = 6;
   if (lines && (H - KTITLE - 6 - 44 - lines * 40) / ROWS < 8) lines = njump = 0;   // too short (keyboard open): the page first
+  cw = W / COLS;
   rh = (H - KTITLE - 6 - 44 - lines * 40) / ROWS;
   if (rh > cw * 3 / 2) rh = cw * 3 / 2;
   gx = (W - cw * COLS) / 2;
   gy = KTITLE + 6;
-  if (have) for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) drawCell(r, c);
-  else if (!waiting) kText("No page yet. Tap 100.", 16, KTITLE + 20, boldFont, false);
-  for (i = 0; i < njump; i++) {
-    b = kAdd(B_JUMP + i, jumpName[i], 6 + (i % 6) * ((W - 8) / 6), H - 38 - (lines - i / 6) * 40, (W - 8) / 6 - 4, 34);
-    kDrawButton(b, boldFont);
-  }
-  {   // the page buttons in the corner of your hand (PALM/lefthand: System > Dock), the station in the other
-    Coord x0 = leftHanded() ? 6 : W - 190;
-    b = kAdd(B_STATION, stName[station], leftHanded() ? W - 126 : 6, H - 38, 120, 34); kDrawButton(b, boldFont);
-    b = kAdd(B_PREV, "<", x0, H - 38, 56, 34); b->off = !prevPage; kDrawButton(b, boldFont);
-    b = kAdd(B_HOME, "100", x0 + 62, H - 38, 60, 34); kDrawButton(b, boldFont);
-    b = kAdd(B_NEXT, ">", x0 + 128, H - 38, 56, 34); b->off = !nextPage && !nextSub; kDrawButton(b, boldFont);
-  }
+  grid();
+  for (i = 0; i < njump; i++) button(B_JUMP + i, jumpName[i], 6 + (i % 6) * ((W - 8) / 6), H - 38 - (lines - i / 6) * 40, (W - 8) / 6 - 4, 34, false);
+  button(B_STATION, stName[station], leftHanded() ? W - 126 : 6, H - 38, 120, 34, false);
+  button(B_PREV, "<", x0, H - 38, 56, 34, !prevPage);
+  button(B_HOME, "100", x0 + 62, H - 38, 60, 34, false);
+  button(B_NEXT, ">", x0 + 128, H - 38, 56, 34, !nextPage && !nextSub);
+}
+
+#define SIDE 128
+static void drawLying(void) {
+  Boolean left = leftHanded();
+  Coord x = left ? 4 : W - SIDE + 4, w = SIDE - 8, y = KTITLE + 6, bottom = H - 4;
+  UInt16 i, rows;
+  cw = (W - SIDE) / COLS;
+  rh = (H - KTITLE - 8) / ROWS;
+  if (rh > cw * 3 / 2) rh = cw * 3 / 2;
+  gx = (left ? SIDE : 0) + (W - SIDE - cw * COLS) / 2;
+  gy = y;
+  grid();
+  button(B_STATION, stName[station], x, y, w, 30, false);
+  button(B_HOME, "100", x, bottom - 64, w, 30, false);
+  button(B_PREV, "<", x, bottom - 30, w / 2 - 2, 30, !prevPage);
+  button(B_NEXT, ">", x + w / 2 + 2, bottom - 30, w / 2 - 2, 30, !nextPage && !nextSub);
+  rows = bottom - 68 - (y + 36) > 0 ? (bottom - 68 - (y + 36)) / 34 : 0;
+  if (njump > rows * 2) njump = rows * 2;
+  for (i = 0; i < njump; i++) button(B_JUMP + i, jumpName[i], x + (i % 2) * (w / 2 + 1), y + 36 + (i / 2) * 34, w / 2 - 2, 30, false);
 }
 
 // ------------------------------------------------------------------ input
@@ -317,6 +356,8 @@ static void app(void) {
     if (e.eType == menuEvent) {
       if (e.data.menu.itemID == aboutCmd) { kAlert(AboutAlert); draw(); }
       else if (e.data.menu.itemID == refreshCmd) { request(station, pageNo, sub); draw(); }
+      else if (e.data.menu.itemID == contentsCmd) { request(station, 0, 1); draw(); }
+      else if (e.data.menu.itemID == sourcesCmd) { request(station, 1, 1); draw(); }
       continue;
     }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }

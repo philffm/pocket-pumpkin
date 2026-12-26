@@ -5,6 +5,8 @@ BEGIN
   PULLDOWN "Videotext"
   BEGIN
     MENUITEM "Refresh" refreshCmd "R"
+    MENUITEM "Contents" contentsCmd "C"
+    MENUITEM "Sources" sourcesCmd "S"
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
   END

@@ -102,7 +102,7 @@ Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the p
 
 ## Videotext
 
-*Videotext* shows teletext in its 40-column block characters: tap a page number or type three digits. The pages it points to are also buttons under the page. ORF's four channels are read live from text.orf.at. ARD, WDR, NDR, SWR and SR come from the community scraper [teletext-archive](https://github.com/defgsus/teletext-archive-2026), which updates a few times a day; the header shows the time of the data. *My pages* are made on the Kindle: an index, the weather and the departures Transit last fetched. The teletext pages belong to their broadcasters.
+*Videotext* shows teletext in its 40-column block characters: tap a page number or type three digits. The pages it points to are also buttons under the page. The menu has Contents and Sources; the screen may be turned. More in [VIDEOTEXT.md](VIDEOTEXT.md). ORF's four channels are read live from text.orf.at, HR live from its own web teletext. BBC, which has no teletext any more, is pages made from its news feeds. ARD, WDR, NDR, SWR and SR come from the community scraper [teletext-archive](https://github.com/defgsus/teletext-archive-2026), which updates a few times a day; the header shows the time of the data. *My pages* are made on the Kindle: an index, the weather and the departures Transit last fetched. The teletext pages belong to their broadcasters.
 
 ## Web
 
