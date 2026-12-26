@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Chat** (new): XMPP, Matrix and [bitchat](https://bitchat.free/) location channels in one list. A channel is a place (`#u33d`): no account, public, over the internet. bitchat's Bluetooth mesh and private messages are not included. Tested against stand-in servers; not yet on a device ([docs/CHAT.md](docs/CHAT.md)).
 - **Restart Palm OS** under System > About this device (tap twice). No passphrase is asked; a downloaded update is installed on the way.
 - **Transit: Add is back under Places.** It disappeared once ten places were saved. Now up to 40 places, and the list turns pages (buttons or the dock arrows).
 - **One map control everywhere.** Mesh and Offgrid have Transit's zoom buttons at the bottom right of the map; Mesh also gets Get map where no map is stored yet.

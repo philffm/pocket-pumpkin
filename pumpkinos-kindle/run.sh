@@ -482,6 +482,8 @@ DEVEOF
   ./readlater.sh &
   # Mesh: the link to a Meshtastic or MeshCore node, while that app is in use (PALM/Mesh)
   ./mesh.sh &
+  # Chat: XMPP, Matrix and bitchat places, while that app is open (PALM/Chat)
+  ./chat.sh &
   # Offgrid: the safety timer's alarm and the barometer log with the app closed or the screen locked (PALM/Offgrid)
   ./offgrid.sh &
   # Offgrid's map packs: the catalog, downloads over Wi-Fi and removal, on request (PALM/Offgrid/mapreq)
@@ -618,6 +620,7 @@ DEVEOF
   pkill -f videotext.sh 2>/dev/null
   pkill -f "\./web\.sh" 2>/dev/null
   pkill -f mesh.sh 2>/dev/null
+  pkill -f chat.sh 2>/dev/null; pkill -x pumpkin-chat 2>/dev/null; pkill -x pumpkin-bitchat 2>/dev/null
   pkill -f wifi.sh 2>/dev/null
   pkill -f share.sh 2>/dev/null
   pkill -f ride.sh 2>/dev/null

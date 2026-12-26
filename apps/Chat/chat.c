@@ -1,0 +1,486 @@
+// Chat: XMPP, Matrix and bitchat's location channels in one list, as Pidgin does with several accounts. The app only reads and writes /PALM/Chat;
+// chat.sh and its helpers talk to the servers (docs/CHAT.md). Each service has a folder with the same files:
+//   status    "ok me|show|note", "setup", "busy ..." or "error: ..."
+//   convs     id|name|when|unread|room|show|last|seconds        newest first
+//   roster    id|name|group|show|status|unread
+//   chat      id|name|room|show|status, then when|i or o|who|text, newest last
+//   request   "open ID", "close", "send ID TEXT", "add ID", "join ID", "leave ID", "status o|a|d"
+// "active" exists while the app is open. The screens are made of kchat.h, as Mesh's are (design/LANGUAGE.md, pattern 25).
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "../kui.h"
+#include "../kchat.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
+
+#define DIR "/PALM/Chat"
+#define NSVC 3
+#define MAXCV 200
+#define MAXPP 300
+#define MAXMS 101
+#define MAXPC 260          // bubbles: a long message is shown as several
+#define PIECE 10           // lines of one bubble
+#define PAGERH 40
+
+static const char *svcDir[NSVC] = { "xmpp", "matrix", "bitchat" };
+static const char *svcName[NSVC] = { "XMPP", "Matrix", "bitchat" };
+typedef struct { UInt8 svc, room; UInt16 unread; UInt32 at; const char *id, *name, *when, *last; } Conv;
+typedef struct { UInt8 svc; UInt16 unread; const char *id, *name, *group, *show, *status; } Person;
+typedef struct { const char *when, *who, *text; Boolean mine; } Msg;
+typedef struct { UInt16 msg, from, len; } Piece;
+
+enum { V_LIST, V_CHAT, V_PEOPLE };
+static UInt8 view, curSvc, backTo;
+static char cur[160], curName[40];
+static Conv *convs;
+static Person *people;
+static Msg msgs[MAXMS];
+static Piece pieces[MAXPC];
+static UInt16 nconv, npeople, nmsg, npiece, page, pages, vol = 0xffff;
+static UInt16 skip, shown, backSkip[64], nback;   // the chat is read from its newest end; skip: bubbles below the screen
+static char *file[NSVC * 4];                      // status, convs, roster, chat of each service, split in place
+static UInt32 sum;
+static Boolean armed, typing;
+static UInt8 openSoon, hideSoon;
+static const char *chatShow = "", *chatStat = "";
+static Boolean chatRoom;
+
+// ------------------------------------------------------------------ files
+static char *readAll(const char *path, UInt32 *h) {
+  FileRef f;
+  UInt32 size = 0, got = 0, i;
+  char *p;
+  if (vol == 0xffff || VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return NULL;
+  VFSFileSize(f, &size);
+  if (size > 200000) size = 200000;
+  if ((p = MemPtrNew(size + 1)) != NULL) {
+    VFSFileRead(f, size, p, &got);
+    p[got] = 0;
+    for (i = 0; i < got; i++) *h = *h * 33 + (UInt8)p[i];
+  }
+  VFSFileClose(f);
+  return p;
+}
+static void writeFile(const char *name, const char *data) {
+  char path[48];
+  StrPrintF(path, DIR "/%s", name);
+  kWriteFile(DIR, path, data, StrLen(data));
+}
+static void request(UInt8 svc, const char *cmd, const char *arg, const char *text) {   // one line, appended
+  static char line[520];
+  char path[48];
+  FileRef f;
+  UInt32 size = 0;
+  StrPrintF(path, DIR "/%s/request", svcDir[svc]);
+  StrCopy(line, cmd);
+  if (arg) { StrCat(line, " "); StrNCat(line, arg, 180); }
+  if (text) { StrCat(line, " "); StrNCat(line, text, sizeof(line) - 2); }
+  StrCat(line, "\n");
+  VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, DIR);
+  { char d[32]; StrPrintF(d, DIR "/%s", svcDir[svc]); VFSDirCreate(vol, d); }
+  if (VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) {
+    if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeReadWrite, &f) != errNone) return;
+  }
+  VFSFileSize(f, &size);
+  VFSFileSeek(f, vfsOriginBeginning, size);
+  VFSFileWrite(f, StrLen(line), line, NULL);
+  VFSFileClose(f);
+}
+// splits the next line of *p at '|' into n parts, the last one taking the rest; false at the end
+static Boolean fields(char **p, char **part, UInt16 n) {
+  char *s = *p, *e;
+  UInt16 i;
+  if (!s || !*s) return false;
+  for (e = s; *e && *e != '\n'; e++);
+  if (*e) { *e = 0; *p = e + 1; } else *p = e;
+  for (i = 0; i < n; i++) {
+    part[i] = s;
+    if (i + 1 < n) { while (*s && *s != '|') s++; if (*s) *s++ = 0; }
+  }
+  return true;
+}
+static void copy(char *to, const char *from, UInt16 room) { StrNCopy(to, from, room - 1); to[room - 1] = 0; }
+
+static void cutPieces(void) {   // the messages as bubbles of at most PIECE lines
+  UInt16 i;
+  FontID old = FntSetFont(stdFont);
+  npiece = 0;
+  for (i = 0; i < nmsg; i++) {
+    const char *t = msgs[i].text, *start = t;
+    UInt16 lines = 0;
+    while (*t) {
+      UInt16 k;
+      if (lines) while (*t == ' ') t++;
+      if (!*t) break;
+      k = FntWordWrap(t, W - 90);
+      t += k ? k : 1;
+      if (++lines == PIECE || !*t) {
+        if (npiece == MAXPC) { MemMove(pieces, pieces + 1, (MAXPC - 1) * sizeof(Piece)); npiece--; }
+        pieces[npiece].msg = i; pieces[npiece].from = start - msgs[i].text; pieces[npiece].len = t - start;
+        npiece++;
+        start = t; lines = 0;
+      }
+    }
+  }
+  FntSetFont(old);
+}
+// reads everything again; true when something is new
+static Boolean load(void) {
+  static const char *names[4] = { "status", "convs", "roster", "chat" };
+  static char *fresh[NSVC * 4];
+  UInt32 h = 5381;
+  UInt16 s, k, i, j;
+  char path[48], *p, *f[8];
+  for (s = 0; s < NSVC; s++) for (k = 0; k < 4; k++) {
+    StrPrintF(path, DIR "/%s/%s", svcDir[s], names[k]);
+    fresh[s * 4 + k] = readAll(path, &h);
+    h = h * 33 + 7;
+  }
+  if (h == sum) { for (i = 0; i < NSVC * 4; i++) if (fresh[i]) MemPtrFree(fresh[i]); return false; }
+  sum = h;
+  for (i = 0; i < NSVC * 4; i++) { if (file[i]) MemPtrFree(file[i]); file[i] = fresh[i]; }
+  nconv = npeople = nmsg = 0;
+  chatShow = chatStat = ""; chatRoom = false;
+  for (s = 0; s < NSVC; s++) {
+    if (file[s * 4] && (p = StrChr(file[s * 4], '\n'))) *p = 0;
+    for (p = file[s * 4 + 1]; nconv < MAXCV && fields(&p, f, 8); ) {
+      Conv c;
+      if (!f[0][0]) continue;
+      c.svc = s; c.id = f[0]; c.name = f[1]; c.when = f[2]; c.unread = StrAToI(f[3]); c.room = f[4][0] == '1'; c.last = f[6]; c.at = StrAToI(f[7]);
+      for (i = 0; i < nconv && convs[i].at >= c.at; i++);   // newest first across the services
+      for (j = nconv++; j > i; j--) convs[j] = convs[j - 1];
+      convs[i] = c;
+    }
+    for (p = file[s * 4 + 2]; npeople < MAXPP && fields(&p, f, 6); ) {
+      Person *q = &people[npeople];
+      if (!f[0][0]) continue;
+      q->svc = s; q->id = f[0]; q->name = f[1]; q->group = f[2]; q->show = f[3]; q->status = f[4]; q->unread = StrAToI(f[5]);
+      npeople++;
+    }
+  }
+  p = file[curSvc * 4 + 3];
+  if (cur[0] && fields(&p, f, 5) && !StrCompare(f[0], cur)) {
+    chatRoom = f[2][0] == '1'; chatShow = f[3]; chatStat = f[4];
+    if (f[1][0]) copy(curName, f[1], 17);
+    while (nmsg < MAXMS && fields(&p, f, 4)) {
+      msgs[nmsg].when = f[0]; msgs[nmsg].mine = f[1][0] == 'o'; msgs[nmsg].who = f[2]; msgs[nmsg].text = f[3];
+      nmsg++;
+    }
+  }
+  cutPieces();
+  return true;
+}
+
+// ------------------------------------------------------------------ the field
+static FieldType *field(void) { FormType *frm = FrmGetActiveForm(); return FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, QueryField)); }
+static void fieldClear(void) { FieldType *f = field(); if (FldGetTextLength(f)) FldDelete(f, 0, FldGetTextLength(f)); }
+static const char *fieldText(void) { const char *t = FldGetTextPtr(field()); return t ? t : ""; }
+static void type(void) {
+  FormType *frm = FrmGetActiveForm();
+  typing = true;
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField));
+  PINSetInputAreaState(pinInputAreaOpen);
+  openSoon = 2;
+}
+static void stopTyping(void) {
+  typing = false; openSoon = 0;
+  FrmSetFocus(FrmGetActiveForm(), noFocus);
+  hideSoon = 2;   // closing the on-screen keyboard with a pen still down crashes PumpkinOS
+}
+
+// ------------------------------------------------------------------ screens
+static const char *showWord(const char *s) { return *s == 'o' ? "Online" : *s == 'a' ? "Away" : *s == 'd' ? "Do not disturb" : *s == 'x' ? "Offline" : ""; }
+static const char *statusOf(UInt8 s) { return file[s * 4] ? file[s * 4] : ""; }
+static void trouble(char *t, UInt16 room) {   // what the services report, the worst first
+  UInt16 s, none = 0;
+  t[0] = 0;
+  for (s = 0; s < NSVC; s++) {
+    const char *st = statusOf(s);
+    if (!StrNCompare(st, "error", 5)) { StrPrintF(t, "%s: ", svcName[s]); StrNCat(t, kStatusText(st), room - 1); return; }
+  }
+  for (s = 0; s < NSVC; s++) if (!StrNCompare(statusOf(s), "busy", 4)) { StrPrintF(t, "%s: connecting\x85", svcName[s]); return; }
+  for (s = 0; s < NSVC; s++) {
+    const char *st = statusOf(s), *p;
+    if (!st[0] || !StrCompare(st, "setup")) { none++; continue; }
+    if (!StrNCompare(st, "ok ", 3) && (p = StrChr(st, '|'))) {
+      if (p[1] && p[2] == '|' && p[3]) { copy(t, p + 3, room); return; }   // something to tell
+      if (s == 0) copy(t, showWord(p + 1), room);
+    }
+  }
+  if (none == NSVC) copy(t, "No chat account yet.", room);
+  else if (!t[0]) copy(t, "Online", room);
+}
+static KButton *btn(UInt16 id, const char *label, Coord x, Coord w, Boolean filled) {
+  KButton *b = kAdd(id, label, x, H - 46, w, 40);
+  b->on = filled;
+  kDrawButton(b, boldFont);
+  return b;
+}
+static void pager(UInt16 rows, UInt16 per) {   // above the bar, in the corner of your hand
+  char t[16];
+  Coord x0, y = H - 46 - PAGERH + 2;
+  FileRef f;
+  pages = rows ? (rows + per - 1) / per : 1;
+  if (page >= pages) page = pages - 1;
+  if (pages < 2) return;
+  x0 = W - 8 - 178;
+  if (vol != 0xffff && VFSFileOpen(vol, "/PALM/lefthand", vfsModeRead, &f) == errNone) { VFSFileClose(f); x0 = 8; }
+  StrPrintF(t, "%u/%u", page + 1, pages);
+  { KButton *b = kAdd(2001, "<", x0, y, 44, 36); b->off = page == 0; kDrawButton(b, boldFont); }
+  kText(t, x0 + 44 + (90 - kTextW(t, boldFont)) / 2, y + 9, boldFont, false);
+  { KButton *b = kAdd(2002, ">", x0 + 134, y, 44, 36); b->off = page + 1 >= pages; kDrawButton(b, boldFont); }
+}
+
+static void drawList(void) {
+  char t[120];
+  UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / KC_ROW, both = 0;
+  Coord y = KTITLE + 34;
+  trouble(t, sizeof(t));
+  kcStatus(t);
+  if (!per) per = 1;
+  for (i = 1; i < nconv; i++) if (convs[i].svc != convs[0].svc) both = 1;   // the service is named when there are two
+  for (i = page * per; i < nconv && i < (page + 1) * per; i++, y += KC_ROW) {
+    Conv *c = &convs[i];
+    kcRow(100 + i, y, c->name, c->last, c->when, c->unread, both ? svcName[c->svc] : NULL);
+  }
+  if (!nconv) {
+    if (!StrCompare(t, "No chat account yet.")) { kText("Add an XMPP or Matrix account", 8, y + 6, stdFont, false); kText("in Accounts, under Communication,", 8, y + 28, stdFont, false); kText("or join a place under Contacts.", 8, y + 50, stdFont, false); }
+    else kText("No chats yet. Tap Contacts to start one.", 8, y + 6, stdFont, false);
+  }
+  btn(2000, "Done", 8, 78, false);
+  pager(nconv, per);
+  btn(2003, "Contacts", W - 120, 112, true);
+}
+
+static void drawChat(void) {
+  char t[120], foot[64];
+  Int16 i;
+  Coord bottom = H - 100, y = bottom, h;
+  const char *st = statusOf(curSvc), *p;
+  if (!StrNCompare(st, "error", 5) || !StrNCompare(st, "busy", 4)) trouble(t, sizeof(t));
+  else if (!StrNCompare(st, "ok ", 3) && (p = StrChr(st, '|')) && p[1] && p[2] == '|' && p[3]) copy(t, p + 3, sizeof(t));
+  else if (chatStat[0]) copy(t, chatStat, sizeof(t));
+  else if (chatRoom) copy(t, "Everyone in this room", sizeof(t));
+  else copy(t, showWord(chatShow), sizeof(t));
+  kcStatus(t);
+  shown = 0;
+  for (i = (Int16)npiece - 1 - skip; i >= 0; i--) {
+    Piece *q = &pieces[i];
+    Msg *m = &msgs[q->msg];
+    static char part[800];
+    UInt16 n = q->len < sizeof(part) ? q->len : sizeof(part) - 1;
+    MemMove(part, m->text + q->from, n); part[n] = 0;
+    StrNCopy(foot, m->mine ? "You" : m->who, 30); foot[30] = 0;
+    if (m->when[0]) { StrCat(foot, " - "); StrNCat(foot, m->when, sizeof(foot) - 1); }
+    h = kcBubble(part, foot, m->mine, KTITLE + 34, y, PIECE);
+    if (h < 0) break;
+    y = h;
+    shown++;
+  }
+  if (!nmsg) kText("No messages yet.", 8, KTITLE + 40, stdFont, false);
+  { KButton *b = kAdd(2010, "", 8, H - 94, W - 16, 42); kDrawButton(b, stdFont); }
+  { RectangleType r;
+    FormType *frm = FrmGetActiveForm();
+    RctSetRectangle(&r, 20, H - 85, W - 40, 26);
+    FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+    FldDrawField(field()); }
+  btn(2000, "Back", 8, 90, false);
+  { KButton *b = kAdd(2001, "<", 118, H - 46, 56, 40); b->off = skip + shown >= npiece; kDrawButton(b, boldFont); }
+  { KButton *b = kAdd(2002, ">", 182, H - 46, 56, 40); b->off = !skip; kDrawButton(b, boldFont); }
+  btn(2011, "Send", W - 104, 96, true);
+}
+
+static void drawPeople(void) {
+  UInt16 i, n = 0, per = (H - KTITLE - 34 - 52 - PAGERH) / KC_ROW;
+  Coord y = KTITLE + 34;
+  char t[120];
+  trouble(t, sizeof(t));
+  kcStatus(t);
+  if (!per) per = 1;
+  for (i = page * per; i < npeople && i < (page + 1) * per; i++, y += KC_ROW, n++) {
+    Person *q = &people[i];
+    StrNCopy(t, q->status[0] ? q->status : showWord(q->show), 80); t[80] = 0;
+    kcRow(100 + i, y, q->name, t, "", q->unread, q->group);
+  }
+  if (!npeople) kText("Nobody here yet. Tap Add.", 8, y + 6, stdFont, false);
+  btn(2000, "Back", 8, 78, false);
+  btn(2004, "Add", W - 90, 82, true);
+  btn(2005, "Join room", W - 220, 122, false);
+  pager(npeople, per);
+}
+
+static void draw(void) {
+  FormType *frm = FrmGetActiveForm();
+  kScreen();
+  kFill(0, 0, W, H, false);
+  kClear();
+  kTitle(view == V_CHAT ? curName : view == V_PEOPLE ? "Contacts" : "Chat", view == V_CHAT ? svcName[curSvc] : NULL);
+  if (view == V_CHAT) FrmShowObject(frm, FrmGetObjectIndex(frm, QueryField)); else FrmHideObject(frm, FrmGetObjectIndex(frm, QueryField));
+  if (view == V_LIST) drawList(); else if (view == V_CHAT) drawChat(); else drawPeople();
+}
+
+// ------------------------------------------------------------------ what a tap does
+static void go(UInt8 v) {
+  if (typing) stopTyping();
+  if (view == V_CHAT && v != V_CHAT) { request(curSvc, "close", NULL, NULL); cur[0] = 0; fieldClear(); }
+  view = v; page = 0; kFocus = 0;
+  sum = 0; load();
+  draw();
+}
+static void openChat(UInt8 svc, const char *id, const char *name) {
+  backTo = view;
+  curSvc = svc;
+  copy(cur, id, sizeof(cur));
+  copy(curName, name, 17);
+  skip = nback = 0;
+  request(svc, "open", cur, NULL);
+  go(V_CHAT);
+}
+static void send(void) {
+  const char *t = fieldText();
+  if (!t[0]) return;
+  request(curSvc, "send", cur, t);
+  fieldClear();
+  skip = nback = 0;
+  draw();
+}
+static Boolean askText(const char *label, char *out, UInt16 max) {
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
+  FormType *old = FrmGetActiveForm(), *frm = FrmInitForm(TextForm);
+  FieldType *fldp;
+  MemHandle h = MemHandleNew(max);
+  FrmSetActiveForm(frm);
+  fldp = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  { char *p = MemHandleLock(h); p[0] = 0; MemHandleUnlock(h); }
+  FldSetTextHandle(fldp, h);
+  FrmCopyLabel(frm, TextLabel, label);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  r = FrmDoDialog(frm);
+  out[0] = 0;
+  if (r == TextOK) { const char *s = FldGetTextPtr(fldp); while (s && *s == ' ') s++; copy(out, s ? s : "", max); }
+  FrmDeleteForm(frm);
+  FrmSetActiveForm(old);
+  WinSetCoordinateSystem(prev);
+  PINSetInputAreaState(area);
+  { UInt16 n = StrLen(out); while (n && out[n - 1] == ' ') out[--n] = 0; }
+  return r == TextOK && out[0];
+}
+// the address says which service it belongs to: @name:server, #room:server and !id:server are Matrix, the rest XMPP
+static UInt8 svcOf(const char *a) { return *a == '#' && !StrChr(a, ':') ? 2 : *a == '@' || *a == '#' || *a == '!' ? 1 : 0; }   // #u33d: a place
+static void add(Boolean room) {
+  static char a[121];
+  if (askText(room ? "#place, #room:server or room@server" : "name@server or @name:server", a, sizeof(a))) {
+    if (StrChr(a, ' ')) return;
+    request(svcOf(a), room || *a == '#' ? "join" : "add", a, NULL);
+  }
+  draw();
+}
+static void older(void) {
+  if (!shown || skip + shown >= npiece || nback >= 64) return;
+  backSkip[nback++] = skip;
+  skip += shown;
+  draw();
+}
+static void newer(void) {
+  if (!skip) return;
+  skip = nback ? backSkip[--nback] : 0;
+  draw();
+}
+static Boolean tap(Coord x, Coord y) {
+  KButton *b = kHit(x, y);
+  UInt16 id;
+  if (!b) return false;
+  id = b->id;
+  if (id == 2000) { if (view == V_LIST) return true; go(view == V_CHAT ? backTo : V_LIST); }
+  else if (id == 2001) { if (view == V_CHAT) older(); else if (page) { page--; draw(); } }
+  else if (id == 2002) { if (view == V_CHAT) newer(); else if (page + 1 < pages) { page++; draw(); } }
+  else if (id == 2003) go(V_PEOPLE);
+  else if (id == 2004) add(false);
+  else if (id == 2005) add(true);
+  else if (id == 2010) { type(); draw(); }
+  else if (id == 2011) send();
+  else if (id >= 100 && view == V_LIST && id - 100 < nconv) { Conv c = convs[id - 100]; openChat(c.svc, c.id, c.name); }
+  else if (id >= 100 && view == V_PEOPLE && id - 100 < npeople) { Person q = people[id - 100]; openChat(q.svc, q.id, q.name); }
+  return false;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 prev;
+  UInt32 it = vfsIteratorStart;
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
+  convs = MemPtrNew(MAXCV * sizeof(Conv));
+  people = MemPtrNew(MAXPP * sizeof(Person));
+  if (!convs || !people) return 0;
+  VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, DIR); VFSDirCreate(vol, DIR "/xmpp"); VFSDirCreate(vol, DIR "/matrix"); VFSDirCreate(vol, DIR "/bitchat");
+  { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in the text is UTF-8; the helpers follow PALM/Chat/utf8
+    if (ul) { LanguageSelect(ul); writeFile("utf8", "1"); } else VFSFileDelete(vol, DIR "/utf8"); }
+  writeFile("active", "1");
+  prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  FrmGotoForm(MainForm);
+  for (;;) {
+    kGetEvent(&e, openSoon || hideSoon ? SysTicksPerSecond() / 4 : SysTicksPerSecond());
+    if (kMenuOpen() && kMenu(&e)) continue;
+    if (e.eType == appStopEvent) break;
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
+      PINSetInputAreaState(pinInputAreaClosed);
+      FrmSetActiveForm(frm);
+      continue;
+    }
+    if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) {
+      if (e.eType == frmOpenEvent) { FrmDrawForm(FrmGetActiveForm()); load(); }
+      draw();
+      continue;
+    }
+    if (e.eType == penDownEvent) { armed = true; continue; }   // act when the pen lifts
+    if (e.eType == penUpEvent && armed) {
+      armed = false;
+      if (tap(e.screenX, e.screenY)) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); }
+      continue;
+    }
+    if (e.eType == keyDownEvent && !(e.data.keyDown.modifiers & commandKeyMask)) {
+      FormType *frm = FrmGetActiveForm();
+      WChar c = e.data.keyDown.chr;
+      Boolean inField = FrmGetFocus(frm) != noFocus;
+      if (c == vchrPageUp || c == vchrPageDown) {
+        if (view == V_CHAT) { if (c == vchrPageUp) older(); else newer(); }
+        else if (c == vchrPageUp ? page > 0 : page + 1 < pages) { if (c == vchrPageUp) page--; else page++; draw(); }
+        continue;
+      }
+      if (inField && (c == '\n' || c == '\r')) { send(); continue; }
+      if (inField && c == '\t') { stopTyping(); draw(); kFocus = 2010; kFocusKey(&e); continue; }
+      if (!inField && view == V_CHAT && ((c > ' ' && c < 0x100) || c == '\b')) { typing = true; FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField)); }
+    }
+    if (e.eType == nilEvent) {
+      if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
+      if (hideSoon && !armed && !--hideSoon) { PINSetInputAreaState(pinInputAreaClosed); draw(); }
+      if (!kMenuOpen() && !armed && load()) draw();
+      continue;
+    }
+    if (SysHandleEvent(&e)) continue;
+    if (kMenu(&e)) continue;
+    if (e.eType == menuEvent) {
+      UInt16 m = e.data.menu.itemID;
+      if (m == aboutCmd) kAlert(AboutAlert);
+      if (m == contactsCmd) { go(V_PEOPLE); continue; }
+      if (m == nickCmd) { static char n[25]; if (askText("Name shown in places", n, sizeof(n))) request(2, "nick", n, NULL); draw(); continue; }
+      if (m == availableCmd || m == awayCmd || m == dndCmd) request(0, "status", m == availableCmd ? "o" : m == awayCmd ? "a" : "d", NULL);
+      if (m == leaveCmd && view == V_CHAT && chatRoom && kAlert(LeaveAlert) == 0) { request(curSvc, "leave", cur, NULL); go(V_LIST); continue; }
+      draw();
+      continue;
+    }
+    FrmDispatchEvent(&e);
+  }
+  if (cur[0]) request(curSvc, "close", NULL, NULL);
+  VFSFileDelete(vol, DIR "/active");
+  if (typing) PINSetInputAreaState(pinInputAreaClosed);
+  FrmCloseAllForms();
+  WinSetCoordinateSystem(prev);
+  { UInt16 i; for (i = 0; i < NSVC * 4; i++) if (file[i]) MemPtrFree(file[i]); }
+  MemPtrFree(convs);
+  MemPtrFree(people);
+  return 0;
+}

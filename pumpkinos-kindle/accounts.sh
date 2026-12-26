@@ -101,6 +101,39 @@ check_code() {   # turns a failed code into a sentence; 0 = fine to go on
   return 1
 }
 
+# the chat services: the server may be left empty (it follows from the address)
+probe_chat() {
+  : > "$D/found"; OFFERS=""; EXTRA=""
+  [ -n "$PASS" ] || { MSG="the password is missing"; return 1; }
+  if [ "$KIND" = xmpp ]; then
+    case $USER in ?*@?*.?*) ;; *) MSG="the address should look like name@server"; return 1;; esac
+    [ -x bin/pumpkin-chat ] || { MSG="the XMPP program is not installed on this Kindle"; return 1; }
+    ca=; for f in ./etc/cacert.pem /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do [ -s "$f" ] && { ca=$f; break; }; done
+    server=${URL#*://}; server=${server%%/*}
+    MSG=$(printf '%s\n%s\n%s\n' "$USER" "$PASS" "$server" | bin/pumpkin-chat check "$ca" 2>&1) || { MSG=$(printf '%s' "$MSG" | tail -n 1); return 1; }
+    MSG=""
+    add xmpp "XMPP chat"
+  else
+    case $USER in @?*:?*) ;; *) MSG="the address should look like @name:server"; return 1;; esac
+    h=${URL%/}
+    if [ -z "$h" ]; then
+      d=${USER#*:}
+      h=$(curl -sS -m 20 -A "$UA" "https://$d/.well-known/matrix/client" 2>/dev/null | tr -d '\n' | sed -n 's/.*"base_url"[^"]*"\(https:[^"]*\)".*/\1/p')
+      h=${h%/}; [ -n "$h" ] || h=https://$d
+    fi
+    case $h in https://*) ;; http://*) MSG="the password is only sent over https"; return 1;; *) h=https://$h;; esac
+    ( umask 077; printf %s "$PASS" > "$CC" )
+    body=$(lua ./matrix.lua login "$USER" "$CC"); : > "$CC"
+    c=$(printf %s "$body" | ( umask 077; curl -sS -m 30 -A "$UA" -o /tmp/accounts-body -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$h/_matrix/client/v3/login" 2>/dev/null ))
+    check_code "$c" || { case $c in 401|403) MSG="the server did not accept the Matrix address or password";; esac; return 1; }
+    # this sign-in was only to check: it is ended again
+    t=$(jv access_token)
+    [ -n "$t" ] && { ( umask 077; printf 'header = "Authorization: Bearer %s"\n' "$t" > "$CC" ); curl -sS -m 20 -K "$CC" -o /dev/null -X POST "$h/_matrix/client/v3/logout" 2>/dev/null; }
+    add matrix "Matrix chat"
+  fi
+  return 0
+}
+
 probe() {
   KIND=$(nv KIND); URL=$(nv URL); URL=${URL%/}; USER=$(nv USER); PASS=$(nvpass)
   STORE=""
@@ -109,6 +142,7 @@ probe() {
     KIND=$STORE   # the same check as for a plain WebDAV folder or S3 bucket
   fi
   : > "$D/found"; OFFERS=""; EXTRA=""
+  if [ "$KIND" = xmpp ] || [ "$KIND" = matrix ]; then probe_chat; return; fi
   case $URL in http://*|https://*) ;; "") MSG="the server address is missing"; return 1;; *) URL="https://$URL";; esac
   [ -n "$USER" ] || [ "$KIND" = webdav ] || { MSG="the user name is missing"; [ "$KIND" = ai ] && MSG="the model name is missing"; return 1; }
   authfile "$USER" "$PASS"
@@ -202,7 +236,7 @@ save_new() {   # save <id>: "new" + "uses"
   uses=$(tr '\n' ' ' < "$D/uses" 2>/dev/null | sed 's/  */ /g; s/^ //; s/ $//')
   # the extra lines of a probe (ACC_*) are kept in "extra"
   set -- ; while IFS= read -r l; do [ -n "$l" ] && set -- "$@" "$l"; done < "$D/extra" 2>/dev/null
-  KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai|bluesky) ;; *) MSG="unknown service"; return 1;; esac
+  KIND=$(nv KIND); case $KIND in nextcloud|caldav|webdav|s3|wallabag|kaivou|ai|bluesky|xmpp|matrix) ;; *) MSG="unknown service"; return 1;; esac
   url=$(nv URL); secret=$(nvpass)
   if [ "$KIND" = kaivou ] && [ "$(nv STORE)" = cloud ]; then
     url=$KAIVOU_API; secret=$(cat "$D/token" 2>/dev/null)

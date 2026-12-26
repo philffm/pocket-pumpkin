@@ -1,0 +1,59 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Chat"
+  BEGIN
+    MENUITEM "Contacts" contactsCmd "N"
+    MENUITEM SEPARATOR
+    MENUITEM "Available" availableCmd
+    MENUITEM "Away" awayCmd
+    MENUITEM "Do not disturb" dndCmd
+    MENUITEM SEPARATOR
+    MENUITEM "Leave this room" leaveCmd
+    MENUITEM "Name in places..." nickCmd
+    MENUITEM SEPARATOR
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+  FIELD ID QueryField AT (11 29 138 13) EDITABLE SINGLELINE MAXCHARS 200 FONT 0
+END
+
+FORM ID TextForm AT (2 60 156 60)
+MODAL
+USABLE
+BEGIN
+  TITLE "Chat"
+  LABEL "                                        " ID TextLabel AT (4 15) FONT 0
+  FIELD ID TextField AT (4 30 148 12) EDITABLE UNDERLINED SINGLELINE MAXCHARS 120 FONT 0
+  BUTTON "OK" ID TextOK AT (4 45 40 12)
+  BUTTON "Cancel" ID TextCancel AT (PREVRIGHT+6 PREVTOP 44 12)
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Chat"
+  MESSAGE "XMPP, Matrix and bitchat places in one app. Connected while Chat is open. No end-to-end encryption. Places (#u33d) are public: anyone can read them."
+  BUTTONS "OK"
+END
+
+ALERT ID LeaveAlert
+CONFIRMATION
+BEGIN
+  TITLE "Leave this room?"
+  MESSAGE "You stop getting its messages. You can join it again with its address."
+  BUTTONS "Leave" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

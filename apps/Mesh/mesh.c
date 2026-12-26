@@ -8,16 +8,17 @@
 #include "resource.h"
 #include "../kui.h"
 #include "../tz.h"
+#include "../kchat.h"
 #include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 
 #define DIR "/PALM/Mesh"
-#define ROWH 50
+#define ROWH KC_ROW
 #define MAXCH 40
 #define MAXND 200
 #define MAXMS 200
 #define BUFSZ 66000
 
-typedef struct { char key[16], name[40]; UInt16 unread; UInt32 last; char line[60]; } Chat;
+typedef struct { char key[16], name[40]; UInt16 unread; UInt32 last, at; char line[60]; } Chat;
 typedef struct { char key[16], name[40], shrt[8]; UInt8 type; UInt32 heard; Int16 hops, batt, snr; Boolean hasSnr, hasPos; double lat, lon; UInt8 fav, ign; char nick[24]; } Node;   // fav, ign, nick: your own marks (PALM/Mesh/marks)
 typedef struct { char key[16], nick[24]; UInt8 fav, ign; } NMark;
 typedef struct { UInt32 id, time; char *chat, *from, *state, *text; } Msg;
@@ -251,6 +252,7 @@ static void load(void) {
     c = chatGet(m->chat, m->chat[0] == 'd' && nodeName(m->chat) ? nodeName(m->chat) : m->from[0] ? m->from : m->chat);
     if (!c) continue;
     c->last = m->id;
+    c->at = m->time;
     StrNCopy(c->line, m->from[0] ? m->from : "You", 20); c->line[19] = 0;
     StrCat(c->line, ": ");
     i = StrLen(c->line);
@@ -282,17 +284,6 @@ static void stopTyping(void) {
 }
 
 // ------------------------------------------------------------------ screen
-static void fit(const char *s, Coord x, Coord y, Coord w, FontID font, Boolean inv) {   // one line, cut with ".."
-  FontID old = FntSetFont(font);
-  Int16 n = StrLen(s);
-  if (FntCharsWidth(s, n) <= w) { if (inv) WinDrawInvertedChars(s, n, x, y); else WinDrawChars(s, n, x, y); }
-  else {
-    while (n && FntCharsWidth(s, n) + FntCharsWidth("..", 2) > w) n--;
-    if (inv) { WinDrawInvertedChars(s, n, x, y); WinDrawInvertedChars("..", 2, x + FntCharsWidth(s, n), y); }
-    else { WinDrawChars(s, n, x, y); WinDrawChars("..", 2, x + FntCharsWidth(s, n), y); }
-  }
-  FntSetFont(old);
-}
 static void ago(UInt32 unixTime, char *out) {   // the files carry Unix time, Palm counts from 1904
   Int32 d = (Int32)ktzUtc() - (Int32)unixTime;   // both UTC (tz.h)
   DateTimeType t;
@@ -304,11 +295,6 @@ static void ago(UInt32 unixTime, char *out) {   // the files carry Unix time, Pa
   else StrPrintF(out, "%ld d", d / 86400);
 }
 static const char *netTitle(void) { return !StrCompare(netname, "meshcore") ? "MeshCore" : !StrCompare(netname, "meshtastic") ? "Meshtastic" : ""; }
-static void statusLine(const char *s) {
-  Coord x;
-  fit(s, 8, KTITLE + 6, W - 16, stdFont, false);
-  for (x = 4; x < W - 4; x += 6) kFill(x, KTITLE + 30, 2, 2, true);
-}
 static void connState(char *out) {
   if (!StrCompare(state, "on")) StrPrintF(out, "Node \"%s\" over %s", me[0] ? me : "?", !StrCompare(linkKind, "ble") ? "Bluetooth" : "Wi-Fi");
   else if (!StrCompare(state, "pin")) StrCopy(out, "Type the number the node shows.");
@@ -349,20 +335,13 @@ static void drawList(void) {
   UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / ROWH;
   Coord y = KTITLE + 34;
   connState(t);
-  statusLine(t);
+  kcStatus(t);
   if (!per) per = 1;
   for (i = page * per; i < nchats && i < (page + 1) * per; i++, y += ROWH) {
     Chat *c = &chats[i];
-    Coord room = W - 16;
-    kAdd(100 + i, "", 0, y, W, ROWH);
-    if (c->unread) {
-      StrPrintF(t, "%u new", c->unread);
-      kText(t, W - 8 - kTextW(t, boldFont), y + 6, boldFont, false);
-      room -= 70;
-    }
-    fit(niceName(c->key, c->name[0] ? c->name : c->key), 8, y + 2, room, c->unread ? boldFont : largeFont, false);
-    fit(c->line[0] ? c->line : c->key[0] == 'c' ? "Channel" : "", 8, y + 29, W - 16, stdFont, false);
-    kFill(0, y + ROWH - 1, W, 1, true);
+    char when[16];
+    ago(c->at, when);
+    kcRow(100 + i, y, niceName(c->key, c->name[0] ? c->name : c->key), c->line[0] ? c->line : c->key[0] == 'c' ? "Channel" : "", when, c->unread, NULL);
   }
   if (!nchats && !StrCompare(state, "on")) kText("No channels yet.", 8, y + 6, stdFont, false);
   btn(2000, "Done", 8, 78, false);
@@ -372,24 +351,6 @@ static void drawList(void) {
   btn(2004, "Set up", W - 90, 84, false);
 }
 
-// the lines a text takes at this width; draws them when y >= 0
-static UInt16 wrap(const char *s, Coord x, Coord y, Coord w, Boolean inv) {
-  UInt16 n = 0;
-  FontID old = FntSetFont(stdFont);
-  while (*s && n < 8) {
-    UInt16 k, len;
-    if (n) while (*s == ' ') s++;   // no space at the start of a line
-    if (!*s) break;
-    k = FntWordWrap(s, w);
-    if (!k) k = 1;
-    len = k;
-    while (len && (s[len - 1] == ' ' || s[len - 1] == '\n')) len--;
-    if (y >= 0) { if (inv) WinDrawInvertedChars(s, len, x, y + n * 22); else WinDrawChars(s, len, x, y + n * 22); }
-    s += k; n++;
-  }
-  FntSetFont(old);
-  return n;
-}
 static void quickLoad(void) {   // PALM/Mesh/quick: one line each; without it the ready-made lines below
   static char buf[500];
   char *p = buf, *f[1];
@@ -417,7 +378,7 @@ static void drawQuick(Coord top, Coord bottom) {
   }
   for (i = 0; i < nq && y + 44 <= bottom; i++, y += 44) {
     kAdd(2070 + i, "", 0, y, W, 44);
-    fit(qline[i], 12, y + 10, W - 24, largeFont, false);
+    kcFit(qline[i], 12, y + 10, W - 24, largeFont, false);
     kFill(0, y + 43, W, 1, true);
   }
 }
@@ -425,30 +386,23 @@ static void drawQuick(Coord top, Coord bottom) {
 static void drawChat(void) {
   char t[96], when[16];
   Int16 i;
-  Coord bottom = H - 100, y = bottom, bw = W - 70;
+  Coord bottom = H - 100, y = bottom, h;
   UInt32 newest = 0;
   if (StrCompare(state, "on")) connState(t);
   else StrCopy(t, cur[0] == 'c' ? "Everyone on this channel" : "Only the two of you");
-  statusLine(t);
+  kcStatus(t);
   if (quick) drawQuick(KTITLE + 38, bottom);
   for (i = nmsg - 1; i >= 0 && !quick; i--) {
     Msg *m = &msgs[i];
     Boolean mine = !StrCompare(m->state, "wait") || !StrCompare(m->state, "sent") || !StrCompare(m->state, "heard") || !StrCompare(m->state, "delivered") || (!StrCompare(m->state, "failed") && !m->from[0]);
-    Coord h, x;
-    DateTimeType d;
     if (StrCompare(m->chat, cur)) continue;
     if (m->id > newest) newest = m->id;
-    h = 10 + wrap(m->text, 0, -1, bw - 20, false) * 22 + 26;
-    if (y - h < KTITLE + 34) break;
-    y -= h;
-    x = mine ? W - 8 - bw : 8;
-    if (mine) kFill(x, y, bw, h - 6, true); else kFrame(x, y, bw, h - 6, 2);
-    wrap(m->text, x + 10, y + 4, bw - 20, mine);
-    TimSecondsToDateTime(m->time + 2082844800UL, &d);
     ago(m->time, when);
     if (mine) StrPrintF(t, "%s%s%s", !StrCompare(m->state, "wait") ? "sending" : !StrCompare(m->state, "failed") ? "NOT SENT" : m->state, when[0] ? " - " : "", when);
     else StrPrintF(t, "%s - %s", m->from, when);
-    fit(t, x + 10, y + h - 32, bw - 20, stdFont, mine);
+    h = kcBubble(m->text, t, mine, KTITLE + 34, y, 8);
+    if (h < 0) break;
+    y = h;
   }
   if (newest) seenMark(cur, newest);
   // the field
@@ -471,7 +425,7 @@ static void drawNodes(void) {
   Coord y = KTITLE + 34;
   if (nign) StrPrintF(t, "%u nodes known to yours, %u hidden. Tap one to write.", nvis, showIgn ? 0 : nign);
   else StrPrintF(t, "%u nodes known to yours. Tap one to write.", nvis);
-  statusLine(t);
+  kcStatus(t);
   if (!per) per = 1;
   for (i = page * per; i < nvis && i < (page + 1) * per; i++, y += ROWH) {
     Node *n = &nodes[vis[i]];
@@ -485,7 +439,7 @@ static void drawNodes(void) {
     kText("...", W - 64 + (64 - kTextW("...", boldFont)) / 2, y + 12, boldFont, false);
     ago(n->heard, when);
     kText(when, W - 72 - kTextW(when, stdFont), y + 6, stdFont, false);
-    fit(n->nick[0] ? n->nick : n->name, 52, y + 2, W - 52 - 72 - 90, n->ign ? stdFont : largeFont, false);
+    kcFit(n->nick[0] ? n->nick : n->name, 52, y + 2, W - 52 - 72 - 90, n->ign ? stdFont : largeFont, false);
     t[0] = 0;
     if (n->ign) k += StrPrintF(t + k, "hidden  ");
     if (n->type == 2) k += StrPrintF(t + k, "repeater  ");
@@ -495,7 +449,7 @@ static void drawNodes(void) {
     if (n->hasSnr) k += StrPrintF(t + k, "SNR %d  ", n->snr);
     if (n->batt > 100) k += StrPrintF(t + k, "on power");
     else if (n->batt >= 0) k += StrPrintF(t + k, "battery %d%%", n->batt);
-    fit(t, 52, y + 29, W - 52 - 72, stdFont, false);
+    kcFit(t, 52, y + 29, W - 52 - 72, stdFont, false);
     kFill(0, y + ROWH - 1, W, 1, true);
   }
   btn(2000, "Back", 8, 78, false);
@@ -514,22 +468,22 @@ static void drawNodeSheet(void) {   // one node: what is known, a name of your o
   Coord y = KTITLE + 12;
   UInt16 k;
   if (!n) { kText("This node is gone.", 8, y, stdFont, false); btn(2000, "Back", 8, 78, false); return; }
-  fit(n->nick[0] ? n->nick : n->name, 8, y, W - 16, largeBoldFont, false);
+  kcFit(n->nick[0] ? n->nick : n->name, 8, y, W - 16, largeBoldFont, false);
   y += 34;
-  if (n->nick[0]) { StrPrintF(t, "Calls itself %s", n->name); fit(t, 8, y, W - 16, stdFont, false); y += 26; }
+  if (n->nick[0]) { StrPrintF(t, "Calls itself %s", n->name); kcFit(t, 8, y, W - 16, stdFont, false); y += 26; }
   StrPrintF(t, "Short name %s   id %s", n->shrt[0] ? n->shrt : "-", n->key);
-  fit(t, 8, y, W - 16, stdFont, false); y += 26;
+  kcFit(t, 8, y, W - 16, stdFont, false); y += 26;
   ago(n->heard, when);
   k = StrPrintF(t, "%s   heard %s", n->type == 2 ? "Repeater" : n->type == 3 ? "Room" : "Node", when);
-  fit(t, 8, y, W - 16, stdFont, false); y += 26;
+  kcFit(t, 8, y, W - 16, stdFont, false); y += 26;
   t[0] = 0; k = 0;
   if (n->hops == 0) k += StrPrintF(t + k, "direct  ");
   else if (n->hops > 0) k += StrPrintF(t + k, "%d hop%s  ", n->hops, n->hops > 1 ? "s" : "");
   if (n->hasSnr) k += StrPrintF(t + k, "SNR %d  ", n->snr);
   if (n->batt > 100) k += StrPrintF(t + k, "on power");
   else if (n->batt >= 0) k += StrPrintF(t + k, "battery %d%%", n->batt);
-  if (t[0]) { fit(t, 8, y, W - 16, stdFont, false); y += 26; }
-  fit(n->hasPos ? "Has told its position (see the Map)." : "No position known.", 8, y, W - 16, stdFont, false);
+  if (t[0]) { kcFit(t, 8, y, W - 16, stdFont, false); y += 26; }
+  kcFit(n->hasPos ? "Has told its position (see the Map)." : "No position known.", 8, y, W - 16, stdFont, false);
   y += 40;
   kText("Your own name for it (only on this Kindle)", 8, y, boldFont, false);
   y += 28;
@@ -598,14 +552,14 @@ static void drawPin(void) {
   FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
   FldDrawField(field());
   y += 70;
-  if (why[0]) fit(why, 8, y, W - 16, stdFont, false);
+  if (why[0]) kcFit(why, 8, y, W - 16, stdFont, false);
   btn(2000, "Cancel", 8, 100, false);
   btn(2023, "Pair", W - 118, 110, true);
 }
 static void drawSetup(void) {
   char t[96];
   Coord y = KTITLE + 40;
-  statusLine("The Kindle has no LoRa: it talks to your node.");
+  kcStatus("The Kindle has no LoRa: it talks to your node.");
   kText("Network", 8, y, boldFont, false);
   y += 26;
   { KButton *b = kAdd(2020, "Meshtastic", 8, y, (W - 24) / 2, 44); b->on = !StrCompare(netSel, "meshtastic"); kDrawButton(b, boldFont);
@@ -642,7 +596,7 @@ static void drawSetup(void) {
     }
   }
   connState(t);
-  if (StrCompare(state, "setup")) fit(t, 8, y, W - 16, stdFont, false);
+  if (StrCompare(state, "setup")) kcFit(t, 8, y, W - 16, stdFont, false);
   btn(2000, "Back", 8, 78, false);
   btn(2022, "Connect", W - 118, 110, true);
 }
@@ -660,7 +614,7 @@ static void drawSense(void) {
   Coord y = KTITLE + 44;
   Boolean fix = false;
   Int16 gps = -1;
-  statusLine(!StrCompare(netname, "meshcore") ? "What your own node reports" : "Sensors need a MeshCore node for now");
+  kcStatus(!StrCompare(netname, "meshcore") ? "What your own node reports" : "Sensors need a MeshCore node for now");
   readFile("sensors", buf, sizeof(buf));
   senseSum = senseOf(buf);
   MemMove(copy1, buf, sizeof(buf));   // fields() cuts the lines in place: one pass for the position, one for the readings
@@ -668,11 +622,11 @@ static void drawSense(void) {
     if (!StrCompare(f[0], "v") && !StrCompare(f[1], "gps")) gps = !StrCompare(f[2], "on");
     else if (!StrCompare(f[0], "g")) {
       fix = true;
-      kText("Position", 8, y, boldFont, false); StrPrintF(t, "%s, %s", f[1], f[2]); fit(t, 176, y, W - 184, stdFont, false); y += 34;
-      kText("Height", 8, y, boldFont, false); StrPrintF(t, "%s m", f[3]); fit(t, 176, y, W - 184, stdFont, false); y += 34;
+      kText("Position", 8, y, boldFont, false); StrPrintF(t, "%s, %s", f[1], f[2]); kcFit(t, 176, y, W - 184, stdFont, false); y += 34;
+      kText("Height", 8, y, boldFont, false); StrPrintF(t, "%s m", f[3]); kcFit(t, 176, y, W - 184, stdFont, false); y += 34;
     }
   }
-  if (!fix) { kText("Position", 8, y, boldFont, false); fit(gps == 1 ? "waiting for a fix" : gps == 0 ? "GPS is off" : "no GPS reported", 176, y, W - 184, stdFont, false); y += 34; }
+  if (!fix) { kText("Position", 8, y, boldFont, false); kcFit(gps == 1 ? "waiting for a fix" : gps == 0 ? "GPS is off" : "no GPS reported", 176, y, W - 184, stdFont, false); y += 34; }
   for (p = buf; fields(&p, f, 5);) {
     const char *unit = "", *name = f[2];
     if (StrCompare(f[0], "m")) continue;
@@ -684,7 +638,7 @@ static void drawSense(void) {
     else if (!StrCompare(f[2], "altitude")) { unit = " m"; name = "Altitude"; }
     else if (!StrCompare(f[2], "light")) { unit = " lx"; name = "Light"; }
     if (y + 34 > H - 60) break;
-    kText(name, 8, y, boldFont, false); StrPrintF(t, "%s%s", f[3], unit); fit(t, 176, y, W - 184, stdFont, false); y += 34;
+    kText(name, 8, y, boldFont, false); StrPrintF(t, "%s%s", f[3], unit); kcFit(t, 176, y, W - 184, stdFont, false); y += 34;
   }
   if (!buf[0]) kText(!StrCompare(state, "on") ? "Asking the node..." : "Not connected.", 8, y, stdFont, false);
   btn(2000, "Back", 8, 78, false);
@@ -818,7 +772,7 @@ static void drawMapInfo(void) {   // the marker tapped, over the bottom of the m
   kFill(0, y - 4, W, 132, true); kFill(0, y - 2, W, 130, false);
   if (!n) {   // your own node
     StrPrintF(t, "Your node%s%s", me[0] ? ": " : "", me);
-    fit(t, 12, y + 2, W - 24, boldFont, false);
+    kcFit(t, 12, y + 2, W - 24, boldFont, false);
     { char a[16], c[16]; Int32 v; 
       v = (Int32)(myLat * 100000 + (myLat < 0 ? -0.5 : 0.5)); StrPrintF(a, "%s%ld.%05ld", v < 0 ? "-" : "", (v < 0 ? -v : v) / 100000, (v < 0 ? -v : v) % 100000);
       v = (Int32)(myLon * 100000 + (myLon < 0 ? -0.5 : 0.5)); StrPrintF(c, "%s%ld.%05ld", v < 0 ? "-" : "", (v < 0 ? -v : v) / 100000, (v < 0 ? -v : v) % 100000);
@@ -826,10 +780,10 @@ static void drawMapInfo(void) {   // the marker tapped, over the bottom of the m
     kText(t, 12, y + 30, stdFont, false);
     kText("The position your node reports.", 12, y + 52, stdFont, false);
   } else {
-    fit(n->name, 12, y + 2, W - 24, boldFont, false);
+    kcFit(n->name, 12, y + 2, W - 24, boldFont, false);
     if (myHave) { away(myLat, myLon, n->lat, n->lon, u); StrPrintF(t, "%s from you", u); }
     else StrCopy(t, "Distance: your node's position is not known.");
-    fit(t, 12, y + 30, W - 24, stdFont, false);
+    kcFit(t, 12, y + 30, W - 24, stdFont, false);
     ago(n->heard, u);
     if (!n->heard) StrCopy(t, "Not heard yet.");
     else {
@@ -838,7 +792,7 @@ static void drawMapInfo(void) {   // the marker tapped, over the bottom of the m
       else if (ktzUtc() - n->heard < 86400) StrPrintF(t, "Last heard %s ago, %s", u, w);
       else StrPrintF(t, "Last heard %s ago", u);
     }
-    fit(t, 12, y + 52, W - 24, stdFont, false);
+    kcFit(t, 12, y + 52, W - 24, stdFont, false);
     b = kAdd(2085, "Write", 12, y + 80, 140, 40); kDrawButton(b, boldFont);
   }
   b = kAdd(2086, "Close", W - 132, y + 80, 120, 40); kDrawButton(b, boldFont);
@@ -853,7 +807,7 @@ static void drawMap(void) {
   if (!mapHave) {
     Coord y = KTITLE + 30;
     kText("No map yet.", 12, y, boldFont, false);
-    y += 34 + 22 * wrap("Get map fetches the area around a node once and keeps it, for this and every other app. It needs Wi-Fi and a position.", 12, y + 34, W - 24, false);
+    y += 34 + 22 * kcWrap("Get map fetches the area around a node once and keeps it, for this and every other app. It needs Wi-Fi and a position.", 12, y + 34, W - 24, false, 8);
     StrPrintF(t, k == 1 ? "%u node has told its position." : "%u nodes have told their position.", k);
     kText(t, 12, y + 16, stdFont, false);
     if (mapMsg[0]) kText(mapMsg, 12, y + 42, stdFont, false);
@@ -908,7 +862,7 @@ static void drawMap(void) {
     }
     if (t[0]) {
       kFill(mL, mT, mR - mL, 26, false); kFill(mL, mT + 26, mR - mL, 2, true);
-      fit(t, 8, mT + 3, W - 16, stdFont, false);
+      kcFit(t, 8, mT + 3, W - 16, stdFont, false);
     }
     WinSetClip(&old);
     scaleBar(H - 68);

@@ -1,0 +1,17 @@
+#define MainForm    1000
+#define MainMenu    1000
+#define AboutAlert  1000
+#define LeaveAlert  1001
+#define TextForm    1100
+#define TextLabel   1101
+#define TextField   1102
+#define TextOK      1103
+#define TextCancel  1104
+#define QueryField  1200
+#define contactsCmd 1
+#define availableCmd 2
+#define awayCmd     3
+#define dndCmd      4
+#define leaveCmd    5
+#define aboutCmd    6
+#define nickCmd     7

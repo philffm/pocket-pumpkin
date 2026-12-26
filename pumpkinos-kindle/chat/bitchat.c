@@ -1,0 +1,889 @@
+// pumpkin-bitchat: the bitchat location channels of the Chat app (apps/Chat), compatible with https://bitchat.free.
+// A channel is a geohash (#u33d). Messages are Nostr events of kind 20000 on the five relays of bitchat's list that are
+// closest to the place, over WebSockets with the certificate checked. No account: each channel has a key of its own,
+// made here, so two channels cannot be linked. No Bluetooth mesh, no private messages, no presence. See docs/CHAT.md.
+//
+//   pumpkin-bitchat run DIR CACHE CAFILE TZMINUTES   while the app is open and the screen is not locked
+//   pumpkin-bitchat bip340 CSV                       checks signing and verifying against the BIP-340 test vectors
+// DIR is PALM/Chat/bitchat (status, convs, roster, chat, request: as the other services). CACHE keeps the channels,
+// their keys and messages, and relays.csv (chat.sh fetches it).
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <netdb.h>
+#include <openssl/bn.h>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/obj_mac.h>
+#include <openssl/rand.h>
+#include <openssl/sha.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+
+#define MAXCH 5
+#define NREL 5
+#define MAXR (MAXCH * NREL)
+#define MAXMS 100
+#define TEXTMAX 1200       // bytes of a message kept
+#define RXMAX 65536
+
+static const char *dir, *cache, *cafile;
+static int tzmin;
+
+// ------------------------------------------------------------------ BIP-340 signatures (secp256k1)
+static EC_GROUP *grp;
+static BN_CTX *bn;
+static BIGNUM *order, *prime;
+
+static void curve_init(void) {
+  grp = EC_GROUP_new_by_curve_name(NID_secp256k1);
+  bn = BN_CTX_new(); order = BN_new(); prime = BN_new();
+  EC_GROUP_get_order(grp, order, bn);
+  EC_GROUP_get_curve(grp, prime, NULL, NULL, bn);
+}
+static void tagged(const char *tag, const unsigned char *data, size_t n, unsigned char out[32]) {
+  unsigned char th[32];
+  EVP_MD_CTX *c = EVP_MD_CTX_new();
+  SHA256((const unsigned char *)tag, strlen(tag), th);
+  EVP_DigestInit_ex(c, EVP_sha256(), NULL);
+  EVP_DigestUpdate(c, th, 32); EVP_DigestUpdate(c, th, 32); EVP_DigestUpdate(c, data, n);
+  EVP_DigestFinal_ex(c, out, NULL);
+  EVP_MD_CTX_free(c);
+}
+// k*G as x and y; 0 when k is 0
+static int times_g(const BIGNUM *k, BIGNUM *x, BIGNUM *y) {
+  EC_POINT *p = EC_POINT_new(grp);
+  int ok = !BN_is_zero(k) && EC_POINT_mul(grp, p, k, NULL, NULL, bn) && EC_POINT_get_affine_coordinates(grp, p, x, y, bn);
+  EC_POINT_free(p);
+  return ok;
+}
+// signs the 32 bytes msg with the secret key; pub receives the x-only public key. msg NULL: only the public key.
+static int sign340(const unsigned char sk[32], const unsigned char *msg, const unsigned char aux[32], unsigned char pub[32], unsigned char sig[64]) {
+  BIGNUM *d = BN_bin2bn(sk, 32, NULL), *x = BN_new(), *y = BN_new(), *k = BN_new(), *rx = BN_new(), *ry = BN_new(), *e = BN_new(), *s = BN_new();
+  unsigned char buf[96], t[32], h[32];
+  int ok = 0, i;
+  if (BN_is_zero(d) || BN_cmp(d, order) >= 0 || !times_g(d, x, y)) goto done;
+  if (BN_is_odd(y)) BN_sub(d, order, d);
+  BN_bn2binpad(x, pub, 32);
+  if (!msg) { ok = 1; goto done; }
+  tagged("BIP0340/aux", aux, 32, h);
+  BN_bn2binpad(d, t, 32);
+  for (i = 0; i < 32; i++) buf[i] = t[i] ^ h[i];
+  memcpy(buf + 32, pub, 32); memcpy(buf + 64, msg, 32);
+  tagged("BIP0340/nonce", buf, 96, h);
+  BN_bin2bn(h, 32, k);
+  BN_nnmod(k, k, order, bn);
+  if (!times_g(k, rx, ry)) goto done;
+  if (BN_is_odd(ry)) BN_sub(k, order, k);
+  BN_bn2binpad(rx, sig, 32);
+  memcpy(buf, sig, 32); memcpy(buf + 32, pub, 32); memcpy(buf + 64, msg, 32);
+  tagged("BIP0340/challenge", buf, 96, h);
+  BN_bin2bn(h, 32, e);
+  BN_nnmod(e, e, order, bn);
+  BN_mod_mul(s, e, d, order, bn);
+  BN_mod_add(s, s, k, order, bn);
+  BN_bn2binpad(s, sig + 32, 32);
+  OPENSSL_cleanse(t, 32);
+  ok = 1;
+done:
+  BN_clear_free(d); BN_clear_free(k); BN_free(x); BN_free(y); BN_free(rx); BN_free(ry); BN_free(e); BN_free(s);
+  return ok;
+}
+static int verify340(const unsigned char pub[32], const unsigned char msg[32], const unsigned char sig[64]) {
+  BIGNUM *px = BN_bin2bn(pub, 32, NULL), *r = BN_bin2bn(sig, 32, NULL), *s = BN_bin2bn(sig + 32, 32, NULL), *e = BN_new(), *x = BN_new(), *y = BN_new();
+  EC_POINT *P = EC_POINT_new(grp), *R = EC_POINT_new(grp);
+  unsigned char buf[96], h[32];
+  int ok = 0;
+  if (BN_cmp(px, prime) >= 0 || BN_cmp(r, prime) >= 0 || BN_cmp(s, order) >= 0) goto done;
+  if (!EC_POINT_set_compressed_coordinates(grp, P, px, 0, bn)) goto done;   // the point with this x and an even y
+  memcpy(buf, sig, 32); memcpy(buf + 32, pub, 32); memcpy(buf + 64, msg, 32);
+  tagged("BIP0340/challenge", buf, 96, h);
+  BN_bin2bn(h, 32, e);
+  BN_nnmod(e, e, order, bn);
+  BN_sub(e, order, e);
+  if (BN_cmp(e, order) == 0) BN_zero(e);
+  if (!EC_POINT_mul(grp, R, s, P, e, bn) || EC_POINT_is_at_infinity(grp, R)) goto done;
+  if (!EC_POINT_get_affine_coordinates(grp, R, x, y, bn)) goto done;
+  ok = !BN_is_odd(y) && BN_cmp(x, r) == 0;
+done:
+  EC_POINT_free(P); EC_POINT_free(R); BN_free(px); BN_free(r); BN_free(s); BN_free(e); BN_free(x); BN_free(y);
+  return ok;
+}
+
+// ------------------------------------------------------------------ small things
+static void tohex(const unsigned char *b, int n, char *o) { int i; for (i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", b[i]); }
+static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static int unhex(const char *s, unsigned char *o, int n) {
+  int i, a, b;
+  if ((int)strlen(s) != 2 * n) return 0;
+  for (i = 0; i < n; i++) { a = hexval(s[2 * i]); b = hexval(s[2 * i + 1]); if (a < 0 || b < 0) return 0; o[i] = a << 4 | b; }
+  return 1;
+}
+typedef struct { char *p; size_t n, cap; } Str;
+static void sadd(Str *s, const char *t, size_t n) {
+  if (s->n + n + 1 > s->cap) { s->cap = (s->n + n + 1) * 2; s->p = realloc(s->p, s->cap); if (!s->p) exit(1); }
+  memcpy(s->p + s->n, t, n); s->n += n; s->p[s->n] = 0;
+}
+static void sput(Str *s, const char *t) { sadd(s, t, strlen(t)); }
+static void sjson(Str *s, const char *t) {   // a string as NIP-01 writes it
+  const unsigned char *p = (const unsigned char *)t;
+  char u[8];
+  sput(s, "\"");
+  for (; *p; p++) {
+    if (*p == '"') sput(s, "\\\"");
+    else if (*p == '\\') sput(s, "\\\\");
+    else if (*p == '\n') sput(s, "\\n");
+    else if (*p == '\r') sput(s, "\\r");
+    else if (*p == '\t') sput(s, "\\t");
+    else if (*p == '\b') sput(s, "\\b");
+    else if (*p == '\f') sput(s, "\\f");
+    else if (*p < 32) { sprintf(u, "\\u%04x", *p); sput(s, u); }
+    else sadd(s, (const char *)p, 1);
+  }
+  sput(s, "\"");
+}
+
+// ------------------------------------------------------------------ JSON: a tree, strings decoded to UTF-8
+typedef struct J { char type; char *s; long long num; struct J *kid, *next; char *key; } J;   // type: s n a o l(literal)
+static J pool[4000];
+static int npool;
+static const char *jp;
+static void ws(void) { while (*jp == ' ' || *jp == '\n' || *jp == '\r' || *jp == '\t') jp++; }
+static int u4(const char *p) { int i, v = 0; for (i = 0; i < 4; i++) { int h = hexval((unsigned char)p[i]); if (h < 0) return -1; v = v << 4 | h; } return v; }
+static char *jstr(char **out) {   // decodes in place into *out, which never outgrows the input
+  char *start = *out, *o = *out;
+  if (*jp != '"') return NULL;
+  for (jp++; *jp && *jp != '"'; ) {
+    if (*jp != '\\') { *o++ = *jp++; continue; }
+    jp++;
+    if (*jp == 'u') {
+      long cp = u4(jp + 1);
+      if (cp < 0) return NULL;
+      jp += 5;
+      if (cp >= 0xd800 && cp < 0xdc00 && jp[0] == '\\' && jp[1] == 'u') { int lo = u4(jp + 2); if (lo >= 0xdc00 && lo < 0xe000) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); jp += 6; } }
+      if (!cp) continue;
+      if (cp < 0x80) *o++ = cp;
+      else if (cp < 0x800) { *o++ = 0xc0 | cp >> 6; *o++ = 0x80 | (cp & 63); }
+      else if (cp < 0x10000) { *o++ = 0xe0 | cp >> 12; *o++ = 0x80 | (cp >> 6 & 63); *o++ = 0x80 | (cp & 63); }
+      else { *o++ = 0xf0 | cp >> 18; *o++ = 0x80 | (cp >> 12 & 63); *o++ = 0x80 | (cp >> 6 & 63); *o++ = 0x80 | (cp & 63); }
+      continue;
+    }
+    if (!*jp) return NULL;
+    *o++ = *jp == 'n' ? '\n' : *jp == 't' ? '\t' : *jp == 'r' ? '\r' : *jp == 'b' ? '\b' : *jp == 'f' ? '\f' : *jp;
+    jp++;
+  }
+  if (*jp != '"') return NULL;
+  jp++;
+  *o++ = 0;
+  *out = o;
+  return start;
+}
+static J *jval(char **out, int depth) {
+  J *v, **tail;
+  ws();
+  if (npool >= 4000 || depth > 8) return NULL;
+  v = &pool[npool++];
+  memset(v, 0, sizeof(*v));
+  if (*jp == '"') { v->type = 's'; v->s = jstr(out); return v->s ? v : NULL; }
+  if (*jp == '[' || *jp == '{') {
+    char close = *jp == '[' ? ']' : '}';
+    v->type = close == ']' ? 'a' : 'o';
+    jp++; ws();
+    tail = &v->kid;
+    if (*jp == close) { jp++; return v; }
+    for (;;) {
+      char *key = NULL;
+      J *k;
+      if (close == '}') { ws(); if (!(key = jstr(out))) return NULL; ws(); if (*jp++ != ':') return NULL; }
+      if (!(k = jval(out, depth + 1))) return NULL;
+      k->key = key; *tail = k; tail = &k->next;
+      ws();
+      if (*jp == ',') { jp++; continue; }
+      if (*jp == close) { jp++; return v; }
+      return NULL;
+    }
+  }
+  if (*jp == '-' || isdigit((unsigned char)*jp)) { char *end; v->type = 'n'; v->num = strtoll(jp, &end, 10); jp = end; while (*jp == '.' || *jp == 'e' || *jp == 'E' || *jp == '+' || *jp == '-' || isdigit((unsigned char)*jp)) jp++; return v; }
+  if (isalpha((unsigned char)*jp)) { v->type = 'l'; while (isalpha((unsigned char)*jp)) jp++; return v; }
+  return NULL;
+}
+static J *jget(const J *o, const char *key) { J *k; if (o && o->type == 'o') for (k = o->kid; k; k = k->next) if (k->key && !strcmp(k->key, key)) return k; return NULL; }
+static const char *jsv(const J *v) { return v && v->type == 's' ? v->s : ""; }
+
+// ------------------------------------------------------------------ channels, keys, messages
+typedef struct { time_t at; int mine; char who[64], id[65], text[TEXTMAX]; } Msg;
+typedef struct { char gh[13]; unsigned char sk[32]; char pub[65]; int unread, n; Msg *m; int rel[NREL], nrel; } Chan;
+static Chan ch[MAXCH];
+static int nch, dirty = 1;
+static char nick[40], openGh[13], note[120];
+
+static int gh_ok(const char *g) { size_t n = strlen(g), i; if (n < 2 || n > 8) return 0; for (i = 0; i < n; i++) if (!strchr("0123456789bcdefghjkmnpqrstuvwxyz", g[i])) return 0; return 1; }
+static void gh_center(const char *g, double *lat, double *lon) {
+  double la[2] = { -90, 90 }, lo[2] = { -180, 180 };
+  int even = 1, i, b;
+  for (i = 0; g[i]; i++) {
+    int v = strchr("0123456789bcdefghjkmnpqrstuvwxyz", g[i]) - "0123456789bcdefghjkmnpqrstuvwxyz";
+    for (b = 4; b >= 0; b--, even = !even) { double *r = even ? lo : la, m = (r[0] + r[1]) / 2; r[v >> b & 1 ? 0 : 1] = m; }
+  }
+  *lat = (la[0] + la[1]) / 2; *lon = (lo[0] + lo[1]) / 2;
+}
+static void gh_of(double lat, double lon, int len, char *o) {
+  double la[2] = { -90, 90 }, lo[2] = { -180, 180 };
+  int even = 1, i, b;
+  for (i = 0; i < len; i++) {
+    int v = 0;
+    for (b = 4; b >= 0; b--, even = !even) {
+      double *r = even ? lo : la, m = (r[0] + r[1]) / 2, x = even ? lon : lat;
+      if (x >= m) { v |= 1 << b; r[0] = m; } else r[1] = m;
+    }
+    o[i] = "0123456789bcdefghjkmnpqrstuvwxyz"[v];
+  }
+  o[len] = 0;
+}
+static Chan *chan(const char *g) { int i; for (i = 0; i < nch; i++) if (!strcmp(ch[i].gh, g)) return &ch[i]; return NULL; }
+static void cpath(char *p, size_t n, const char *leaf) {   // the places and the name outlast a restart; keys, messages: the cache
+  snprintf(p, n, "%s/%s", !strcmp(leaf, "channels") || !strcmp(leaf, "nick") ? dir : cache, leaf);
+}
+static void clean(char *s) { for (; *s; s++) if (*s == '|' || (unsigned char)*s < 32) *s = ' '; }
+static void load_key(Chan *c) {
+  char p[400], leaf[32], hex[80] = "";
+  unsigned char pub[32];
+  FILE *f;
+  snprintf(leaf, sizeof(leaf), "key-%s", c->gh);
+  cpath(p, sizeof(p), leaf);
+  if ((f = fopen(p, "r"))) { if (fscanf(f, "%64s", hex) != 1) hex[0] = 0; fclose(f); }
+  if (!unhex(hex, c->sk, 32) || !sign340(c->sk, NULL, NULL, pub, NULL)) {
+    do if (RAND_bytes(c->sk, 32) != 1) exit(1); while (!sign340(c->sk, NULL, NULL, pub, NULL));
+    umask(077);
+    tohex(c->sk, 32, hex);
+    if ((f = fopen(p, "w"))) { fprintf(f, "%s\n", hex); fclose(f); }
+  }
+  tohex(pub, 32, c->pub);
+}
+static void save_channel(Chan *c) {
+  char p[400], leaf[32], t[410];
+  FILE *f;
+  int i;
+  snprintf(leaf, sizeof(leaf), "log-%s", c->gh);
+  cpath(p, sizeof(p), leaf); snprintf(t, sizeof(t), "%s.tmp", p);
+  umask(077);
+  if (!(f = fopen(t, "w"))) return;
+  fprintf(f, "%d\n", c->unread);
+  for (i = 0; i < c->n; i++) {
+    Str s = { 0 };
+    sjson(&s, c->m[i].text);
+    fprintf(f, "%lld\t%d\t%s\t%s\t%s\n", (long long)c->m[i].at, c->m[i].mine, c->m[i].id, c->m[i].who, s.p);
+    free(s.p);
+  }
+  fclose(f);
+  rename(t, p);
+}
+static void load_log(Chan *c) {
+  static char line[TEXTMAX * 7];
+  char p[400], leaf[32];
+  FILE *f;
+  snprintf(leaf, sizeof(leaf), "log-%s", c->gh);
+  cpath(p, sizeof(p), leaf);
+  if (!(f = fopen(p, "r"))) return;
+  if (fgets(line, sizeof(line), f)) c->unread = atoi(line);
+  while (c->n < MAXMS && fgets(line, sizeof(line), f)) {
+    Msg *m = &c->m[c->n];
+    char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\n"), buf[TEXTMAX * 6], *o = buf, *t;
+    if (!f1 || !f2 || !f3 || !f4 || !f5 || strlen(f5) >= sizeof(buf)) continue;
+    jp = f5;
+    if (!(t = jstr(&o))) continue;
+    m->at = atoll(f1); m->mine = atoi(f2);
+    snprintf(m->id, sizeof(m->id), "%s", f3); snprintf(m->who, sizeof(m->who), "%s", f4); snprintf(m->text, sizeof(m->text), "%s", t);
+    c->n++;
+  }
+  fclose(f);
+}
+// keeps the list in time order; 0 when this event is there already
+static int add_msg(Chan *c, const char *id, time_t at, int mine, const char *who, const char *text) {
+  int i;
+  Msg *m;
+  for (i = 0; i < c->n; i++) if (!strcmp(c->m[i].id, id)) return 0;
+  if (c->n == MAXMS) {
+    if (at < c->m[0].at) return 0;
+    memmove(c->m, c->m + 1, (MAXMS - 1) * sizeof(Msg)); c->n--;
+  }
+  for (i = c->n; i > 0 && c->m[i - 1].at > at; i--);
+  memmove(c->m + i + 1, c->m + i, (c->n - i) * sizeof(Msg));
+  c->n++;
+  m = &c->m[i];
+  m->at = at; m->mine = mine;
+  snprintf(m->id, sizeof(m->id), "%s", id);
+  snprintf(m->who, sizeof(m->who), "%s", who); clean(m->who);
+  snprintf(m->text, sizeof(m->text), "%s", text);
+  dirty = 1;
+  return 1;
+}
+
+// ------------------------------------------------------------------ the files for the app
+static int utf8_files(void) { char p[400]; snprintf(p, sizeof(p), "%s/../utf8", dir); return !access(p, F_OK); }
+static void to_app(const char *s, FILE *f) {   // UTF-8 as it is, or Latin-1 with ? for the rest
+  int u = utf8_files();
+  const unsigned char *p = (const unsigned char *)s;
+  while (*p) {
+    unsigned cp = *p; int n = 1;
+    if (cp >= 0xf0) { n = 4; cp &= 7; } else if (cp >= 0xe0) { n = 3; cp &= 15; } else if (cp >= 0xc0) { n = 2; cp &= 31; }
+    { int i; for (i = 1; i < n && (p[i] & 0xc0) == 0x80; i++) cp = cp << 6 | (p[i] & 63); n = i; }
+    if (cp == '|' || cp < 32) fputc(' ', f);
+    else if (u) fwrite(p, 1, n, f);
+    else fputc(cp < 128 || (cp >= 0xa0 && cp <= 0xff) ? (int)cp : '?', f);
+    p += n;
+  }
+}
+static void from_app(const char *s, char *o, size_t n) {
+  size_t k = 0;
+  const unsigned char *p = (const unsigned char *)s;
+  int u = utf8_files();
+  for (; *p && k + 3 < n; p++) {
+    if (u || *p < 128) o[k++] = *p;
+    else if (*p >= 0xa0) { o[k++] = 0xc0 | *p >> 6; o[k++] = 0x80 | (*p & 63); }
+  }
+  o[k] = 0;
+}
+static void stamp(time_t when, char *o, size_t n) {
+  time_t a = when + tzmin * 60, b = time(NULL) + tzmin * 60;
+  struct tm x, y;
+  gmtime_r(&a, &x); gmtime_r(&b, &y);
+  if (x.tm_yday == y.tm_yday && x.tm_year == y.tm_year) strftime(o, n, "%H:%M", &x); else strftime(o, n, "%d.%m.", &x);
+}
+static FILE *view(const char *name, char *t, char *p, size_t n) {
+  snprintf(p, n, "%s/%s", dir, name);
+  snprintf(t, n, "%s/%s.tmp", dir, name);
+  return fopen(t, "w");
+}
+static void status(const char *s) {
+  char t[400], p[400];
+  FILE *f = view("status", t, p, sizeof(t));
+  if (!f) return;
+  fprintf(f, "%s\n", s);
+  fclose(f);
+  rename(t, p);
+}
+// places to offer: the saved places of Transit, as the area round each (about 40 km and 5 km across)
+static void write_roster(void) {
+  char t[400], p[400], src[400], line[600];
+  FILE *f = view("roster", t, p, sizeof(t)), *in;
+  int n = 0;
+  if (!f) return;
+  snprintf(src, sizeof(src), "%s/../../Departures/favs", dir);
+  if ((in = fopen(src, "r"))) {
+    while (n < 40 && fgets(line, sizeof(line), in)) {
+      char *s = line, *col[6] = { 0 }, g[13];
+      int i, len;
+      double la, lo;
+      for (i = 0; i < 6 && s; i++) { col[i] = s; if ((s = strchr(s, '\t'))) *s++ = 0; }
+      if (!col[5] || sscanf(col[5], "%lf,%lf", &la, &lo) != 2 || la < -90 || la > 90 || lo < -180 || lo > 180) continue;
+      for (len = 4; len <= 5; len++, n++) {   // id|name|group|show|status|unread
+        gh_of(la, lo, len, g);
+        fprintf(f, "%s|#%s|Near ", g, g);
+        to_app(col[3] && *col[3] ? col[3] : col[2], f);
+        fprintf(f, "||%s|0\n", len == 4 ? "the wider area, about 40 km" : "the city, about 5 km");
+      }
+    }
+    fclose(in);
+  }
+  fclose(f);
+  rename(t, p);
+}
+static void write_views(void) {
+  char t[400], p[400], w[16];
+  FILE *f;
+  int i, k;
+  if ((f = view("convs", t, p, sizeof(t)))) {
+    for (i = 0; i < nch; i++) {
+      Chan *c = &ch[i];
+      Msg *m = c->n ? &c->m[c->n - 1] : NULL;
+      if (m) stamp(m->at, w, sizeof(w)); else w[0] = 0;
+      fprintf(f, "%s|#%s|%s|%d|1|o|", c->gh, c->gh, w, c->unread);
+      if (m) { to_app(m->mine ? "You" : m->who, f); fputs(": ", f); to_app(m->text, f); }
+      fprintf(f, "|%lld\n", m ? (long long)m->at : 0);
+    }
+    fclose(f);
+    rename(t, p);
+  }
+  if ((f = view("chat", t, p, sizeof(t)))) {
+    Chan *c = chan(openGh);
+    if (c) {
+      fprintf(f, "%s|#%s|1|o|", c->gh, c->gh);
+      to_app(note[0] ? note : "Public: anyone can read this", f);
+      fputc('\n', f);
+      for (k = 0; k < c->n; k++) {
+        stamp(c->m[k].at, w, sizeof(w));
+        fprintf(f, "%s|%c|", w, c->m[k].mine ? 'o' : 'i');
+        to_app(c->m[k].who, f); fputc('|', f);
+        to_app(c->m[k].text, f); fputc('\n', f);
+      }
+    }
+    fclose(f);
+    rename(t, p);
+  }
+}
+
+// ------------------------------------------------------------------ relays: a WebSocket each
+typedef struct { char host[128]; int port, fd, up; SSL *ssl; time_t retry, ping; int wait; unsigned char *rx; size_t n; Str msg, tx; } Relay;
+static Relay rl[MAXR];
+static int nrl;
+static SSL_CTX *ctx;
+
+static void drop(Relay *r, time_t now) {
+  if (r->ssl) SSL_free(r->ssl);
+  if (r->fd >= 0) close(r->fd);
+  r->ssl = NULL; r->fd = -1; r->up = 0; r->n = 0; r->msg.n = 0; r->tx.n = 0;
+  r->wait = r->wait ? (r->wait < 300 ? r->wait * 2 : 300) : 5;
+  r->retry = now + r->wait;
+}
+static void flush(Relay *r) {
+  while (r->up && r->tx.n) {
+    int w = SSL_write(r->ssl, r->tx.p, r->tx.n);
+    if (w > 0) { memmove(r->tx.p, r->tx.p + w, r->tx.n - w); r->tx.n -= w; continue; }
+    w = SSL_get_error(r->ssl, w);
+    if (w != SSL_ERROR_WANT_WRITE && w != SSL_ERROR_WANT_READ) drop(r, time(NULL));
+    return;
+  }
+}
+static void frame(Relay *r, int op, const char *data, size_t n) {   // a client's frames are masked
+  unsigned char h[14], mask[4], *body;
+  size_t i, k = 0;
+  if (!r->up || r->tx.n > 100000 || RAND_bytes(mask, 4) != 1) return;
+  h[k++] = 0x80 | op;
+  if (n < 126) h[k++] = 0x80 | n;
+  else { h[k++] = 0x80 | 126; h[k++] = n >> 8; h[k++] = n & 255; }
+  memcpy(h + k, mask, 4); k += 4;
+  body = malloc(n + 1);
+  if (!body) return;
+  for (i = 0; i < n; i++) body[i] = data[i] ^ mask[i & 3];
+  sadd(&r->tx, (char *)h, k);
+  sadd(&r->tx, (char *)body, n);
+  free(body);
+  flush(r);
+}
+static void subscribe(Relay *r, int ri) {
+  int i, k;
+  for (i = 0; i < nch; i++) for (k = 0; k < ch[i].nrel; k++) if (ch[i].rel[k] == ri) {
+    char m[256];
+    snprintf(m, sizeof(m), "[\"REQ\",\"g-%s\",{\"kinds\":[20000],\"#g\":[\"%s\"],\"since\":%lld,\"limit\":100}]", ch[i].gh, ch[i].gh, (long long)time(NULL) - 3600);
+    frame(r, 1, m, strlen(m));
+  }
+}
+static int tcp(const char *host, int port) {
+  struct addrinfo hints = { 0 }, *res, *a;
+  char ps[8];
+  int fd = -1;
+  struct timeval tv = { 8, 0 };
+  hints.ai_socktype = SOCK_STREAM;
+  snprintf(ps, sizeof(ps), "%d", port);
+  if (getaddrinfo(host, ps, &hints, &res)) return -1;
+  for (a = res; a; a = a->ai_next) {
+    if ((fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol)) < 0) continue;
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (!connect(fd, a->ai_addr, a->ai_addrlen)) break;
+    close(fd); fd = -1;
+  }
+  freeaddrinfo(res);
+  return fd;
+}
+static int open_relay(Relay *r) {
+  unsigned char key[16];
+  char k64[32], req[512], res[2048];
+  int got = 0, n;
+  if ((r->fd = tcp(r->host, r->port)) < 0) return 0;
+  r->ssl = SSL_new(ctx);
+  SSL_set_fd(r->ssl, r->fd);
+  SSL_set_tlsext_host_name(r->ssl, r->host);
+  SSL_set_hostflags(r->ssl, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+  if (!SSL_set1_host(r->ssl, r->host) || SSL_connect(r->ssl) != 1) return 0;
+  if (RAND_bytes(key, 16) != 1) return 0;
+  EVP_EncodeBlock((unsigned char *)k64, key, 16);
+  n = snprintf(req, sizeof(req), "GET / HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", r->host, k64);
+  if (SSL_write(r->ssl, req, n) != n) return 0;
+  // byte by byte to the empty line: what follows is already frames
+  while (got < (int)sizeof(res) - 1) {
+    if (SSL_read(r->ssl, res + got, 1) != 1) return 0;
+    got++;
+    if (got >= 4 && !memcmp(res + got - 4, "\r\n\r\n", 4)) break;
+  }
+  res[got] = 0;
+  if (strncmp(res, "HTTP/1.1 101", 12)) return 0;
+  fcntl(r->fd, F_SETFL, fcntl(r->fd, F_GETFL) | O_NONBLOCK);
+  SSL_set_mode(r->ssl, SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER | SSL_MODE_ENABLE_PARTIAL_WRITE);
+  r->up = 1; r->wait = 0; r->n = 0; r->ping = time(NULL);
+  return 1;
+}
+
+// ------------------------------------------------------------------ events
+static int event_id(const char *pub, long long at, int kind, const char *tags, const char *content, unsigned char id[32]) {
+  Str s = { 0 };
+  char head[120];
+  snprintf(head, sizeof(head), "[0,\"%s\",%lld,%d,", pub, at, kind);
+  sput(&s, head); sput(&s, tags); sput(&s, ",");
+  sjson(&s, content);
+  sput(&s, "]");
+  SHA256((unsigned char *)s.p, s.n, id);
+  free(s.p);
+  return 1;
+}
+static void on_event(const J *ev) {
+  const char *id = jsv(jget(ev, "id")), *pub = jsv(jget(ev, "pubkey")), *sig = jsv(jget(ev, "sig")), *content = jsv(jget(ev, "content"));
+  J *tags = jget(ev, "tags"), *kind = jget(ev, "kind"), *at = jget(ev, "created_at"), *t, *e;
+  unsigned char pk[32], sg[64], want[32], have[32];
+  const char *g = "", *n = "";
+  char who[64];
+  Str ts = { 0 };
+  Chan *c;
+  int i, mine;
+  time_t now = time(NULL);
+  if (!tags || tags->type != 'a' || !kind || kind->num != 20000 || !at || !*content) return;
+  if (at->num > now + 300 || at->num < now - 86400) return;
+  if (!unhex(pub, pk, 32) || !unhex(sig, sg, 64) || !unhex(id, have, 32)) return;
+  sput(&ts, "[");
+  for (t = tags->kid; t; t = t->next) {
+    if (t->type != 'a') { free(ts.p); return; }
+    sput(&ts, t == tags->kid ? "[" : ",[");
+    for (e = t->kid, i = 0; e; e = e->next, i++) {
+      if (e->type != 's') { free(ts.p); return; }
+      if (i) sput(&ts, ",");
+      sjson(&ts, e->s);
+    }
+    sput(&ts, "]");
+    if (t->kid && t->kid->next) {
+      if (!strcmp(t->kid->s, "g")) g = t->kid->next->s;
+      if (!strcmp(t->kid->s, "n")) n = t->kid->next->s;
+    }
+  }
+  sput(&ts, "]");
+  if ((c = chan(g))) {
+    event_id(pub, at->num, 20000, ts.p, content, want);
+    for (i = 0; i < c->n; i++) if (!strcmp(c->m[i].id, id)) break;
+    if (i == c->n && !memcmp(want, have, 32) && verify340(pk, want, sg)) {
+      mine = !strcmp(pub, c->pub);
+      snprintf(who, sizeof(who), "%.24s#%s", *n ? n : "anon", pub + 60);
+      if (add_msg(c, id, at->num, mine, who, content)) {
+        if (!mine && strcmp(openGh, c->gh) && c->unread < 999) c->unread++;
+        save_channel(c);
+      }
+    }
+  }
+  free(ts.p);
+}
+static void on_message(Relay *r, char *text) {
+  static char dec[RXMAX];
+  char *o = dec;
+  J *root, *a;
+  if (strlen(text) >= sizeof(dec)) return;
+  npool = 0; jp = text;
+  root = jval(&o, 0);
+  if (!root || root->type != 'a' || !(a = root->kid)) return;
+  if (!strcmp(jsv(a), "EVENT") && a->next && a->next->next) on_event(a->next->next);
+  else if (!strcmp(jsv(a), "OK") && a->next && a->next->next && a->next->next->next) {
+    // a relay refusing our message is told only if none takes it: the message comes back from those that do
+    if (a->next->next->type == 'l' && strstr(text, ",false,")) fprintf(stderr, "%s refused: %s\n", r->host, jsv(a->next->next->next));
+  }
+}
+static void on_read(Relay *r) {
+  int got;
+  for (;;) {
+    if (r->n >= RXMAX) { drop(r, time(NULL)); return; }
+    got = SSL_read(r->ssl, r->rx + r->n, RXMAX - r->n);
+    if (got <= 0) {
+      int e = SSL_get_error(r->ssl, got);
+      if (e != SSL_ERROR_WANT_READ && e != SSL_ERROR_WANT_WRITE) drop(r, time(NULL));
+      return;
+    }
+    r->n += got;
+    for (;;) {
+      size_t len, h = 2;
+      int op, fin;
+      unsigned char *p = r->rx;
+      if (r->n < 2) break;
+      fin = p[0] & 0x80; op = p[0] & 15; len = p[1] & 127;
+      if (p[1] & 0x80) { drop(r, time(NULL)); return; }
+      if (len == 126) { if (r->n < 4) break; len = p[2] << 8 | p[3]; h = 4; }
+      else if (len == 127) { drop(r, time(NULL)); return; }
+      if (h + len > RXMAX) { drop(r, time(NULL)); return; }
+      if (r->n < h + len) break;
+      if (op == 9) frame(r, 10, (char *)p + h, len < 125 ? len : 125);
+      else if (op == 8) { drop(r, time(NULL)); return; }
+      else if (op == 0 || op == 1) {
+        if (op == 1) r->msg.n = 0;
+        if (r->msg.n + len < RXMAX) sadd(&r->msg, (char *)p + h, len); else r->msg.n = 0;
+        if (fin && r->msg.n) { on_message(r, r->msg.p); r->msg.n = 0; }
+      }
+      if (!r->up) return;
+      memmove(p, p + h + len, r->n - h - len);
+      r->n -= h + len;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ which relays a channel uses (as bitchat picks them)
+typedef struct { char host[128]; double score; } Cand;
+static void pick_relays(Chan *c) {
+  char p[400], line[300];
+  Cand top[NREL];
+  int n = 0, i, k;
+  double la, lo, rad = 3.14159265358979323846 / 180, qx, qy, qz;
+  FILE *f;
+  c->nrel = 0;
+  cpath(p, sizeof(p), "relays.csv");
+  if (!(f = fopen(p, "r"))) return;
+  gh_center(c->gh, &la, &lo);
+  qx = cos(la * rad) * cos(lo * rad); qy = cos(la * rad) * sin(lo * rad); qz = sin(la * rad);
+  while (fgets(line, sizeof(line), f)) {
+    char host[128], *h = host;
+    double a, o, s;
+    if (sscanf(line, "%127[^,],%lf,%lf", host, &a, &o) != 3) continue;
+    if (!strncmp(h, "wss://", 6)) h += 6;
+    if (strchr(h, '/')) *strchr(h, '/') = 0;
+    if (!*h || h[strspn(h, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:")]) continue;
+    s = 1 - (qx * cos(a * rad) * cos(o * rad) + qy * cos(a * rad) * sin(o * rad) + qz * sin(a * rad));
+    for (i = 0; i < n && (top[i].score < s || (top[i].score == s && strcmp(top[i].host, h) < 0)); i++);
+    for (k = 0; k < n; k++) if (!strcmp(top[k].host, h)) break;
+    if (k < n || i >= NREL) continue;
+    if (n < NREL) n++;
+    memmove(top + i + 1, top + i, (n - 1 - i) * sizeof(Cand));
+    snprintf(top[i].host, sizeof(top[i].host), "%s", h); top[i].score = s;
+  }
+  fclose(f);
+  for (i = 0; i < n; i++) {
+    char host[128];
+    int port = 443, j;
+    char *colon;
+    snprintf(host, sizeof(host), "%s", top[i].host);
+    if ((colon = strchr(host, ':'))) { *colon = 0; port = atoi(colon + 1); }
+    for (j = 0; j < nrl; j++) if (rl[j].port == port && !strcmp(rl[j].host, host)) break;
+    if (j == nrl) {
+      if (nrl == MAXR) continue;
+      memset(&rl[j], 0, sizeof(Relay));
+      snprintf(rl[j].host, sizeof(rl[j].host), "%s", host); rl[j].port = port; rl[j].fd = -1;
+      rl[j].rx = malloc(RXMAX);
+      if (!rl[j].rx) continue;
+      nrl++;
+    }
+    c->rel[c->nrel++] = j;
+  }
+}
+static int used(int ri) { int i, k; for (i = 0; i < nch; i++) for (k = 0; k < ch[i].nrel; k++) if (ch[i].rel[k] == ri) return 1; return 0; }
+
+// ------------------------------------------------------------------ what the app asks for
+static void save_channels(void) {
+  char p[400];
+  FILE *f;
+  int i;
+  cpath(p, sizeof(p), "channels");
+  if (!(f = fopen(p, "w"))) return;
+  for (i = 0; i < nch; i++) fprintf(f, "%s\n", ch[i].gh);
+  fclose(f);
+}
+static Chan *join(const char *g) {
+  Chan *c = chan(g);
+  int k;
+  if (c) return c;
+  if (nch == MAXCH) { snprintf(note, sizeof(note), "Five places at most: leave one first"); return NULL; }
+  c = &ch[nch];
+  memset(c, 0, sizeof(*c));
+  snprintf(c->gh, sizeof(c->gh), "%s", g);
+  if (!(c->m = calloc(MAXMS, sizeof(Msg)))) return NULL;
+  nch++;
+  load_key(c); load_log(c); pick_relays(c);
+  for (k = 0; k < c->nrel; k++) if (rl[c->rel[k]].up) subscribe(&rl[c->rel[k]], c->rel[k]);
+  save_channels();
+  dirty = 1;
+  return c;
+}
+static void leave(const char *g) {
+  Chan *c = chan(g);
+  char p[400], leaf[32];
+  int i, k;
+  if (!c) return;
+  for (k = 0; k < c->nrel; k++) { char m[64]; snprintf(m, sizeof(m), "[\"CLOSE\",\"g-%s\"]", c->gh); frame(&rl[c->rel[k]], 1, m, strlen(m)); }
+  snprintf(leaf, sizeof(leaf), "log-%s", c->gh); cpath(p, sizeof(p), leaf); unlink(p);
+  snprintf(leaf, sizeof(leaf), "key-%s", c->gh); cpath(p, sizeof(p), leaf); unlink(p);   // joining again is a new person
+  free(c->m);
+  i = c - ch;
+  memmove(c, c + 1, (nch - i - 1) * sizeof(Chan));
+  nch--;
+  save_channels();
+  dirty = 1;
+}
+static void send_msg(Chan *c, const char *text) {
+  unsigned char id[32], aux[32], pub[32], sig[64];
+  char idh[65], sigh[129], head[200];
+  Str tags = { 0 }, ev = { 0 };
+  long long at = time(NULL);
+  int k, sent = 0;
+  if (RAND_bytes(aux, 32) != 1) return;
+  // "teleport": the Kindle has no GPS, so it cannot say it is at the place (bitchat marks such senders)
+  sput(&tags, "[[\"g\",\""); sput(&tags, c->gh); sput(&tags, "\"]");
+  if (nick[0]) { sput(&tags, ",[\"n\","); sjson(&tags, nick); sput(&tags, "]"); }
+  sput(&tags, ",[\"t\",\"teleport\"]]");
+  event_id(c->pub, at, 20000, tags.p, text, id);
+  if (!sign340(c->sk, id, aux, pub, sig)) goto done;
+  tohex(id, 32, idh); tohex(sig, 64, sigh);
+  sput(&ev, "[\"EVENT\",{\"id\":\""); sput(&ev, idh); sput(&ev, "\",\"pubkey\":\""); sput(&ev, c->pub);
+  snprintf(head, sizeof(head), "\",\"created_at\":%lld,\"kind\":20000,\"tags\":", at);
+  sput(&ev, head); sput(&ev, tags.p); sput(&ev, ",\"content\":"); sjson(&ev, text);
+  sput(&ev, ",\"sig\":\""); sput(&ev, sigh); sput(&ev, "\"}]");
+  for (k = 0; k < c->nrel; k++) if (rl[c->rel[k]].up) { frame(&rl[c->rel[k]], 1, ev.p, ev.n); sent++; }
+  if (sent) {
+    char who[64];
+    snprintf(who, sizeof(who), "%.24s#%s", nick[0] ? nick : "anon", c->pub + 60);
+    add_msg(c, idh, at, 1, who, text);
+    save_channel(c);
+    note[0] = 0;
+  } else snprintf(note, sizeof(note), "Not sent: no relay connected");
+done:
+  free(tags.p); free(ev.p);
+  dirty = 1;
+}
+static void requests(void) {
+  char p[400], r[410], line[TEXTMAX];
+  FILE *f;
+  snprintf(p, sizeof(p), "%s/request", dir);
+  snprintf(r, sizeof(r), "%s.run", p);
+  if (rename(p, r)) return;
+  if (!(f = fopen(r, "r"))) return;
+  while (fgets(line, sizeof(line), f)) {
+    char *cmd, *id, *text, *s;
+    Chan *c;
+    line[strcspn(line, "\n")] = 0;
+    cmd = line;
+    id = strchr(cmd, ' ');
+    if (id) *id++ = 0;
+    if (!strcmp(cmd, "close")) { openGh[0] = 0; dirty = 1; continue; }
+    if (!id) continue;
+    if (!strcmp(cmd, "nick")) {
+      char pth[400];
+      FILE *n;
+      from_app(id, nick, sizeof(nick)); clean(nick); nick[24] = 0;
+      cpath(pth, sizeof(pth), "nick");
+      if ((n = fopen(pth, "w"))) { fprintf(n, "%s\n", nick); fclose(n); }
+      continue;
+    }
+    text = strchr(id, ' ');
+    if (text) *text++ = 0;
+    if (*id == '#') id++;
+    for (s = id; *s; s++) *s = tolower((unsigned char)*s);
+    if (!gh_ok(id)) { snprintf(note, sizeof(note), "A place is # and 2 to 8 geohash characters"); dirty = 1; continue; }
+    if (!strcmp(cmd, "join") || !strcmp(cmd, "add")) join(id);
+    else if (!strcmp(cmd, "leave")) leave(id);
+    else if (!strcmp(cmd, "open")) { note[0] = 0; if ((c = join(id))) { snprintf(openGh, sizeof(openGh), "%s", id); c->unread = 0; save_channel(c); dirty = 1; } }
+    else if (!strcmp(cmd, "send") && text && *text) {
+      char utf[TEXTMAX];
+      from_app(text, utf, sizeof(utf));
+      if ((c = chan(id))) send_msg(c, utf);
+    }
+  }
+  fclose(f);
+  unlink(r);
+}
+
+// ------------------------------------------------------------------ the loop
+static int wanted(void) {
+  char a[400], s[400];
+  snprintf(a, sizeof(a), "%s/../active", dir);
+  snprintf(s, sizeof(s), "%s/../../asleep", dir);
+  return !access(a, F_OK) && access(s, F_OK);
+}
+static void run(void) {
+  char p[400], line[80], st[120], last[120] = "";
+  FILE *f;
+  ctx = SSL_CTX_new(TLS_client_method());
+  SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
+  if (!SSL_CTX_load_verify_locations(ctx, cafile, NULL)) { status("error: the list of certificates is missing"); sleep(10); return; }
+  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+  cpath(p, sizeof(p), "nick");
+  if ((f = fopen(p, "r"))) { if (fgets(nick, sizeof(nick), f)) nick[strcspn(nick, "\n")] = 0; fclose(f); }
+  cpath(p, sizeof(p), "channels");
+  if ((f = fopen(p, "r"))) {
+    char g[MAXCH][13];
+    int n = 0, i;
+    while (n < MAXCH && fgets(line, sizeof(line), f)) { line[strcspn(line, "\n")] = 0; if (gh_ok(line)) snprintf(g[n++], 13, "%.8s", line); }
+    fclose(f);
+    for (i = 0; i < n; i++) join(g[i]);
+  }
+  write_roster();
+  while (wanted()) {
+    struct pollfd pf[MAXR];
+    int map[MAXR], np = 0, i, up = 0, need = 0;
+    time_t now = time(NULL);
+    requests();
+    for (i = 0; i < nrl; i++) {
+      Relay *r = &rl[i];
+      if (!used(i)) { if (r->fd >= 0) drop(r, now); continue; }
+      need++;
+      // one new connection a round: connecting blocks, and the app should see what the others bring meanwhile
+      if (r->fd < 0 && now >= r->retry) { if (open_relay(r)) subscribe(r, i); else drop(r, now); break; }
+    }
+    for (i = 0; i < nrl; i++) if (rl[i].up) {
+      if (now - rl[i].ping > 30) { rl[i].ping = now; frame(&rl[i], 9, "", 0); }
+      flush(&rl[i]);
+      if (!rl[i].up) continue;
+      up++;
+      pf[np].fd = rl[i].fd; pf[np].events = POLLIN | (rl[i].tx.n ? POLLOUT : 0); map[np++] = i;
+    }
+    { int pending = 0; for (i = 0; i < nrl; i++) if (!rl[i].up && used(i) && now >= rl[i].retry) pending = 1;
+      poll(pf, np, pending ? 100 : 1000); }
+    for (i = 0; i < np; i++) if (rl[map[i]].up && (pf[i].revents || SSL_pending(rl[map[i]].ssl))) on_read(&rl[map[i]]);
+    { char l[400]; int missing = 0;
+      cpath(l, sizeof(l), "relays.csv");
+      for (i = 0; i < nch; i++) if (!ch[i].nrel) missing = 1;
+      if (missing && access(l, R_OK)) { status("busy getting the list of relays"); write_views(); return; } }   // chat.sh fetches it
+    if (!nch) strcpy(st, "setup");
+    else if (up) snprintf(st, sizeof(st), "ok %s|o|", nick[0] ? nick : "anon");
+    else if (!need) strcpy(st, "error: the list of relays has no usable entry");
+    else strcpy(st, "busy connecting");
+    if (strcmp(st, last)) { status(st); strcpy(last, st); }
+    if (dirty) { dirty = 0; write_views(); }
+  }
+}
+
+static int bip340(const char *csv) {
+  FILE *f = fopen(csv, "r");
+  char line[1200];
+  int bad = 0, n = 0;
+  if (!f || !fgets(line, sizeof(line), f)) return 2;
+  while (fgets(line, sizeof(line), f)) {
+    char *col[8] = { 0 }, *s = line;
+    unsigned char sk[32], pk[32], aux[32], msg[32], sig[64], pub[32], out[64];
+    int i, want;
+    for (i = 0; i < 8 && s; i++) { col[i] = s; if ((s = strchr(s, ','))) *s++ = 0; }
+    if (!col[6] || !unhex(col[4], msg, 32) || !unhex(col[2], pk, 32) || !unhex(col[5], sig, 64)) continue;   // other message lengths: not used by Nostr
+    want = !strncmp(col[6], "TRUE", 4);
+    n++;
+    if (verify340(pk, msg, sig) != want) { printf("vector %s: verify is wrong\n", col[0]); bad++; }
+    if (*col[1] && unhex(col[1], sk, 32) && unhex(col[3], aux, 32)) {
+      if (!sign340(sk, msg, aux, pub, out) || memcmp(pub, pk, 32) || memcmp(out, sig, 64)) { printf("vector %s: signing is wrong\n", col[0]); bad++; }
+    }
+  }
+  fclose(f);
+  printf("%d vectors, %d wrong\n", n, bad);
+  return bad || !n;
+}
+
+int main(int argc, char **argv) {
+  signal(SIGPIPE, SIG_IGN);
+  curve_init();
+  if (argc == 3 && !strcmp(argv[1], "bip340")) return bip340(argv[2]);
+  if (argc != 6 || strcmp(argv[1], "run")) { fprintf(stderr, "usage: pumpkin-bitchat run DIR CACHE CAFILE TZMINUTES\n"); return 2; }
+  dir = argv[2]; cache = argv[3]; cafile = argv[4]; tzmin = atoi(argv[5]);
+  mkdir(cache, 0700);
+  run();
+  return 0;
+}

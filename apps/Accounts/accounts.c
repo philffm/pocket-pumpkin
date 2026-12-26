@@ -9,9 +9,9 @@
 #include "../kui.h"
 
 #define BASE "/PALM/Accounts"
-#define MAXA 6   // what fits on one screen
+#define MAXA 8   // what fits on one screen
 #define MAXU 8
-#define NKIND 8
+#define NKIND 10
 
 typedef struct { char id[32], name[32], kind[12], uses[80]; } Acct;
 typedef struct { char use[12], label[40]; Boolean on; } Use;
@@ -31,14 +31,16 @@ static const char *kinds[NKIND][3] = {
   { "wallabag", "Wallabag", "Read it later" },
   { "kaivou", "Kaivou library", "Your saved articles" },
   { "ai", "AI server", "OpenRouter or compatible, for Create" },
-  { "bluesky", "Bluesky", "Handle and app password" } };
+  { "bluesky", "Bluesky", "Handle and app password" },
+  { "xmpp", "XMPP (Jabber)", "Chat: name@server" },
+  { "matrix", "Matrix", "Chat: Element and others" } };
 
 // the categories of the list and of Add account
 #define NCAT 3
 static const char *cats[NCAT] = { "AI", "Cloud", "Communication" };
 static UInt16 catOf(const char *kind) {
   if (!StrCompare(kind, "ai")) return 0;
-  return !StrCompare(kind, "bluesky") || !StrCompare(kind, "mastodon") ? 2 : 1;
+  return !StrCompare(kind, "bluesky") || !StrCompare(kind, "mastodon") || !StrCompare(kind, "xmpp") || !StrCompare(kind, "matrix") ? 2 : 1;
 }
 
 static Acct acc[MAXA];
@@ -51,9 +53,9 @@ static UInt32 waitSince;
 
 static const char *useLabel(const char *w) {
   static const char *t[][2] = { { "calendar", "Calendar" }, { "contacts", "Contacts" }, { "notes", "Notes" }, { "deck", "Deck" },
-                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" }, { "bluesky", "Bluesky" }, { "podcasts", "Podcasts" } };
+                                { "files", "Files" }, { "readlater", "Read later" }, { "ai", "Create apps" }, { "bluesky", "Bluesky" }, { "podcasts", "Podcasts" }, { "xmpp", "XMPP chat" }, { "matrix", "Matrix chat" } };
   UInt16 i;
-  for (i = 0; i < 9; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
+  for (i = 0; i < 11; i++) if (!StrCompare(w, t[i][0])) return t[i][1];
   return w;
 }
 
@@ -155,9 +157,13 @@ static const char *fieldLabel(UInt16 i) {
   static const char *ai[4] = { "Name", "Server", "Model", "API key" };
   static const char *cl[3] = { "Name", "E-mail", "Code from the mail" };
   static const char *bs[4] = { "Name", "Server", "Handle", "App password" };
+  static const char *xm[4] = { "Name", "Server (may be empty)", "Address (name@server)", "Password" };
+  static const char *mx[4] = { "Name", "Server (may be empty)", "Address (@name:server)", "Password" };
   static const char *wb[6] = { "Name", "Server", "User", "Password", "Client id", "Client secret" };
   if (isWallabag()) return wb[i];
   if (!StrCompare(kinds[kindIx][0], "bluesky")) return bs[i];
+  if (!StrCompare(kinds[kindIx][0], "xmpp")) return xm[i];
+  if (!StrCompare(kinds[kindIx][0], "matrix")) return mx[i];
   return isS3() ? s3[i] : isAI() ? ai[i] : isCloud() ? cl[i] : std[i];
 }
 static void resetFields(void) {
@@ -225,23 +231,19 @@ static void draw(void) {
     }
     b = kAdd(1, "Add account...", 12, H - 50, W - 24, 38); kDrawButton(b, boldFont);
   } else if (scr == S_PICK) {
-    Coord rh = (Coord)((H - 54 - y - NCAT * 27) / (NKIND + 1));   // every service and Mastodon, one screen
-    UInt16 c;
-    if (rh > 42) rh = 42;
+    UInt16 c;   // two columns, so that every service and Mastodon keeps a finger-sized target on one screen
     kTitle("Add account", noMastodon ? "Get Mastodon from App Shelf" : "");
     for (c = 0; c < NCAT; c++) {
-      kText(cats[c], 12, y, boldFont, false); kFill(0, y + 19, W, 2, true); y += 27;
+      UInt16 n = 0;
+      kText(cats[c], 12, y, boldFont, false); kFill(0, y + 19, W, 2, true); y += 24;
       for (i = 0; i <= NKIND; i++) {   // i == NKIND: Mastodon, listed with Communication
         const char *kind = i < NKIND ? kinds[i][0] : "mastodon";
-        const char *name = i < NKIND ? kinds[i][1] : "Mastodon";
-        const char *what = i < NKIND ? kinds[i][2] : "Sign in with your phone";
         if (catOf(kind) != c) continue;
-        b = kAdd(i < NKIND ? 200 + i : 600, "", 0, y, W, rh);
-        if (rh >= 40) { kText(name, 12, y + 2, boldFont, false); kText(what, 12, y + 20, stdFont, false); }
-        else kText(name, 12, y + (rh - 18) / 2, boldFont, false);
-        kFill(0, y + rh - 1, W, 1, true);
-        y += rh;
+        b = kAdd(i < NKIND ? 200 + i : 600, i < NKIND ? kinds[i][1] : "Mastodon", (n & 1) ? W / 2 + 3 : 12, y + (n / 2) * 48 + 4, W / 2 - 15, 40);
+        kDrawButton(b, boldFont);
+        n++;
       }
+      y += ((n + 1) / 2) * 48 + 4;
     }
     b = kAdd(2, "Back", 12, H - 50, 90, 38); kDrawButton(b, boldFont);
   } else if (scr == S_SIGN) {
