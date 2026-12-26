@@ -20,7 +20,7 @@
 
 enum { V_LOOK, V_ENTRY, V_HIST, V_DICTS, V_DETAIL };
 static const char *viewName[3] = { "Look up", "History", "Dictionaries" };   // the drop-down's three, in its order
-enum { B_TRIGGER = 1, B_PAIR, B_QUERY, B_DONE, B_HIST, B_PREV, B_NEXT, B_BACK, B_WPREV, B_WNEXT, B_WIKI, B_KEEP,
+enum { B_TRIGGER = 1, B_PAIR, B_QUERY, B_DONE, B_HIST, B_FULL, B_PREV, B_NEXT, B_BACK, B_WPREV, B_WNEXT, B_WIKI, B_KEEP,
        B_REFRESH, B_STOP, B_GET, B_USE, B_REMOVE, B_CLEAR,
        B_ITEM = 100, B_PICK = 120, B_ROW = 200 };
 
@@ -318,7 +318,99 @@ static Boolean lemma(const char *w, char *out) {
   }
   return false;
 }
+// All text: the word looked for inside every entry, so a dictionary also works backwards (the translation finds the
+// headword), and examples and synonyms are found. No index: the entries are read through once, a piece at a time.
+#define FT_MAX 150
+#define FT_CHUNK 32768
+typedef struct { UInt32 at; UInt8 rank; char line[67]; } Hit;   // rank 0: a translation is exactly it, 1: has it, 2: elsewhere
+static Hit *hits;
+static char *ftBuf;
+static UInt16 nhits, ftKeep;       // ftKeep: bytes of a cut entry at the start of the buffer
+static UInt32 ftPos, ftRec, ftMore;
+static UInt8 full;                 // 0 off, 1 reading, 2 done
+static Boolean ftTail;             // the next string is an entry's key tail, not its text
+static void ftStop(void) {
+  full = 0; nhits = 0;
+  if (ftBuf) { MemPtrFree(ftBuf); ftBuf = NULL; }
+  if (hits) { MemPtrFree(hits); hits = NULL; }
+}
+static void ftStart(void) {
+  ftStop();
+  if (!open_ || !q[0]) return;
+  hits = MemPtrNew(FT_MAX * sizeof(Hit)); ftBuf = MemPtrNew(FT_CHUNK + 1);
+  if (!hits || !ftBuf) { ftStop(); StrCopy(message, "not enough memory to search the text"); return; }
+  ftPos = ftRec = ftMore = 0; ftKeep = 0; ftTail = true; lpage = 0; full = 1;
+}
+static Boolean hasWord(const char *t, const char *w) {   // w as whole words of t (both folded)
+  UInt16 n = StrLen(w);
+  const char *p = t;
+  while ((p = StrStr(p, w)) != NULL) {
+    if ((p == t || p[-1] == ' ') && (p[n] == 0 || p[n] == ' ')) return true;
+    p++;
+  }
+  return false;
+}
+// one line of an entry, part by part (between , ; . and brackets): 0 a part is the word, 1 a part has it, 9 neither
+static UInt8 ftLine(const char *p, const char *e) {
+  char key[DF_MAXKEY + 1];
+  UInt8 best = 9;
+  const char *a = p;
+  for (;; p++) {
+    if (p == e || *p == ',' || *p == ';' || *p == '.' || *p == '(' || *p == ')' || *p == '[' || *p == ']' || *p == '{' || *p == '}' || *p == '<' || *p == '>' || *p == '/') {
+      if (p > a && dfFold(a, (int)(p - a), key)) {
+        if (!StrCompareAscii(key, q)) return 0;
+        if (hasWord(key, q)) best = 1;
+      }
+      if (p == e) return best;
+      a = p + 1;
+    }
+  }
+}
+static void ftAdd(UInt32 at, UInt8 rank, const char *p, const char *e) {
+  UInt16 i, n;
+  if (nhits == FT_MAX) { ftMore++; if (hits[FT_MAX - 1].rank <= rank) return; nhits--; }
+  for (i = nhits; i && hits[i - 1].rank > rank; i--) hits[i] = hits[i - 1];
+  hits[i].at = at; hits[i].rank = rank;
+  n = (UInt16)(e - p); if (n > sizeof(hits[i].line) - 1) n = sizeof(hits[i].line) - 1;
+  MemMove(hits[i].line, p, n); hits[i].line[n] = 0;
+  nhits++;
+}
+static void ftEntry(const char *t) {   // an entry's text: its best line
+  const char *p = StrChr(t, '\n'), *e, *bp = NULL, *be = NULL;
+  UInt8 best = 9;
+  if (!p) return;
+  for (p++; *p && best; p = *e ? e + 1 : e) {
+    UInt8 r;
+    for (e = p; *e && *e != '\n'; e++);
+    if (*p != 'T' && *p != 'E' && *p != 'Y' && *p != 'N') continue;
+    r = ftLine(p + 1, e);
+    if (r < 9 && *p != 'T') r = 2;
+    if (r < best) { best = r; bp = p + 1; be = e; }
+  }
+  if (bp) ftAdd(ftRec, best, bp, be);
+}
+static void ftStep(void) {   // the next piece; records are "key tail\0text\0"
+  UInt32 got = 0, want = FT_CHUNK - ftKeep;
+  char *p, *end, *z;
+  if (full != 1) return;
+  if (want > eSize - ftPos) want = eSize - ftPos;
+  VFSFileSeek(fEnt, vfsOriginBeginning, ftPos);
+  if (want) VFSFileRead(fEnt, want, ftBuf + ftKeep, &got);
+  ftPos += got;
+  end = ftBuf + ftKeep + got;
+  for (p = ftBuf; p < end; p = z + 1) {
+    for (z = p; z < end && *z; z++);
+    if (z == end) break;
+    if (!ftTail) { ftEntry(p); ftRec++; }
+    ftTail = !ftTail;
+  }
+  ftKeep = p < end ? (UInt16)(end - p) : 0;
+  if (ftKeep == FT_CHUNK) ftKeep = 0;   // an entry longer than a piece: its end is read as the next string
+  MemMove(ftBuf, p, ftKeep);
+  if (!got || ftPos >= eSize) { full = 2; MemPtrFree(ftBuf); ftBuf = NULL; }
+}
 static void narrow(void) {   // the list for what was typed
+  ftStop();
   char s[DF_MAXKEY + 2];
   UInt32 at;
   dfFoldZ(typed, q);
@@ -387,9 +479,11 @@ static void drawLook(void) {
     fieldShown(true);
     FldDrawField(qfield()); }
   y += 52;
-  pages = hi > lo ? (UInt16)((hi - lo + per - 1) / per) : 1;
+  { UInt32 n = full ? nhits : hi - lo; pages = n && (full || hi > lo) ? (UInt16)((n + per - 1) / per) : 1; }
   if (lpage >= pages) lpage = pages - 1;
-  if (curPack < 0) {
+  if (full) {
+    if (full == 2 && !nhits) kText("Not found in any entry.", KT_MARGIN, y + 10, boldFont, false);
+  } else if (curPack < 0) {
     kText("No dictionary on this Kindle yet.", KT_MARGIN, y + 10, boldFont, false);
     kText("Dictionaries, in the list at the top right,", KT_MARGIN, y + 34, stdFont, false);
     kText("gets one over Wi-Fi.", KT_MARGIN, y + 54, stdFont, false);
@@ -397,12 +491,14 @@ static void drawLook(void) {
     kText("Type a word: the list follows every letter.", KT_MARGIN, y + 10, stdFont, false);
   } else if (hi == lo) {
     kText("No word starts like this.", KT_MARGIN, y + 10, boldFont, false);
+    kText("All text looks inside the entries too.", KT_MARGIN, y + 34, stdFont, false);
   }
-  for (i = 0; i < per && lo + (UInt32)lpage * per + i < hi; i++) {
-    UInt32 at = lo + (UInt32)lpage * per + i;
+  for (i = 0; i < per && (full ? (UInt32)lpage * per + i < nhits : lo + (UInt32)lpage * per + i < hi); i++) {
+    UInt32 at = full ? hits[(UInt32)lpage * per + i].at : lo + (UInt32)lpage * per + i;
     char d[72], g[80];
     Coord dw;
     rowText(at, d, sizeof(d), g, sizeof(g));
+    if (full) { Hit *h = &hits[(UInt32)lpage * per + i]; toShow(h->line, StrLen(h->line), g, sizeof(g)); }   // the line it was found in
     by = y + i * ROWH;
     kAdd((UInt16)(B_ROW + i), "", 0, by, W, ROWH);
     fitted(d, KT_MARGIN, by + 13, W * 6 / 10, boldFont, false);
@@ -412,6 +508,8 @@ static void drawLook(void) {
   }
   { char st[96];
     if (message[0]) StrCopy(st, message);
+    else if (full == 1) StrPrintF(st, "reading the entries\x85 %lu%%, %u found", ftPos / (eSize / 100 + 1), nhits);
+    else if (full == 2) StrPrintF(st, ftMore ? "in all text: the best %u" : "in all text: %u", nhits);
     else if (showing[0]) StrPrintF(st, "showing: %s", showing);
     else if (q[0] && hi > lo) StrPrintF(st, "%lu words", hi - lo);
     else st[0] = 0;
@@ -419,6 +517,7 @@ static void drawLook(void) {
   bar();
   button(B_DONE, "Done", 6, 70, false);
   button(B_HIST, "History", 84, 90, false);
+  if (curPack >= 0 && q[0]) button(B_FULL, full == 1 ? "Stop" : "All text", 182, 90, false);
   pager(lpage, pages);
 }
 
@@ -957,6 +1056,11 @@ static Boolean tap(Coord x, Coord y) {   // true: the app ends
     case B_PAIR: if (npacks > 1) { popup = 2; closeKeyboard(); } else goView(V_DICTS); break;
     case B_QUERY: type(); return false;
     case B_DONE: return true;
+    case B_FULL:
+      if (full) ftStop();
+      else { closeKeyboard(); readTyped(); narrow(); message[0] = 0; ftStart(); }
+      lpage = 0;
+      break;
     case B_HIST: goView(V_HIST); break;
     case B_BACK: if (view == V_DETAIL) { goView(V_DICTS); } else { view = V_LOOK; } break;
     case B_PREV:
@@ -987,6 +1091,11 @@ static Boolean tap(Coord x, Coord y) {   // true: the app ends
     default:
       if (b->id >= B_ROW) {
         UInt16 k = b->id - B_ROW;
+        if (view == V_LOOK && full) {   // a row of the text search
+          UInt32 n = (UInt32)lpage * perList() + k;
+          if (n < nhits) { fromSource[0] = fromSentence[0] = 0; openEntry(hits[n].at, true); }
+          break;
+        }
         if (view == V_LOOK) { closeKeyboard(); fromSource[0] = fromSentence[0] = 0; openEntry(lo + (UInt32)lpage * perList() + k, true); }
         else if (view == V_HIST && k + hpage * perRows(KTITLE + 4) < nhist) {
           char id[32], w[80], key[DF_MAXKEY + 1];
@@ -1065,7 +1174,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, typedAt || openSoon || hideSoon ? SysTicksPerSecond() / 4 : asked || busy() ? SysTicksPerSecond() : evtWaitForever);
+    kGetEvent(&e, full == 1 && view == V_LOOK ? 0 : typedAt || openSoon || hideSoon ? SysTicksPerSecond() / 4 : asked || busy() ? SysTicksPerSecond() : evtWaitForever);
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -1109,7 +1218,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (c == vchrPageUp || c == vchrPageDown) {
         Int16 d = c == vchrPageUp ? -1 : 1;
         if (view == V_ENTRY) { if (d < 0 ? epage > 0 : epage + 1 < epages) { epage += d; draw(); } }
-        else if (view == V_LOOK) { if (d < 0 ? lpage > 0 : (UInt32)(lpage + 1) * perList() < hi - lo) { lpage += d; draw(); } }
+        else if (view == V_LOOK) { if (d < 0 ? lpage > 0 : (UInt32)(lpage + 1) * perList() < (full ? nhits : hi - lo)) { lpage += d; draw(); } }
         continue;
       }
       if (view == V_LOOK && (c == '\n' || c == '\r')) {   // the word typed: its entry, or the nearest
@@ -1121,6 +1230,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         else if (exact(q, &at)) { closeKeyboard(); openEntry(at, true); }
         else if (lemma(q, s) && exact(s, &at)) { closeKeyboard(); lemmaMsg(q, s); openEntry(at, true); }
         else if (hi > lo) { closeKeyboard(); openEntry(lo, true); }
+        else if (q[0]) { closeKeyboard(); ftStart(); }   // no headword: look inside the entries
         draw();
         continue;
       }
@@ -1129,6 +1239,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (view != V_LOOK && c >= ' ' && c < 0x100) continue;
     }
     if (e.eType == nilEvent) {
+      if (full == 1 && view == V_LOOK && !popup) {   // the text search: a piece between events; the screen every fifth
+        UInt32 was = ftPos / (eSize / 5 + 1);
+        ftStep();
+        if (full == 2 || ftPos / (eSize / 5 + 1) != was) draw();
+      }
       if (openSoon) { openSoon--; PINSetInputAreaState(pinInputAreaOpen); }
       if (hideSoon && !armed && !--hideSoon) { closeKeyboard(); draw(); }
       if (typedAt && TimGetTicks() - typedAt >= SysTicksPerSecond() * 3 / 10) { typedAt = 0; narrow(); message[0] = 0; draw(); }
@@ -1162,6 +1277,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (view == V_LOOK && readTyped()) { typedAt = TimGetTicks(); if (!typedAt) typedAt = 1; }
   }
   closeKeyboard();
+  ftStop();
   packClose();
   if (etext) MemPtrFree(etext);
   if (hist) MemPtrFree(hist);

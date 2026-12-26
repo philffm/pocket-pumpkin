@@ -400,7 +400,7 @@ static void drawChat(void) {
   btn(2000, "Back", 8, 90, false);
   { KButton *b = kAdd(2001, "<", 118, H - 46, 56, 40); b->off = skip + shown >= npiece; kDrawButton(b, boldFont); }
   { KButton *b = kAdd(2002, ">", 182, H - 46, 56, 40); b->off = !skip; kDrawButton(b, boldFont); }
-  btn(2012, "Quick", 256, 100, quick);
+  btn(2012, "Quick", 256, 100, false);
   btn(2011, "Send", W - 104, 96, true);
 }
 
@@ -443,7 +443,7 @@ static void drawNear(void) {
     kText("Not there? Transit: a place, I am here.", 8, H - 98, stdFont, false);
     kText(me ? "Others count you here (no name)." : "Nobody sees you. Relays see your address.", 8, H - 76, stdFont, false);
     btn(2000, "Back", 8, 78, false);
-    btn(2007 + 10, me ? "Show me: on" : "Show me: off", W - 180, 172, me); }
+    btn(2007 + 10, me ? "Show me: on" : "Show me: off", W - 180, 172, false); }   // never filled: a black area leaves a ghost on e-ink
 }
 static void drawPeople(void) {
   UInt16 i, n = 0, per = (H - KTITLE - 34 - 52 - PAGERH) / KC_ROW;
