@@ -115,3 +115,9 @@ BTstack's licence allows **personal, non-commercial use** without a commercial l
 ### Tools used to find all this
 
 `tools/scoprobe.sh` (where voice would go), `tools/btsnoop.sh` and `tools/btsnoop_read.py` (log Amazon's Bluetooth traffic; the log holds the pairing key, never share it).
+
+## bitchat over Bluetooth (stage 1: listening only)
+
+`echo "bc on" > /var/local/kbt/ctl` makes kbt scan ten seconds out of every thirty and log a line for every
+bitchat device it hears (`bitchat: a device heard, rssi -79`); `bc off` stops it. Nothing connects and nothing is
+sent but what an active scan asks for. It is off until switched on this way, and not in the Chat app yet.
