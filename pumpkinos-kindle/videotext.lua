@@ -589,20 +589,28 @@ local function sources(station)
   emit(station .. " 1 1 0 0 0 -")
 end
 
--- the page numbers a page file names, below its header line (block graphics left out): what to load ahead
+-- what a page file leads to, "page sub" per line, for loading ahead: its next subpage, the next page (from the header
+-- line "station page sub prev next nextsub stamp"), and the page numbers its text names (block graphics left out)
 local function links(file)
   local f = io.open(file, "rb")
   if not f then return end
   local seen, r = {}, 0
-  f:read("*l")
+  local function add(p, s)
+    local k = p .. " " .. s
+    if p >= 100 and p <= 899 and not seen[k] then seen[k] = true; print(k) end
+  end
+  local _, page, _, _, nxt, nextsub = (f:read("*l") or ""):match("^(%S+) (%d+) (%d+) (%d+) (%d+) (%d+)")
+  if page then
+    if tonumber(nextsub) > 0 then add(tonumber(page), tonumber(nextsub)) end
+    add(tonumber(nxt), 1)
+  end
   for line in f:lines() do
     local at = f:read("*l") or ""
     r = r + 1
     if r > 1 then
       local t = line:gsub("()(.)", function(i, c) local k = at:sub(i, i); return (k == "m" or k == "n") and " " or c end)
       for n in (" " .. t .. " "):gmatch("%f[%d]%d+%f[%D]") do
-        local p = tonumber(n)
-        if #n == 3 and p > 100 and p <= 899 and not seen[p] then seen[p] = true; print(p) end
+        if #n == 3 then add(tonumber(n), 1) end
       end
     end
   end

@@ -71,18 +71,37 @@ live() {  # live STATION PAGE SUB: the converted page to stdout
           lua ./videotext.lua orf "$D/.raw" "$1" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
   esac
 }
-prefetch() {  # one page of the queue, so that a request never waits long
-  read -r st p rest < "$D/.queue" || { rm -f "$D/.queue"; return; }
-  sed 1d "$D/.queue" > "$D/.queue.t" && mv "$D/.queue.t" "$D/.queue"
-  [ -s "$D/.queue" ] || rm -f "$D/.queue"
-  if TMO=10 live "$st" "$p" 1 > "$D/.pre" && [ -s "$D/.pre" ]; then mv "$D/.pre" "$CACHE/pages/${st}_${p}_1"
-  else rm -f "$D/.pre"; fi
+# Loading ahead: every page read live is kept, and what it leads to is queued, until the station is there offline too.
+# One page per turn, so that a request never waits long; at most $AHEAD pages after the last request (the app is in use),
+# and each page once in a round of 3 hours.
+AHEAD=${VIDEOTEXT_AHEAD:-600}
+left=0 fails=0
+fresh() {  # fresh STATION FILE: the "page sub" lines FILE leads to that this round has not had yet, into $D/.new
+  lua ./videotext.lua links "$2" 2>>./videotext.log | grep -vxF -f "$CACHE/pages/$1.done" > "$D/.new"
+  cat "$D/.new" >> "$CACHE/pages/$1.done"
+  sed "s/^/$1 /" "$D/.new" > "$D/.add"
 }
-queue() {  # queue STATION: the pages its page 100 points to, at most once an hour
+queue() {  # queue STATION: after a page was asked for; what it leads to goes first
   now=$(date +%s); then=$(cat "$CACHE/pages/$1.at" 2>/dev/null)
-  [ $((now - ${then:-0})) -lt 3600 ] && return
-  echo "$now" > "$CACHE/pages/$1.at"
-  lua ./videotext.lua links "$D/page" 2>>./videotext.log | head -n 24 | sed "s/^/$1 /" > "$D/.queue"
+  if [ $((now - ${then:-0})) -ge 10800 ] || [ ! -f "$CACHE/pages/$1.done" ]; then echo "$now" > "$CACHE/pages/$1.at"; : > "$CACHE/pages/$1.done"; fi
+  read -r a p s rest < "$D/page"; echo "$p $s" >> "$CACHE/pages/$1.done"
+  fresh "$1" "$D/page"
+  cat "$D/.add" "$D/.queue" > "$D/.queue.t" 2>/dev/null; mv "$D/.queue.t" "$D/.queue"
+  [ -s "$D/.queue" ] || rm -f "$D/.queue"
+  left=$AHEAD fails=0
+}
+prefetch() {  # one page of the queue
+  read -r st p s rest < "$D/.queue" || { rm -f "$D/.queue"; return; }
+  sed 1d "$D/.queue" > "$D/.queue.t" && mv "$D/.queue.t" "$D/.queue"
+  left=$((left - 1))
+  if TMO=10 live "$st" "$p" "$s" > "$D/.pre" && [ -s "$D/.pre" ]; then
+    fails=0
+    fresh "$st" "$D/.pre"; cat "$D/.add" >> "$D/.queue"
+    mv "$D/.pre" "$CACHE/pages/${st}_${p}_$s"
+  else   # a number that is no page; five in a row: no connection, stop until the next request
+    rm -f "$D/.pre"; fails=$((fails + 1)); [ $fails -ge 5 ] && left=0
+  fi
+  [ -s "$D/.queue" ] || rm -f "$D/.queue"
 }
 page() {  # page STATION PAGE SUB N
   case $3 in [0-9]|[0-9][0-9]) ;; *) status "error $4: no such page"; return;; esac
@@ -96,13 +115,14 @@ page() {  # page STATION PAGE SUB N
     [1-8][0-9][0-9]) ;;
     *) status "error $4: no such page"; return ;;
   esac
+  ahead=''
   kind=$1; [ "$1" = ard ] && [ "$2" != 0 ] && kind=live   # ARD: pages live, contents from the archive
   case $kind in
     me) lua ./videotext.lua own "$CARD" "$2" > "$D/.page" 2>>./videotext.log ;;
     live|orf1|orf2|orfiii|sportplus|hr|nos|svt)
       mkdir -p "$CACHE/pages"
       keep="$CACHE/pages/${1}_${2}_$((${3#0}))"
-      if live "$1" "$2" "$3" > "$D/.page" && [ -s "$D/.page" ]; then cp "$D/.page" "$keep"
+      if live "$1" "$2" "$3" > "$D/.page" && [ -s "$D/.page" ]; then cp "$D/.page" "$keep"; ahead=$1
       elif [ -s "$keep" ]; then sed '1s/$/ offline/' "$keep" > "$D/.page"   # seen before
       else status "error $4: no page $2, or no connection"; return; fi ;;
     bbc)
@@ -118,19 +138,19 @@ page() {  # page STATION PAGE SUB N
   esac
   [ -s "$D/.page" ] || { status "error $4: couldn't read the page"; return; }
   mv "$D/.page" "$D/page"; status "ok $4"
-  case $1:$2 in orf*:100|sportplus:100|hr:100|ard:100|nos:100|svt:100) queue "$1" ;; esac
+  [ -z "$ahead" ] || queue "$ahead"
 }
 
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 mkdir -p "$D"
 [ -f ./videotext.log ] && [ "$(wc -c < ./videotext.log)" -gt 100000 ] && rm -f ./videotext.log
-rm -f "$D/request" "$D/.queue"
+rm -f "$D/request" "$D/.queue" "$CACHE"/pages/*.at   # a queue is gone with the restart: a new round
 while :; do
   if [ -f "$D/request" ]; then
     read -r st pg sub n < "$D/request"; rm -f "$D/request"
     page "$st" "$pg" "$sub" "$n"
-  elif [ -s "$D/.queue" ]; then prefetch
+  elif [ -s "$D/.queue" ] && [ $left -gt 0 ]; then prefetch
   fi
   [ "${1:-}" = once ] && exit 0
   pause 1

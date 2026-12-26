@@ -50,8 +50,10 @@ With a connection you always get what is new: ORF, ARD, HR, NOS and SVT pages ar
 being offline.
 
 Large files are kept on the drive (`cache/videotext/`), not in memory. Offline, the last fetched station file or feed is
-used. ORF, ARD, HR, NOS and SVT pages are kept as they are seen, and opening page 100 loads the pages it names in the background (up to
-24, at most once an hour), so they are there offline too; such a page says `offline` behind its time. All requests are HTTPS with certificates checked (`tlsget.sh`).
+used. ORF, ARD, HR, NOS and SVT pages are kept as they are seen, and from there the station loads itself in the background: each
+page gives its next subpage, the next page and the page numbers it names to a queue, one page at a time, requests first. At
+most 600 pages after the last request (so it ends soon after the app is put away), each page once in 3 hours. So the
+station is there offline too; such a page says `offline` behind its time. All requests are HTTPS with certificates checked (`tlsget.sh`).
 
 ## In the app
 
