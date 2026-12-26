@@ -282,10 +282,12 @@ left, 3 middle right, 4 bottom left, 5 bottom right). Attributes: t text, i text
 ```text
 videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
 and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
-text.orf.at, one page per request. ARD, WDR, NDR, SWR and SR come from the community scraper
-github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is fetched when
-the station is opened and kept for 3 hours. HR is read live from its own web teletext, one page per request. BBC has
-no teletext any more: its pages are made from the BBC's news feeds, kept for 15 minutes. No account, nothing sent but the page number.
+text.orf.at, one page per request; ARD, HR, NOS (Netherlands) and SVT (Sweden, via texttv.nu) likewise from their
+web teletext. WDR, NDR, SWR and SR come from the community scraper
+github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is kept, and fetched
+again when the server has a newer one. BBC has
+no teletext any more: its pages are made from the BBC's news feeds, fetched again after a minute. Without a connection the kept files and pages
+are shown. No account, nothing sent but the page number.
 ```
 
 ## web.lua

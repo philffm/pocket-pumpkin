@@ -1,5 +1,5 @@
-// Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF and HR (live), from other German stations (a
-// community scraper, a few times a day), from the BBC's news feeds, and pages of your own made from the weather and departures the Kindle already has.
+// Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF, ARD, HR, NOS and SVT (live), from other
+// German stations (a community scraper, a few times a day), from the BBC's news feeds, and pages of your own made from the weather and departures the Kindle already has.
 // The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
 #include <PalmOS.h>
 #include <VFSMgr.h>
@@ -12,12 +12,17 @@
 #define ROWS 24
 #define COLS 40
 
-enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 40 };
+enum { B_STATION = 1, B_PREV, B_HOME, B_NEXT, B_PICK = 20, B_JUMP = 40, B_LAND = 60 };
 #define NJUMP 12
 
-static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR", "HR", "BBC" };
-static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr", "hr", "bbc" };
-#define NST 12   // saved as a number: new stations go at the end
+static const char *stName[] = { "My pages", "ORF 1", "ORF 2", "ORF III", "ORF Sport+", "ARD", "WDR", "NDR", "SWR", "SR", "HR", "BBC", "NOS", "SVT" };
+static const char *stId[] = { "me", "orf1", "orf2", "orfiii", "sportplus", "ard", "wdr", "ndr", "swr_bw", "sr", "hr", "bbc", "nos", "svt" };
+#define NST 14   // saved as a number: new stations go at the end
+// the station picker's filter chips, and the country of each station
+static const char *landName[] = { "All", "DE", "AT", "NL", "SE", "UK", "Mine" };
+static const UInt8 land[NST] = { 6, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 5, 3, 4 };
+#define NLAND 7
+static UInt16 filter;
 
 static UInt16 vol = 0xffff;
 static UInt8 ch[ROWS][COLS];
@@ -218,13 +223,25 @@ static void draw(void) {
   kClear();
   if (picking) {
     kTitle("Videotext", "Station");
-    for (i = 0; i < NST; i++) {
-      b = kAdd(B_PICK + i, stName[i], 10 + (i % 3) * ((W - 14) / 3), KTITLE + 12 + (i / 3) * 52, (W - 14) / 3 - 6, 42);
-      b->on = i == station;
+    for (i = 0; i < NLAND; i++) {   // countries
+      b = kAdd(B_LAND + i, landName[i], 4 + i * ((W - 6) / NLAND), KTITLE + 8, (W - 6) / NLAND - 3, 34);
+      b->on = i == filter;
       kDrawButton(b, boldFont);
     }
-    kText("ORF and HR are live, BBC is its news", 14, H - 70, stdFont, false);
-    kText("feed, the others a few hours old.", 14, H - 46, stdFont, false);
+    {
+      UInt16 n = 0;
+      for (i = 0; i < NST; i++) {
+        if (filter && land[i] != filter) continue;
+        b = kAdd(B_PICK + i, stName[i], 10 + (n % 3) * ((W - 14) / 3), KTITLE + 52 + (n / 3) * 48, (W - 14) / 3 - 6, 40);
+        b->on = i == station;
+        kDrawButton(b, boldFont);
+        n++;
+      }
+    }
+    if (H >= 380) {   // room below five rows of stations
+      kText("WDR NDR SWR SR: a few hours old.", 14, H - 46, stdFont, false);
+      kText("BBC: its news feed. The rest is live.", 14, H - 24, stdFont, false);
+    }
     return;
   }
   if (typed[0]) StrPrintF(head, "P%s_", typed);
@@ -317,7 +334,8 @@ static void tap(Coord x, Coord y) {
   if (!b) {
     if (!picking && (n = pageAt(x, y)) != 0) request(station, n, 1);
     else return;
-  } else if (b->id >= B_JUMP) request(station, jump[b->id - B_JUMP], 1);
+  } else if (b->id >= B_LAND) filter = b->id - B_LAND;
+  else if (b->id >= B_JUMP) request(station, jump[b->id - B_JUMP], 1);
   else if (b->id >= B_PICK) request(b->id - B_PICK, 100, 1);
   else if (b->id == B_STATION) picking = true;
   else if (b->id == B_PREV) prev();

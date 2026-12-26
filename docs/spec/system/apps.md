@@ -757,8 +757,8 @@ Unscii (Cyrillic, Greek, ...) or, for Chinese, Japanese and Korean, from GNU Uni
 `apps/Videotext/videotext.c`
 
 ```text
-Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF and HR (live), from other German stations (a
-community scraper, a few times a day), from the BBC's news feeds, and pages of your own made from the weather and departures the Kindle already has.
+Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF, ARD, HR, NOS and SVT (live), from other
+German stations (a community scraper, a few times a day), from the BBC's news feeds, and pages of your own made from the weather and departures the Kindle already has.
 The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
 ```
 

@@ -1,9 +1,10 @@
 #!/bin/sh
 # videotext.sh: the pages for the Videotext app. Waits for its requests (PALM/Videotext/request: "station page sub n")
 # and writes PALM/Videotext/page (videotext.lua) and status ("ok n" or "error n: why"). ORF is read live from
-# text.orf.at, one page per request. ARD, WDR, NDR, SWR and SR come from the community scraper
+# text.orf.at, one page per request; ARD, HR, NOS (Netherlands) and SVT (Sweden, via texttv.nu) likewise from their
+# web teletext. WDR, NDR, SWR and SR come from the community scraper
 # github.com/defgsus/teletext-archive-YEAR (a few times a day, no licence stated); a station's file is kept, and fetched
-# again when the server has a newer one. HR is read live from its own web teletext, one page per request. BBC has
+# again when the server has a newer one. BBC has
 # no teletext any more: its pages are made from the BBC's news feeds, fetched again after a minute. Without a connection the kept files and pages
 # are shown. No account, nothing sent but the page number.
 cd "$(dirname "$0")"
@@ -57,6 +58,13 @@ bbcfeeds() {  # the BBC's four news feeds in $CACHE, fetched again when older th
 # ORF and HR are read page by page: every page seen is kept, and shown when there is no connection
 live() {  # live STATION PAGE SUB: the converted page to stdout
   case $1 in
+    ard) get "https://www.ard-text.de/index.php?page=$2" "$D/.raw" 800000 &&
+          lua ./videotext.lua ard "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
+    nos) s=$((${3#0})); if [ $s -gt 1 ]; then q="$2-$s"; else q=$2; fi
+        get "https://teletekst-data.nos.nl/json/$q" "$D/.raw" 200000 &&
+          lua ./videotext.lua nos "$D/.raw" "$2" "$s" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
+    svt) get "https://api.texttv.nu/api/get/$2" "$D/.raw" 500000 &&
+          lua ./videotext.lua svt "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
     hr) get "https://www.hr-text.hr-fernsehen.de/ttxweb/?page=$2&sub=$((${3#0}))" "$D/.raw" 500000 &&
           lua ./videotext.lua hr "$D/.raw" "$2" "$3" "$(date '+%d.%m %H:%M')" 2>>./videotext.log ;;
     *)  get "https://text.orf.at/channel/$1/page/$2/$3.html" "$D/.raw" 500000 &&
@@ -88,9 +96,10 @@ page() {  # page STATION PAGE SUB N
     [1-8][0-9][0-9]) ;;
     *) status "error $4: no such page"; return ;;
   esac
-  case $1 in
+  kind=$1; [ "$1" = ard ] && [ "$2" != 0 ] && kind=live   # ARD: pages live, contents from the archive
+  case $kind in
     me) lua ./videotext.lua own "$CARD" "$2" > "$D/.page" 2>>./videotext.log ;;
-    orf1|orf2|orfiii|sportplus|hr)
+    live|orf1|orf2|orfiii|sportplus|hr|nos|svt)
       mkdir -p "$CACHE/pages"
       keep="$CACHE/pages/${1}_${2}_$((${3#0}))"
       if live "$1" "$2" "$3" > "$D/.page" && [ -s "$D/.page" ]; then cp "$D/.page" "$keep"
@@ -109,7 +118,7 @@ page() {  # page STATION PAGE SUB N
   esac
   [ -s "$D/.page" ] || { status "error $4: couldn't read the page"; return; }
   mv "$D/.page" "$D/page"; status "ok $4"
-  case $1:$2 in orf*:100|sportplus:100|hr:100) queue "$1" ;; esac
+  case $1:$2 in orf*:100|sportplus:100|hr:100|ard:100|nos:100|svt:100) queue "$1" ;; esac
 }
 
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked

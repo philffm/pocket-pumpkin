@@ -82,6 +82,7 @@ local function segment(r, c, s, bg, hidden)
   for cp in codepoints(s) do
     if c > COLS then break end
     local m = sextant[cp]
+    if cp >= 0xF020 and cp <= 0xF07F then m = (cp % 32) + (math.floor((cp - 0xF000) / 64) % 2) * 32 end
     if m then
       if hidden then cell(r, c, " ", "t", bg) else mask(r, c, m, bg) end
     else
@@ -568,10 +569,12 @@ local function sources(station)
   local groups = {
     { { "orf1", "orf2", "orfiii", "sportplus" }, "ORF, live", "https://text.orf.at" },
     { { "hr" }, "HR, live", "https://www.hr-text.de" },
+    { { "ard" }, "ARD, live (contents: archive)", "https://www.ard-text.de" },
+    { { "nos" }, "NOS Teletekst, live", "https://teletekst-data.nos.nl" },
+    { { "svt" }, "SVT Text-TV, live via texttv.nu", "https://texttv.nu" },
     { { "bbc" }, "BBC, made from its news feeds", "https://feeds.bbci.co.uk" },
-    { { "ard", "wdr", "ndr", "swr_bw", "sr" }, "ARD WDR NDR SWR SR, community archive", "github.com/defgsus/teletext-archive-*" },
-    { { "me" }, "My pages: weather", "https://open-meteo.com" },
-    { { "me" }, "My pages: departures", "https://transitous.org" },
+    { { "wdr", "ndr", "swr_bw", "sr" }, "WDR NDR SWR SR, community archive", "github.com/defgsus/teletext-archive-*" },
+    { { "me" }, "My pages", "open-meteo.com, transitous.org" },
   }
   local r = 3
   for _, g in ipairs(groups) do
@@ -579,7 +582,7 @@ local function sources(station)
     for _, id in ipairs(g[1]) do if id == station then here = true end end
     if here then bar(r, g[2]) else text(r, 2, g[2]) end
     text(r + 1, 2, g[3])
-    r = r + 3
+    r = r + (#groups > 6 and 2 or 3)
   end
   text(22, 2, "The pages belong to their broadcasters.")
   text(23, 2, "Fetched by your Kindle, for reading.")
@@ -606,9 +609,129 @@ local function links(file)
   f:close()
 end
 
+-- ---- one row of a web teletext given as nested spans. colours(class, outer) -> background (false: paper), foreground.
+-- ARD draws block graphics as pictures named for the mosaic code (g1b70.gif).
+local function spanRow(r, html, colours)
+  local c, i, stack = 1, 1, {}
+  local top = { bg = false, fg = "" }
+  while i <= #html and c <= COLS do
+    local lt = html:find("<", i, true) or #html + 1
+    if lt > i then c = segment(r, c, decode(html:sub(i, lt - 1)), top.bg, top.bg and top.bg == top.fg) end
+    if lt > #html then break end
+    local gt = html:find(">", lt, true) or #html
+    local tag = html:sub(lt + 1, gt - 1)
+    if tag:match("^span") then
+      stack[#stack + 1] = top
+      local bg, fg = colours(tag:match("class=[\"']([^\"']*)") or "", top)
+      top = { bg = bg, fg = fg }
+    elseif tag == "/span" then top = table.remove(stack) or top
+    else
+      local code = tag:match("^img[^>]-g1%a-(%x%x)%.gif")
+      if code and c <= COLS then
+        code = tonumber(code, 16)
+        mask(r, c, code % 32 + (math.floor(code / 64) % 2) * 32, top.bg)
+        c = c + 1
+      end
+    end
+    i = gt + 1
+  end
+end
+local function readAll(file)
+  local f = io.open(file, "rb")
+  local t = f and f:read("*a") or ""
+  if f then f:close() end
+  return t
+end
+
+local function fromArd(file, page, sub, stamp)
+  local html = readAll(file)
+  local parts = {}
+  for n, at in html:gmatch("<div id=['\"]page_(%d+)['\"]>()") do parts[tonumber(n)] = at end
+  if not parts[1] then os.exit(1) end
+  local shown = parts[sub] and sub or 1
+  clear()
+  local rows = 0
+  -- each row is a <div> of spans; the page's own </div> follows the last
+  local pos = parts[shown]
+  while rows < ROWS do
+    local row, after = html:match("^%s*<div>(.-)</div>()", pos)
+    if not row then break end
+    rows = rows + 1
+    spanRow(rows, row, function(cls, outer)
+      local bg, fg = cls:match("bg(%a+)"), cls:match("fg(%a+)")
+      if bg == "b" then bg = false elseif not bg then bg = outer.bg end
+      return bg, fg or outer.fg
+    end)
+    pos = after
+  end
+  if rows == 0 then os.exit(1) end
+  local prev = tonumber(html:match("index%.php%?page=(%d+)&a?m?p?;?dir=bck")) or 0
+  local nxt = tonumber(html:match("index%.php%?page=(%d+)&a?m?p?;?dir=fwd")) or 0
+  emit(string.format("ard %d %d %d %d %d %s", page, shown, prev, nxt, parts[shown + 1] and shown + 1 or 0, stamp))
+end
+
+local function jsonField(t, name)   -- the string value of "name" in a JSON text
+  local at = t:find('"' .. name .. '"%s*:%s*"')
+  if not at then return "" end
+  return (jsonString(t, t:find('"', t:find(":", at, true) + 1, true)))
+end
+
+local function lineRows(content, colours)
+  clear()
+  local r = 0
+  for line in (content .. "\n"):gmatch("(.-)\n") do
+    r = r + 1
+    if r > ROWS then break end
+    spanRow(r, line, colours)
+  end
+  return r
+end
+
+local function fromNos(file, page, sub, stamp)
+  local t = readAll(file):gsub("\\n", "\\u000a")
+  local content = jsonField(t, "content")
+  if content == "" then os.exit(1) end
+  lineRows(content, function(cls, outer)
+    local bg = cls:match("bg%-(%a+)")
+    if bg == "black" then bg = false elseif not bg then bg = outer.bg end
+    local fg = (" " .. cls .. " "):match(" (%a+) ")
+    return bg, fg or outer.fg
+  end)
+  local nextsub = tonumber(jsonField(t, "nextSubPage"):match("%-(%d+)$")) or 0
+  emit(string.format("nos %d %d %d %d %d %s", page, sub, tonumber(jsonField(t, "prevPage")) or 0,
+    tonumber(jsonField(t, "nextPage")) or 0, nextsub, stamp))
+end
+
+-- SVT through texttv.nu: every subpage in "content". Its block graphics are single pictures without a code, left blank.
+local function fromSvt(file, page, sub, stamp)
+  local t = readAll(file):gsub("\\n", "\\u000a")
+  local at = t:find('"content"%s*:%s*%[')
+  if not at then os.exit(1) end
+  local parts, i = {}, t:find("[", at, true) + 1
+  while t:sub(i, i) == '"' do
+    local value, after = jsonString(t, i)
+    parts[#parts + 1] = value
+    i = t:sub(after, after) == "," and after + 1 or after
+  end
+  if not parts[1] then os.exit(1) end
+  local shown = parts[sub] and sub or 1
+  local names = { Bl = false, B = "b", W = "w", Y = "y", C = "c", G = "g", R = "r", M = "m" }
+  lineRows(parts[shown], function(cls, outer)
+    local bg = cls:match("bg(%u%l?)")
+    if bg then bg = names[bg] else bg = outer.bg end
+    local fg = (" " .. cls .. " "):match(" (%u%l?) ")
+    return bg, fg and names[fg] or outer.fg
+  end)
+  emit(string.format("svt %d %d %d %d %d %s", page, shown, tonumber(jsonField(t, "prev_page")) or 0,
+    tonumber(jsonField(t, "next_page")) or 0, parts[shown + 1] and shown + 1 or 0, stamp))
+end
+
 local mode = arg[1]
 if mode == "orf" then fromOrf(arg[2], arg[3], tonumber(arg[4]), tonumber(arg[5]), (arg[6] or "-"))
 elseif mode == "hr" then fromHr(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "ard" then fromArd(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "nos" then fromNos(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
+elseif mode == "svt" then fromSvt(arg[2], tonumber(arg[3]), tonumber(arg[4]), arg[5] or "-")
 elseif mode == "links" then links(arg[2])
 elseif mode == "toc" then fromToc(arg[2], arg[3], tonumber(arg[4]))
 elseif mode == "sources" then sources(arg[2])
