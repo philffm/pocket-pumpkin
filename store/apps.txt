@@ -54,4 +54,3 @@ elements|Elements|Tools|Elements.prc|Kelm|The periodic table offline: table, lis
 type|Type|Tools|Type.prc|Ktyp|A typing tutor for the Bluetooth keyboard: lessons, a speed test and your weakest keys (needs 1.6)
 # community apps: written by community/build.py, do not edit below
 coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count your cups of coffee, with the last ones listed. By pocket-pumpkin (needs 0.100)
-dict|Dict|Tools|Dict.prc|Kdic|Offline dictionary: English-German from FreeDict, more to get over Wi-Fi; a history, a word list to keep, and other apps can open a word in it (needs 1.3)
