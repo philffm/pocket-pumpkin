@@ -1218,6 +1218,13 @@ static void mark(const Proj *p, Int16 i) {
   else if (next) kFrame(x - 7, y - 7, 14, 14, 3);
   else kBar(x - 4, y - 4, 9, 9);
 }
+// a place you have been to: the same square as a favourite, but in gray
+static void visDot(const Proj *p, float lon, float lat, Coord d) {
+  RGBColorType gray = { 0, 0x80, 0x80, 0x80 }, old;
+  Int32 x, y;
+  project(p, lon, lat, &x, &y);
+  WinSetForeColorRGB(&gray, &old); kBar(x - d / 2, y - d / 2, d, d); WinSetForeColorRGB(&old, NULL);
+}
 // a short name beside each dot, where it covers no other dot or name (else none: Places has them all)
 static void names(const Proj *p) {
   RectangleType used[2 * MAXFAV], r, x2;
@@ -1247,7 +1254,7 @@ static void names(const Proj *p) {
   }
 }
 static void panel(Proj *p, Coord x, Coord y, Coord w, Coord h) { RctSetRectangle(&p->r, x, y, w, h); kFrame(x - 2, y - 2, w + 4, h + 4, 2); }
-// under the chips, while nothing is picked: the favourites on a small map (not the visited places); a tap on it opens the big map
+// under the chips, while nothing is picked: the favourites in black on a small map, visited places in gray; a tap on it opens the big map
 static void miniMap(Coord y, Coord last) {
   Proj p;
   float a = 180, b = -180, c = 90, d = -90, latSpan, lonSpan, shrink, k;
@@ -1275,6 +1282,7 @@ static void miniMap(Coord y, Coord last) {
   WinSetClip(&p.r);
   if (a > -25 && b < 45 && c > 30 && d < 72) { outline(&p, mapBorder, true); outline(&p, mapCoast, false); }
   else outline(&p, mapWorld, false);
+  for (i = 0; i < nvis; i++) visDot(&p, vis[i].lon, vis[i].lat, 8);   // within the favourites' area
   for (i = 0; i < nfav; i++) if (fav[i].placed) mark(&p, i);
   WinResetClip();
   kAdd(B_MAP, "", 8, y, w, zh);
@@ -1298,7 +1306,7 @@ static void drawMap(void) {
   world.lon = -180; world.lat = 80; world.kx = w / 360.0f; world.ky = wh / 136.0f;
   WinSetClip(&world.r);
   outline(&world, mapWorld, false);
-  for (i = 0; i < nvis; i++) { Int32 px, py; project(&world, vis[i].lon, vis[i].lat, &px, &py); kBar(px - 1, py - 1, 3, 3); }
+  for (i = 0; i < nvis; i++) visDot(&world, vis[i].lon, vis[i].lat, 5);
   for (i = 0; i < nfav; i++) if (fav[i].placed) { Int32 px, py; project(&world, fav[i].lon, fav[i].lat, &px, &py); kBar(px - 2, py - 2, 5, 5); }
   WinResetClip();
   y += wh + 8;
@@ -1319,7 +1327,7 @@ static void drawMap(void) {
     WinSetClip(&near_.r);
     if (a > -25 && b < 45 && c > 30 && d < 72) { outline(&near_, mapBorder, true); outline(&near_, mapCoast, false); }
     else outline(&near_, mapWorld, false);
-    for (i = 0; i < nvis; i++) { Int32 px, py; project(&near_, vis[i].lon, vis[i].lat, &px, &py); kBar(px - 2, py - 2, 4, 4); }   // visited
+    for (i = 0; i < nvis; i++) visDot(&near_, vis[i].lon, vis[i].lat, 9);
     for (i = 0; i < nfav; i++) if (fav[i].placed) mark(&near_, i);
     names(&near_);
     WinResetClip();
@@ -1327,7 +1335,8 @@ static void drawMap(void) {
   if (!n && !nvis) kTextC(busy() ? "asking..." : "No places with a position yet", W / 2, y + 40, boldFont);
   { Coord fy = H - 64; ring(16, fy + 8); kText("here", 28, fy, stdFont, false);
     kFrame(74, fy + 1, 14, 14, 3); kText("in your calendar", 94, fy, stdFont, false);
-    kBar(236, fy + 6, 4, 4); kText("visited", 246, fy, stdFont, false); }
+    { RGBColorType gray = { 0, 0x80, 0x80, 0x80 }, old; WinSetForeColorRGB(&gray, &old); kBar(234, fy + 4, 9, 9); WinSetForeColorRGB(&old, NULL); }
+    kText("visited", 248, fy, stdFont, false); }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   if (n) button(B_LIVE, "Live", (W - 92) / 2, H - 40, 92, 34);   // what moves around the place you are at
   button(B_PLACES, "Places", W - 100, H - 40, 92, 34);
