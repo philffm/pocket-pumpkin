@@ -311,7 +311,7 @@ def everything(argv):
         p = os.path.join(proj, 'img', f)
         if os.path.exists(p): shutil.copy(p, imgdir)
     li = '<li><a href="family-priorities.html">Family: what we build, in what order</a></li>' if os.path.exists(os.path.join(outdir, 'family-priorities.html')) else ''
-    parts = ['<h2>Decided</h2><ul>%s</ul>' % li]; total = 0
+    parts = ['<h2>Decided</h2><ul>%s</ul><h2>System</h2><ul><li><a href="system/README.md">System components: what runs underneath the screens</a></li></ul>' % li]; total = 0
     blurb = dict(AREAS)
     for area in [a for a, _ in AREAS if a in groups]:
         items = sorted(groups[area], key=lambda r: r[0].lower()); total += len(items)

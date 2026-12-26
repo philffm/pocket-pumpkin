@@ -6,6 +6,10 @@ How each part of Pocket Pumpkin looks and behaves, one page per screen or state.
 - **What is not:** boards that were never built (they stay sketches in the canvas) and 7 boards that show a photo of a real device (kept out on purpose).
 - **Rule:** a design becomes a specification here when it is decided. The ticket holds the goal, the priority (Must, Should, Could or Won't) and the acceptance criteria, and links to the page; the page shows what it should look like. From then on the file here is the truth: change it in a pull request, not in the sketch.
 
+## System components
+
+The screens are one half. [system/](system/README.md) documents what runs underneath: start and power, screen and input, the patches, encryption, every helper, every app and the tools. It is made from the source headers by `tools/spec_components.py`.
+
 ## The areas
 
 The pages are grouped by what a person uses, not by when the sketch was drawn: 17 areas (Start and first run, Home and lock screen, System and keyboard, Reading, Audio, Games, Family, ...). The rules that sort a board into its area are in `tools/spec_areas.py`; a board that fits no rule lands on the page's default area, and `python3 tools/spec_areas.py <canvas.json>` prints the count per area and anything that fell through.
