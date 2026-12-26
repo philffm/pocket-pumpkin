@@ -9,7 +9,7 @@ static Coord W, H;   // the screen in double coordinates (402 x 450 with Graffit
 
 typedef struct { RectangleType r; const char *label; UInt16 id; Boolean on, inv, off; } KButton;
 #ifndef KMAXB
-#define KMAXB 32
+#define KMAXB 48
 #endif
 static KButton kb[KMAXB];
 static UInt16 nkb;

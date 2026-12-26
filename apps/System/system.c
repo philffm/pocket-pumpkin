@@ -58,7 +58,6 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_RCANCEL 4615
 #define B_RDONE 4616   // the last page of a Reset (page 32): Set up now / Exit to Kindle
 #define B_REXIT 4617
-#define B_WDLOCK 4499   // Widgets: the Lock screen clock page
 #define B_WDLK 4500    // its looks (4500+j)
 #define B_MAPS 4701   // Connections > Maps (page 23): the offline map packs of every app
 #define B_MPGET 4710   // + i: Get or Update that pack of the list
@@ -1718,7 +1717,7 @@ static const char *const wdStyHelp[WDN][4] = { { "07:12 MON 21 DEC", "About a qu
   { "", "", "", "" }, { "", "", "", "" }, { "Counts of agents waiting, running", "One mark per agent: * waits, o runs", "How many wait for you", "Hidden until one waits" }, { "", "", "", "" }, { "", "", "", "" } };
 static UInt8 wdSty[WDN];
 static UInt8 wdStyOf;   // the widget (wdId index) whose Style page is open
-// The clock of the lock screen is one word in PALM/Widgets/lockclock (Lock reads it): exact, words, arc, hand, bar, part, none.
+// "Clock and date" > Style. The clock of the lock screen is one word in PALM/Widgets/lockclock (Lock reads it): exact, words, arc, hand, bar, part, none.
 #define LCN 7
 static const char *const lcId[LCN] = { "exact", "words", "arc", "hand", "bar", "part", "none" };
 static const char *const lcName[LCN] = { "Exact digits", "Words", "Sun arc", "One hand", "Day bar", "Part of the day", "No clock" };
@@ -1781,7 +1780,6 @@ static void drawWidgets(void) {
   kText("Update every", 12, ry + 8, stdFont, false);
   if (wdEvery == 0) StrCopy(t, "Never"); else StrPrintF(t, "%d min", wdEvery);
   b = kAdd(B_WDEVERY, t, W - 120, ry, 108, 30); kDrawButton(b, boldFont);
-  b = kAdd(B_WDLOCK, "Lock clock", 100, ry, W - 120 - 108, 30); kDrawButton(b, boldFont);   // the clock on the lock screen
   ry += 36;
   for (i = 0; i < WDN; i++, ry += 32) {
     kCheck(12, ry + 2, wdOn[i]);   // Palm's checkbox at the left: picking items of a list
@@ -1820,7 +1818,7 @@ static void lcLoad(void) {
 static void drawWdLock(void) {
   UInt16 j;
   Coord ry = KTITLE + 8;
-  kTitle("Lock screen", "Clock");
+  kTitle("Clock and date", "Style");
   for (j = 0; j < LCN; j++, ry += 36) {
     Boolean on = lcSel == j;
     kFill(8, ry, W - 16, 34, on);
@@ -1829,7 +1827,7 @@ static void drawWdLock(void) {
     kText(lcHelp[j], 172, ry + 9, stdFont, on);
     kAdd((UInt16)(B_WDLK + j), "", 8, ry, W - 16, 34);
   }
-  kText("Not drawn every minute, except the digits.", 10, ry + 4, stdFont, false);
+  kText("The session line: words, part of day or digits.", 10, ry + 4, stdFont, false);
   back();
 }
 
@@ -2308,10 +2306,11 @@ static void tap(Coord x, Coord yy) {
     }
     return;
   }
-  if (b->id >= B_WDSTY && b->id < B_WDSTY + WDN && page == 20) { wdStyOf = wdOrder[b->id - B_WDSTY]; openPage(21); draw(); return; }   // a widget's Style button
+  if (b->id >= B_WDSTY && b->id < B_WDSTY + WDN && page == 20) { wdStyOf = wdOrder[b->id - B_WDSTY]; if (wdStyOf == 0) { lcLoad(); openPage(22); } else openPage(21); draw(); return; }   // a widget's Style button; the clock's has the looks of both screens
   if (b->id >= B_WDPICK && b->id < B_WDPICK + 4 && page == 21) { wdSty[wdStyOf] = (UInt8)(b->id - B_WDPICK); wdSave(); openPage(20); draw(); return; }
-  if (b->id == B_WDLOCK && page == 20) { lcLoad(); openPage(22); draw(); return; }
-  if (b->id >= B_WDLK && b->id < B_WDLK + LCN && page == 22) { lcSel = (UInt8)(b->id - B_WDLK); writeText("/PALM/Widgets", "/PALM/Widgets/lockclock", lcId[lcSel]); draw(); return; }
+  if (b->id >= B_WDLK && b->id < B_WDLK + LCN && page == 22) { lcSel = (UInt8)(b->id - B_WDLK); writeText("/PALM/Widgets", "/PALM/Widgets/lockclock", lcId[lcSel]);
+    wdSty[0] = !StrCompare(lcId[lcSel], "words") ? 1 : !StrCompare(lcId[lcSel], "part") ? 2 : 0; wdSave();   // the session screen says the time the same way, where it can
+    openPage(20); draw(); return; }
   if (b->id >= B_CASTTO && b->id < B_CASTTO + NCAST) {   // a Chromecast: show this screen there
     if (b->id - B_CASTTO < ncast) { char line[32]; StrPrintF(line, "cast show %s", castAddr[b->id - B_CASTTO]); scSend(line); }
     return;

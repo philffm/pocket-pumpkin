@@ -223,7 +223,7 @@ static void center(const char *s, FontID font, Coord w, Coord y) {
 
 
 // ------------------------------------------------------------------ the clock of the lock screen
-// PALM/Widgets/lockclock (System > Look > Widgets > Lock screen): one word. exact is the big digits, the default. The others do
+// PALM/Widgets/lockclock (System > Look > Widgets > Clock and date > Style): one word. exact is the big digits, the default. The others do
 // not claim the minute: words says the time to the quarter, arc puts the sun on the day (to the half hour), hand has only an hour
 // hand and quarter dots, bar fills 24 blocks, part says early morning, noon, evening. none draws no clock. Apart from exact the
 // screen is only drawn again when the picture would change (every 15 or 30 minutes), so the e-ink panel rests.
