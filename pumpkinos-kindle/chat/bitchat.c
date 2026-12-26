@@ -905,6 +905,26 @@ done:
   free(tags.p); free(ev.p);
   dirty = 1;
 }
+// Bluetooth (kbt, stage 1: it only listens): while "Around you" is open, ask for the scan and copy its count to
+// DIR/ble. No DIR/ble: this Kindle's Bluetooth is not ours to ask (no kbt, or it is not running).
+static void ble_poll(int off) {
+  static time_t asked_at;
+  const char *k = getenv("KBT_DIR") ? getenv("KBT_DIR") : "/var/local/kbt";
+  char path[600], out[600], n[16] = "";
+  time_t now = time(NULL);
+  int fd;
+  FILE *f;
+  snprintf(out, sizeof(out), "%s/ble", dir);
+  if (off || now - asked_at >= 30) {
+    snprintf(path, sizeof(path), "%s/ctl", k);
+    if ((fd = open(path, O_WRONLY | O_NONBLOCK)) >= 0) { const char *c = off ? "bc off\n" : "bc on\n"; if (write(fd, c, strlen(c)) < 0) {} close(fd); }
+    asked_at = off ? 0 : now;
+  }
+  snprintf(path, sizeof(path), "%s/bc", k);
+  if (!off && (f = fopen(path, "r"))) { if (!fgets(n, sizeof(n), f)) n[0] = 0; fclose(f); }
+  if (!n[0]) { unlink(out); return; }
+  if ((f = fopen(out, "w"))) { fputs(n, f); fclose(f); }
+}
 static void requests(void) {
   char p[400], r[410], line[TEXTMAX];
   FILE *f;
@@ -921,7 +941,7 @@ static void requests(void) {
     if (id) *id++ = 0;
     if (!strcmp(cmd, "close")) { openGh[0] = 0; dirty = 1; continue; }
     if (!id) continue;
-    if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else if (!shown()) look_stop(); continue; }
+    if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else { ble_poll(1); if (!shown()) look_stop(); } continue; }
     if (!strcmp(cmd, "nick")) {
       char pth[400];
       FILE *n;
@@ -1002,6 +1022,7 @@ static void run(void) {
       cpath(l, sizeof(l), "relays.csv");
       for (i = 0; i < nch; i++) if (!ch[i].nrel) missing = 1;
       if (missing && access(l, R_OK)) { status("busy getting the list of relays"); write_views(); return; } }   // chat.sh fetches it
+    if (viewing) ble_poll(0);
     if (neardirty || (nlook && now % 10 == 0)) { neardirty = 0; write_near(); }
     if (!nch && !nlook) strcpy(st, "setup");
     else if (up) snprintf(st, sizeof(st), "ok %s|o|", nick[0] ? nick : "anon");

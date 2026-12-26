@@ -54,7 +54,7 @@ typedef struct {
 } chan_t;
 
 // Bluetooth LE: what is on the air nearby. An active scan: the chip asks each device for its scan answer (where MeshCore keeps its name)
-typedef struct { uint8_t addr[6], atype, connectable; int8_t rssi; char name[32]; uint16_t company; uint8_t nus, seen_n; uint32_t at;  uint32_t bc; } le_t;
+typedef struct { uint8_t addr[6], atype, connectable; int8_t rssi; char name[32]; uint16_t company; uint8_t nus, seen_n; uint32_t at;  } le_t;
 static le_t lefound[24];
 static int le_scanning;
 static uint32_t le_until;
@@ -949,25 +949,44 @@ static void pair_fail(const char *why) {
   note(why);
 }
 
-// bitchat over Bluetooth, stage 1: only listening. "bc on" scans ten seconds out of every thirty and logs who advertises
-// bitchat's service (its release or test UUID). Nothing is sent but what an active scan asks for.
-static int bc_on, bc_heard, bc_all;
-static uint32_t bc_next;
+// bitchat over Bluetooth, stage 1: only listening. "bc on" scans ten seconds out of every thirty, logs who newly
+// advertises bitchat's service (its release or test UUID) and writes to DIR/bc how many were heard in the last 90 s.
+// It ends by itself three minutes after the last "bc on". Nothing is sent but what an active scan asks for.
+#define BCN 32
+static int bc_on;
+static uint32_t bc_next, bc_until;
+static struct { uint8_t addr[6]; uint32_t at; } bc_dev[BCN];
+static void bc_write(void) {
+  char path[300], tmp[310];
+  int n = 0;
+  snprintf(path, sizeof(path), "%s/bc", dir); snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  if (!bc_on) { unlink(path); return; }
+  for (int i = 0; i < BCN; i++) if (bc_dev[i].at && now_ms() - bc_dev[i].at < 90000) n++;
+  FILE *f = fopen(tmp, "w");
+  if (f) { fprintf(f, "%d\n", n); fclose(f); rename(tmp, path); }
+}
+static void bc_hear(const uint8_t *addr, int test, int rssi) {
+  int old = 0;
+  for (int i = 0; i < BCN; i++) {
+    if (bc_dev[i].at && !memcmp(bc_dev[i].addr, addr, 6)) { int fresh = now_ms() - bc_dev[i].at >= 90000; bc_dev[i].at = now_ms() | 1; if (fresh) bc_write(); return; }
+    if ((int32_t)(bc_dev[i].at - bc_dev[old].at) < 0 || !bc_dev[i].at) old = i;
+  }
+  memcpy(bc_dev[old].addr, addr, 6); bc_dev[old].at = now_ms() | 1;
+  say("bitchat: a device heard, rssi %d%s", rssi, test ? " (test build)" : "");
+  bc_write();
+}
 static void le_report(const uint8_t *a, uint8_t atype, uint8_t evt, const uint8_t *data, int dn, int8_t rssi) {
   le_t *x = NULL;
   for (int i = 0; i < 24 && !x; i++) if (lefound[i].at && !memcmp(lefound[i].addr, a, 6)) x = &lefound[i];
   for (int i = 0; i < 24 && !x; i++) if (!lefound[i].at) x = &lefound[i];
   if (!x) { x = &lefound[0]; for (int i = 1; i < 24; i++) if ((int32_t)(lefound[i].at - x->at) < 0) x = &lefound[i]; }
-  if (!x->at || memcmp(x->addr, a, 6)) { memset(x, 0, sizeof(*x)); memcpy(x->addr, a, 6); if (bc_on) bc_all++; }
+  if (!x->at || memcmp(x->addr, a, 6)) { memset(x, 0, sizeof(*x)); memcpy(x->addr, a, 6); }
   if (bc_on) for (int i = 0; i + 1 < dn && data[i]; i += data[i] + 1) {
     if (i + 1 + data[i] > dn) break;
     if (data[i + 1] != 0x06 && data[i + 1] != 0x07) continue;
     for (int k = 0; k + 16 <= data[i] - 1; k += 16) {
       const uint8_t *v = data + i + 2 + k;
-      if (!memcmp(v + 1, "\x4b\x3a\x2c\x1d\x8e\x3f\x9b\x5a\x4c\x9e\x4a\x2d\x5e\x7b\xf4", 15) && (v[0] == 0x5c || v[0] == 0x5a) && x->bc != bc_next) {
-        x->bc = bc_next; bc_heard++;
-        say("bitchat: a device heard, rssi %d%s", rssi, v[0] == 0x5a ? " (test build)" : "");
-      }
+      if (!memcmp(v + 1, "\x4b\x3a\x2c\x1d\x8e\x3f\x9b\x5a\x4c\x9e\x4a\x2d\x5e\x7b\xf4", 15) && (v[0] == 0x5c || v[0] == 0x5a)) bc_hear(a, v[0] == 0x5a, rssi);
     }
   }
   x->atype = atype; x->rssi = rssi; x->at = now_ms() | 1;
@@ -1248,9 +1267,13 @@ static void command(char *line) {
   note("");
   if (!strcmp(line, "quit")) stop = 1;
   else if (!strcmp(line, "hangup")) call_end(NULL);
-  else if (!strcmp(line, "lescan")) le_scan(1);   // the list is kept: entries not heard for a while drop out of the state
+  else if (!strcmp(line, "lescan")) { le_scan(1); le_until = now_ms() + 30000; }   // the list is kept: entries not heard for a while drop out of the state
   else if (!strcmp(line, "lestop")) le_scan(0);
-  else if (!strcmp(line, "bc") && arg) { bc_on = !strcmp(arg, "on"); bc_next = now_ms(); if (!bc_on) le_scan(0); say("bitchat: listening %s", bc_on ? "on" : "off"); }
+  else if (!strcmp(line, "bc") && arg) {
+    int on = !strcmp(arg, "on");
+    bc_until = now_ms() + 180000;
+    if (on != bc_on) { bc_on = on; bc_next = now_ms(); memset(bc_dev, 0, sizeof(bc_dev)); if (!on) le_scan(0); bc_write(); say("bitchat: listening %s", on ? "on" : "off"); }
+  }
   else if (!strcmp(line, "leconnect") && arg) {
     char *ty = strchr(arg, ' ');
     if (ty) *ty++ = 0;
@@ -1333,8 +1356,9 @@ static void drain_tick(void) {
 static void idle_tick(void) {
   uint32_t now = now_ms();
   if (is_pairing && (int32_t)(now - pairing_until) > 0) pair_fail("Pairing took too long");
-  if (le_scanning && (int32_t)(now - le_until) > 0) { le_scan(0); if (bc_on) say("bitchat: round over, %d heard, %d other devices new", bc_heard, bc_all - bc_heard); }
-  if (bc_on && !le_scanning && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; bc_heard = bc_all = 0; le_scan(1); le_until = now + 10000; }
+  if (le_scanning && (int32_t)(now - le_until) > 0) { le_scan(0); if (bc_on) bc_write(); }
+  if (bc_on && (int32_t)(now - bc_until) > 0) { bc_on = 0; le_scan(0); bc_write(); say("bitchat: listening off (nobody asked for a while)"); }
+  if (bc_on && !le_scanning && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; le_scan(1); le_until = now + 10000; }
   le_tick();
   { static uint32_t lt; if (le_scanning && now - lt > 1000) { lt = now; dirty = 1; } }
   for (int i = 0; i < 4; i++) {

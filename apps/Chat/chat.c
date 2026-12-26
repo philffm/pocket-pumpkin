@@ -155,7 +155,7 @@ static Boolean load(void) {
   { Boolean mesh = meshLoad();
     if (mesh) sum = 0;
     h = h * 33 + meshOn; }
-  if (view == V_NEAR) { char *near = readAll(DIR "/bitchat/near", &h); if (near) MemPtrFree(near); }
+  if (view == V_NEAR) { char *near = readAll(DIR "/bitchat/near", &h), *ble = readAll(DIR "/bitchat/ble", &h); if (near) MemPtrFree(near); if (ble) MemPtrFree(ble); }
   if (h == sum) { for (i = 0; i < NSVC * 4; i++) if (fresh[i]) MemPtrFree(fresh[i]); return false; }
   sum = h;
   for (i = 0; i < NSVC * 4; i++) { if (file[i]) MemPtrFree(file[i]); file[i] = fresh[i]; }
@@ -420,6 +420,8 @@ static void drawNear(void) {
   UInt16 n = 0, i, j, order[8];
   Coord y = KTITLE + 34;
   char t[120];
+  char *ble = readAll(DIR "/bitchat/ble", &dummy);
+  Int32 nble = ble ? StrAToI(ble) : -1;
   char *data = readAll(DIR "/bitchat/near", &dummy), *p;
   copy(buf, data ? data : "", sizeof(buf));
   if (data) MemPtrFree(data);
@@ -430,6 +432,17 @@ static void drawNear(void) {
   }
   trouble(t, sizeof(t));
   kcStatus(StrCompare(t, "Online") ? t : "Listening. It takes a minute or two.");
+  // round you: what Bluetooth hears, wherever you are; no place and no internet
+  kText("In Bluetooth range", 8, y + 4, boldFont, false);
+  if (ble) MemPtrFree(ble);
+  if (nble < 0) StrCopy(t, "Bluetooth does not answer here yet.");
+  else if (!nble) StrCopy(t, "No bitchat device heard so far.");
+  else StrPrintF(t, nble == 1 ? "1 bitchat device heard." : "%ld bitchat devices heard.", nble);
+  kText(t, 8, y + 26, stdFont, false);
+  if (nble >= 0) kText("Their names and messages are not read yet.", 8, y + 46, stdFont, false);
+  y += nble >= 0 ? 76 : 56;
+  kText("Internet rooms of a saved place", 8, y, boldFont, false);
+  y += 22;
   for (i = 0; i < n && y + KC_ROW <= H - 104; i++, y += KC_ROW) {
     char **r = f[order[i]];
     char name[48], here[48];
@@ -438,9 +451,9 @@ static void drawNear(void) {
     kcRow(2200 + order[i], y, name, here, r[1], 0, NULL);
     copy(nearGh[order[i]], r[0], sizeof(nearGh[0]));
   }
-  if (!n) kText("Needs a saved place in Transit.", 8, y + 6, stdFont, false);
+  if (!n) kText("None: save a place in Transit.", 8, y + 6, stdFont, false);
   { Boolean me = meshThere(DIR "/bitchat/show");
-    kText("Not there? Transit: a place, I am here.", 8, H - 98, stdFont, false);
+    kText("The place is from Transit: I am here.", 8, H - 98, stdFont, false);
     kText(me ? "Others count you here (no name)." : "Nobody sees you. Relays see your address.", 8, H - 76, stdFont, false);
     btn(2000, "Back", 8, 78, false);
     btn(2007 + 10, me ? "Show me: on" : "Show me: off", W - 180, 172, false); }   // never filled: a black area leaves a ghost on e-ink
