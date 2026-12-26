@@ -29,19 +29,24 @@ fever() {  # fever QUERY [extra form fields]: POSTs the api key, prints the JSON
   curl -fsS -m 60 -k -X POST "$RSS_URL?api&$q" --data-urlencode "api_key=$KEY" "$@" 2>>./rss.log
 }
 
+offline() {   # nothing answered: what was saved stays, and the status says from when
+  echo "offline $(cat "$D/ok.at" 2>/dev/null)" > "$D/status"
+}
+
 ids() {  # the "...ids" string of an answer: "3,7,12"
   sed -n 's/.*_ids":"\([0-9,]*\)".*/\1/p'
 }
 
 refresh() {
-  fever feeds > "$D/feeds.tmp" && grep -q '"auth":1' "$D/feeds.tmp" || {
+  fever feeds > "$D/feeds.tmp" || { rm -f "$D/feeds.tmp"; offline; return; }
+  grep -q '"auth":1' "$D/feeds.tmp" || {
     echo "error: the server didn't accept the user or API password" > "$D/status"; rm -f "$D/feeds.tmp"; return; }
   mv "$D/feeds.tmp" "$D/feeds.json"
   un=$(fever unread_item_ids | ids | tr ',' '\n' | sort -n | tail -50 | tr '\n' ',' | sed 's/,$//')
   sv=$(fever saved_item_ids | ids | tr ',' '\n' | sort -n | tail -25 | tr '\n' ',' | sed 's/,$//')
   if [ -n "$un" ]; then fever "items&with_ids=$un" > "$D/unread.tmp" && mv "$D/unread.tmp" "$D/unread.json"; else echo '{"items":[]}' > "$D/unread.json"; fi
   if [ -n "$sv" ]; then fever "items&with_ids=$sv" > "$D/saved.tmp" && mv "$D/saved.tmp" "$D/saved.json"; else echo '{"items":[]}' > "$D/saved.json"; fi
-  echo "ok $(date +%H:%M)" > "$D/status"
+  date +%H:%M > "$D/ok.at"; echo "ok $(date +%H:%M)" > "$D/status"
 }
 
 
@@ -160,6 +165,7 @@ refresh_manual() {
     printf '%s\t%s\n' "$fid" "$name" >> "$D/fnames.tsv"
     fj="$fj$sep{\"id\":$fid,\"title\":\"$(printf '%s' "$name" | json_str)\",\"url\":\"$(printf '%s' "$url" | json_str)\"}"; sep=','
   done < "$D/feeds.txt"
+  if [ "$fails" -gt 0 ] && [ "$fid" -eq "$fails" ]; then rm -f "$D/feed.tmp" "$D/feed.tsv" "$D/all.tsv"; offline; return; fi
   echo "$fj]}" > "$D/feeds.json"
   # newest first, at most 60; unread.json holds them all with their read and saved marks
   sort -t "$(printf '\t')" -k3,3nr "$D/all.tsv" | head -60 > "$D/top.tsv"
@@ -176,8 +182,7 @@ refresh_manual() {
   echo '{"items":[]}' > "$D/saved.json"
   rm -f "$D/feed.tmp" "$D/feed.tsv" "$D/all.tsv" "$D/top.tsv"
   tail -500 "$D/read.txt" > "$D/read.tmp" && mv "$D/read.tmp" "$D/read.txt"   # keep it small
-  if [ "$fails" -gt 0 ] && [ "$fid" -eq "$fails" ]; then echo "error: no feed answered (Wi-Fi on?)" > "$D/status"
-  else echo "ok $(date +%H:%M)" > "$D/status"; fi
+  date +%H:%M > "$D/ok.at"; echo "ok $(date +%H:%M)" > "$D/status"
 }
 
 # audio <id>: the episode of a podcast item, saved where Listen finds it: Library > Offline > Podcasts > <feed>.

@@ -222,7 +222,8 @@ static void filter(void) {
     shown[j] = k;
   }
 }
-static UInt16 perPage(void) { return (UInt16)((H - listTop - 48) / rowH); }
+static Boolean offline(void) { return !StrNCompare(status, "offline", 7); }   // "offline HH:MM": when what is shown was fetched
+static UInt16 perPage(void) { return (UInt16)((H - listTop - (offline() ? 70 : 48)) / rowH); }
 
 static void drawList(void) {
   UInt16 i, pp;
@@ -241,7 +242,7 @@ static void drawList(void) {
   pages = nshown ? (nshown + pp - 1) / pp : 1;
   if (page >= pages) page = pages - 1;
   y = listTop;
-  if (nshown == 0) kText(nitems ? "Nothing here." : "Tap Refresh to fetch the news.", 12, y + 10, stdFont, false);
+  if (nshown == 0) kText(nitems ? "Nothing here." : offline() ? "Nothing saved yet." : "Tap Refresh to fetch the news.", 12, y + 10, stdFont, false);
   for (i = page * pp; i < nshown && i < (page + 1) * pp; i++) {
     Item *it = &items[shown[i]];
     x = 12;
@@ -254,7 +255,13 @@ static void drawList(void) {
     for (x = 8; x < W - 8; x += 6) WinDrawPixel(x, y + rowH - 3);
     y += rowH;
   }
-  { KButton *b = kAdd(200, "Refresh", 8, H - 42, 100, 34); kDrawButton(b, boldFont); }
+  { KButton *b = kAdd(200, offline() ? "Try again" : "Refresh", 8, H - 42, 100, 34); kDrawButton(b, boldFont); }
+  if (offline()) {
+    char t[64];
+    if (status[7] == ' ' && status[8] >= '0' && status[8] <= '9') StrPrintF(t, "No Wi-Fi. Showing what was saved at %s.", status + 8);
+    else StrCopy(t, "No Wi-Fi.");
+    WinDrawTruncChars(t, StrLen(t), 8, H - 64, W - 16);
+  }
   if (pages > 1) {
     KButton *b;
     char pg[12];

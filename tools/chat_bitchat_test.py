@@ -240,7 +240,16 @@ try:
     check("a Latin-1 place name is kept", "Near X\u00e0tiva" in read("roster"))
     ask("look on")
     check("who is around is counted, each once, signed only", wait(lambda: "u33d|40 km|Home|2\n" in read("near"), 25))
+    check("only where you are (Home) is listened to", read("near").count("\n") == 2)
     check("looking says nothing", not got_events)
+    open(D + "/show", "w").close()
+    check("Show me here says presence in both areas", wait(lambda: len([e for e in got_events if e["kind"] == 20001]) >= 2, 25))
+    beats = [e for e in got_events if e["kind"] == 20001]
+    check("presence is signed and carries only the area", all(ident(e).hex() == e["id"] and verify(bytes.fromhex(e["pubkey"]), ident(e), bytes.fromhex(e["sig"])) and e["content"] == "" and len(e["tags"]) == 1 and e["tags"][0][0] == "g" for e in beats))
+    check("you are not counted yourself", "u33d|40 km|Home|2\n" in read("near"))
+    os.remove(D + "/show")
+    time.sleep(2)
+    del got_events[:]
     ask("look off")
     time.sleep(1)
     del got_reqs[:]

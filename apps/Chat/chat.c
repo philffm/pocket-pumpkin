@@ -191,7 +191,7 @@ static Boolean load(void) {
   }
   if (svcOn[2] && npeople < MAXPP) {   // the first row: who is around
     MemMove(&people[1], &people[0], npeople * sizeof(Person));
-    people[0].svc = 2; people[0].id = "?"; people[0].name = "Who is around?"; people[0].group = "bitchat"; people[0].show = ""; people[0].status = "In the places near your stops"; people[0].unread = 0;
+    people[0].svc = 2; people[0].id = "?"; people[0].name = "Who is around?"; people[0].group = "bitchat"; people[0].show = ""; people[0].status = "Round where Transit says you are"; people[0].unread = 0;
     npeople++;
   }
   for (k = 0; k < nmeshNd && npeople < MAXPP; k++) if (meshNd[k].key[0] == 'd' && !meshNd[k].hidden) {
@@ -430,7 +430,7 @@ static void drawNear(void) {
   }
   trouble(t, sizeof(t));
   kcStatus(StrCompare(t, "Online") ? t : "Listening. It takes a minute or two.");
-  for (i = 0; i < n && y + KC_ROW <= H - 100; i++, y += KC_ROW) {
+  for (i = 0; i < n && y + KC_ROW <= H - 104; i++, y += KC_ROW) {
     char **r = f[order[i]];
     char name[48], here[48];
     StrCopy(name, "Near "); StrNCat(name, r[2], sizeof(name) - 1);
@@ -439,8 +439,11 @@ static void drawNear(void) {
     copy(nearGh[order[i]], r[0], sizeof(nearGh[0]));
   }
   if (!n) kText("Needs a saved place in Transit.", 8, y + 6, stdFont, false);
-  kText("Nobody sees you. Relays see your address.", 8, H - 76, stdFont, false);
-  btn(2000, "Back", 8, 78, false);
+  { Boolean me = meshThere(DIR "/bitchat/show");
+    kText("Not there? Transit: a place, I am here.", 8, H - 98, stdFont, false);
+    kText(me ? "Others count you here (no name)." : "Nobody sees you. Relays see your address.", 8, H - 76, stdFont, false);
+    btn(2000, "Back", 8, 78, false);
+    btn(2007 + 10, me ? "Show me: on" : "Show me: off", W - 180, 172, me); }
 }
 static void drawPeople(void) {
   UInt16 i, n = 0, per = (H - KTITLE - 34 - 52 - PAGERH) / KC_ROW;
@@ -558,6 +561,10 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2003) go(V_PEOPLE);
   else if (id == 2006) go(V_SERVICES);
   else if (id >= 2100 && id <= 2100 + MESH && view == V_SERVICES) { setOn(id - 2100, !svcOn[id - 2100]); go(V_SERVICES); }
+  else if (id == 2017 && view == V_NEAR) {
+    if (meshThere(DIR "/bitchat/show")) VFSFileDelete(vol, DIR "/bitchat/show"); else kWriteFile(DIR "/bitchat", DIR "/bitchat/show", "1", 1);
+    draw();
+  }
   else if (id >= 2200 && id < 2208 && view == V_NEAR) { char gh[13], nm[16]; copy(gh, nearGh[id - 2200], sizeof(gh)); StrPrintF(nm, "#%s", gh); openChat(2, gh, nm); backTo = V_PEOPLE; }
   else if (id == 2004) add(false);
   else if (id == 2005) add(true);

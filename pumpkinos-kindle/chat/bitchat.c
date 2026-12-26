@@ -34,7 +34,7 @@
 
 #define MAXCH 5
 #define NREL 5
-#define MAXLOOK 8          // areas listened to for "who is around"
+#define MAXLOOK 2          // areas listened to for "who is around": 40 km and 5 km round you
 #define LOOKREL 3          // relays asked for each: enough to count
 #define MAXSEEN 64
 #define MAXR ((MAXCH + MAXLOOK) * NREL)
@@ -232,9 +232,9 @@ static Chan ch[MAXCH];
 static int nch, dirty = 1;
 static char nick[40], openGh[13], note[120];
 // "who is around": the areas round the saved places, listened to without saying anything
-typedef struct { char gh[13], place[64]; int rel[NREL], nrel, n; struct { char pub[65]; time_t at; } seen[MAXSEEN]; } Look;
+typedef struct { char gh[13], place[64], me[65]; int rel[NREL], nrel, n; struct { char pub[65]; time_t at; } seen[MAXSEEN]; } Look;
 static Look *look;
-static int nlook, neardirty;
+static int nlook, neardirty, viewing;   // viewing: the app shows "Around you"
 
 static int gh_ok(const char *g) { size_t n = strlen(g), i; if (n < 2 || n > 8) return 0; for (i = 0; i < n; i++) if (!strchr("0123456789bcdefghjkmnpqrstuvwxyz", g[i])) return 0; return 1; }
 static void gh_center(const char *g, double *lat, double *lon) {
@@ -582,6 +582,7 @@ static void on_event(const J *ev) {
   for (i = 0; i < nlook; i++) if (!strcmp(look[i].gh, g)) {
     Look *l = &look[i];
     int k;
+    if (!strcmp(pub, l->me)) break;   // yourself
     for (k = 0; k < l->n && strcmp(l->seen[k].pub, pub); k++);
     if (k == l->n) {   // someone new: only a signed event counts
       event_id(pub, at->num, (int)kind->num, ts.p, content, want);
@@ -741,40 +742,96 @@ static void look_stop(void) {
   }
   nlook = 0;
 }
+// where you are, as Transit knows it: the place chosen with "I am here", else Home, else the first one saved
+static int where_line(char *out, size_t max) {
+  char src[400], here[64] = "", line[600];
+  FILE *f;
+  int best = 0;
+  snprintf(src, sizeof(src), "%s/../../Departures/here", dir);
+  if ((f = fopen(src, "r"))) { if (fgets(here, sizeof(here), f)) here[strcspn(here, "\r\n")] = 0; fclose(f); }
+  snprintf(src, sizeof(src), "%s/../../Departures/favs", dir);
+  if (!(f = fopen(src, "r"))) return 0;
+  while (fgets(line, sizeof(line), f)) {
+    char copy[600], labels[80], *s = copy, *col[6] = { 0 };
+    int i, rank;
+    snprintf(copy, sizeof(copy), "%s", line);
+    for (i = 0; i < 6 && s; i++) { col[i] = s; if ((s = strchr(s, '\t'))) *s++ = 0; }
+    if (!col[5]) continue;
+    snprintf(labels, sizeof(labels), ",%s,", col[0]);
+    rank = here[0] && !strcmp(col[4], here) ? 3 : strstr(labels, ",Home,") ? 2 : 1;
+    if (rank > best) { best = rank; snprintf(out, max, "%s", line); }
+  }
+  fclose(f);
+  return best;
+}
 static void look_start(void) {
-  char src[400], line[600];
-  FILE *in;
+  char line[600];
   int i, k, len;
   look_stop();
   if (!look && !(look = calloc(MAXLOOK, sizeof(Look)))) return;
-  snprintf(src, sizeof(src), "%s/../../Departures/favs", dir);
-  if ((in = fopen(src, "r"))) {
-    while (nlook < MAXLOOK && fgets(line, sizeof(line), in)) {
-      char *s = line, *col[6] = { 0 }, g[13];
-      double la, lo;
-      for (i = 0; i < 6 && s; i++) { col[i] = s; if ((s = strchr(s, '\t'))) *s++ = 0; }
-      if (!col[5] || sscanf(col[5], "%lf,%lf", &la, &lo) != 2 || la < -90 || la > 90 || lo < -180 || lo > 180) continue;
-      for (len = 4; len <= 5 && nlook < MAXLOOK; len++) {
+  if (where_line(line, sizeof(line))) {
+    char *s = line, *col[6] = { 0 }, g[13];
+    double la, lo;
+    for (i = 0; i < 6 && s; i++) { col[i] = s; if ((s = strchr(s, '\t'))) *s++ = 0; }
+    if (col[5] && sscanf(col[5], "%lf,%lf", &la, &lo) == 2 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180)
+      for (len = 4; len <= 5; len++) {
         static Chan tmp;
         Look *l = &look[nlook];
         gh_of(la, lo, len, g);
-        for (i = 0; i < nlook && strcmp(look[i].gh, g); i++);
-        if (i < nlook) continue;
         snprintf(tmp.gh, sizeof(tmp.gh), "%s", g);
         pick_relays(&tmp);
         if (!tmp.nrel) continue;
         memset(l, 0, sizeof(*l));
         snprintf(l->gh, sizeof(l->gh), "%s", g);
         snprintf(l->place, sizeof(l->place), "%s", col[3] && *col[3] ? col[3] : col[2]);
+        load_key(&tmp);   // the key this area has when you write there too
+        snprintf(l->me, sizeof(l->me), "%s", tmp.pub);
         l->nrel = tmp.nrel < LOOKREL ? tmp.nrel : LOOKREL;
         memcpy(l->rel, tmp.rel, l->nrel * sizeof(int));
         nlook++;
         for (k = 0; k < l->nrel; k++) if (rl[l->rel[k]].up) look_req(&rl[l->rel[k]], l);
       }
-    }
-    fclose(in);
   }
   neardirty = 1;
+}
+
+// ------------------------------------------------------------------ being seen: only when "Show me here" is on
+// bitchat's presence (kind 20001): the area and nothing else, no name, no text, signed with the area's own key
+static int shown(void) { char p[400]; snprintf(p, sizeof(p), "%s/show", dir); return !access(p, F_OK); }
+static void send_msg(Chan *c, const char *text);
+static int say_here(const Look *l) {
+  unsigned char id[32], aux[32], pub[32], sig[64];
+  char idh[65], sigh[129], head[200];
+  static Chan me;
+  Str tags = { 0 }, ev = { 0 };
+  long long at = time(NULL);
+  int k, sent = 0;
+  snprintf(me.gh, sizeof(me.gh), "%s", l->gh);
+  load_key(&me);
+  if (RAND_bytes(aux, 32) != 1) return 0;
+  sput(&tags, "[[\"g\",\""); sput(&tags, l->gh); sput(&tags, "\"]]");
+  event_id(me.pub, at, 20001, tags.p, "", id);
+  if (sign340(me.sk, id, aux, pub, sig)) {
+    tohex(id, 32, idh); tohex(sig, 64, sigh);
+    sput(&ev, "[\"EVENT\",{\"id\":\""); sput(&ev, idh); sput(&ev, "\",\"pubkey\":\""); sput(&ev, me.pub);
+    snprintf(head, sizeof(head), "\",\"created_at\":%lld,\"kind\":20001,\"tags\":", at);
+    sput(&ev, head); sput(&ev, tags.p); sput(&ev, ",\"content\":\"\",\"sig\":\""); sput(&ev, sigh); sput(&ev, "\"}]");
+    for (k = 0; k < l->nrel; k++) if (rl[l->rel[k]].up) { frame(&rl[l->rel[k]], 1, ev.p, ev.n); sent++; }
+  }
+  free(tags.p); free(ev.p);
+  return sent;
+}
+static void beat(time_t now) {   // every 40 to 80 seconds, as bitchat does
+  static time_t next;
+  unsigned char r = 0;
+  int i, sent = 0;
+  if (!shown()) { next = 0; if (!viewing && nlook) look_stop(); return; }
+  if (!nlook) look_start();
+  if (now < next) return;
+  for (i = 0; i < nlook; i++) sent += say_here(&look[i]);
+  if (!sent) return;   // no relay yet: try again next round
+  RAND_bytes(&r, 1);
+  next = now + 40 + r % 41;
 }
 
 // ------------------------------------------------------------------ what the app asks for
@@ -864,7 +921,7 @@ static void requests(void) {
     if (id) *id++ = 0;
     if (!strcmp(cmd, "close")) { openGh[0] = 0; dirty = 1; continue; }
     if (!id) continue;
-    if (!strcmp(cmd, "look")) { if (!strcmp(id, "on")) look_start(); else look_stop(); continue; }
+    if (!strcmp(cmd, "look")) { viewing = !strcmp(id, "on"); if (viewing) look_start(); else if (!shown()) look_stop(); continue; }
     if (!strcmp(cmd, "nick")) {
       char pth[400];
       FILE *n;
@@ -923,6 +980,7 @@ static void run(void) {
     int map[MAXR], np = 0, i, up = 0, need = 0;
     time_t now = time(NULL);
     requests();
+    beat(now);
     for (i = 0; i < nrl; i++) {
       Relay *r = &rl[i];
       if (!used(i)) { if (r->fd >= 0) drop(r, now); continue; }

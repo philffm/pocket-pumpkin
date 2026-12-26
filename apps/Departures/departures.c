@@ -1185,6 +1185,7 @@ static void drawPlaces(Boolean pickHere) {
   m = inOrder(ord);
   if (!pickHere && filter[0]) { UInt16 n = 0; for (k = 0; k < m; k++) if (hasLabel(fav[ord[k]].cat, filter)) ord[n++] = ord[k]; m = n; }
   plCount = m;
+  if (!pickHere && nfav >= MAXFAV) last = H - 68;   // a line that says the list is full
   plPer = (last - y) / h;
   if (m > plPer) plPer = (last - 38 - y) / h;   // a line for turning the pages
   if (!plPer) plPer = 1;
@@ -1205,10 +1206,11 @@ static void drawPlaces(Boolean pickHere) {
   if (!nfav) kTextC("No places yet: tap Add", W / 2, 120, boldFont);
   if (m > plPer) {
     StrPrintF(s, "%u-%u of %u", plTop + 1, k, m);
-    kText(s, 10, H - 76, stdFont, false);
-    button(B_PLPREV, "<", W - 108, H - 80, 46, 32);
-    button(B_PLNEXT, ">", W - 56, H - 80, 46, 32);
+    kText(s, 10, last - 30, stdFont, false);
+    button(B_PLPREV, "<", W - 108, last - 34, 46, 32);
+    button(B_PLNEXT, ">", W - 56, last - 34, 46, 32);
   }
+  if (!pickHere && nfav >= MAXFAV) { StrPrintF(s, "%u of %u places. Remove one to add another.", nfav, (UInt16)MAXFAV); trunc(s, 10, H - 62, W - 20, stdFont); }
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   if (!pickHere) {
     button(B_ADD, "Add", 108, H - 40, 76, 34);
@@ -1560,6 +1562,12 @@ static void drawLive(void) {
     mapZoomButtons(B_ZIN, B_ZOUT, zb, liveLvl == 0, liveLvl == 2);
     if (follow) { kFill(4, zb - 94, 72, 40, false); button(B_STOPS, "Stops", 8, zb - 92, 64, 36); } }
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
+  if (have && !mapHave && !mapWait && vsel < 0) {   // the map is an offer: what it costs, and that it is not needed
+    Coord by = mB - (follow ? 50 : 30);
+    kFill(4, by, W - 92, mB - by - 2, false); kFrame(4, by, W - 92, mB - by - 2, 1);
+    trunc("No map here yet: a few hundred KB.", 10, by + 4, W - 104, stdFont);
+    if (follow) trunc("The stops work without it.", 10, by + 24, W - 104, stdFont);
+  }
   if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", 112, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
 }
 
