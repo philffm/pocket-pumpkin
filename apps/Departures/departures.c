@@ -716,6 +716,7 @@ static Boolean liveCentre(float *la, float *lo) {
   return fav[sel].placed;
 }
 static void liveEnter(void);
+static Boolean liveInPack(double la, double lo);
 static void loadLive(void) {
   UInt32 size = 0, got = 0;
   FileRef f;
@@ -766,7 +767,7 @@ static void loadLive(void) {
   for (k = 0; open && k < nveh; k++)   // the same line on the same stretch, wherever it is in the list now
     if (!StrCompare(veh[k].line, was.line) && !StrCompare(veh[k].to, was.to) && !StrCompare(veh[k].from, was.from)) { vsel = k; break; }
   for (k = 0; follow && !fcard && k < nveh; k++) if (veh[k].mine) { vsel = k; fcard = true; }
-  if (follow && fknown) liveEnter();   // it may have left the pack
+  if (follow && fknown && !(mapHave && liveInPack(flat, flon))) liveEnter();   // only when it has left the pack
 }
 static void load(void) {
   char *p = foundText, *line;
