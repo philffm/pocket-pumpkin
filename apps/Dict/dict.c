@@ -405,7 +405,11 @@ static void ftStep(void) {   // the next piece; records are "key tail\0text\0"
     ftTail = !ftTail;
   }
   ftKeep = p < end ? (UInt16)(end - p) : 0;
-  if (ftKeep == FT_CHUNK) ftKeep = 0;   // an entry longer than a piece: its end is read as the next string
+  if (ftKeep == FT_CHUNK) {   // an entry longer than a piece: its start is searched, the rest skipped, by the index
+    ftBuf[FT_CHUNK] = 0;
+    ftEntry(ftBuf);
+    ftPos = recEnd(ftRec); ftRec++; ftTail = true; ftKeep = 0;
+  }
   MemMove(ftBuf, p, ftKeep);
   if (!got || ftPos >= eSize) { full = 2; MemPtrFree(ftBuf); ftBuf = NULL; }
 }
