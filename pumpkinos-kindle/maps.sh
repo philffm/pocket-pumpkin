@@ -332,10 +332,10 @@ build() {
   views
 }
 
-# area LAT LON: a map of the place, fetched when it is needed (a box of about 8 km from the Overpass API, OpenStreetMap data) and
+# area LAT LON: a map of the place, fetched when it is needed (boxes of 2 and then 4 km from the Overpass API, OpenStreetMap data) and
 # made into a pack on the Kindle at once; the pack stays, so the place is offline from then on. The centre is rounded to 0.01 degree
 # (about 1 km): the id is a<n|s><lat*100><e|w><lon*100>, so a place near one already got finds its pack and nothing is fetched again.
-# The same pack as from an extract (mapbuild), named "Around LAT,LON"; a download of 3 to 15 MB (gzip on the wire), a minute or two.
+# The same pack as from an extract (mapbuild), named "Around LAT,LON"; in a city the first step is about 0.3 MB on the wire, the second a few MB.
 OVERPASS="${MAPS_OVERPASS:-https://overpass-api.de/api/interpreter https://overpass.kumi.systems/api/interpreter}"
 astream() {   # astream SERVER [-k]: the answer of one Overpass server into mapbuild; the percent in the status; like stream
   { curl -fsS $2 --compressed -m 300 -A "$UA" -D "$hdr" --data-urlencode "data@$aq" -o - "$1" 2>"$meter" &
@@ -359,16 +359,17 @@ astream() {   # astream SERVER [-k]: the answer of one Overpass server into mapb
   return $r
 }
 # A place is fetched in two steps, so that the map is there soon and the free servers are not asked for more than
-# needed: first a box of about 4 km (the pack <id>-s), then, when nothing else waits, the box of about 8 km (<id>).
+# needed: first only about what is on the screen, 2 km, main and residential streets, rail and rivers (the pack <id>-s,
+# a few hundred KB), then, when nothing else waits, everything in a box of about 4 km (<id>).
 # The small pack stays where it is until the next start, because a map on the screen may be reading it; the apps take
 # <id> as soon as it is there. The second step says nothing when it fails and stops for a new request.
 area() {
   if [ -n "${3:-}" ]; then area_get "$1" "$2" "$3" ""; return; fi
-  area_get "$1" "$2" 2 -s || return
+  area_get "$1" "$2" 1 -s || return
   [ -f "$MD/${ID%-s}/info" ] && return
   [ -s "$REQ" ] && return
   pause "${MAPS_MORE_WAIT:-8}"
-  MORE=1; area_get "$1" "$2" 4 ""; MORE=
+  MORE=1; area_get "$1" "$2" 2 ""; MORE=
 }
 quiet() { if [ -n "${MORE:-}" ]; then status "ok $NAME is on the Kindle."; else status "$1"; fi; }
 area_get() {
@@ -399,10 +400,10 @@ area_get() {
   b="($s,$w,$n,$e)"
   if [ "$sfx" = -s ]; then   # the first step: what makes a map readable, about a quarter of the data
     { echo '[out:xml][timeout:60];('
-      echo "way[\"highway\"][\"highway\"!~\"^(footway|path|steps|service|cycleway|corridor|track|pedestrian|platform|proposed|construction)\$\"]$b;"
+      echo "way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)\$\"]$b;"
       echo "way[\"railway\"~\"^(rail|light_rail|subway|tram)\$\"]$b;"
-      echo "way[\"waterway\"~\"^(river|canal)\$\"]$b;"
-      echo "way[\"natural\"=\"water\"]$b;node[\"place\"]$b;"
+      echo "way[\"waterway\"=\"river\"]$b;"
+      echo "node[\"place\"]$b;"
       echo ');(._;>;);out;'; } > "$aq"
   else
   { echo '[out:xml][timeout:120];('
