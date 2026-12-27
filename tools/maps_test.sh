@@ -399,6 +399,14 @@ echo stop >> "$E/mapreq"
 i=0; until grep -q '^ok' "$E/mapstatus" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && break; sleep 0.25; done
 chk "encrypted, stop: nothing left on the drive" "$(est)|$(kind "$K/fxslow")$(eleft)" "ok Stopped.|none"
 kill $BG 2>/dev/null; wait $BG 2>/dev/null
+# a place's map with the Kindle's own Wi-Fi question: the box sent to the server is still four numbers
+mkdir -p "$T/stub"
+printf '#!/bin/sh\necho CONNECTED\n' > "$T/stub/lipc-get-prop"
+printf '#!/bin/sh\nfor a in "$@"; do case $a in data@*) cp "${a#data@}" "%s/asked";; esac; done\nexit 22\n' "$T" > "$T/stub/curl"
+chmod +x "$T/stub/lipc-get-prop" "$T/stub/curl"
+(unset MAPS_WIFI; PATH="$T/stub:$PATH" MAPS_MAPBUILD=/bin/cat; export PATH MAPS_MAPBUILD; run "area 50.11 8.68")
+chk "area: the box is numbers" "$(grep -c '(50\.[0-9]*,8\.[0-9]*,50\.[0-9]*,8\.[0-9]*)' "$T/asked" 2>/dev/null | awk '{ print ($1 > 0) ? "yes" : "no" }')" yes
+
 grep -q '127.0.0.1\|http' "$T/log" && { echo "FAIL the log holds an address"; fail=$((fail + 1)); }
 echo "$((n - fail)) ok, $fail failed"
 [ $fail = 0 ]

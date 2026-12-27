@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Backspin** (new, prototype): a music timeline game. The Kindle shows a song as a QR code, a phone scans it and plays it in Spotify, and you place it on your timeline of years. Ten starter songs in two editions; your own editions are text files in PALM/Backspin.
+- **Maps: getting a map works again on the Kindle.** Since the map step was added, the request carried a wrong value for one edge of the area, and the server refused it; the app called that "busy".
 - **Transit: Lines.** On the map, **Lines** draws the suburban, underground and tram network around the place, made from the timetable data; stations where you are and their neighbours are named, **-** shows all of it. It is fetched once per place (about 600 KB) and kept (about 10 KB); **Reload** fetches it again. It is a geographic plan with a spread centre, not a designed network map, and a line can be missing around holidays or building work.
 - **Transit: the live map shows suburban trains as such** where the data calls them "metro" (seen in Germany), not as underground.
 - **Today: a weather page.** Tap the weather: warnings (Germany, from the German Weather Service), feels-like and wind, what to wear, sunrise, sunset and day length, moon phase, air quality, pollen, seven days with rain chance, and when it was fetched.

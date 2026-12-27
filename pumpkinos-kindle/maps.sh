@@ -60,8 +60,8 @@ memkb() {   # free memory, KB: MemAvailable, or (older kernels) free + buffers +
 }
 wifi() {
   case ${MAPS_WIFI:-} in 1) return 0;; 0) return 1;; @*) [ "$(cat "${MAPS_WIFI#@}" 2>/dev/null)" = 1 ]; return;; esac
-  s=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
-  [ -n "$s" ] && { [ "$s" = CONNECTED ]; return; }
+  ws=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)   # not s: that is an area's southern edge (area_get)
+  [ -n "$ws" ] && { [ "$ws" = CONNECTED ]; return; }
   [ "$(cat /sys/class/net/${DEV_WIFI_IF:-wlan0}/operstate 2>/dev/null)" = up ] && ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | grep -q 'inet addr'
 }
 caturl() {
@@ -428,12 +428,13 @@ area_get() {
       break
     done
     [ "$c" = 0 ] && [ $r = 0 ] && [ -f "$new/info" ] && break
+    hc=$(awk '/^HTTP/ { h = $2 } END { print h }' "$hdr" 2>/dev/null)
     log "area $ID: server failed (curl ${c:-?}, HTTP $(awk '/^HTTP/ { h = $2 } END { print h ? h : "-" }' "$hdr" 2>/dev/null), mapbuild $r)"
   done
   cat "$err" >> "$LOG" 2>/dev/null
   if [ $r != 0 ] || [ "$c" != 0 ] || [ ! -f "$new/info" ] || [ ! -f "$new/l0.idx" ]; then
     clean
-    case $c in 22) quiet "error: The map server is busy or does not answer. Try again in a minute.";; 0|'') quiet "error: The map for this place could not be made. Nothing was installed.";; *) quiet "error: Getting the map stopped (curl $c). Nothing was installed.";; esac
+    case $c in 22) case $hc in 429|502|503|504) quiet "error: The map server is busy. Try again in a minute.";; *) quiet "error: The map server refused the request (HTTP ${hc:-?}).";; esac;; 0|'') quiet "error: The map for this place could not be made. Nothing was installed.";; *) quiet "error: Getting the map stopped (curl $c). Nothing was installed.";; esac
     return 1
   fi
   rm -rf "$work" "$prog" "$prog.tmp" "$meter" "$cpid" "$cst" "$gzs" "$err" "$aq" "$hdr"
