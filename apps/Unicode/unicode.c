@@ -12,6 +12,7 @@
 typedef struct {
   MemHandle h[256];
   FontTypeV2 *f[256];
+  UInt8 tried[256];   // a page is loaded when a character of it is first drawn: most text needs one or two
 } unicode_t;
 
 static UInt32 nextChar(UInt8 *s, UInt32 i, UInt32 len, UInt32 *w, void *data) {
@@ -37,7 +38,14 @@ static UInt8 mapChar(UInt32 w, FontType **f, void *data) {
   unicode_t *u = (unicode_t *)data;
   *f = FntGetFontPtr();
   if (w < 0x100) return w;
-  if (w < 0x10000 && u->f[w >> 8]) { *f = (FontType *)u->f[w >> 8]; return w & 0xFF; }
+  if (w < 0x10000) {
+    UInt16 p = w >> 8;
+    if (!u->tried[p]) {
+      u->tried[p] = 1;
+      if ((u->h[p] = DmGetResource(fontExtRscType, BASE + p)) != NULL) u->f[p] = MemHandleLock(u->h[p]);
+    }
+    if (u->f[p]) { *f = (FontType *)u->f[p]; return w & 0xFF; }
+  }
   switch (w) {   // the punctuation Windows-1252 has
     case 0x2010: case 0x2011: return '-';
     case 0x2012: case 0x2013: return 150;
@@ -59,11 +67,8 @@ static void finish(void *data) {
 
 Err LanguageSet(language_t *lang) {
   unicode_t *u = MemPtrNew(sizeof(unicode_t));
-  int i;
   if (!u) return sysErrParamErr;
   MemSet(u, sizeof(unicode_t), 0);
-  for (i = 1; i < 256; i++)
-    if ((u->h[i] = DmGetResource(fontExtRscType, BASE + i)) != NULL) u->f[i] = MemHandleLock(u->h[i]);
   lang->nextChar = nextChar;
   lang->mapChar = mapChar;
   lang->finish = finish;
