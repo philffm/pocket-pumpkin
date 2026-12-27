@@ -11,6 +11,7 @@
 #                                 7 x "d|yyyy-mm-dd|code|max|min|rain chance|mm|sunrise|sunset", "a|air index|grass|
 #                                 birch|alder|mugwort|ragweed pollen", up to 2 "w|warning|until (UTC)" (German Weather
 #                                 Service through brightsky.dev: Germany only), "u|HHMM fetched"
+#          PALM/Weather/hours     for the Weather app, the next 48 hours: "HH|temp|rain chance|mm|pressure hPa"
 # No place: nothing is fetched and the lock screen shows no weather.
 cd "$(dirname "$0")"
 D=./vfs/app_card/PALM/Weather
@@ -81,9 +82,19 @@ full() {  # full LAT LON
   } > "$D/full.tmp" && mv "$D/full.tmp" "$D/full"
 }
 
+hours() {  # hours LAT LON
+  j=$(safe "https://api.open-meteo.com/v1/forecast?latitude=$1&longitude=$2&hourly=temperature_2m,precipitation_probability,precipitation,pressure_msl&forecast_hours=48&timezone=auto") || return
+  h=$(echo "$j" | sed -n 's/.*"hourly":{\([^}]*\)}.*/\1/p')
+  [ -n "$h" ] || return
+  t=$D/.col
+  for c in time temperature_2m precipitation_probability precipitation pressure_msl; do echo "$h" | list "$c" > "$t.$c"; done
+  paste -d'|' "$t.time" "$t.temperature_2m" "$t.precipitation_probability" "$t.precipitation" "$t.pressure_msl" | sed 's/^[0-9-]*T\([0-9][0-9]\):[0-9]*/\1/' > "$D/hours.tmp" && mv "$D/hours.tmp" "$D/hours"
+  rm -f "$t".*
+}
+
 fetch() {
   cp "$D/place" "$D/.place_seen" 2>/dev/null
-  [ -s "$D/place" ] || { rm -f "$D/now" "$D/days" "$D/full" "$D/location"; return; }
+  [ -s "$D/place" ] || { rm -f "$D/now" "$D/days" "$D/full" "$D/hours" "$D/location"; return; }
   if [ ! -s "$D/location" ] || [ "$(cat "$D/place")" != "$(cat "$D/.place_looked_up" 2>/dev/null)" ]; then lookup || return; cp "$D/place" "$D/.place_looked_up"; fi
   read lat lon < "$D/location"
   j=$(get "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=precipitation_probability&forecast_days=3&timezone=auto") || { log "fetch failed"; return; }
@@ -106,6 +117,7 @@ fetch() {
   done > "$D/days.tmp" && mv "$D/days.tmp" "$D/days"
   log "fetched: $(cat "$D/now")"
   full "$lat" "$lon"
+  hours "$lat" "$lon"
 }
 
 mkdir -p "$D"

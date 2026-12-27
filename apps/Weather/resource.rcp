@@ -1,0 +1,38 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Weather"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Weather"
+  MESSAGE "The weather for your town: warnings and the week, and the next 48 hours. Data from Open-Meteo.com (CC BY 4.0); warnings in Germany from the German Weather Service through brightsky.dev."
+  BUTTONS "OK"
+END
+
+ALERT ID TownAlert
+CONFIRMATION
+BEGIN
+  TITLE "Town"
+  MESSAGE "Place: ^1\nType a town to change it:"
+  BUTTONS "Save" "Cancel"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

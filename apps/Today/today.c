@@ -10,7 +10,7 @@
 #include "../wxquote.h"
 #include "../agenda.h"
 #include "../sunpos.h"
-#include "weather.h"
+#include "../weather.h"
 
 #define CREATOR 'Ktdy'
 
@@ -26,14 +26,6 @@ static void signature(char *sig, UInt16 max) {
   StrPrintF(sig, "%u.%u %u|%s|%s", dt.day, dt.month, dt.hour, wx, days);   // the hour: past events drop off
   if (page == 1) { fullLoad(); StrPrintF(sig + StrLen(sig), "|%lu", fullSum); }
   sig[max - 1] = 0;
-}
-
-static void degree(Coord x, Coord y, Coord r) {   // a small ring for the big temperature
-  RectangleType o;
-  RctSetRectangle(&o, x, y, 2 * r, 2 * r);
-  WinDrawRectangleFrame(roundFrame, &o);
-  RctInsetRectangle(&o, 1);
-  WinDrawRectangleFrame(roundFrame, &o);
 }
 
 static Coord drawWeatherBlock(Coord y, UInt16 fmt) {
@@ -109,7 +101,7 @@ static Coord drawQuoteBlock(Coord y) {
 }
 
 static void draw(void) {
-  if (page == 1) { drawFull(); signature(shownSig, sizeof(shownSig)); return; }
+  if (page == 1) { { drawFull(); kDrawButton(kAdd(1, "Back", 8, H - 34, 80, 30), boldFont); } signature(shownSig, sizeof(shownSig)); return; }
   DateTimeType dt;
   NextEvent ev[MAXNEXT];
   OpenTodo td[3];

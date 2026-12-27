@@ -1,7 +1,16 @@
-// Today's weather page (tap the weather on Today): warnings, now, what to wear, sun, moon, air, pollen and seven days.
-// weather.sh wrote PALM/Weather/full; the moon is worked out here. Included by today.c.
+// The weather page: warnings, now, what to wear, sun, moon, air, pollen and seven days. Shared by the Weather app and
+// Today (tap the weather there). weather.sh wrote PALM/Weather/full; the moon is worked out here. Include after kui.h,
+// wxquote.h and sunpos.h.
+#ifndef KWEATHER_H
+#define KWEATHER_H
 static UInt8 page;   // 0 Today, 1 the weather page
-static void degree(Coord x, Coord y, Coord r);
+static void degree(Coord x, Coord y, Coord r) {   // a small ring for the big temperature
+  RectangleType o;
+  RctSetRectangle(&o, x, y, 2 * r, 2 * r);
+  WinDrawRectangleFrame(roundFrame, &o);
+  RctInsetRectangle(&o, 1);
+  WinDrawRectangleFrame(roundFrame, &o);
+}
 static Coord weatherBottom;
 static char fullBuf[1400];
 static UInt32 fullSum;
@@ -174,5 +183,5 @@ static void drawFull(void) {
     StrPrintF(t, "%d\xB0", whole(d, 4)); kTextC(t, cx, y + 82, stdFont);
     StrPrintF(t, "%d%%", whole(d, 5)); kTextC(t, cx, y + 104, stdFont);
   }
-  { KButton *k = kAdd(1, "Back", 8, H - 34, 80, 30); kDrawButton(k, boldFont); }
 }
+#endif
