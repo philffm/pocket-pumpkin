@@ -729,6 +729,7 @@ static void drawMap(void) {
   } else {
     UInt16 on = withPos(true);
     mapBegin();
+    mapControlsAvoid(mapSel[0] ? MAPB - 134 : MAPB - 44);
     if (myHave) { Int32 x, y; toMap(myLat, myLon, &x, &y); marks[nmarks].x = mapSX(x); marks[nmarks].y = mapSY(y); marks[nmarks].n = -1; marks[nmarks].lab = 0; nmarks++; }
     for (i = 0; i < nnodes; i++) {   // the nodes on screen
       Int32 x, y;

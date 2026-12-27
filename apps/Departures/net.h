@@ -240,6 +240,8 @@ static void drawNet(void) {
   MemSet(netNamed, sizeof netNamed, 0);
   // the corner of the zoom buttons takes no labels
   RctSetRectangle(&netBox[netNBox++], W - 60, bottom - 96, 60, 96);
+  mL = 0; mT = top; mR = W; mB = bottom;   // the arrows step by the size of this, and take no labels either
+  { Coord px, py; mapPadAt(bottom, &px, &py); RctSetRectangle(&netBox[netNBox++], px - 2, py - 2, 140, 128); }
   { Coord hx = netMx + ((Int32)netHx - netCx) * netNum / netFit, hy = netMy + ((Int32)netHy - netCy) * netNum / netFit;
     if (netHx > -3000 && netHx < 3000) { ring(hx, hy); RctSetRectangle(&netBox[netNBox++], hx - 8, hy - 8, 16, 16); } }
   nt = 0;
@@ -289,7 +291,6 @@ static void drawNet(void) {
     kFill(x - 3, y - 3, 7, 7, true);
   }
   WinResetClip();
-  mL = 0; mT = top; mR = W; mB = bottom;   // the arrows step by the size of this
   mapPanButtons(B_PAN, bottom, netLvl == 0, true);
   mapZoomButtons(B_ZIN, B_ZOUT, bottom, netLvl >= 2, netLvl == 0);
   kText("S", 240, H - 34, boldFont, false); kFill(252, H - 26, 24, 5, true);

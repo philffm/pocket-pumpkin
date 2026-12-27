@@ -12,17 +12,24 @@ static void mapZoomButtons(UInt16 in, UInt16 out, Coord bottom, Boolean offIn, B
   b = kAdd(out, "-", W - 54, bottom - 46, 44, 42); b->off = offOut; kDrawButton(b, boldFont);
 }
 
+// where the arrows sit: above the zoom buttons; left of them when a panel or a low screen leaves no room there
+static void mapPadAt(Coord bottom, Coord *x, Coord *y) {
+  if (bottom - 220 >= mT + 28) { *x = W - 146; *y = bottom - 220; }
+  else { *x = W - 200; *y = bottom - 126; }
+}
 // The arrows: ids base + 0 left, 1 right, 2 up, 3 down, and 4 "back to the place" when centre is true
 static void mapPanButtons(UInt16 base, Coord bottom, Boolean off, Boolean centre) {
   static const UInt8 col[5] = { 0, 2, 1, 1, 1 }, row[5] = { 1, 1, 0, 2, 1 };
   UInt16 i;
+  Coord px, py;
+  mapPadAt(bottom, &px, &py);
   for (i = 0; i < (centre ? 5 : 4); i++) {
-    Coord x = W - 146 + col[i] * 46, y = bottom - 220 + row[i] * 42, cx = x + 22, cy = y + 20, k;
+    Coord x = px + col[i] * 46, y = py + row[i] * 42, cx = x + 22, cy = y + 20, k;
     KButton *b;
     kFill(x - 2, y - 1, 48, 42, false);
     b = kAdd((UInt16)(base + i), " ", x, y, 44, 40); b->off = off; kDrawButton(b, boldFont);
     if (i == 4) { kFill(cx - 4, cy - 4, 9, 9, true); if (off) kFill(cx - 2, cy - 2, 5, 5, false); continue; }
-    for (k = 0; k < 9; k++) {   // a triangle, its tip towards the way it moves
+    for (k = 0; k < 9; k += off ? 3 : 1) {   // unusable: only stripes, which reads as grey   // a triangle, its tip towards the way it moves
       if (i == 0) kFill(cx - 5 + k, cy - k, 1, 2 * k + 1, true);
       else if (i == 1) kFill(cx + 5 - k, cy - k, 1, 2 * k + 1, true);
       else if (i == 2) kFill(cx - k, cy - 5 + k, 2 * k + 1, 1, true);
@@ -32,7 +39,9 @@ static void mapPanButtons(UInt16 base, Coord bottom, Boolean off, Boolean centre
 }
 // the boxes of both, so no label is drawn under them: after mapBegin, before mapDrawTiles
 static void mapControlsAvoid(Coord bottom) {
-  mapAvoid(W - 148, bottom - 222, 148, 128);
+  Coord x, y;
+  mapPadAt(bottom, &x, &y);
+  mapAvoid(x - 2, y - 2, 140, 128);
   mapAvoid(W - 58, bottom - 94, 58, 94);
 }
 // how far an arrow (0 to 3, as above) moves the view, in screen pixels: a third of the map
