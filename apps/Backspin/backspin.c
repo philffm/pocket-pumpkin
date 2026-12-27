@@ -231,7 +231,10 @@ static void changeTo(void) {
       g->year = years[i][j]; g->artist = g->title = g->url = g->note = "";
       line[i][j] = nsong++;
     }
-  if (was == S_RESULT) turn = (turn + 1) % players;
+  if (was == S_RESULT) {   // as Next would: a radio game may be won already
+    if (oldEd == neds + 1 && nline[turn] >= RADIOWIN) { helper("mystery_end"); screen = S_END; return; }
+    turn = (turn + 1) % players;
+  }
   deal();
 }
 static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h) { kDrawButton(kAdd(id, label, x, y, w, h), boldFont); }
