@@ -20,6 +20,7 @@
 #define B_EN    20
 #define B_DE    21
 #define B_LBACK 22
+#define B_AGAIN 23
 
 static UInt16 vol = 0xffff;
 static char url[96], wifi[40], note[40], shown[160];
@@ -31,6 +32,8 @@ static Int16 turn, over, nbrows, npers;
 static Int16 pround, prounds, pphase, pdone, pof, ptally[4], pcaught, nord;
 static Int16 syear;   // Backspin: the year, artist and title once they are revealed
 static char sartist[80], stitle[80];
+static char ssong[4][120];   // Backspin's end screen: the last songs, "year|title|artist"
+static Int16 nsong;
 static char pprompt[160], popta[100], poptb[100], pcat[28], pord[4][22], podd[22], pwords[64];
 static Person pers[6];
 static Boolean tableOn, wifiPage, codeView;
@@ -97,7 +100,7 @@ static UInt16 hintSeat;
 static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
 static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
   char *data, *p, ln[200];   // a card line is "card " and up to 140 bytes of question
-  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; for (nord = 0; nord < 7; nord++) likes[nord] = 0; syear = 0; sartist[0] = stitle[0] = pprompt[0] = 0; nord = nbrows = npers = 0; pround = prounds = pphase = pdone = pof = pcaught = 0; ptally[0] = ptally[1] = ptally[2] = ptally[3] = 0; pprompt[0] = popta[0] = poptb[0] = pcat[0] = podd[0] = pwords[0] = 0; hintStr[0] = 0; hintSeat = 0;
+  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; for (nord = 0; nord < 7; nord++) likes[nord] = 0; syear = 0; nsong = 0; sartist[0] = stitle[0] = pprompt[0] = 0; nord = nbrows = npers = 0; pround = prounds = pphase = pdone = pof = pcaught = 0; ptally[0] = ptally[1] = ptally[2] = ptally[3] = 0; pprompt[0] = popta[0] = poptb[0] = pcat[0] = podd[0] = pwords[0] = 0; hintStr[0] = 0; hintSeat = 0;
   StrCopy(shownTable, "");
   if ((data = readAll(BASE "/table")) == NULL) return;
   StrPrintF(shownTable, "%lx", tableSig(data));
@@ -125,6 +128,7 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     else if (!StrNCompare(ln, "words ", 6)) { StrNCopy(pwords, ln + 6, sizeof pwords - 1); pwords[sizeof pwords - 1] = 0; }
     else if (!StrNCompare(ln, "caught ", 7)) pcaught = StrAToI(ln + 7);
     else if (!StrNCompare(ln, "note ", 5)) { StrNCopy(pprompt, ln + 5, sizeof pprompt - 1); pprompt[sizeof pprompt - 1] = 0; }
+    else if (!StrNCompare(ln, "song ", 5) && nsong < 4) { StrNCopy(ssong[nsong], ln + 5, sizeof ssong[0] - 1); ssong[nsong++][sizeof ssong[0] - 1] = 0; }
     else if (!StrNCompare(ln, "year ", 5)) syear = StrAToI(ln + 5);
     else if (!StrNCompare(ln, "artist ", 7)) { StrNCopy(sartist, ln + 7, sizeof sartist - 1); sartist[sizeof sartist - 1] = 0; }
     else if (!StrNCompare(ln, "title ", 6)) { StrNCopy(stitle, ln + 6, sizeof stitle - 1); stitle[sizeof stitle - 1] = 0; }
@@ -470,24 +474,72 @@ static void drawLobby(Boolean running) {
   if (y + 24 < H - 68) { if (npers < 2) kText("Needs two at the table (Imposter: three).", rx, y + 2, stdFont, false); else kText("Phones heart what they want to play.", rx, y + 2, stdFont, false); }
 }
 
+static void scoreRows(Coord y, Coord step) {   // everybody, with six boxes for their cards
+  Int16 i, k;
+  for (i = 0; i < npers; i++, y += step) {
+    Boolean up = pers[i].seat == turn && pphase < 3;
+    kText(pers[i].name, 24, y, up ? largeBoldFont : largeFont, false);
+    for (k = 0; k < 6; k++) {
+      Coord x = W - 24 - (6 - k) * 17;
+      if (k < pers[i].score) kFill(x, y + 2, 13, 17, true); else kFrame(x, y + 2, 13, 17, 2);
+    }
+  }
+}
+static void disc(Coord cx, Coord cy, Coord r, Boolean black) {   // a filled circle
+  Coord y, x = r;
+  for (y = 0; y <= r; y++) { while (x * x + y * y > r * r + r) x--; kFill(cx - x, cy - y, 2 * x + 1, 1, black); kFill(cx - x, cy + y, 2 * x + 1, 1, black); }
+}
 static void drawSong(void) {   // Backspin: who is up and how far everybody is; the sound and the choosing are on the phones
-  Coord y = KTITLE + 24;
+  Coord y = KTITLE + 14;
   Int16 i;
   char t[100];
   KButton *b;
-  if (pphase == 0) { kTextC("Finding a song", W / 2, y, largeBoldFont); kTextC(pprompt, W / 2, y + 36, stdFont); y += 76; }
-  else if (pphase == 1) { kTextC("Listen", W / 2, y, largeBoldFont); kTextC("The song plays on the phones.", W / 2, y + 36, stdFont); y += 76; }
-  else {
+  if (pphase == 3) {   // the end: the winner, the table, the last songs
+    Int16 win = -1;
+    for (i = 0; i < npers; i++) if (win < 0 || pers[i].score > pers[win].score) win = i;
+    kFill(16, y, W - 32, 42, true);
+    StrPrintF(t, "%s wins", win >= 0 ? pers[win].name : "Somebody"); kText(t, W / 2 - kTextW(t, largeBoldFont) / 2, y + 11, largeBoldFont, true);
+    y += 52; scoreRows(y, 30); y += npers * 30 + 6;
+    if (nsong) { kText("Songs tonight", 24, y, boldFont, false); y += 28; }
+    for (i = nsong - 1; i >= 0 && y < H - 100; i--, y += 32) {   // one line each: year, title - artist
+      char *q = ssong[i], *title = "", *artist = "", yr[8];
+      Int16 n = 0;
+      while (*q && *q != '|' && n < 7) yr[n++] = *q++;
+      yr[n] = 0;
+      if (*q) title = ++q;
+      while (*q && *q != '|') q++;
+      if (*q) artist = q + 1;
+      StrNCopy(t, title, q - title < 60 ? q - title : 60); t[q - title < 60 ? q - title : 60] = 0;
+      if (*artist) { StrNCat(t, " - ", sizeof t); StrNCat(t, artist, sizeof t); }
+      t[sizeof t - 4] = 0;
+      if (kTextW(t, stdFont) > W - 108) {   // too long for the line: cut, with dots
+        for (n = StrLen(t); n > 0 && kTextW(t, stdFont) > W - 122; ) t[--n] = 0;
+        StrCat(t, "...");
+      }
+      kText(yr, 24, y, boldFont, false); kText(t, 84, y, stdFont, false);
+      kFill(24, y + 27, W - 48, 1, true);
+    }
+    b = kAdd(B_AGAIN, "Play again", 24, H - 64, (W - 64) / 2, 48); b->inv = true; kDrawButton(b, boldFont);
+    b = kAdd(B_END, "End the game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
+    return;
+  }
+  if (pphase == 0) { kTextC("Finding a song", W / 2, y, largeBoldFont); y += 28; kTextC(pprompt, W / 2, y, stdFont); y += 24; }
+  else if (pphase == 1) {
+    for (i = 0; i < npers; i++) if (pers[i].seat == turn) break;
+    StrPrintF(t, "%s is up", i < npers ? pers[i].name : "Somebody"); kTextC(t, W / 2, y, largeBoldFont); y += 28;
+  } else { kTextC(pcaught ? "Right place" : "Not there", W / 2, y, largeBoldFont); y += 28; }
+  if (pphase == 2) {
     char yr[8];
-    kTextC(pphase == 3 ? "Game over" : pcaught ? "Right place" : "Not there", W / 2, y, largeBoldFont); y += 36;
     StrPrintF(yr, "%d", syear);
-    if (syear) kDigits(yr, W / 2, y, 36, 64, 8);
-    y += 76; kTextC(stitle, W / 2, y, largeBoldFont); kTextC(sartist, W / 2, y + 28, boldFont); y += 68;
+    if (syear) kDigits(yr, W / 2, y + 6, 36, 64, 8);
+    y += 82; kTextC(stitle, W / 2, y, largeBoldFont); kTextC(sartist, W / 2, y + 26, boldFont); y += 56;
+  } else {   // the record: the song is hidden
+    Coord r = 64, cx = W / 2, cy = y + r + 4;
+    disc(cx, cy, r, true); disc(cx, cy, 48, false); disc(cx, cy, 46, true); disc(cx, cy, 35, false); disc(cx, cy, 33, true); disc(cx, cy, 23, false);
+    kText("?", cx - kTextW("?", largeBoldFont) / 2, cy - 8, largeBoldFont, false);
+    y = cy + r + 8; kTextC("The song plays on your phones.", W / 2, y, stdFont); y += 24;
   }
-  for (i = 0; i < npers; i++, y += 30) {
-    StrPrintF(t, "%s: %d card%s", pers[i].name, pers[i].score, pers[i].score == 1 ? "" : "s");
-    kTextC(t, W / 2, y, pers[i].seat == turn ? largeBoldFont : largeFont);
-  }
+  scoreRows(y + 6, 30);
   b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
   b = kAdd(B_END, "End the game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
 }
@@ -501,7 +553,7 @@ static void draw(void) {
     char hd[60];
     Boolean party = !StrCompare(game, "likely") || !StrCompare(game, "rather") || !StrCompare(game, "spy");
     if (!StrCompare(game, "backspin")) {
-      StrPrintF(hd, pphase == 3 ? "game over" : "%s is up", seatName(turn));
+      StrPrintF(hd, pphase == 3 ? "%d rounds" : "Round %d", pround);
       kTitle("Backspin", hd);
       drawSong();
       return;
@@ -613,6 +665,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         ask(l); pickGame = -1;
       }
       else if (b && b->id == B_LBACK) { pickGame = -1; draw(); }
+      else if (b && b->id == B_AGAIN) { ask("game backspin en\n"); }
       else if (b && b->id == B_CODE) { codeView = !codeView; draw(); }
       else if (b && b->id == B_WIFI && wifi[0]) {
         if (!wpass[0]) {   // once: it is kept on this Kindle (PALM/Games/wifi) and nowhere else

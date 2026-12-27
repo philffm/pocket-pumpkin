@@ -32,10 +32,10 @@ enum { B_ED = 10, B_PLAYERS = 30, B_GO = 40, B_PLACE, B_SKIP, B_BACK, B_NEXT, B_
 
 #define LISTEN "/PALM/Listen"
 #define RADIOWIN 6      // cards that win a radio game
-#define NKIND 12
+#define NKIND 14
 static const char *const kindName[NKIND] = { "Any", "70s", "80s", "90s", "00s", "10s",
-                                             "Rock", "Pop", "Deutsch", "English", "Français", "Español" };
-static const char *const kindTag[NKIND] = { "any", "70s", "80s", "90s", "00s", "10s", "rock", "pop", "de", "en", "fr", "es" };
+                                             "Rock", "Pop", "Hip-Hop", "Schlager", "Deutsch", "English", "Français", "Español" };
+static const char *const kindTag[NKIND] = { "any", "70s", "80s", "90s", "00s", "10s", "rock", "pop", "hiphop", "schlager", "de", "en", "fr", "es" };
 static UInt16 kind;
 static char *radioText[MAXSONG];   // each radio round's line, cut up in place
 static UInt32 asked;               // when the search was asked for, in ticks
@@ -234,10 +234,11 @@ static void draw(void) {
     }
     if (radio())
       for (i = 0; i < NKIND; i++) {
-        KButton *b = kAdd(B_KIND + i, kindName[i], 14 + (i % 6) * ((W - 28) / 6), y + (i / 6) * 34, (W - 28) / 6 - 3, 30);
+        int row = i < 6 ? 0 : i < 10 ? 1 : 2, col = i < 6 ? i : (i - 6) % 4, per = row ? 4 : 6;   // years, genres, languages
+        KButton *b = kAdd(B_KIND + i, kindName[i], 14 + col * ((W - 28) / per), y + row * 34, (W - 28) / per - 3, 30);
         b->inv = kind == i; kDrawButton(b, stdFont);
       }
-    if (radio()) y += 68;
+    if (radio()) y += 102;
     y += 6; kText("Players", 14, y, stdFont, false); y += 20;
     for (i = 0; i < MAXP; i++) {
       static const char *const n[MAXP] = { "1", "2", "3", "4" };

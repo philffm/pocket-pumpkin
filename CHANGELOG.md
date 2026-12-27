@@ -88,7 +88,8 @@
 - **The passphrase screen says Pocket Pumpkin** (its header and title) instead of "Palm OS".
 
 - **Reader writes your place back to KOReader** (EPUB with a KOReader notes file): when you leave a book, `last_xpointer` (the start of your chapter) and `percent_finished` in `<book>.sdr/metadata.epub.lua` are set to where you read to, if your place is newer; nothing else in the file changes, the first version is kept in `PALM/Reader/kobak/`. Highlights are not written back (KOReader places them with its own page layout). Tried on a copy of a real notes file with Lua 5.1 on a Kindle.
-- Backspin's live radio: pick Any, a decade from the 70s to the 10s, Rock, Pop or German, English, French or Spanish stations. Stations without advertising are asked first where there are some, and a button skips a song. On phones the clip can be saved once the song is revealed; recordings are thrown away again after a while.
+- Backspin's live radio: pick Any, a decade from the 70s to the 10s, Rock, Pop, Hip-Hop, Schlager or German, English, French or Spanish stations. Stations without advertising are asked first where there are some, and a button skips a song. On phones the clip can be saved once the song is revealed; recordings are thrown away again after a while.
+- Backspin at the table: new screens during a round and at the end, on the phones and the Kindle, with everybody's cards, the night's songs and Play again. Each phone keeps the clips it has heard, to save them.
 
 ## 1.6: free books in Reader
 

@@ -144,6 +144,17 @@ try:
     check('backspin reveals after placing', st['phase'] == 2 and st['year'] == 1984 and st['title'] == "Don't go" and st['station'] == 'S\u00f8s FM', str(st))
     time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
     check('the Kindle gets the table in UTF-8', "title Don't go" in table, table)
+    for n in range(2, 9):   # alone at the table: place rightly until six cards, then the end screen
+        st = raw('/api/song', id=a['id'], op='next')
+        if st['phase'] == 3: break
+        line = st['lines']['1']; year = max(line) + 1
+        open(d + '/Backspin/round', 'wb').write(('%d|A%d|T%d|S|200|0\n' % (year, n, n)).encode()); open(d + '/Backspin/status', 'w').write('ok\n'); time.sleep(2.2)
+        raw('/api/song', id=a['id'], op='place', slot=str(len(line)))
+    st = state(a['id']); time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
+    check('the end lists the songs', st['phase'] == 3 and st['songs'][0][1:] == [1984, 'S\u00f8s FM' if False else 'a-ha', "Don't go"] and len(st['songs']) >= 5, str(st))
+    check('the Kindle gets the last four', sum(l.startswith('song ') for l in table.splitlines()) == 4, table)
+    st = raw('/api/song', id=a['id'], op='again')
+    check('play again starts over', st['phase'] == 0 and st['winner'] == 0, str(st))
 except Exception as e:
     check('no exception in backspin', False, repr(e))
 shutil.rmtree(d, ignore_errors=True)

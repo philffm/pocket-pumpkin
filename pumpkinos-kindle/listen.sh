@@ -440,15 +440,18 @@ fr|https://chantefrance.ice.infomaniak.ch/chantefrance-128.mp3|Chante France
 fr|https://chantefrance70s.ice.infomaniak.ch/chantefrance70s-128.mp3|Chante France 70s
 fr|http://radiocaroline.ice.infomaniak.ch/radiocaroline-128.mp3|Radio Caroline
 fr|https://live.4uradios.com/4ufrench.mp3|4U French 80s
-de|http://icepool.silvacast.com/RADIOPALOMA.mp3|Radio Paloma
-de|https://webstream.schlagerparadies.de/schlager30842|Schlagerparadies
-de|https://schlager-oldies-high.rautemusik.fm/|Schlager Oldies
-de|http://stream.laut.fm/deutschrap|laut.fm Deutschrap
-de|https://deutschrap-high.rautemusik.fm/|rm.fm Deutschrap
+de schlager|http://icepool.silvacast.com/RADIOPALOMA.mp3|Radio Paloma
+de schlager|https://webstream.schlagerparadies.de/schlager30842|Schlagerparadies
+de schlager|https://schlager-oldies-high.rautemusik.fm/|Schlager Oldies
+de hiphop|http://stream.laut.fm/deutschrap|laut.fm Deutschrap
+de hiphop|https://deutschrap-high.rautemusik.fm/|rm.fm Deutschrap
 es|http://playerservices.streamtheworld.com/api/livestream-redirect/CADENADIAL.mp3|Cadena Dial
 es|https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_CLASSIC.mp3|LOS40 Classic
 es|http://20103.live.streamtheworld.com/LOS40_SC|LOS40
 es|http://streaming5.elitecomunicacion.es:8082/live.mp3|Chocolate FM
+hiphop|http://stream.laut.fm/1000hiphop|laut.fm 1000 Hip-Hop
+hiphop|https://hiphop.stream.laut.fm/hiphop|laut.fm Hip-Hop
+hiphop|https://ice1.somafm.com/fluid-128-mp3|SomaFM Fluid
 ADFREE
 }
 itunes_year() {  # itunes_year ARTIST TITLE
@@ -510,15 +513,17 @@ find_song() {  # find_song TAG: into $B/$OUT
   # a decade goes by the song's year (round_from), so any station without advertising may be asked for it
   case $tag in [0-9]0s) pick= ;; *) pick=$tag ;; esac
   adfree | awk -F'|' -v k="$pick" -v s="$$$(date +%S)" 'BEGIN { srand(s) } t ~ /^[0-9]0s$/ && $1 ~ /[0-9]0s/ && !index(" " $1 " ", " " t " ") { next }  # a station of another decade: its reissues carry wrong years
-NF > 2 && (k == "" ? $1 !~ /de|fr|es/ : index(" " $1 " ", " " k " ")) { print (index(" " $1 " ", " " t " ") ? 0 : 1) rand() "\t" $2 "|" $3 "||" }' t="$tag" | sort | cut -f2 > "$W/all"
+NF > 2 && (k == "" ? $1 !~ /de|fr|es/ && !($1 == "hiphop" && $2 ~ /laut\.fm/) : index(" " $1 " ", " " k " ")) { print (index(" " $1 " ", " " t " ") ? 0 : 1) rand() "\t" $2 "|" $3 "||" }' t="$tag" | sort | cut -f2 > "$W/all"
   case $tag in   # then the radio directory: the decades always (more songs of the time), a genre only when the list is short
     de|en|fr|es) rbtag= ;;
     [0-9]0s) head -n 8 "$W/all" > "$W/few"; mv "$W/few" "$W/all"; case $tag in 00s|10s) rbtag=20$tag ;; *) rbtag=$tag ;; esac ;;
+    schlager) rbtag= ;;   # its own stations
+    hiphop) rbtag=hiphop ;;
     *) rbtag=; [ $(grep -c . "$W/all") -lt 8 ] && rbtag=${tag:-pop} ;;
   esac
   if [ -n "$rbtag" ]; then
     rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40&tag=$rbtag" "$ANS" &&
-      L stations "$ANS" 2>>"$LOG" | grep '^http' | head -n 16 >> "$W/all"
+      L stations "$ANS" 2>>"$LOG" | grep '^http' | grep -v -i 'remix\|dj\|party\|mix\|top 100' | head -n 16 >> "$W/all"   # not the mixes: their songs have no year
   fi
   [ -s "$W/all" ] || { bstatus "error: no answer from the radio directory"; rm -rf "$W"; cleanup; return; }
   : > "$W/watch"; from=1; watched=0

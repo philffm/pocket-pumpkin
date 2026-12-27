@@ -430,6 +430,9 @@ static int bk_turn, bk_phase, bk_no, bk_ok, bk_winner;   // phase: 0 searching, 
 static int bk_year, bk_line[5][BKMAX], bk_n[5];
 static char bk_artist[128], bk_title[128], bk_station[128], bk_url[600], bk_note[96], bk_err[96];
 static time_t bk_asked;
+#define BKSONGS 30       // the songs of the game, for the end screen; the oldest go first
+static struct { int no, year; char artist[80], title[80]; } bk_hist[BKSONGS];
+static int bk_nh;
 static void bk_ask(const char *what) {
   char tmp[600], p[600]; FILE *f;
   if (!bk_dir) return;
@@ -467,7 +470,7 @@ static void bk_cards(void) {   // everybody at the table has one open year to st
 static int bk_seated(int s) { int i; for (i = 0; i < np; i++) if (pl[i].seat == s) return 1; return 0; }
 static void bk_advance(void) { int n, s = bk_turn; for (n = 0; n < 4; n++) { s = s % 4 + 1; if (bk_seated(s)) break; } bk_turn = s; }
 static void bk_start(void) {
-  memset(bk_n, 0, sizeof bk_n); bk_no = bk_winner = 0; bk_turn = 0; bk_advance(); bk_cards(); bk_search();
+  memset(bk_n, 0, sizeof bk_n); bk_no = bk_winner = 0; bk_turn = 0; bk_nh = 0; bk_advance(); bk_cards(); bk_search();
 }
 static void bk_stop(void) { bk_ask("mystery_end phone"); }
 static int bk_tick(void) {   // while searching: has the helper found something? 1 when the table should be told
@@ -514,6 +517,11 @@ static void bk_json(void) {
     J(",\"audio\":"); if (!strcmp(bk_url, "clip")) J("\"/clip?n=%d\"", bk_no); else jstr(bk_url);
   }
   if (bk_phase >= 2) { J(",\"year\":%d,\"artist\":", bk_year); bk_latin(bk_artist); J(",\"title\":"); bk_latin(bk_title); J(",\"station\":"); bk_latin(bk_station); }
+  if (bk_phase == 3) {
+    J(",\"songs\":[");
+    for (i = 0; i < bk_nh; i++) { J("%s[%d,%d,", i ? "," : "", bk_hist[i].no, bk_hist[i].year); bk_latin(bk_hist[i].artist); J(","); bk_latin(bk_hist[i].title); J("]"); }
+    J("]");
+  }
 }
 // op "place" (slot 0..n, the one who is up), "next" (they or the first player, after the reveal), "skip" (another song)
 static const char *bk_op(player_t *p, const char *op, int slot) {
@@ -528,11 +536,18 @@ static const char *bk_op(player_t *p, const char *op, int slot) {
       bk_line[s][slot] = bk_year; bk_n[s]++;
     }
     bk_phase = 2; bk_cards();
+    if (bk_nh == BKSONGS) { memmove(bk_hist, bk_hist + 1, sizeof bk_hist[0] * (BKSONGS - 1)); bk_nh--; }
+    bk_hist[bk_nh].no = bk_no; bk_hist[bk_nh].year = bk_year;
+    snprintf(bk_hist[bk_nh].artist, sizeof bk_hist[0].artist, "%.79s", bk_artist); snprintf(bk_hist[bk_nh].title, sizeof bk_hist[0].title, "%.79s", bk_title); bk_nh++;
     if (bk_n[s] >= BKWIN) bk_winner = s;
   } else if (!strcmp(op, "next")) {
     if (!mine) return "it is not your turn";
     if (bk_phase != 2) return "not now";
     if (bk_winner) { bk_phase = 3; bk_stop(); } else { bk_advance(); bk_search(); }
+  } else if (!strcmp(op, "again")) {   // the same players, a new game
+    if (p->seat != 1) return "the first player starts it";
+    if (bk_phase != 3) return "not now";
+    bk_start();
   } else if (!strcmp(op, "skip")) {
     if (!mine) return "it is not your turn";
     if (bk_phase != 1 && !bk_err[0]) return "not now";
@@ -666,6 +681,9 @@ static void snapshot(void) {
   if (game == G_SONG) {
     fprintf(f, "round %d %d\nphase %d\nnote %s\nturn %d\nover %d\ncaught %d\n", bk_no, BKWIN, bk_phase, bk_err[0] ? bk_err : bk_note, bk_turn, bk_phase == 3, bk_ok);
     if (bk_phase >= 2) { fprintf(f, "year %d\nartist ", bk_year); bk_file(f, bk_artist); fprintf(f, "\ntitle "); bk_file(f, bk_title); fprintf(f, "\n"); }
+    if (bk_phase == 3) for (i = bk_nh > 4 ? bk_nh - 4 : 0; i < bk_nh; i++) {   // the last four, for the Kindle's end screen
+      fprintf(f, "song %d|", bk_hist[i].year); bk_file(f, bk_hist[i].title); fprintf(f, "|"); bk_file(f, bk_hist[i].artist); fprintf(f, "\n");
+    }
   }
   if (game == G_TALK) fprintf(f, "card %s\ndeck %s\ncardno %d\n", TALK_Q[tk_lang][tk_cd][tk_ci], TALK_DECK[tk_lang][tk_cd], tk_no);
   if (game == G_LIKELY || game == G_RATHER || game == G_SPY) {
