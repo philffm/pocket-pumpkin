@@ -17,9 +17,10 @@
 #define CREATOR 'Kdep'
 #define BASE "/PALM/Departures"
 // with the Unicode plug-in the helper keeps names as UTF-8: a name cut to a buffer must not end inside a character
-// (a byte that is not UTF-8, as in Windows-1252, stays)
-static void u8Trim(char *s) {
+// (only a name that was in fact cut is touched: a Windows-1252 name may well end in a byte like \xfc)
+static void u8Trim(char *s, const char *from) {
   Int16 n = StrLen(s), k = n - 1;
+  if ((Int16)StrLen(from) <= n) return;
   while (k >= 0 && ((UInt8)s[k] & 0xC0) == 0x80) k--;
   if (k >= 0 && (UInt8)s[k] >= 0xC0 && n - k < ((UInt8)s[k] >= 0xF0 ? 4 : (UInt8)s[k] >= 0xE0 ? 3 : 2)) s[k] = 0;
 }
@@ -207,7 +208,7 @@ static Boolean visAdd(double la, double lo, const char *nm) {   // false when th
   MemSet(v, sizeof(Vis), 0);
   v->lat = (float)la; v->lon = (float)lo;
   StrNCopy(v->name, nm, sizeof(v->name) - 1);
-  u8Trim(v->name);
+  u8Trim(v->name, nm);
   for (n = 0; v->name[n]; n++) if ((UInt8)v->name[n] < 32) v->name[n] = ' ';
   return true;
 }
@@ -899,7 +900,7 @@ static void drawMain(void) {
       whenText(&sug[i], s);
       { char *sp = StrChr(s, ' '); if (sp && (s[0] == 'T')) *sp = 0; else if (sp) sp[0] = 0; }
       StrNCopy(chipText[n], sug[i].place >= 0 ? name(&fav[sug[i].place]) : sug[i].word, 18);
-      chipText[n][18] = 0; u8Trim(chipText[n]);
+      chipText[n][18] = 0; u8Trim(chipText[n], sug[i].place >= 0 ? name(&fav[sug[i].place]) : sug[i].word);
       StrCat(chipText[n], " \xB7 "); StrNCat(chipText[n], s, 32);
       chip(B_SUG + i, chipText[n], byEvent && pickN == i, &x, &y);
       n++;
@@ -911,7 +912,7 @@ static void drawMain(void) {
         i = ord[k];
         if ((Int16)i == h || (away() && ((Int16)i == mainOf("Work") || (Int16)i == mainOf("Home")))) continue;   // travelling
         if (!fav[i].nick[0]) { if ((Int16)i == mainOf("Home")) t = "Home"; else if ((Int16)i == mainOf("Work")) t = "Work"; }
-        StrNCopy(chipText[n], t, 22); chipText[n][22] = 0; u8Trim(chipText[n]);
+        StrNCopy(chipText[n], t, 22); chipText[n][22] = 0; u8Trim(chipText[n], t);
         if ((comma = StrChr(chipText[n], ',')) != NULL) *comma = 0;
         if ((comma = StrStr(chipText[n], " (")) != NULL) *comma = 0;
         chip(B_CHIP + i, chipText[n], pick == P_FAV && pickN == i, &x, &y);

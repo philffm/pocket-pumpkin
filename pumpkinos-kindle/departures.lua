@@ -124,7 +124,14 @@ end
 if mode == "utf8" then
   local high = {}
   for u, b in pairs(win) do high[b] = u end
-  io.write((s:gsub("[\128-\255]", function(c) local b = c:byte(); return utf8char(high[b] or b) end)))
+  local i = 1
+  while i <= #s do   -- what is already UTF-8 stays; only a lone byte is taken as Windows-1252
+    local c = s:byte(i)
+    local n = c >= 240 and 3 or c >= 224 and 2 or 1
+    local tail = s:sub(i + 1, i + n)
+    if c >= 194 and c <= 244 and #tail == n and tail:match("^[\128-\191]+$") then io.write(s:sub(i, i + n)); i = i + n + 1
+    else io.write(c < 128 and s:sub(i, i) or utf8char(high[c] or c)); i = i + 1 end
+  end
   os.exit(0)
 end
 if mode == "net" then skip.polyline = true end   -- the network is drawn stop to stop; a long train's way is huge

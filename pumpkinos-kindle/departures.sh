@@ -41,7 +41,8 @@ get() {  # get OUTFILE PATH [name=value ...]: the values are URL-encoded
 }
 # the app writes PALM/Departures/utf8 when it shows UTF-8 (Unicode plug-in)
 parse() { m=$1; shift; u=0; [ -f "$D/utf8" ] && u=1; DEP_UTF8=$u lua ./departures.lua $m 0 "$@" 2>>./departures.log; }   # JSON on stdin
-latinfile() { parse latin < "$1" > "$D/.latin" && mv "$D/.latin" "$1"; }   # for Home and the lock screen: no plug-in there
+latin() { if [ -f "$D/utf8" ]; then parse latin; else cat; fi; }   # for Home and the lock screen: no plug-in there
+latinfile() { [ -f "$D/utf8" ] || return 0; latin < "$1" > "$D/.latin" && mv "$D/.latin" "$1"; }
 TAB=$(printf '\t')
 fav() { sed -n "${1}p" "$D/favs" 2>/dev/null; }                                  # the n-th place
 col() { printf '%s\n' "$1" | cut -f"$2"; }
@@ -69,7 +70,7 @@ dest() {  # dest HERE-LINE: where the line on Home leads from there
   [ -n "$w" ] && [ "$(col "$w" 2)" != "$(col "$1" 2)" ] && { echo "$w"; return; }
   h=$(first Home); [ -n "$h" ] && [ "$(col "$h" 2)" != "$(col "$1" 2)" ] && echo "$h"
 }
-short() { nick "$1" | sed 's/ *[,(].*//' | parse latin | cut -c1-12; }
+short() { nick "$1" | sed 's/ *[,(].*//' | latin | cut -c1-12; }
 nick() { n=$(col "$1" 4); [ -n "$n" ] && echo "$n" || col "$1" 3; }
 
 put() {  # put FILE [header fields]: what is in $T.new, headed by the time it was fetched
