@@ -88,7 +88,9 @@ hours() {  # hours LAT LON
   [ -n "$h" ] || return
   t=$D/.col
   for c in time temperature_2m precipitation_probability precipitation pressure_msl; do echo "$h" | list "$c" > "$t.$c"; done
-  paste -d'|' "$t.time" "$t.temperature_2m" "$t.precipitation_probability" "$t.precipitation" "$t.pressure_msl" | sed 's/^[0-9-]*T\([0-9][0-9]\):[0-9]*/\1/' > "$D/hours.tmp" && mv "$D/hours.tmp" "$D/hours"
+  awk -v p="$t." 'BEGIN { while ((getline h < (p "time")) > 0) {   # no paste(1): the Kindle may not have it
+      getline a < (p "temperature_2m"); getline b < (p "precipitation_probability"); getline c < (p "precipitation"); getline d < (p "pressure_msl")
+      sub(/^[0-9-]*T/, "", h); print substr(h, 1, 2) "|" a "|" b "|" c "|" d } }' > "$D/hours.tmp" && [ -s "$D/hours.tmp" ] && mv "$D/hours.tmp" "$D/hours"
   rm -f "$t".*
 }
 
