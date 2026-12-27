@@ -121,7 +121,8 @@ if mode == "net" then
   -- "E<TAB>a<TAB>b<TAB>kind" per stretch between two of them (a, b: station numbers from 0; kind T tram, S suburban,
   -- U underground, in the order they are drawn). x, y: km east and south of the network's middle, spread (r^0.6) so the
   -- centre is readable, times 100
-  local kinds = { TRAM = "T", SUBWAY = "U", METRO = "S", SUBURBAN = "S" }
+  -- the app holds 500 stations, 800 stretches and 32 KB (net.h): a town with more is drawn without its trams
+  local function build(kinds)
   local rank = { S = 1, U = 2, T = 3 }
   local segs = {}
   for _, t in ipairs(j) do
@@ -130,7 +131,7 @@ if mode == "net" then
       segs[#segs + 1] = { k = k, from = t.from, to = t.to, line = t.trips and t.trips[1] and t.trips[1].routeShortName or "" }
     end
   end
-  if #segs == 0 then os.exit(1) end
+  if #segs == 0 then return nil end
   table.sort(segs, function(a, b)   -- rail first, so a station takes its station name; the same answer for the same data
     if a.k ~= b.k then return rank[a.k] < rank[b.k] end
     if a.from.name ~= b.from.name then return a.from.name < b.from.name end
@@ -175,6 +176,7 @@ if mode == "net" then
       end
     end
   end
+  local out = {}
   local function median(f)
     local v = {}
     for _, s in ipairs(st) do v[#v + 1] = f(s) end
@@ -189,7 +191,7 @@ if mode == "net" then
     if r > 0 then local f = r ^ 0.6 / r; x, y = x * f, y * f end
     return math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5)
   end
-  io.write(string.format("H\t%d\t%d\n", spread(tonumber(arg[3]) or cla, tonumber(arg[4]) or clo)))
+  out[#out + 1] = (string.format("H\t%d\t%d\n", spread(tonumber(arg[3]) or cla, tonumber(arg[4]) or clo)))
   local function lineorder(a, b)
     local pa, na = a:match("^(%D*)(%d*)")
     local pb, nb = b:match("^(%D*)(%d*)")
@@ -205,13 +207,21 @@ if mode == "net" then
     end
     table.sort(ends, lineorder)
     local x, y = spread(s.lat, s.lon)
-    io.write(string.format("S\t%d\t%d\t%d\t%s\t%s\n", x, y, s.nk > 1 and 1 or 0, palm(s.name):sub(1, 27), palm(table.concat(ends, " ")):sub(1, 27)))
+    out[#out + 1] = (string.format("S\t%d\t%d\t%d\t%s\t%s\n", x, y, s.nk > 1 and 1 or 0, palm(s.name):sub(1, 27), palm(table.concat(ends, " ")):sub(1, 27)))
   end
+  local stretches = 0
   for _, k in ipairs({ "T", "S", "U" }) do
     for _, e in ipairs(order) do
-      if e.k == k then io.write(string.format("E\t%d\t%d\t%s\n", e.a - 1, e.b - 1, k)) end
+      if e.k == k then out[#out + 1] = (string.format("E\t%d\t%d\t%s\n", e.a - 1, e.b - 1, k)) end
     end
   end
+  out = table.concat(out)
+  return out, #st <= 480 and #order <= 780 and #out <= 30000
+  end
+  local out, fits = build({ TRAM = "T", SUBWAY = "U", METRO = "S", SUBURBAN = "S" })
+  if not fits then out = build({ SUBWAY = "U", METRO = "S", SUBURBAN = "S" }) or out end
+  if not out then os.exit(1) end
+  io.write(out)
 elseif mode == "find" then
   local seen, n = {}, 0
   for _, x in ipairs(j) do
