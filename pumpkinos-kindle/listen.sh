@@ -414,6 +414,27 @@ look() {  # look FILE: every line "url|name" of it at the same time -> $W/N.now
 MB=${LISTEN_MB:-https://musicbrainz.org}
 # The year of a song: the Kindle's own list first (PALM/Backspin/years.tsv, which grows with every song found), then
 # iTunes (also with title and artist the other way round, and with the first of several artists), then MusicBrainz.
+# Stations without advertising that name their songs (checked 2026-12-27): kinds|address|name. Asked first.
+adfree() {
+  cat <<'ADFREE'
+pop|https://stream.srg-ssr.ch/m/rsp/mp3_128|Radio Swiss Pop
+pop|https://stream.srg-ssr.ch/m/drs3/mp3_128|SRF 3
+|https://stream.srg-ssr.ch/m/couleur3/mp3_128|Couleur 3
+pop|https://stream.srg-ssr.ch/m/rr/mp3_128|Radio Rumantsch
+|https://wdr-cosmo-live.icecastssl.wdr.de/wdr/cosmo/live/mp3/128/stream.mp3|COSMO
+|https://stream.radioparadise.com/mp3-128|Radio Paradise
+rock|https://stream.radioparadise.com/rock-128|Radio Paradise Rock
+|https://stream.radioparadise.com/mellow-128|Radio Paradise Mellow
+80s|https://ice1.somafm.com/u80s-128-mp3|SomaFM Underground 80s
+70s|https://ice1.somafm.com/seventies-128-mp3|SomaFM Left Coast 70s
+70s|https://ice1.somafm.com/7soul-128-mp3|SomaFM Seven Inch Soul
+pop|https://ice1.somafm.com/indiepop-128-mp3|SomaFM Indie Pop Rocks
+pop|https://ice1.somafm.com/poptron-128-mp3|SomaFM PopTron
+|https://ice1.somafm.com/folkfwd-128-mp3|SomaFM Folk Forward
+|https://ice1.somafm.com/digitalis-128-mp3|SomaFM Digitalis
+|https://ice1.somafm.com/thetrip-128-mp3|SomaFM The Trip
+ADFREE
+}
 itunes_year() {  # itunes_year ARTIST TITLE
   ic=$(get "$ITUNES/search?media=music&entity=song&limit=50&term=$(urlenc "$1 $2")" "$ANS")
   [ "$ic" = 200 ] || { log "mystery $OUT: iTunes HTTP $ic"; return; }
@@ -465,8 +486,12 @@ find_song() {  # find_song TAG: into $B/$OUT
   tag=$(printf %s "$1" | tr -cd 'a-z0-9'); [ "$tag" = any ] && tag=
   W=$T/listen.mystery.$OUT.$$; rm -rf "$W"; mkdir -p "$W"
   bstatus "busy finding stations"
-  rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40${tag:+&tag=$tag}" "$ANS" &&
-    L stations "$ANS" 2>>"$LOG" | grep '^http' | head -n 24 > "$W/all"
+  # stations without advertising first, in a new order each time; the radio directory only when there are too few
+  adfree | awk -F'|' -v k="$tag" -v s="$$$(date +%S)" 'BEGIN { srand(s) } NF > 2 && (k == "" || index($1, k)) { print rand() "\t" $2 "|" $3 "||" }' | sort | cut -f2 > "$W/all"
+  if [ $(grep -c . "$W/all") -lt 8 ]; then
+    rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40${tag:+&tag=$tag}" "$ANS" &&
+      L stations "$ANS" 2>>"$LOG" | grep '^http' | head -n 24 >> "$W/all"
+  fi
   [ -s "$W/all" ] || { bstatus "error: no answer from the radio directory"; rm -rf "$W"; cleanup; return; }
   : > "$W/watch"; from=1; watched=0
   while [ $watched -lt $WATCH ] && [ $from -le 24 ]; do   # the first look: only stations that name a song are kept

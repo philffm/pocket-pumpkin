@@ -314,7 +314,7 @@ if mode == "icy" then
       local a, t = song:match("^(.-)%s+%-%s+(.+)$")
       local x, y = (a or ""):lower(), (t or ""):lower()   -- placeholders some stations send are no song
       if x:find("^unknown") or x:find("^various") or x == "artist" or y:find("^track%s*%d*$") or y:find("^unknown")
-        or y:find("^untitled") or y:find("^no title") or y == "title" then a = nil end
+        or y:find("^untitled") or y:find("^no title") or y == "title" or x:find("commercial") or y:find("listener") then a = nil end   -- or the station's own slogan
       if a and simple(bare(a)) ~= "" and simple(bare(t)) ~= "" then io.write(oneline(bare(a)), "\t", oneline(bare(t)), "\n") end
       break
     end
