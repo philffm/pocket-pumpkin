@@ -733,7 +733,12 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
     if (v == ver && nwait < MAXW) { waiting[nwait].fd = fd; waiting[nwait].v = v; snprintf(waiting[nwait].id, sizeof waiting[0].id, "%s", id); waiting[nwait].t = time(NULL); nwait++; return; }
     answer_state(fd, id); close(fd); return;
   }
-  if (!post && !strcmp(path, "/clip")) { send_clip(fd, q + strlen(q) + 1); close(fd); return; }
+  if (!post && !strcmp(path, "/clip")) {
+    char n[12]; param(q, "n", n, sizeof n);
+    if (n[0] && atoi(n) != bk_no) reply(fd, "404 Not Found", "text/plain", "no", 2);   // a later song is recorded there now
+    else send_clip(fd, q + strlen(q) + 1);
+    close(fd); return;
+  }
   if (!post) { reply(fd, "404 Not Found", "text/plain", "no", 2); close(fd); return; }
   param(body, "id", id, sizeof id);
   if (local && !strcmp(path, "/api/kstart")) {   // the Games app on the Kindle starts a game for the table (games.sh posts it from 127.0.0.1)

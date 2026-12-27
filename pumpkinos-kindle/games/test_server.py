@@ -140,6 +140,9 @@ try:
     check('clip: whole file', get('/clip?n=1') == (200, None, clip))
     check('clip: a range (iPhones need it)', get('/clip?n=1', 'bytes=0-1') == (206, 'bytes 0-1/1024', clip[:2]), str(get('/clip?n=1', 'bytes=0-1')[:2]))
     check('clip: the last bytes', get('/clip', 'bytes=-2')[2] == clip[-2:])
+    try: old = get('/clip?n=9')[0]
+    except urllib.error.HTTPError as e: old = e.code
+    check('clip: not the one of another round', old == 404, str(old))
     st = raw('/api/song', id=a['id'], op='place', slot='0')
     check('backspin reveals after placing', st['phase'] == 2 and st['year'] == 1984 and st['title'] == "Don't go" and st['station'] == 'S\u00f8s FM', str(st))
     time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
