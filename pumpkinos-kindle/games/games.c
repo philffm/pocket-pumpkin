@@ -15,6 +15,8 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <pthread.h>
+#include <sys/time.h>
 #include <sys/stat.h>
 #include <signal.h>
 #include <stdio.h>
@@ -647,11 +649,17 @@ static void reply_err(int fd, const char *e) { jlen = 0; J("{\"error\":"); jstr(
 
 #include "page.h"   // generated from page.html by mkpage.py: static const char PAGE[]
 // the recorded song, from a child process so that a slow phone holds nobody up
+// The recording, sent beside the loop so that nobody waits for a slow phone: a second process, or a thread where an
+// app may not fork (iOS, built with NO_FORK).
+typedef struct { int fd; FILE *f; long n; } clip_t;
+static void clip_send(clip_t *c) {
+  char b[16384];
+  while (c->n > 0) { size_t k = fread(b, 1, c->n < (long)sizeof b ? (size_t)c->n : sizeof b, c->f); if (!k) break; send_all(c->fd, b, k); c->n -= (long)k; }
+}
+static void *clip_thread(void *a) { clip_t *c = a; clip_send(c); fclose(c->f); close(c->fd); free(c); return NULL; }
 static void send_clip(int fd, const char *headers) {
-  struct stat st; FILE *f; long from = 0, to, n; const char *r; char h[320], b[16384];
+  struct stat st; FILE *f; long from = 0, to, n; const char *r; char h[320];
   if (game != G_SONG || stat(bk_clip, &st) || st.st_size < 1 || !(f = fopen(bk_clip, "rb"))) { reply(fd, "404 Not Found", "text/plain", "no", 2); return; }
-  if (fork()) { fclose(f); return; }
-  alarm(90);
   to = (long)st.st_size - 1;
   r = strcasestr(headers, "\r\nrange: bytes=");
   if (r) { char *e; r += 15; if (*r == '-') { long last = strtol(r + 1, NULL, 10); from = last > 0 && last <= to ? to + 1 - last : 0; }
@@ -661,9 +669,20 @@ static void send_clip(int fd, const char *headers) {
   if (r) snprintf(h, sizeof h, "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/mpeg\r\nContent-Length: %ld\r\nContent-Range: bytes %ld-%ld/%ld\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", n, from, to, (long)st.st_size);
   else snprintf(h, sizeof h, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: %ld\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", n);
   send_all(fd, h, (int)strlen(h));
+#ifndef NO_FORK
+  pid_t pid = fork();
+  if (pid > 0) { fclose(f); return; }
+  if (pid == 0) { clip_t c = { fd, f, n }; alarm(90); fseek(f, from, SEEK_SET); clip_send(&c); _exit(0); }   // seek only now: the parent's fclose must not move it
+#endif
   fseek(f, from, SEEK_SET);
-  while (n > 0) { size_t k = fread(b, 1, n < (long)sizeof b ? (size_t)n : sizeof b, f); if (!k) break; send_all(fd, b, k); n -= (long)k; }
-  _exit(0);
+  clip_t *c = malloc(sizeof *c);
+  struct timeval patience = { 30, 0 };
+  pthread_t t;
+  if (!c) { fclose(f); return; }
+  c->fd = dup(fd); c->f = f; c->n = n;
+  setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof patience);
+  if (c->fd < 0 || pthread_create(&t, NULL, clip_thread, c)) { if (c->fd >= 0) close(c->fd); fclose(f); free(c); return; }
+  pthread_detach(t);
 }
 #include <sys/time.h>
 
