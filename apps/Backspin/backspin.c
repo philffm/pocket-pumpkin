@@ -1,5 +1,7 @@
 // Backspin: a music timeline game. The Kindle shows a song as a QR code, a phone scans it and plays it in Spotify, and
-// the player says where on their timeline of years it belongs. Songs come from the editions in PALM/Backspin/*.tsv.
+// the player says where on their timeline of years it belongs. Songs come from the editions in PALM/Backspin/*.tsv,
+// or from live radio: listen.sh finds a station that names its song, looks up the year and plays it over Bluetooth
+// without showing anything, and prepares the next song while this one is guessed.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -24,9 +26,20 @@ static UInt16 deck[MAXSONG], ndeck, next_;
 static UInt16 line[MAXP][MAXLINE], nline[MAXP], players = 1, turn, cur;
 static Int16 guess;
 static Boolean right_;
-enum { S_START, S_SONG, S_PLACE, S_RESULT, S_END };
+enum { S_START, S_SONG, S_PLACE, S_RESULT, S_END, S_FIND };
 static UInt8 screen;
-enum { B_ED = 10, B_PLAYERS = 30, B_GO = 40, B_PLACE, B_SKIP, B_BACK, B_NEXT, B_AGAIN, B_GAP = 100 };
+enum { B_ED = 10, B_PLAYERS = 30, B_GO = 40, B_PLACE, B_SKIP, B_BACK, B_NEXT, B_AGAIN, B_REPLAY, B_KIND = 60, B_GAP = 100 };
+
+#define LISTEN "/PALM/Listen"
+#define RADIOWIN 6      // cards that win a radio game
+#define NKIND 6
+static const char *const kindName[NKIND] = { "Any", "70s", "80s", "90s", "Rock", "Pop" };
+static const char *const kindTag[NKIND] = { "any", "70s", "80s", "90s", "rock", "pop" };
+static UInt16 kind;
+static char *radioText[MAXSONG];   // each radio round's line, cut up in place
+static UInt32 asked;               // when the search was asked for, in ticks
+static char findMsg[80];
+static Boolean replay, justBegan;
 
 static char *readAll(const char *path) {
   FileRef f;
@@ -107,6 +120,13 @@ static void loadSongs(void) {   // the chosen edition, or all of them
     }
   }
 }
+static Boolean radio(void) { return ed == neds + 1; }
+static void helper(const char *what) {   // one line for listen.sh
+  char line[32];
+  StrPrintF(line, "%s\n", what);
+  VFSDirCreate(vol, LISTEN);
+  kWriteFile(LISTEN, LISTEN "/request", line, StrLen(line));
+}
 static void place(UInt16 p, UInt16 s) {   // into the player's timeline, oldest first
   UInt16 i = nline[p];
   if (i >= MAXLINE) return;
@@ -115,14 +135,68 @@ static void place(UInt16 p, UInt16 s) {   // into the player's timeline, oldest 
 }
 static void deal(void) {
   UInt16 i;
+  if (radio()) {
+    char line[24];
+    if (nsong >= MAXSONG) { screen = S_END; return; }
+    VFSFileDelete(vol, BASE "/status"); VFSFileDelete(vol, BASE "/round");
+    StrPrintF(line, "mystery %s", kindTag[kind]); helper(line);
+    asked = TimGetTicks(); StrCopy(findMsg, "Asking the radio"); screen = S_FIND;
+    return;
+  }
   if (next_ + players > ndeck && !turn) { screen = S_END; return; }   // everyone gets the same number of songs
   if (next_ >= ndeck) { screen = S_END; return; }
   for (i = 0; i < players; i++) if (nline[i] >= MAXLINE) { screen = S_END; return; }
   cur = deck[next_++];
   screen = S_SONG;
 }
+static void radioSong(void) {   // PALM/Backspin/round: "year|artist|title|station|length|age"
+  char *p, *q, *nl;
+  Song *g;
+  if (radioText[nsong]) MemPtrFree(radioText[nsong]);
+  p = radioText[nsong] = readAll(BASE "/round");
+  if (!p) return;
+  for (nl = p; *nl && *nl != '\n'; nl++) ;
+  *nl = 0;
+  q = p; g = &song[nsong];
+  g->year = (UInt16)StrAToI(field(&q));
+  g->artist = field(&q); g->title = field(&q); g->note = field(&q); field(&q);
+  g->url = "";
+  justBegan = *q != 0; replay = *q == '0' && !q[1];   // age 0: the prepared clip, which can be heard again
+  if (g->year < 1000) return;
+  cur = nsong++; screen = S_SONG;
+}
+static Boolean poll(void) {   // while searching: true when the screen changed
+  char *s = readAll(BASE "/status"), *nl;
+  Boolean changed = false;
+  if (!s) {
+    if (TimGetTicks() - asked > 20 * SysTicksPerSecond() && !StrCompare(findMsg, "Asking the radio")) {
+      StrCopy(findMsg, "No answer. System > About > Reboot OS."); return true; }
+    return false;
+  }
+  for (nl = s; *nl && *nl != '\n'; nl++) ;
+  *nl = 0;
+  if (!StrCompare(s, "ok")) { radioSong(); changed = screen == S_SONG; }
+  else {
+    const char *m = !StrNCompare(s, "busy ", 5) ? s + 5 : !StrNCompare(s, "error: ", 7) ? s + 7 : s;
+    if (StrCompare(findMsg, m)) { StrNCopy(findMsg, m, sizeof findMsg - 1); changed = true; }
+  }
+  MemPtrFree(s);
+  return changed;
+}
 static void start(void) {
   UInt16 i;
+  if (radio()) {   // one open year each to start from, then the radio
+    SysRandom(TimGetTicks() | 1);
+    nsong = 0; turn = 0;
+    for (i = 0; i < players; i++) {
+      Song *g = &song[nsong];
+      g->year = 1970 + (UInt16)SysRandom(0) % 40;
+      g->artist = g->title = g->url = g->note = "";
+      nline[i] = 0; place(i, nsong++);
+    }
+    deal();
+    return;
+  }
   loadSongs();
   if (nsong < players * 2) return;
   SysRandom(TimGetTicks() | 1);
@@ -151,11 +225,16 @@ static void draw(void) {
     kTitle("Backspin", NULL);
     kText("Hear it, then place it in time.", 14, y, boldFont, false); y += 30;
     kText("Edition", 14, y, stdFont, false); y += 20;
-    for (i = 0; i <= neds && neds; i++, y += 40) {
-      KButton *b = kAdd(B_ED + i, i < neds ? edName[i] : "All of them", 14, y, W - 28, 34);
+    for (i = 0; i <= neds + 1; i++, y += 38) {
+      KButton *b = kAdd(B_ED + i, i < neds ? edName[i] : i == neds ? "All of them" : "Live radio", 14, y, W - 28, 34);
       b->inv = i == ed; kDrawButton(b, boldFont);
     }
-    if (!neds) { kText("No editions in PALM/Backspin.", 14, y, stdFont, false); y += 30; }
+    if (radio())
+      for (i = 0; i < NKIND; i++) {
+        KButton *b = kAdd(B_KIND + i, kindName[i], 14 + i * ((W - 28) / NKIND), y, (W - 28) / NKIND - 4, 30);
+        b->inv = kind == i; kDrawButton(b, stdFont);
+      }
+    if (radio()) y += 34;
     y += 6; kText("Players", 14, y, stdFont, false); y += 20;
     for (i = 0; i < MAXP; i++) {
       static const char *const n[MAXP] = { "1", "2", "3", "4" };
@@ -163,6 +242,26 @@ static void draw(void) {
       b->inv = players == i + 1; kDrawButton(b, boldFont);
     }
     button(B_GO, "Start", W - 130, H - 40, 122, 34);
+  } else if (screen == S_FIND) {
+    who(s); kTitle("Backspin", s);
+    kTextC("Finding a song", W / 2, y + 60, largeBoldFont);
+    kTextC(findMsg, W / 2, y + 96, stdFont);
+    button(B_AGAIN, "Stop", 8, H - 40, 80, 34);
+    button(B_SKIP, "Try again", W - 130, H - 40, 122, 34);
+  } else if (screen == S_SONG && radio()) {
+    char *a = readAll("/PALM/Audio/status");
+    who(s); kTitle("Backspin", s);
+    kTextC("Listen.", W / 2, y + 6, largeBoldFont); y += 44;
+    kFill(W / 2 - 60, y, 120, 120, true);
+    kTextC("?", W / 2, y + 48, largeBoldFont);
+    y += 140;
+    kTextC(replay ? "A new song, from its start." : justBegan ? "Playing live, it has just begun." : "Playing live.", W / 2, y, boldFont); y += 24;
+    if (a && (!StrNCompare(a, "error", 5) || !StrNCompare(a, "setup", 5))) kTextC("No sound: check Listen, Speakers.", W / 2, y, stdFont);
+    else kTextC("Sound comes from your speaker.", W / 2, y, stdFont);
+    if (a) MemPtrFree(a);
+    button(B_SKIP, "Other", 8, H - 40, 80, 34);
+    if (replay) button(B_REPLAY, "Again", 96, H - 40, 80, 34);
+    button(B_PLACE, "Place it", W - 130, H - 40, 122, 34);
   } else if (screen == S_SONG) {
     Coord used;
     who(s); kTitle("Backspin", s);
@@ -183,7 +282,7 @@ static void draw(void) {
       else StrPrintF(label[i], "%u to %u", song[line[turn][i - 1]].year, song[line[turn][i]].year);
       button(B_GAP + i, label[i], gaps > per && i >= per ? W / 2 + 4 : 14, y + (gaps > per ? i % per : i) * 40, w, 34);
     }
-    button(B_BACK, "Back to the code", 8, H - 40, 190, 34);
+    button(B_BACK, radio() ? "Back to the song" : "Back to the code", 8, H - 40, 190, 34);
   } else if (screen == S_RESULT) {
     const Song *g = &song[cur];
     char yr[8];
@@ -192,7 +291,9 @@ static void draw(void) {
     kDigits(yr, W / 2, y + 10, 44, 80, 10); y += 112;
     kTextC(g->title, W / 2, y, largeBoldFont); y += 30;
     kTextC(g->artist, W / 2, y, boldFont); y += 26;
-    kTextC(g->note, W / 2, y, stdFont); y += 36;
+    if (radio()) { char on[64]; StrPrintF(on, "Heard on %.40s", g->note); kTextC(on, W / 2, y, stdFont); }
+    else kTextC(g->note, W / 2, y, stdFont);
+    y += 36;
     kTextC(right_ ? "The card is yours." : "The card is gone.", W / 2, y, boldFont);
     button(B_NEXT, players > 1 ? "Next player" : "Next song", W - 150, H - 40, 142, 34);
   } else {
@@ -208,20 +309,25 @@ static void draw(void) {
 static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   if (!k) return;
-  if (k->id >= B_GAP) {
+  if (k->id >= B_GAP) {   // the gaps
     UInt16 g = k->id - B_GAP, n = nline[turn], year = song[cur].year;
     guess = g;
     right_ = (g == 0 || song[line[turn][g - 1]].year <= year) && (g == n || year <= song[line[turn][g]].year);
     if (right_) place(turn, cur);
     screen = S_RESULT;
+  } else if (k->id >= B_KIND) {
+    kind = k->id - B_KIND;
   } else if (k->id >= B_GO) {
     switch (k->id) {
       case B_GO: start(); break;
       case B_PLACE: screen = S_PLACE; break;
       case B_BACK: screen = S_SONG; break;
       case B_SKIP: deal(); break;
-      case B_NEXT: turn = (turn + 1) % players; deal(); break;
-      case B_AGAIN: screen = S_START; break;
+      case B_NEXT:
+        if (radio() && nline[turn] >= RADIOWIN) { helper("mystery_end"); screen = S_END; break; }
+        turn = (turn + 1) % players; deal(); break;
+      case B_AGAIN: if (radio()) helper("mystery_end"); screen = S_START; break;
+      case B_REPLAY: helper("mystery_again"); return;
     }
   } else if (k->id >= B_PLAYERS) players = k->id - B_PLAYERS + 1;
   else ed = k->id - B_ED;
@@ -240,7 +346,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, evtWaitForever);
+    kGetEvent(&e, screen == S_FIND ? SysTicksPerSecond() : evtWaitForever);
+    if (e.eType == nilEvent) { if (screen == S_FIND && poll()) draw(); continue; }
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -261,7 +368,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   }
+  if (radio() && screen != S_START) helper("mystery_end");
   for (i = 0; i < MAXED; i++) if (text[i]) MemPtrFree(text[i]);
+  for (i = 0; i < MAXSONG; i++) if (radioText[i]) MemPtrFree(radioText[i]);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

@@ -5,6 +5,7 @@
 #
 # The apps write lines to PALM/Audio/request:
 #   radio <url> <name>         play an internet radio station (the name may have spaces)
+#   clip <file> <name>         play Backspin's recorded song from /tmp (listen.sh)
 #   episode <seconds> <url> <title>|<podcast>   play a podcast episode from <seconds> on (Listen); it pauses and
 #                              resumes like a song, and ends without an error
 #   find <words>               look for stations on radio-browser.info -> PALM/Audio/found (url|name|info)
@@ -266,6 +267,10 @@ start() {  # start <offset seconds>: the queue entry $IDX
       case $ref in http://?*|https://?*) ;; *) log "play refused: not a web address"; status "error: not a web address"; STATE=stop; now; return;; esac
       web="curl -sSL -k --proto =http,https --proto-redir =http,https --connect-timeout 15 --url $(q "$ref")"
       if [ $kind = radio ]; then SRC=radio; src="$web | $ff -i pipe:0 $dec"; else SRC=podcast; src="$web | $ff -ss $off -i pipe:0 $dec"; fi;;
+    clip)   # only the file listen.sh records for Backspin
+      case $ref in */backspin-clip.mp3) ;; *) STATE=stop; now; return;; esac
+      [ "$ref" = "${TMPDIR:-/tmp}/backspin-clip.mp3" ] && [ -s "$ref" ] || { STATE=stop; now; return; }
+      SRC=clip; src="$ff -ss $off -i $(q "$ref") $dec";;
     local) SRC=offline; f="$MUSIC/$ref"
            probe "$f" /tmp/audio-probe; DUR=$(probedur /tmp/audio-probe); [ -n "$(tagget "$ref")" ] || tagput "$ref" /tmp/audio-probe
            src="$ff -ss $off -i $(q "$f") $dec";;
@@ -276,7 +281,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
              [ -n "$(tagget "$ref")" ] || { headprobe "$ref" /tmp/audio-probe && tagput "$ref" /tmp/audio-probe; }; fi;;
   esac
   DUR=${DUR:-0}
-  if [ "$kind" != radio ] && [ "$kind" != pod ]; then   # the song's own title and artist, when it has them
+  if [ "$kind" != radio ] && [ "$kind" != pod ] && [ "$kind" != clip ]; then   # the song's own title and artist, when it has them
     tg=$(tagget "$ref")
     tt=$(printf %s "$tg" | cut -f2); ta=$(printf %s "$tg" | cut -f3); tal=$(printf %s "$tg" | cut -f4)   # (read would merge empty fields)
     [ -n "$tt" ] && TITLE=$(printf %s "$tt" | latin)
@@ -761,6 +766,7 @@ while :; do
     while read -r verb a b <&3; do   # on 3: nothing started here may read the request file
       case $verb in
         radio) printf 'radio|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
+        clip) printf 'clip|%s|%s|%s\n' "$a" "$b" "Radio" > "$D/.queue"; IDX=0; COUNT=1; start 0;;
         episode) case $a in *[!0-9]*|'') ;; *) u=${b%% *}; n=${b#* }; [ "$n" = "$b" ] && n="Episode|Podcast"
                    case $n in *'|'*) ;; *) n="$n|Podcast";; esac
                    printf 'pod|%s|%s\n' "$u" "$n" > "$D/.queue"; IDX=0; COUNT=1; start "$a";; esac;;

@@ -383,10 +383,129 @@ autosync() {   # looked at once a minute; not while the Kindle sleeps (PALM/asle
   elif [ $((n - LASTSYNC)) -ge 1800 ]; then sync; fi
 }
 
+# ------------------------------------------------------------------ Backspin's radio
+# "mystery TAG": several random live stations are watched until one of them starts a new song (its title changes), so
+# the players hear it from the beginning. The year and length come from Apple's iTunes search, and the station plays
+# under a name that gives nothing away. PALM/Backspin/round: "year|artist|title|station|length s|started s ago"
+# (the last one empty when the song was already running). PALM/Backspin/played: songs not to bring again.
+B=${LISTEN_BACKSPIN:-./vfs/app_card/PALM/Backspin}
+ITUNES=${LISTEN_ITUNES:-https://itunes.apple.com}
+WATCH=8                              # stations watched at once
+EVERY=${LISTEN_MYSTERY_EVERY:-10}    # seconds between two looks
+MAXWAIT=${LISTEN_MYSTERY_WAIT:-45}   # after this, a song that is already running will do
+CLIPSECS=${LISTEN_MYSTERY_CLIP:-45}  # the next song is recorded this long while the current one is being guessed
+OUT=round PREP=
+bstatus() { [ $OUT = round ] || return 0; echo "$*" > "$B/status.tmp"; mv "$B/status.tmp" "$B/status"; }   # preparing is silent
+nowplaying() {  # nowplaying URL: "artist<TAB>title"
+  curl -sS -i -L --http0.9 -k --proto =http,https --proto-redir =http,https -m 8 -A "$UA" -H 'Icy-MetaData: 1' --url "$1" 2>/dev/null | L icy 2>/dev/null
+}
+look() {  # look FILE: every line "url|name" of it at the same time -> $W/N.now
+  n=0; pids=
+  while IFS='|' read -r lurl lrest <&5; do
+    n=$((n + 1))
+    nowplaying "$lurl" > "$W/$n.now" &
+    pids="$pids $!"
+  done 5< "$1"
+  for pid in $pids; do wait "$pid"; done
+}
+round_from() {  # round_from URL NAME SONG AGE: true when that song has a year and is new to this table
+  ar=${3%%"$TAB"*}; ti=${3#*"$TAB"}
+  [ "$(printf %s "$ar" | tr 'A-Z' 'a-z')" = "$(printf %s "$2" | tr 'A-Z' 'a-z')" ] && return 1   # the station names itself
+  grep -q -i -x -F "$ar|$ti" "$B/played" 2>/dev/null && return 1
+  [ "$(get "$ITUNES/search?media=music&entity=song&limit=50&term=$(urlenc "$ar $ti")" "$ANS")" = 200 ] || return 1
+  found=$(L itunes "$ANS" "$ar" "$ti" 2>>"$LOG")
+  [ -n "$found" ] || return 1
+  fy=${found%%|*}; rest=${found#*|}; fa=${rest%%|*}; rest=${rest#*|}; ft=${rest%%|*}; fl=${rest#*|}
+  if [ $OUT = next ]; then   # not played yet: the song's start is kept as a clip in memory
+    curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS --max-filesize 4000000 -A "$UA" -o "$T/backspin-next.mp3" --url "$1" 2>/dev/null
+    [ $(wc -c < "$T/backspin-next.mp3" 2>/dev/null || echo 0) -gt 100000 ] || return 1
+    printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/next"
+  else
+    printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
+    echo "radio $1 Mystery song" >> "$A/request"
+  fi
+  { printf '%s|%s\n' "$ar" "$ti"; head -n 199 "$B/played" 2>/dev/null; } > "$B/played.tmp"; mv "$B/played.tmp" "$B/played"
+  return 0
+}
+find_song() {  # find_song TAG: into $B/$OUT
+  tag=$(printf %s "$1" | tr -cd 'a-z0-9'); [ "$tag" = any ] && tag=
+  W=$T/listen.mystery.$OUT.$$; rm -rf "$W"; mkdir -p "$W"
+  bstatus "busy finding stations"
+  rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40${tag:+&tag=$tag}" "$ANS" &&
+    L stations "$ANS" 2>>"$LOG" | grep '^http' | head -n 24 > "$W/all"
+  [ -s "$W/all" ] || { bstatus "error: no answer from the radio directory"; rm -rf "$W"; cleanup; return; }
+  : > "$W/watch"; from=1; watched=0
+  while [ $watched -lt $WATCH ] && [ $from -le 24 ]; do   # the first look: only stations that name a song are kept
+    sed -n "$from,$((from + 7))p" "$W/all" > "$W/batch"; from=$((from + 8))
+    [ -s "$W/batch" ] || break
+    look "$W/batch"; k=0
+    while IFS='|' read -r url name info uuid <&4; do
+      k=$((k + 1)); song=$(cat "$W/$k.now")
+      [ -n "$song" ] && [ $watched -lt $WATCH ] && { printf '%s|%s|%s\n' "$url" "$name" "$song" >> "$W/watch"; watched=$((watched + 1)); }
+    done 4< "$W/batch"
+  done
+  [ $watched -gt 0 ] || { bstatus "error: no song found, try again"; rm -rf "$W"; cleanup; return; }
+  bstatus "busy waiting for a new song"
+  began=$(date +%s); last=$began
+  while [ $(( $(date +%s) - began )) -lt $MAXWAIT ]; do
+    sleep $EVERY
+    look "$W/watch"; now=$(date +%s); since=$((now - last)); last=$now; k=0; : > "$W/next"
+    while IFS='|' read -r url name song <&4; do
+      k=$((k + 1)); new=$(cat "$W/$k.now")
+      if [ -n "$new" ] && [ "$new" != "$song" ]; then
+        if round_from "$url" "$name" "$new" "$since"; then
+          log "mystery: a new song after $((now - began)) s, $watched stations watched"
+          bstatus ok; rm -rf "$W"; cleanup; return
+        fi
+        song=$new
+      fi
+      printf '%s|%s|%s\n' "$url" "$name" "$song" >> "$W/next"
+    done 4< "$W/watch"
+    mv "$W/next" "$W/watch"
+  done
+  while IFS='|' read -r url name song <&4; do
+    if round_from "$url" "$name" "$song" ""; then
+      log "mystery: nothing new in $MAXWAIT s, a running song"
+      bstatus ok; rm -rf "$W"; cleanup; return
+    fi
+  done 4< "$W/watch"
+  log "mystery: nothing with a year on $watched stations"
+  bstatus "error: no song found, try again"; rm -rf "$W"; cleanup
+}
+drop_next() {
+  [ -n "$PREP" ] && kill $PREP 2>/dev/null
+  PREP=; rm -rf "$B/next" "$T/backspin-next.mp3" "$T"/listen.mystery.next.*
+}
+prepare() {  # prepare TAG: the next round, in the background while this one is guessed
+  drop_next
+  ( trap - INT TERM HUP; OUT=next; ANS=$T/listen.next.ans.$$; CC=$T/listen.next.curl.$$; BODY=$T/listen.next.body.$$
+    find_song "$1" ) &
+  PREP=$!
+}
+mystery() {  # mystery TAG: a round now (the prepared one when it is ready), then the next one is prepared
+  mkdir -p "$B" "$A"; rm -f "$B/round"
+  echo stop >> "$A/request"
+  if [ -s "$B/next" ] && [ -s "$T/backspin-next.mp3" ]; then
+    mv "$T/backspin-next.mp3" "$T/backspin-clip.mp3"; mv "$B/next" "$B/round"
+    echo "clip $T/backspin-clip.mp3 Mystery song" >> "$A/request"
+    log "mystery: the prepared song"; bstatus ok
+  else
+    drop_next; rm -f "$T/backspin-clip.mp3"; find_song "$1"
+  fi
+  [ -s "$B/round" ] && prepare "$1"
+}
+mystery_again() {   # the prepared song is a clip and can be heard again; a live one is still running
+  [ -s "$T/backspin-clip.mp3" ] && echo "clip $T/backspin-clip.mp3 Mystery song" >> "$A/request"
+}
+mystery_end() { drop_next; rm -f "$T/backspin-clip.mp3"; echo stop >> "$A/request"; }
+
 # ------------------------------------------------------------------ the loop
 handle() {
   case $1 in
     find) set -- "$2" "$3"; find_radio "$1" "$2";;
+    mystery) mystery "$2";;
+    mystery_again) mystery_again;;
+    mystery_end) mystery_end;;
     rplay) rplay "$2" "$3";;
     add) u=$(utf8 "$2"); subscribe "$u" && views;;
     search) dirsearch "$2 $3";;

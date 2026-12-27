@@ -19,6 +19,10 @@
 --                                          prints "ts N" and "changed N"
 --   lua listen.lua actsout FILE            pending actions (TSV) -> the JSON body of episode_action/create
 --   lua listen.lua ts FILE                 the "timestamp" of an answer
+--   lua listen.lua icy                     stdin: a stream fetched with "Icy-MetaData: 1" and curl -i -> "artist<TAB>title"
+--                                          of the song playing (nothing when the station names none)
+--   lua listen.lua itunes FILE ARTIST TITLE  an iTunes search answer -> "year|artist|title|seconds" of the earliest release by
+--                                          that artist under that title (nothing when unsure)
 package.path = "./lib/?.lua;" .. package.path
 local json = require("json")
 local floor = math.floor
@@ -269,6 +273,51 @@ end
 
 -- ------------------------------------------------------------------ main
 local mode = arg[1]
+-- ------------------------------------------------------------------ the song a live station names (Backspin's radio)
+local function simple(x)   -- for comparing names: lower case, letters and digits only (other alphabets kept as they are)
+  return (x:lower():gsub("&", "and"):gsub("[%z\1-\47\58-\64\91-\96\123-\127]", ""))
+end
+local function bare(x)   -- without "(Radio Edit)", "[live]", "feat. ...", "- 2011 Remaster"
+  x = x:gsub("%s*%b()", ""):gsub("%s*%b[]", "")
+  x = x:gsub("%s+[Ff][Ee]?[Aa]?[Tt]%.? .*$", ""):gsub("%s+%-%s+[^%-]*[Rr]emaster.*$", "")
+  return (x:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+if mode == "icy" then
+  local r = io.stdin
+  local step
+  local function header()   -- one block of header lines; true when another one follows
+    local line = r:read("*l")
+    while line and line ~= "\r" and line ~= "" do
+      local n = line:lower():match("^icy%-metaint:%s*(%d+)")
+      if n then step = tonumber(n) end
+      line = r:read("*l")
+    end
+  end
+  local first = r:read(4)
+  while first == "HTTP" or first == "ICY " do   -- redirects give one block each; an old server says ICY
+    step = nil
+    header()
+    if step then break end
+    first = r:read(4)
+  end
+  if not step or step > 65536 then os.exit(0) end
+  for _ = 1, 4 do
+    local audio = r:read(step)
+    if not audio or #audio < step then break end
+    local len = r:read(1)
+    if not len then break end
+    local meta = len:byte() > 0 and r:read(len:byte() * 16) or ""
+    local song = meta and meta:match("StreamTitle='(.-)';")
+    if song and song ~= "" then
+      if not isutf8(song) then song = latin1to8(song) end
+      local a, t = song:match("^(.-)%s+%-%s+(.+)$")
+      if a and simple(bare(a)) ~= "" and simple(bare(t)) ~= "" then io.write(oneline(bare(a)), "\t", oneline(bare(t)), "\n") end
+      break
+    end
+  end
+  os.exit(0)
+end
+
 if mode == "palm" then
   io.write(field(io.read("*l") or "", 200), "\n")
   return
@@ -320,7 +369,16 @@ end
 
 local t, err = json.decode(raw)
 if t == nil then io.stderr:write("bad answer: ", tostring(err), "\n"); os.exit(1) end
-if mode == "stations" then
+if mode == "itunes" then
+  local a, ti, best = simple(arg[3] or ""), simple(arg[4] or ""), nil
+  for _, x in ipairs(type(t) == "table" and type(t.results) == "table" and t.results or {}) do
+    local y = str(x.releaseDate):match("^(%d%d%d%d)")
+    if y and simple(str(x.artistName)):find(a, 1, true) and simple(bare(str(x.trackName))) == ti and (not best or y < best.y) then
+      best = { y = y, a = str(x.artistName), t = bare(str(x.trackName)), s = floor((tonumber(x.trackTimeMillis) or 0) / 1000) }
+    end
+  end
+  if best then io.write(best.y, "|", field(best.a, 60), "|", field(best.t, 60), "|", tostring(best.s), "\n") end
+elseif mode == "stations" then
   local ok = { MP3 = true, AAC = true, ["AAC+"] = true, OGG = true, OPUS = true, FLAC = true }
   local n = 0
   for _, s in ipairs(type(t) == "table" and t or {}) do
