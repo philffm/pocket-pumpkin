@@ -1,4 +1,4 @@
-// Generated from design/tokens.json (language 1.2.0). Do not edit; run: python3 design/check.py --write
+// Generated from design/tokens.json (language 1.3.0). Do not edit; run: python3 design/check.py --write
 #ifndef KTOKENS_H
 #define KTOKENS_H
 #define KT_TITLE_H 34

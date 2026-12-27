@@ -1,4 +1,4 @@
-# Palm OS, redirected: the design language (v1.2.0)
+# Palm OS, redirected: the design language (v1.3.0)
 
 **This folder is the single source of truth** for how every app of this port looks and behaves. `tokens.json` holds the numbers, this file the rules and patterns, `apps.json` where each app stands, `check.py` keeps code and tokens from drifting apart. `docs/DESIGN.md` keeps the background (Palm's own guidelines, light and dark, token layers); where the two differ, this folder wins.
 
@@ -53,7 +53,11 @@ Units: **u** is the code unit of `apps/kui.h` (double-density coordinates, scree
    - Palm put the label right of the box; here the label is at the left and the box at the right edge, so the labels of a settings list line up with the other rows and the states form one column.
    - Unavailable = left out, as with buttons; no gray checkbox. While a helper has not answered yet, the row shows "…" in place of the box.
    - Lists where you pick items (which widgets, which sounds) use the same checkbox (`kCheck`), at the left of each item as in Palm's lists. Three or more choices are a drop-down. The Quick settings tiles stay tiles (filled = on).
-6. **Drop-down** (adapted). Full width inside the margins, 48 u rows, left-aligned text, the chosen row filled, six per page with `‹ n / m ›`.
+6. **Drop-down** (adapted). Every list that drops down has a 2 u black frame, 48 u rows, bold left-aligned text and the chosen row filled black. A tap elsewhere closes it and changes nothing. Two places:
+   - **Title drop-down** (which view, category or place): at the right of the title a round-frame button with the current choice, centred, and a small filled triangle at its right. The button is 26 u high and takes taps over the whole title height (34 u, the one target below 48 besides what it opens). The list is as wide as its entries need (about 200 u), starts under the title and ends 6 u from the screen edge. Build it with `kViewButton(id, label)` and `kViewList(first, names, n, selected, width)` from `apps/kui.h`; rows of another kind with `kListFrame` and `kListRow`. No app draws its own.
+   - **Value drop-down** (a settings row with three or more choices): the row carries the value and `kTriangle`; the list is full width inside the margins, six per page with `‹ n / m ›`.
+   - Where the choice needs a page of its own (countries, places), the title still has the same button and it opens the page. Exceptions today: Reader's button opens a panel of segmented choices; the Dictionary's list of dictionaries is full width, under its row.
+   - A status text that shares the title ends left of the button.
 7. **Dialog** (kept). Palm's modal with a round frame; buttons inside it with 3 u room.
 8. **Status line** (new). One line above the bar. Fixed words: Loading…, Looking…, Sending…. An error names its cause.
 9. **Empty, loading, error** (new). Same bar, same line in all three states; an empty list says what to do next ("Tap Refresh to fetch the news.").
@@ -99,6 +103,7 @@ Shortcuts show themselves only while a keyboard is connected: a key cap in the m
 | Do | Do not |
 |---|---|
 | 48 u rows, the whole row tappable | status words in the title |
+| `kViewButton` for a choice in the title | a typed "v" or ">", a square box, or an app's own triangle |
 | one filled button per screen | a Back button or a pager at the top (a trail, pattern 24, is not one) |
 | status above the bar | a typed ">" for a chevron |
 | one ellipsis character | 1 px dots |

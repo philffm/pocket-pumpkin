@@ -1,4 +1,4 @@
-// Generated from design/tokens.json color_dark (language 1.2.0). Do not edit; run: python3 design/check.py --write
+// Generated from design/tokens.json color_dark (language 1.3.0). Do not edit; run: python3 design/check.py --write
 // Dark mode: the gray a light-mode pixel gets when it is drawn dark.
 static const uint8_t dark_lut[256] = {
   255, 255, 255, 255, 255, 255, 255, 255, 255, 254, 253, 252, 251, 250, 249, 248,
