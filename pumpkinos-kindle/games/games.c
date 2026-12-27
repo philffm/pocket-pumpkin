@@ -479,6 +479,12 @@ static void bk_start(void) {
   memset(bk_n, 0, sizeof bk_n); bk_no = bk_winner = 0; bk_turn = 0; bk_nh = 0; bk_advance(); bk_cards(); bk_search();
 }
 static void bk_stop(void) { bk_ask("mystery_end phone"); }
+static void bk_left(int rs) {   // somebody left: the seats close up, and the timelines with them
+  int s;
+  for (s = rs; s < 4; s++) { memcpy(bk_line[s], bk_line[s + 1], sizeof bk_line[0]); bk_n[s] = bk_n[s + 1]; }
+  bk_n[4] = 0;
+  if (bk_turn > rs) bk_turn--; else if (bk_turn == rs && !bk_seated(bk_turn)) bk_advance();
+}
 static int bk_tick(void) {   // while searching: has the helper found something? 1 when the table should be told
   char st[120], round[500], *f[6], *p;
   int k;
@@ -797,9 +803,10 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
       pend.on = 0;
       if (rs > 0) {
         for (i = 0; i < np; i++) if (pl[i].seat > rs) pl[i].seat--;   // the seats close up
-        if (game != G_NONE && (seats() < 2 || (game == G_FOURROW && rs <= 2))) { reset(G_NONE); snprintf(msg, sizeof msg, "%s left, the game ended.", nm); }
+        if (game != G_NONE && (seats() < (game == G_SONG ? 1 : 2) || (game == G_FOURROW && rs <= 2))) { reset(G_NONE); snprintf(msg, sizeof msg, "%s left, the game ended.", nm); }
         else {
           if (game == G_TILEWORDS) { if (tw_turn > rs) tw_turn--; else if (tw_turn == rs && tw_turn > (seats() > 4 ? 4 : seats())) tw_turn = 1; }
+          if (game == G_SONG) bk_left(rs);
           if (game == G_TALK) { if (tk_turn > rs) tk_turn--; else if (tk_turn == rs && tk_turn > seats()) tk_turn = 1; }
           // the party games name players by seat, and the seats have moved: a round still open starts again (same number)
           if (game == G_LIKELY || game == G_RATHER || game == G_SPY) {
