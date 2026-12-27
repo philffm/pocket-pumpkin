@@ -26,9 +26,10 @@ static UInt16 deck[MAXSONG], ndeck, next_;
 static UInt16 line[MAXP][MAXLINE], nline[MAXP], players = 1, turn, cur;
 static Int16 guess;
 static Boolean right_;
-enum { S_START, S_SONG, S_PLACE, S_RESULT, S_END, S_FIND };
-static UInt8 screen;
-enum { B_ED = 10, B_PLAYERS = 30, B_GO = 40, B_PLACE, B_SKIP, B_BACK, B_NEXT, B_AGAIN, B_REPLAY, B_KIND = 60, B_GAP = 100 };
+enum { S_START, S_SONG, S_PLACE, S_RESULT, S_END, S_FIND, S_CHANGE };
+static UInt8 screen, was;   // was: where "Change music" came from
+static UInt16 oldEd;
+enum { B_ED = 10, B_PLAYERS = 30, B_GO = 40, B_PLACE, B_SKIP, B_BACK, B_NEXT, B_AGAIN, B_REPLAY, B_CHANGE, B_CANCEL, B_KIND = 60, B_GAP = 100 };
 
 #define LISTEN "/PALM/Listen"
 #define RADIOWIN 6      // cards that win a radio game
@@ -210,6 +211,29 @@ static void start(void) {
   deal();
 }
 
+// another edition or genre during a game: the cards stay, only their years matter from now on
+static void changeTo(void) {
+  static UInt16 years[MAXP][MAXLINE];
+  UInt16 i, j, cards = 0;
+  for (i = 0; i < players; i++) for (j = 0; j < nline[i]; j++, cards++) years[i][j] = song[line[i][j]].year;
+  if (radio()) nsong = 0;
+  else {
+    if (oldEd == neds + 1) helper("mystery_end");
+    loadSongs();
+    if (nsong > MAXSONG - cards - 1) nsong = MAXSONG - cards - 1;
+    for (i = 0; i < nsong; i++) deck[i] = i;
+    for (i = nsong ? nsong - 1 : 0; i > 0; i--) { UInt16 k = (UInt16)SysRandom(0) % (i + 1), t = deck[i]; deck[i] = deck[k]; deck[k] = t; }
+    ndeck = nsong; next_ = 0;
+  }
+  for (i = 0; i < players; i++)
+    for (j = 0; j < nline[i]; j++) {
+      Song *g = &song[nsong];
+      g->year = years[i][j]; g->artist = g->title = g->url = g->note = "";
+      line[i][j] = nsong++;
+    }
+  if (was == S_RESULT) turn = (turn + 1) % players;
+  deal();
+}
 static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h) { kDrawButton(kAdd(id, label, x, y, w, h), boldFont); }
 static void who(char *out) {
   if (players > 1) StrPrintF(out, "Player %u: %u card%s", turn + 1, nline[turn], nline[turn] == 1 ? "" : "s"); else StrPrintF(out, "%u card%s", nline[0], nline[0] == 1 ? "" : "s");
@@ -252,6 +276,19 @@ static void draw(void) {
     kTextC(findMsg, W / 2, y + 96, stdFont);
     button(B_AGAIN, "Stop", 8, H - 40, 80, 34);
     if (findFailed) button(B_SKIP, "Try again", W - 130, H - 40, 122, 34);
+  } else if (screen == S_CHANGE) {
+    kTitle("Change music", NULL);
+    for (i = 0; i <= neds + 1; i++, y += 38) {
+      KButton *b = kAdd(B_ED + i, i < neds ? edName[i] : i == neds ? "All of them" : "Live radio", 14, y, W - 28, 34);
+      b->inv = i == ed; kDrawButton(b, boldFont);
+    }
+    if (radio())
+      for (i = 0; i < NKIND; i++) {
+        int row = i < 6 ? 0 : i < 10 ? 1 : 2, col = i < 6 ? i : (i - 6) % 4, per = row ? 4 : 6;
+        KButton *b = kAdd(B_KIND + i, kindName[i], 14 + col * ((W - 28) / per), y + row * 34, (W - 28) / per - 3, 30);
+        b->inv = kind == i; kDrawButton(b, stdFont);
+      }
+    button(B_CANCEL, "Back", 8, H - 40, 122, 34);
   } else if (screen == S_SONG && radio()) {
     char *a = readAll("/PALM/Audio/status");
     who(s); kTitle("Backspin", s);
@@ -265,6 +302,7 @@ static void draw(void) {
     if (a) MemPtrFree(a);
     button(B_SKIP, "Skip song", 8, H - 40, 120, 34);
     if (replay) button(B_REPLAY, "Again", 136, H - 40, 80, 34);
+    button(B_CHANGE, "Music", 224, H - 40, 100, 34);
     button(B_PLACE, "Place it", W - 130, H - 40, 122, 34);
   } else if (screen == S_SONG) {
     Coord used;
@@ -274,6 +312,7 @@ static void draw(void) {
     used = kQr(song[cur].url, W / 2, y, H - y - 46 < W - 20 ? H - y - 46 : W - 20, dark);
     if (!used) kTextC("No code for this link.", W / 2, y + 20, stdFont);
     button(B_SKIP, "Skip", 8, H - 40, 80, 34);
+    button(B_CHANGE, "Music", 96, H - 40, 100, 34);
     button(B_PLACE, "Place it", W - 130, H - 40, 122, 34);
   } else if (screen == S_PLACE) {
     UInt16 n = nline[turn], gaps = n + 1, per = (H - y - 30 - 46) / 40;
@@ -300,6 +339,7 @@ static void draw(void) {
     y += 36;
     kTextC(right_ ? "The card is yours." : "The card is gone.", W / 2, y, boldFont);
     button(B_NEXT, players > 1 ? "Next player" : "Next song", W - 150, H - 40, 142, 34);
+    button(B_CHANGE, "Change music", 8, H - 40, 180, 34);
   } else {
     kTitle("Backspin", "End");
     y += 20;
@@ -321,6 +361,7 @@ static void tap(Coord x, Coord y) {
     screen = S_RESULT;
   } else if (k->id >= B_KIND) {
     kind = k->id - B_KIND;
+    if (screen == S_CHANGE) changeTo();
   } else if (k->id >= B_GO) {
     switch (k->id) {
       case B_GO: start(); break;
@@ -332,9 +373,11 @@ static void tap(Coord x, Coord y) {
         turn = (turn + 1) % players; deal(); break;
       case B_AGAIN: if (radio()) helper("mystery_end"); screen = S_START; break;
       case B_REPLAY: helper("mystery_again"); return;
+      case B_CHANGE: was = screen; oldEd = ed; screen = S_CHANGE; break;
+      case B_CANCEL: ed = oldEd; screen = was; break;
     }
   } else if (k->id >= B_PLAYERS) players = k->id - B_PLAYERS + 1;
-  else ed = k->id - B_ED;
+  else { ed = k->id - B_ED; if (screen == S_CHANGE && !radio()) changeTo(); }
   draw();
 }
 

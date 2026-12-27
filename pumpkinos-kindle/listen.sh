@@ -655,6 +655,7 @@ handle() {
     find) set -- "$2" "$3"; find_radio "$1" "$2";;
     mystery) PHONE=$3; mystery "$2";;
     mystery_again) mystery_again;;
+    mystery_kind) PHONE=$3; [ "$2" = "${PREPKIND:-$2}" ] || { drop_next; prepare "$2"; };;   # another genre during a game
     mystery_end) PHONE=$2; mystery_end;;
     rplay) rplay "$2" "$3";;
     add) u=$(utf8 "$2"); subscribe "$u" && views;;

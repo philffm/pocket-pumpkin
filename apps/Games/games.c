@@ -21,6 +21,7 @@
 #define B_DE    21
 #define B_LBACK 22
 #define B_AGAIN 23
+#define B_GENRE 24
 #define B_KIND  40   // .. B_KIND + 13
 
 static UInt16 vol = 0xffff;
@@ -424,6 +425,7 @@ static void drawLanguage(void) {
 }
 static const char *const KNAME[14] = { "Any", "70s", "80s", "90s", "00s", "10s", "Rock", "Pop", "Hip-Hop", "Schlager", "Deutsch", "English", "Français", "Español" };
 static const char *const KKEY[14] = { "any", "70s", "80s", "90s", "00s", "10s", "rock", "pop", "hiphop", "schlager", "de", "en", "fr", "es" };
+static Boolean changing;   // the genre question during a game
 static void drawKinds(void) {   // Backspin: what the radio plays; years, genres, languages
   Coord y = KTITLE + (H - KTITLE) / 2 - 150;
   Int16 i;
@@ -435,7 +437,7 @@ static void drawKinds(void) {   // Backspin: what the radio plays; years, genres
     b = kAdd(B_KIND + i, KNAME[i], 24 + col * ((W - 48) / per), y + row * 64, (W - 48) / per - 6, 52);
     b->on = i == 0; kDrawButton(b, boldFont);
   }
-  b = kAdd(B_LBACK, "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
+  b = kAdd(B_LBACK, changing ? "Back to the game" : "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
 }
 static void drawLobby(Boolean running) {
   Boolean wide = W > H;
@@ -556,8 +558,9 @@ static void drawSong(void) {   // Backspin: who is up and how far everybody is; 
     y = cy + r + 8; kTextC("The song plays on your phones.", W / 2, y, stdFont); y += 24;
   }
   scoreRows(y + 6, 30);
-  b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
-  b = kAdd(B_END, "End the game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
+  b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 80) / 3, 48); kDrawButton(b, boldFont);
+  b = kAdd(B_GENRE, "Genre", 40 + (W - 80) / 3, H - 64, (W - 80) / 3, 48); kDrawButton(b, boldFont);
+  b = kAdd(B_END, "End", 56 + 2 * (W - 80) / 3, H - 64, (W - 80) / 3, 48); kDrawButton(b, boldFont);
 }
 static void draw(void) {
   KButton *b;
@@ -565,7 +568,8 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  if (playing() && !codeView && !wifiPage) {
+  if (changing && !StrCompare(game, "backspin") && pphase < 3) { kTitle("Backspin", NULL); drawKinds(); }
+  else if (playing() && !codeView && !wifiPage) {
     char hd[60];
     Boolean party = !StrCompare(game, "likely") || !StrCompare(game, "rather") || !StrCompare(game, "spy");
     if (!StrCompare(game, "backspin")) {
@@ -680,6 +684,13 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         StrPrintF(l, "game %s %s\n", GKEY[pickGame], b->id == B_EN ? "en" : "de");
         ask(l); pickGame = -1;
       }
+      else if (b && b->id == B_GENRE) { changing = true; draw(); }
+      else if (b && b->id >= B_KIND && b->id < B_KIND + 14 && changing) {
+        char l[32];
+        StrPrintF(l, "game backspin to-%s\n", KKEY[b->id - B_KIND]);
+        ask(l); changing = false; draw();
+      }
+      else if (b && b->id == B_LBACK && changing) { changing = false; draw(); }
       else if (b && b->id >= B_KIND && b->id < B_KIND + 14 && pickGame == 6) {
         char l[32];
         StrPrintF(l, "game backspin %s\n", KKEY[b->id - B_KIND]);

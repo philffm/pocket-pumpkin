@@ -479,6 +479,12 @@ static void bk_start(void) {
   memset(bk_n, 0, sizeof bk_n); bk_no = bk_winner = 0; bk_turn = 0; bk_nh = 0; bk_advance(); bk_cards(); bk_search();
 }
 static void bk_stop(void) { bk_ask("mystery_end phone"); }
+static void bk_change(const char *kind) {   // the genre changes, the cards stay
+  bk_choose(kind);
+  if (bk_phase == 0 && bk_err[0]) bk_search();
+  else if (bk_phase == 1 || bk_phase == 2) { char what[40]; snprintf(what, sizeof what, "mystery_kind %s phone", bk_kind); bk_ask(what); }
+  ver++;
+}
 static void bk_left(int rs) {   // somebody left: the seats close up, and the timelines with them
   int s;
   for (s = rs; s < 4; s++) { memcpy(bk_line[s], bk_line[s + 1], sizeof bk_line[0]); bk_n[s] = bk_n[s + 1]; }
@@ -758,6 +764,8 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
     for (k = 0; k < np; k++) if (pl[k].seat == 1) break;
     if (k == np) { reply_err(fd, "nobody at the table yet"); close(fd); return; }
     snprintf(id, sizeof id, "%s", pl[k].id);
+    { char g[12], c[16]; param(body, "game", g, sizeof g); param(body, "lang", c, sizeof c);
+      if (game == G_SONG && !strcmp(g, "backspin") && !strncmp(c, "to-", 3)) { bk_change(c + 3); jlen = 0; J("{\"ok\":1}"); reply_json(fd, "200 OK"); close(fd); wake(); return; } }   // another genre, same game
     { char g[12], c[12]; param(body, "game", g, sizeof g); if (!strcmp(g, "backspin")) { param(body, "lang", c, sizeof c); bk_choose(c); } }   // Backspin's "language" is the genre
     path = "/api/new";
   }

@@ -137,6 +137,9 @@ try:
     check('play again keeps the genre', open(d + '/Listen/request').read() == 'mystery hiphop phone\n')
     raw('/api/kstart', game='backspin', lang='any'); time.sleep(0.3)
     check('backspin asks the radio helper', open(d + '/Listen/request').read() == 'mystery any phone\n')
+    raw('/api/kstart', game='backspin', lang='to-90s'); time.sleep(0.3)
+    check('another genre while searching waits for the next song', open(d + '/Listen/request').read() == 'mystery any phone\n' and state(a['id'])['phase'] == 0)
+    raw('/api/kstart', game='backspin', lang='any'); time.sleep(0.3)
     two = [raw('/api/join', name='Phil', dev='abc123')['id'] for _ in range(3)]
     check('joining again from the same phone is one player', len(set(two)) == 1 and sum(x['name'] == 'Phil' for x in state(a['id'])['players']) == 1, str(two))
     raw('/api/remove', id=a['id'], name='Phil')
@@ -151,6 +154,9 @@ try:
     try: old = get('/clip?n=9')[0]
     except urllib.error.HTTPError as e: old = e.code
     check('clip: not the one of another round', old == 404, str(old))
+    raw('/api/kstart', game='backspin', lang='to-80s'); time.sleep(0.3)
+    st = state(a['id'])
+    check('changing the genre keeps the round and asks the helper', st['phase'] == 1 and st['audio'] == '/clip?n=1' and open(d + '/Listen/request').read() == 'mystery_kind 80s phone\n', str(st))
     st = raw('/api/song', id=a['id'], op='place', slot='0')
     check('backspin reveals after placing', st['phase'] == 2 and st['year'] == 1984 and st['title'] == "Don't go" and st['station'] == 'S\u00f8s FM', str(st))
     time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
