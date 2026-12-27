@@ -72,7 +72,7 @@ try:
     check('col 3 plays', raw('/api/move', id=a['id'], col='3').get('error') is None)
     # watchers cannot start games
     w = [raw('/api/join', name='W%d' % i) for i in range(4)]   # seats 3,4 play nothing in four in a row; the 5th and 6th watch
-    r = raw('/api/new', id=w[-1]['id'], game='none'); check('a watcher cannot start a game', 'error' in r and state(a['id'])['game'] == 'fourrow', str(r))
+    # (all of these ask from 127.0.0.1, as if on the table's own device: what guests may not do is tested further down)
     # the table fills up and says so
     r = raw('/api/join', name='Extra'); check('full table is refused cleanly', r.get('error') == 'the table is full', str(r))
     # 4. Tilewords parsing
@@ -120,8 +120,53 @@ try:
     check('still alive', state('x')['game'] == 'tilewords')
 except Exception as e:
     check('no exception', False, repr(e))
-# Backspin: started from the Kindle, the song written by hand as the radio helper would
 p.terminate(); err = p.communicate()[1].decode()
+# The lead: a player on the table's own device (a local request), else seat 1. Guests ask over the LAN address, which is not local.
+import http.client
+def lan():   # a guest's address: 127.0.0.2 on Linux, else this computer's LAN address (macOS's firewall may refuse an unsigned build)
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: u.connect(('10.255.255.255', 1)); ip = u.getsockname()[0]
+    except Exception: ip = None
+    finally: u.close()
+    return [('127.0.0.1', '127.0.0.2')] + ([(ip, ip)] if ip and not ip.startswith('127.') else [])
+G = None   # (server address, source address): requests from there are not local
+def ghttp(method, path, body=None):
+    c = http.client.HTTPConnection(G[0], P, timeout=6, source_address=(G[1], 0))
+    c.request(method, path, body, {'Content-Type': 'application/x-www-form-urlencoded'} if body else {})
+    return json.loads(c.getresponse().read().decode('utf-8'))
+def graw(path, **k): return ghttp('POST', path, urllib.parse.urlencode(k))
+def gstate(i): return ghttp('GET', '/api/state?id=%s&v=0' % i)
+def reachable(g):
+    global G
+    G = g
+    try: ghttp('GET', '/api/state?id=x&v=0'); return True
+    except Exception: G = None; return False
+p = subprocess.Popen([exe, str(P), wl], stderr=subprocess.PIPE); time.sleep(1.2)
+try:
+    G = next((g for g in lan() if reachable(g)), None)
+    if not G: print('NOTE: no address other than 127.0.0.1 reaches the server: the rules for guests are NOT tested (run on Linux)')
+    else:
+        ann = graw('/api/join', name='Ann', dev='pa'); ben = graw('/api/join', name='Ben', dev='pb'); cleo = graw('/api/join', name='Cleo', dev='pb')
+        st = gstate(ann['id']); check('nobody on the table: seat 1 leads', st['boss'] == 1 and st['lead'] == 'Ann' and gstate(ben['id'])['boss'] == 0, str((st['boss'], st['lead'])))
+        r = graw('/api/remove', id=ben['id'], name='Ann'); check('a guest cannot remove another', r.get('error') == 'only the host removes others' and len(gstate(ann['id'])['players']) == 3, str(r))
+        r = graw('/api/new', id=ben['id'], game='talk'); check('a guest cannot start a game', r.get('error') == 'only the host starts a game', str(r))
+        r = graw('/api/new', id=ann['id'], game='talk'); check('seat 1 starts a game', 'error' not in r, str(r))
+        r = graw('/api/talk', id=ann['id'], op='deck', deck='1'); check('seat 1 picks the deck', 'error' not in r, str(r))
+        h = raw('/api/join', name='Host', dev='ph')   # the host joins on the table's own device, after the guests
+        st = gstate(ann['id']); check('the player on the table leads, though joining last', st['lead'] == 'Host' and st['boss'] == 0 and state(h['id'])['boss'] == 1, str((st['lead'], st['boss'])))
+        r = graw('/api/talk', id=ann['id'], op='deck', deck='2'); check('seat 1 no longer leads', r.get('error') == 'only the host picks the deck', str(r))
+        r = raw('/api/talk', id=h['id'], op='deck', deck='2'); check('the host picks the deck', 'error' not in r, str(r))
+        r = graw('/api/talk', id=ann['id'], op='next'); check('the one who is up still moves on', 'error' not in r, str(r))
+        r = graw('/api/join', name='Host', dev='zz'); check("a guest cannot take the host's name and lead", r.get('error') == 'that name is taken', str(r))
+        r = graw('/api/remove', id=ben['id'], name='Cleo'); check('a player added on the same phone can be removed from it', 'error' not in r and 'Cleo' not in [x['name'] for x in gstate(ann['id'])['players']], str(r))
+        r = raw('/api/kstart', game='none'); check('the table ends a game as the lead', 'error' not in r and gstate(ann['id'])['game'] == 'none', str(r))
+        r = raw('/api/remove', id=h['id'], name='Ben'); check('the host removes others', 'error' not in r and 'Ben' not in [x['name'] for x in gstate(ann['id'])['players']], str(r))
+        r = raw('/api/remove', id=h['id'], name='Host'); st = gstate(ann['id']); check('the host gone, seat 1 leads again', 'error' not in r and st['lead'] == 'Ann' and st['boss'] == 1, str(st['lead']))
+        r = graw('/api/remove', id=ann['id'], name='Ann'); check('anybody may leave', 'error' not in r and not gstate('x')['players'], str(r))
+except Exception as e:
+    check('no exception in the lead rules', False, repr(e))
+p.terminate(); err += p.communicate()[1].decode()
+# Backspin: started from the Kindle, the song written by hand as the radio helper would
 import os, shutil
 d = tempfile.mkdtemp(); os.makedirs(d + '/Backspin')
 clip = bytes(range(256)) * 4; open(d + '/c.mp3', 'wb').write(clip)

@@ -11,13 +11,13 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.35 system-ui,
 main{max-width:520px;margin:0 auto;padding:14px 14px 40px}
 /* the Palm title bar, as on the Kindle: the name in white on a black tab that stands on a line */
 h1{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:0 0 10px;font-size:14px;border-bottom:3px solid var(--ink)}
-h1 b{background:var(--ink);color:var(--paper);font-size:19px;padding:5px 12px 2px;border-radius:5px 5px 0 0;white-space:nowrap}h1 span{font-weight:700;padding-bottom:3px}
+h1 b{background:var(--ink);color:var(--paper);font-size:19px;padding:5px 12px 2px;border-radius:5px 5px 0 0;white-space:nowrap}h1 span{font-weight:700;padding-bottom:3px;white-space:nowrap}
 h2{font-size:14px;margin:18px 0 8px;color:var(--ink);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .card{background:var(--paper);border:2px solid var(--ink);border-radius:8px;padding:14px}
 .g{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px dotted var(--ink)}
 .g:first-of-type{border-top:0}
 .g .n{flex:1}.g b{display:block}.g small{display:block}
-.g button{flex:none;min-height:40px;padding:8px 12px}
+.g button{flex:none;min-height:44px;min-width:44px;padding:8px 12px}
 button.heart{background:var(--paper);color:var(--ink);border-color:var(--ink)}button.heart.on{background:var(--ink);color:var(--paper)}
 .next{background:var(--surface);border-radius:4px;padding:8px 12px;margin:10px 0;font-size:14px;color:var(--ink)}
 input{font:inherit;width:100%;padding:12px;border:2px solid var(--ink);border-radius:6px;background:var(--paper);color:var(--ink)}
@@ -34,7 +34,7 @@ button:disabled{opacity:.3}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:baseline;border:2px solid var(--ink)}
 .s1{background:var(--ink)}.s2{background:var(--paper)}.s3{background:var(--hatch);border-radius:2px}.s4{background:var(--ink);border-radius:2px}.s0{background:var(--paper);border-style:dotted}
 .msg{min-height:22px;color:var(--mute);font-size:14px;margin:4px 0 8px}
-.err{color:var(--acc);font-weight:700}
+.err{color:var(--acc);font-weight:700}.msg.err{color:var(--ink);border:2px solid var(--acc);border-radius:8px;padding:8px 12px}
 /* Four in a Row */
 .fr{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;background:var(--surface);border:2px solid var(--ink);padding:8px;border-radius:10px}
 .fr .c{aspect-ratio:1;border-radius:50%;background:var(--paper);border:1px solid var(--dim)}
@@ -56,7 +56,8 @@ small{color:var(--mute)}
 body.tw{overflow:hidden;height:100dvh;overscroll-behavior:none;touch-action:none}
 body.tw main{height:100dvh;display:flex;flex-direction:column;padding:8px 8px 8px;max-width:620px}
 body.tw .bar{margin:0 0 6px}
-body.tw .tw{width:min(100%,calc(100dvh - 215px));margin:0 auto;flex:none}
+body.tw h1{margin:0 0 6px;border-bottom-width:2px}body.tw h1 b{font-size:15px;padding:3px 10px 1px}
+body.tw .tw{width:min(100%,calc(100dvh - 250px));margin:0 auto;flex:none}
 body.tw .rack{margin:8px 0 6px;flex:none}
 body.tw .st{text-align:center;font-size:14px;margin:0 0 6px;color:var(--mute);flex:none}
 body.tw .st.me{color:var(--acc);font-weight:700}
@@ -75,6 +76,11 @@ body.tw .row{flex:none}body.tw .row button{min-height:44px;padding:8px}
 .year{background:var(--ink);color:var(--paper);border-radius:10px;text-align:center;font-weight:700;font-size:22px;padding:7px 0}
 .winner{background:var(--ink);color:var(--paper);border-radius:14px;padding:16px;text-align:center;margin-bottom:10px}.winner h2{color:var(--paper);font-size:34px;margin:0 0 4px}
 .song{display:flex;gap:10px;align-items:center;border-bottom:2px solid var(--ink);padding:7px 0}.song>b{width:48px}.song span{flex:1;min-width:0}a.save.small{margin:0;padding:8px 12px}
+/* How to play: a text button at the top of every game, the rules in a sheet */
+h1 .how{background:none;color:var(--ink);border:0;font-size:14px;font-weight:700;text-decoration:underline;min-height:44px;padding:0 4px;margin-left:8px;white-space:nowrap}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--paper);border-top:3px solid var(--ink);padding:16px 16px 24px;max-height:70vh;overflow:auto}
+.sheet h2{margin-top:0}.sheet p{margin:0 0 14px;line-height:1.45}.sheet button{width:100%}
+.errcard{border-color:var(--acc)}.errcard p{margin:6px 0 0}
 .answer{text-align:center}.bigyear{font-size:76px;font-weight:700;line-height:1.1;margin:6px 0}.songtitle{font-size:28px;font-weight:700}
 </style></head><body><main id="app"></main><audio id="snd" preload="none"></audio>
 <script>
@@ -86,13 +92,14 @@ if(ME&&!LP.some(function(p){return p.id==ME}))LP.unshift({id:ME,name:NAME,seat:0
 var veil=false;
 var DEV=localStorage.gdev||(localStorage.gdev=Math.random().toString(36).slice(2,12)),JOINING=false;   // this phone's own mark
 function saveLP(){localStorage.glp=JSON.stringify(LP)}
-function hostId(){var h=LP.filter(function(p){return p.seat==1})[0];return h?h.id:ME}
+function hostId(){var h=LP.filter(function(p){return p.seat==1})[0];return S&&S.boss||!h?ME:h.id}   // the lead (S.boss) may remove anybody; seat 1 is the lead when nobody plays on the table's own device
 function addLocal(){
   var n=document.getElementById('nm2').value.trim();if(!n)return;
-  api('/api/join','name='+encodeURIComponent(n)+'&dev='+DEV).then(function(r){if(r.error){ERR=r.error;draw();return}LP=LP.filter(function(p){return p.id!=r.id});LP.push({id:r.id,name:n,seat:r.seat});saveLP();ERR='';V=0;draw()})
+  apiOr('/api/join','name='+encodeURIComponent(n)+'&dev='+DEV).then(function(r){if(r.error){ERR=r.error;draw();return}LP=LP.filter(function(p){return p.id!=r.id});LP.push({id:r.id,name:n,seat:r.seat});saveLP();ERR='';V=0;draw()})
 }
 function el(h){var d=document.createElement('div');d.innerHTML=h;return d}
 function api(p,body){return fetch(p,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}).then(function(r){return r.json()})}
+function apiOr(p,body){return api(p,body).catch(function(){return {error:'no answer from the table, try again'}})}
 function poll(){
   var asked=ME;   // an answer for somebody else (we joined or handed over meanwhile) is thrown away: ask again at once
   var stop=window.AbortController&&new AbortController(),t=stop&&setTimeout(function(){stop.abort()},40000);
@@ -111,12 +118,13 @@ function seatDot(n){return '<span class="dot s'+n+'"></span>'}
 function players(){
   return '<div class="pl">'+S.players.map(function(p,i){
     var t=S.turn==p.seat&&S.game!='none'&&!S.winner&&!S.over;
-    return '<span class="chip'+(t?' turn':'')+'">'+seatDot(p.seat)+esc(p.name)+(S.game=='tilewords'&&p.seat?' · '+p.score:'')+((p.seat==0||(S.game=='fourrow'&&p.seat>2))?' (watching)':'')+(RMI===i?' <button class="x ask" onclick="rm('+i+')">Remove?</button>':' <button class="x" onclick="rm('+i+')" aria-label="Remove '+esc(p.name)+'">×</button>')+'</span>'
+    return '<span class="chip'+(t?' turn':'')+'">'+seatDot(p.seat)+esc(p.name)+(S.game=='tilewords'&&p.seat?' · '+p.score:'')+((p.seat==0||(S.game=='fourrow'&&p.seat>2))?' (watching)':'')+(!mayRemove(p)?'':RMI===i?' <button class="x ask" onclick="rm('+i+')">Remove?</button>':' <button class="x" onclick="rm('+i+')" aria-label="Remove '+esc(p.name)+'">×</button>')+'</span>'
   }).join('')+'</div>'
 }
 var RMI=-1;
+function mayRemove(p){return S.boss||LP.some(function(l){return l.name==p.name})}   // the lead removes anybody, everybody else themselves and the players on their own phone
 function rm(i){var p=S.players[i];if(!p)return;if(RMI!==i){RMI=i;draw();setTimeout(function(){if(RMI===i){RMI=-1;draw()}},4000);return}
-  RMI=-1;api('/api/remove','id='+hostId()+'&name='+encodeURIComponent(p.name)).then(function(r){ERR=r.error||'';draw()})}
+  RMI=-1;apiOr('/api/remove','id='+hostId()+'&name='+encodeURIComponent(p.name)).then(function(r){ERR=r.error||'';draw()})}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function join(){
   var n=document.getElementById('nm').value.trim();if(!n||JOINING)return;
@@ -126,18 +134,34 @@ function join(){
     return fetch('/api/state?id='+encodeURIComponent(ME)+'&v=0').then(function(x){return x.json()}).then(function(s){S=s;V=s.v;draw()})
   }).catch(function(){JOINING=false;ERR='The Kindle does not answer';draw()})
 }
-function start(g,l){api('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')+'&deck=4').then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
+function start(g,l){apiOr('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')+'&deck=4').then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
 var TITLES={fourrow:'Four in a Row',tilewords:'Tilewords',talk:'Tell me more',likely:'Most likely to',rather:'Would you rather',spy:'Imposter',backspin:'Backspin'};
 function title(){   // the game on the table names the page
-  var right=S&&S.game=='backspin'&&S.no?'Round '+S.no:'';
-  return '<h1><b>'+((S&&TITLES[S.game])||'Games')+'</b><span>'+right+'</span></h1>'
+  var right=S&&S.game=='backspin'&&S.no?'Round '+S.no:'',how=S&&RULES[S.game]&&S.me>=0&&ME;
+  return '<h1><b>'+((S&&TITLES[S.game])||'Games')+'</b><span>'+right+(how?'<button class="how" onclick="HOW=S.game;draw()">How to play</button>':'')+'</span></h1>'
+}
+// How to play: opens by itself the first time this phone sees a game, then from the title
+var RULES={fourrow:'Take turns dropping a disc into a column. Four of yours in a row wins: across, up and down, or diagonal. Everybody after the first two watches.',
+  tilewords:'Drag letters from your rack onto the board, then tap Play. Every word must touch the letters already there; the first one covers the star. Rare letters and the marked squares score more. Stuck? Pass.',
+  talk:'Whoever is up reads the question out and answers it. The others ask one more thing, then tap Next person. Everybody may swap one card.',
+  likely:'Read the line and tap the person at the table it fits best. Nobody sees whom you picked. When everybody has picked, the points are shown.',
+  rather:'Pick A or B for yourself, then guess how many at the table pick A. The closest guess scores a point.',
+  spy:'Everybody gets the same word except the imposter, whose word is close. In turn, say one word that fits without giving it away. Then vote: who is the imposter?',
+  backspin:'A few seconds of a song from live radio. Whoever is up places it on their timeline: before, between or after the years they have. Right place, it stays. Six years win.'};
+var HOW='';
+function howSheet(){
+  if(!S||S.game=='none'||!RULES[S.game]||S.me<0||!ME)return '';
+  var seen=(localStorage.ghow||'').split(',');
+  if(seen.indexOf(S.game)<0){localStorage.ghow=seen.concat(S.game).join(',');HOW=S.game}
+  if(HOW!=S.game)return '';
+  return '<div class="sheet" role="dialog" aria-label="How to play"><h2>How to play '+TITLES[S.game]+'</h2><p>'+RULES[S.game]+'</p><button onclick="HOW=\'\';draw()">OK</button></div>'
 }
 function draw(){
   sound();
   if(DR)return;   // a letter is in the hand: dragEnd draws when it lets go (a redraw now would take the squares away under the finger)
   if(!S){app.innerHTML=title()+'<p><small>Connecting…</small></p>';return}
   var tw=S.game=='tilewords'&&S.me>=0&&ME;document.body.className=tw?'tw':'';
-  var h=tw?'':title();
+  var h=title();
   if(S.me<0||!ME){
     h+='<div class="card"><p>Join the table on the Kindle.</p><input id="nm" placeholder="Your name" value="'+esc(NAME)+'" maxlength="20" autocomplete="off"><div style="height:10px"></div><button onclick="join()">Join</button>'+(ERR?'<p class="err">'+esc(ERR)+'</p>':'')+'</div>';
     if(S.players.length)h+='<h2>At the table</h2>'+players();
@@ -154,7 +178,7 @@ function draw(){
   else h+=drawTW();
   if(S.game!='tilewords')h+='<div class="msg'+(ERR?' err':'')+'">'+esc(ERR||S.msg||'')+'</div>';
   if(S.game!='none'&&(S.game!='tilewords'||S.over))h+=nextBox();
-  app.innerHTML=h
+  app.innerHTML=h+howSheet()
 }
 var SND=false;   // this phone plays the songs (a tap is needed once: phones do not start sound by themselves)
 function snd(){return document.getElementById('snd')}
@@ -244,7 +268,7 @@ function playHere(){
 function replay(){song('replay')}
 function syncOnce(){clockSync(10,function(){measure(function(){AT=0;sound();draw()})})}
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&SND&&AC){AC.resume();if(OFF===null||!MEASURED)syncOnce()}});
-function song(op,slot){api('/api/song','id='+ME+'&op='+op+(slot===undefined?'':'&slot='+slot)).then(function(r){ERR=r.error||'';draw()})}
+function song(op,slot){apiOr('/api/song','id='+ME+'&op='+op+(slot===undefined?'':'&slot='+slot)).then(function(r){ERR=r.error||'';draw()})}
 var CLIPS={};   // the recordings of the songs heard so far, kept by this phone: the Kindle has only the one that is playing
 function clipKey(a,t){return a+' - '+t}
 function keepClip(){
@@ -259,7 +283,7 @@ function saveLink(artist,title,label,cls){
 function pips(n){var h='';for(var i=0;i<6;i++)h+='<i class="'+(i<n?'on':'')+'"></i>';return '<span class="pips" aria-label="'+n+' of 6 cards">'+h+'</span>'}
 function scores(){return '<div class="scores">'+S.players.filter(function(p){return p.seat>0}).map(function(p){return '<div class="'+(p.seat==S.turn&&S.phase<3?'up':'')+'"><span>'+esc(p.name)+(p.seat==S.me?' (you)':'')+'</span>'+pips(((S.lines||{})[p.seat]||[]).length)+'</div>'}).join('')+'</div>'}
 function drawSong(){   // Backspin: the phones are the speakers; the one who is up places the song on their timeline
-  var up=S.players.filter(function(p){return p.seat==S.turn})[0],mine=S.me==S.turn,first=S.me==1,line=(S.lines||{})[S.me]||[],name=up?esc(up.name):'Somebody',h='';
+  var up=S.players.filter(function(p){return p.seat==S.turn})[0],mine=S.me==S.turn,first=S.boss,line=(S.lines||{})[S.me]||[],name=up?esc(up.name):'Somebody',h='';
   if(S.phase==3){
     var w=S.players.filter(function(p){return p.seat==S.winner})[0];
     h='<div class="winner"><h2>'+(w?esc(w.name):'Somebody')+' wins</h2><div>'+((S.lines||{})[S.winner]||[]).join(' · ')+'</div></div>'+scores();
@@ -268,7 +292,8 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
     return h
   }
   h=scores();
-  if(S.phase==0){h+='<div class="card tcard"><h2 style="margin-top:0">Finding a song</h2><div>'+esc(S.err||S.note||'')+'</div></div>';if(S.err&&(mine||first))h+='<button onclick="song(\'skip\')">Try again</button>'}
+  if(S.phase==0&&S.err){h+='<div class="card errcard" role="alert"><h2 style="margin-top:0">No song this time</h2><p class="err">'+esc(S.err)+'</p></div>';h+=mine||first?'<button style="width:100%;margin-top:10px" onclick="song(\'skip\')">Try again</button>':'<p><small>Waiting for '+esc(S.lead||'the host')+' to try again.</small></p>'}
+  else if(S.phase==0){h+='<div class="card tcard"><h2 style="margin-top:0">Finding a song</h2><div>'+esc(S.note||'')+'</div></div>'}
   else{
     keepClip();
     h+=S.phase==1?'<div class="player"><div class="record" role="img" aria-label="A record, the song is hidden"><b>?</b></div><div>':'<div class="player"><div>';   // the record hides the song; after that the year has its own place
@@ -292,12 +317,12 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
   return h
 }
 var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'},{id:'likely',name:'Most likely to',sub:'point at a friend, 2 to 4 players'},{id:'rather',name:'Would you rather',sub:'pick a side and guess the table, 2 to 4 players'},{id:'spy',name:'Imposter',sub:'one has a different word, 3 to 4 players'},{id:'backspin',name:'Backspin',sub:'hear a song and place it in time; the phones are the speakers'}];
-function like(g){api('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
+function like(g){apiOr('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
 function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first
-  var order=[0,1,2,3,4,5,6].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),first=S.me==1||LP.some(function(p){return p.seat==1}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
+  var order=[0,1,2,3,4,5,6].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
   order.forEach(function(i){
     var g=GAMES[i],on=S.mine&(1<<i),btns='';
-    h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" onclick="like(\''+g.id+'\')">&#9829; '+S.likes[i]+'</button>'+btns+'</div>'
+    h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" aria-label="Heart '+g.name+(S.likes[i]?', '+S.likes[i]:'')+'" onclick="like(\''+g.id+'\')">&#9829;'+(S.likes[i]?' '+S.likes[i]:'')+'</button>'+btns+'</div>'
   });
   h+='</div>';
   if(S.next>=0)h+='<div class="next">Next up: <b>'+GAMES[S.next].name+'</b></div>';
@@ -307,8 +332,8 @@ function hub(){   // the jukebox: everybody hearts what they would like to play,
 }
 function nextBox(){   // under a running game: what the table wants after it
   var h='';
-  if(S.next>=0){var g=GAMES[S.next];h='<div class="next">Next up: <b>'+g.name+'</b> &#9829; '+S.likes[S.next]+'<button class="heart'+(S.mine&(1<<S.next)?' on':'')+'" style="margin-left:10px;min-height:34px;padding:4px 10px" onclick="like(\''+g.id+'\')">&#9829;</button></div>'}
-  else if(S.players.length>1){var o=S.game=='backspin'?0:S.game=='fourrow'?1:S.game=='tilewords'?0:S.game=='talk'?3:S.game=='likely'?4:S.game=='rather'?5:3;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:34px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
+  if(S.next>=0){var g=GAMES[S.next];h='<div class="next">Next up: <b>'+g.name+'</b> &#9829; '+S.likes[S.next]+'<button class="heart'+(S.mine&(1<<S.next)?' on':'')+'" style="margin-left:10px;min-height:44px;min-width:44px;padding:4px 10px" aria-label="Heart '+g.name+'" onclick="like(\''+g.id+'\')">&#9829;</button></div>'}
+  else if(S.players.length>1){var o=S.game=='backspin'?0:S.game=='fourrow'?1:S.game=='tilewords'?0:S.game=='talk'?3:S.game=='likely'?4:S.game=='rather'?5:3;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:44px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
   return h
 }
 function drawFR(){
@@ -320,19 +345,19 @@ function drawFR(){
   return h
 }
 var DECKS={en:['Funny','Family','Friends','Save the world','Mix'],de:['Lustig','Familie','Freunde','Welt retten','Mix']};
-function talkApi(q){api('/api/talk','id='+ME+'&'+q).then(function(r){ERR=r.error||'';draw()})}
+function talkApi(q){apiOr('/api/talk','id='+ME+'&'+q).then(function(r){ERR=r.error||'';draw()})}
 function drawTalk(){   // a question card: the one who is up reads it out and answers, then Next person; one swap each
-  var mine=S.me==S.turn,host=S.me==1,h='<div class="next">'+(mine?'<b>Your turn</b>: read it out and answer':'Up now: <b>'+turnName()+'</b>')+'</div>';
+  var mine=S.me==S.turn,host=S.boss,h='<div class="next">'+(mine?'<b>Your turn</b>: read it out and answer':'Up now: <b>'+turnName()+'</b>')+'</div>';
   h+='<div class="card tcard"><small>'+esc(S.deckname)+' &middot; card '+S.no+'</small><div style="margin-top:6px">'+esc(S.card)+'</div></div>';
   if(mine||host)h+='<div class="row">'+(mine?'<button class="ghost" '+(S.left?'':'disabled')+' onclick="talkApi(\'op=swap\')">Swap card'+(S.left?' (1 left)':' (used)')+'</button>':'')+'<button onclick="talkApi(\'op=next\')">'+(mine?'Next person':'Skip to the next')+'</button></div>';
   else h+='<p><small>Listen, then ask one more thing.</small></p>';
   if(host){h+='<h2>Deck</h2><div class="dk">';DECKS[S.lang].forEach(function(n,i){h+='<button class="ghost'+(S.deck==i?' on':'')+'" onclick="talkApi(\'op=deck&deck='+i+'\')">'+n+'</button>'});h+='</div>'}
   return h
 }
-function partyApi(path,q){api(path,'id='+ME+(q?'&'+q:'')).then(function(r){ERR=r.error||'';draw()})}
+function partyApi(path,q){apiOr(path,'id='+ME+(q?'&'+q:'')).then(function(r){ERR=r.error||'';draw()})}
 function seatName(n){var p=S.players.filter(function(x){return x.seat==n})[0];return p?esc(p.name):'?'}
 function drawParty(){   // Most likely to, Would you rather, Imposter: the question is on the Kindle too; the answers are private until the reveal
-  var g=S.game,host=S.me==1,seated=S.players.filter(function(x){return x.seat>0}),n=seated.length,h='',done=S.done||[],reveal=S.phase>=2;
+  var g=S.game,host=S.boss,seated=S.players.filter(function(x){return x.seat>0}),n=seated.length,h='',done=S.done||[],reveal=S.phase>=2;
   h+='<div class="next">Round '+S.round+' of '+S.rounds+(S.phase<2?' &middot; '+done.length+' of '+n+' answered':'')+'</div>';
   if(g=='likely'){
     h+='<div class="card tcard"><small>Most likely to&hellip;</small><div style="margin-top:6px">'+esc(S.prompt)+'</div></div>';
@@ -347,7 +372,7 @@ function drawParty(){   // Most likely to, Would you rather, Imposter: the quest
   }else if(g=='rather'){
     h+='<div class="card tcard"><small>Would you rather&hellip;</small><div style="margin-top:6px"><b>A</b> '+esc(S.a)+'<br><b>B</b> '+esc(S.b)+'</div></div>';
     if(!reveal){
-      h+='<div class="row"><button class="'+(S.mypick==1?'':'ghost')+'" onclick="partyApi(\'/api/pick\',\'pick=1\')">A</button><button class="'+(S.mypick==2?'':'ghost')+'" onclick="partyApi(\'/api/pick\',\'pick=2\')">B</button></div>';
+      h+='<div class="row seg"><button class="'+(S.mypick==1?'':'ghost')+'" onclick="partyApi(\'/api/pick\',\'pick=1\')">A</button><button class="'+(S.mypick==2?'':'ghost')+'" onclick="partyApi(\'/api/pick\',\'pick=2\')">B</button></div>';
       h+='<h2>How many pick A?</h2><div class="dk">';
       for(var k=0;k<=n;k++)h+='<button class="ghost'+(S.myguess==k+1?' on':'')+'" onclick="partyApi(\'/api/pick\',\'guess='+(k+1)+'\')">'+k+'</button>';
       h+='</div><p><small>Pick your side, then guess. The closest guess scores.</small></p>'
@@ -371,12 +396,12 @@ function drawParty(){   // Most likely to, Would you rather, Imposter: the quest
   }
   if(S.phase==0&&g!='spy'&&host)h+='<button class="ghost" onclick="partyApi(\'/api/step\')">Reveal now</button>';
   if(S.phase==2&&host)h+='<button onclick="partyApi(\'/api/step\')">'+(S.round>=S.rounds?'Finish':'Next round')+'</button>';
-  if(S.phase==2&&!host)h+='<p><small>Waiting for '+seatName(1)+' to go on.</small></p>';
+  if(S.phase==2&&!host)h+='<p><small>Waiting for '+esc(S.lead||'the host')+' to go on.</small></p>';
   if(S.phase==3)h+='<h2>Final scores</h2>'+seated.slice().sort(function(a,b){return b.score-a.score}).map(function(p){return '<div class="g"><div class="n"><b>'+esc(p.name)+'</b></div><b>'+p.score+'</b></div>'}).join('')+(host?'<button class="ghost" onclick="start(\'none\')">Back to the games</button>':'');
   return h
 }
 function turnName(){var p=S.players.filter(function(x){return x.seat==S.turn})[0];return p?esc(p.name):'…'}
-function mv(c){api('/api/move','id='+ME+'&col='+c).then(function(r){ERR=r.error||'';draw()})}
+function mv(c){apiOr('/api/move','id='+ME+'&col='+c).then(function(r){ERR=r.error||'';draw()})}
 var VAL={A:1,B:3,C:3,D:2,E:1,F:4,G:2,H:4,I:1,J:8,K:5,L:1,M:3,N:1,O:1,P:3,Q:10,R:1,S:1,T:1,U:1,V:4,W:4,X:8,Y:4,Z:10};
 var PREM=['W..l...W','.D...t..','..D...l.','l..D...l','....D...','.t...t..','..l...l.','W..l...D'],PN={l:'2L',t:'3L',D:'2W',W:'3W'};
 function blankCh(ch){   // a blank tile: ask which letter it shall be; played and shown as a small letter
@@ -408,7 +433,7 @@ function pendBox(){   // a word the list does not know: the others decide
   else if(S.me>0)h+='<small>You said '+(S.pend.vote==1?'yes':'no')+'. Waiting for the others.</small>';
   return h
 }
-function vote(v){api('/api/vote','id='+ME+'&v='+v).then(function(r){ERR=r.error||'';draw()})}
+function vote(v){apiOr('/api/vote','id='+ME+'&v='+v).then(function(r){ERR=r.error||'';draw()})}
 // dragging a letter: a tap still picks it, a drag lifts it to a square; a placed letter can be dragged again, or off the board
 var DR=null,GH=null;
 function dragStart(e,kind,i,r,c){
@@ -444,14 +469,14 @@ function sq(r,c){
 var hintT=null;
 function hintLater(){   // tell the Kindle which letters lie on the board right now (once the hand has rested a moment)
   clearTimeout(hintT);
-  hintT=setTimeout(function(){api('/api/hint','id='+ME+'&tiles='+encodeURIComponent(pend.map(function(p){return p.r+','+p.c+','+p.ch}).join(';')))},600)
+  hintT=setTimeout(function(){apiOr('/api/hint','id='+ME+'&tiles='+encodeURIComponent(pend.map(function(p){return p.r+','+p.c+','+p.ch}).join(';')))},600)
 }
 function recall(){pend=[];sel=-1;draw();hintLater()}
 function play(){
-  api('/api/move','id='+ME+'&tiles='+encodeURIComponent(pend.map(function(p){return p.r+','+p.c+','+p.ch}).join(';'))).then(function(r){
+  apiOr('/api/move','id='+ME+'&tiles='+encodeURIComponent(pend.map(function(p){return p.r+','+p.c+','+p.ch}).join(';'))).then(function(r){
     ERR=r.error||'';if(!r.error){pend=[];sel=-1}draw()
   })
 }
-function pass(){api('/api/pass','id='+ME).then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
+function pass(){apiOr('/api/pass','id='+ME).then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
 poll();
 </script></body></html>
