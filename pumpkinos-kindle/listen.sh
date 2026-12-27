@@ -452,6 +452,18 @@ es|http://streaming5.elitecomunicacion.es:8082/live.mp3|Chocolate FM
 hiphop|http://stream.laut.fm/1000hiphop|laut.fm 1000 Hip-Hop
 hiphop|https://hiphop.stream.laut.fm/hiphop|laut.fm Hip-Hop
 hiphop|https://ice1.somafm.com/fluid-128-mp3|SomaFM Fluid
+de schlager|https://dispatcher.rndfnk.com/hr/hr4/nordhessen/high|hr4
+de schlager|https://liveradio.swr.de/sw890cl/swr4bw/|SWR4 Baden-Württemberg
+de schlager|http://liveradio.sr.de/sr/sr3/mp3/128/stream.mp3|SR3 Saarlandwelle
+de schlager|https://stream.laut.fm/schlagerpop24|SchlagerPop24
+de schlager|https://best-of-schlager-high.rautemusik.fm/|rm.fm Best of Schlager
+de schlager|https://radiovm1.fluidstream.eu/radiovm1.mp3|Radio VM1
+de schlager|http://play.radio-heimatmelodie.de/;|Radio Heimatmelodie
+de schlager|https://stream.laut.fm/alles-volksmusik|laut.fm Alles Volksmusik
+de|https://stream.rockantenne.de/deutschrock/stream/mp3|Rock Antenne Deutschrock
+de|https://0n-deutschrock.radionetz.de/0n-deutschrock.mp3|0N Deutsch Rock
+de|https://stream.laut.fm/krautland|laut.fm Krautland
+de hiphop|https://deutschrap-classic-high.rautemusik.fm/|rm.fm Deutschrap Classic
 ADFREE
 }
 itunes_year() {  # itunes_year ARTIST TITLE
@@ -471,9 +483,22 @@ year_of() {  # year_of ARTIST TITLE -> "year|artist|title|seconds"
     q=$(printf 'artist:"%s" AND recording:"%s"' "$(printf %s "${first:-$1}" | tr -d '"\\')" "$(printf %s "$2" | tr -d '"\\')")
     [ "$(get "$MB/ws/2/recording?fmt=json&limit=60&query=$(urlenc "$q")" "$ANS")" = 200 ] && got_y=$(L mbrainz "$ANS" "${first:-$1}" "$2" 2>>"$LOG")
   fi
+  [ -n "$got_y" ] || got_y=$(deezer_year "${first:-$1}" "$2")
   [ -n "$got_y" ] || return
   { printf '%s\t%s\n' "$key" "$got_y"; head -n 4999 "$B/years.tsv" 2>/dev/null; } > "$B/years.$OUT"; mv "$B/years.$OUT" "$B/years.tsv"
   echo "$got_y"
+}
+DZ=${LISTEN_DEEZER:-https://api.deezer.com}
+deezer_year() {  # deezer_year ARTIST TITLE -> "year|artist|title|seconds": the earliest release date of its first matches
+  q=$(printf 'artist:"%s" track:"%s"' "$(printf %s "$1" | tr -d '"\\')" "$(printf %s "$2" | tr -d '"\\')")
+  [ "$(get "$DZ/search?limit=15&q=$(urlenc "$q")" "$ANS")" = 200 ] || return
+  best=
+  for id in $(L deezer "$ANS" "$1" "$2" 2>>"$LOG"); do
+    [ "$(get "$DZ/track/$id" "$ANS")" = 200 ] || continue
+    one=$(L deezertrack "$ANS" "$1" "$2" 2>>"$LOG")
+    [ -n "$one" ] && { [ -z "$best" ] || [ ${one%%|*} -lt ${best%%|*} ]; } && best=$one
+  done
+  echo "$best"
 }
 round_from() {  # round_from URL NAME SONG AGE: true when that song has a year and is new to this table
   ar=${3%%"$TAB"*}; ti=${3#*"$TAB"}
@@ -487,11 +512,12 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
   esac
   fy=${found%%|*}; rest=${found#*|}; fa=${rest%%|*}; rest=${rest#*|}; ft=${rest%%|*}; fl=${rest#*|}
   if [ $OUT = next ]; then   # not played yet: the song's start is kept as a clip in memory
-    curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS -A "$UA" -o "$T/backspin-next.mp3" --url "$1" 2>/dev/null
-    got=$(wc -c < "$T/backspin-next.mp3" 2>/dev/null || echo 0); [ $got -gt 100000 ] || { log "mystery next: recording too small ($got)"; return 1; }
+    curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS -A "$UA" -o "$T/backspin-next-$tag.mp3" --url "$1" 2>/dev/null
+    got=$(wc -c < "$T/backspin-next-$tag.mp3" 2>/dev/null || echo 0); [ $got -gt 100000 ] || { log "mystery next: recording too small ($got)"; return 1; }
     after=$(nowplaying "$1")   # no answer says nothing; another title says two songs are in the clip
-    [ -z "$after" ] || [ "$after" = "$3" ] || { log "mystery next: title changed while recording"; rm -f "$T/backspin-next.mp3"; return 1; }
-    echo clip > "$B/next.url"; printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/next"
+    [ -z "$after" ] || [ "$after" = "$3" ] || { log "mystery next: title changed while recording"; rm -f "$T/backspin-next-$tag.mp3"; return 1; }
+    q=$(date +%s); mv "$T/backspin-next-$tag.mp3" "$T/backspin-q$q.mp3"   # into the queue: the recording first, then its line
+    printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/q$q"
   else
     if [ -n "$PHONE" ]; then   # phones always get a recording: browsers refuse some stations, and all hear the same
       bstatus "busy recording it"
@@ -573,29 +599,42 @@ NF > 2 && (k == "" ? $1 !~ /de|fr|es/ && !($1 == "hiphop" && $2 ~ /laut\.fm/) : 
   log "mystery: nothing with a year on $watched stations"
   bstatus "error: no song found, try again"; rm -rf "$W"; cleanup
 }
+AHEAD=2   # songs kept ready beside the one that is playing
+queued() { ls "$B" 2>/dev/null | grep -c '^q[0-9]*$'; }
+head_q() { ls "$B" 2>/dev/null | grep '^q[0-9]*$' | head -n 1; }   # the oldest
 drop_next() {
   [ -n "$PREP" ] && kill $PREP 2>/dev/null
-  PREP=; rm -rf "$B/next" "$T/backspin-next.mp3" "$T"/listen.mystery.next.*
+  PREP=; rm -rf "$B"/q[0-9]* "$T"/backspin-next*.mp3 "$T"/backspin-q*.mp3 "$T"/listen.mystery.next.*
 }
-prepare() {  # prepare TAG: the next round, in the background while this one is guessed
-  drop_next
+prepare() {  # prepare TAG: fill the queue in the background, one song after the other (never two searches at once)
+  preparing && return
+  PREPKIND=$1
   ( trap - INT TERM HUP; OUT=next; ANS=$T/listen.next.ans.$$; CC=$T/listen.next.curl.$$; BODY=$T/listen.next.body.$$
-    for try in 1 2 3; do find_song "$1"; [ -s "$B/next" ] && break; done ) &   # nothing on these stations: others
+    miss=0; while [ $(queued) -lt $AHEAD ] && [ $miss -lt 3 ]; do n=$(queued); find_song "$1"; [ $(queued) -gt $n ] && miss=0 || miss=$((miss + 1)); done ) &
   PREP=$!
 }
 preparing() { [ -n "$PREP" ] && kill -0 $PREP 2>/dev/null; }
-mystery() {  # mystery TAG: a round at once (the prepared one when it is ready), then the next one is prepared
+mystery() {  # mystery TAG: a round at once (from the queue when it has one), and the queue is filled again
   mkdir -p "$B" "$A"; rm -f "$B/round"
   asay stop
-  i=0; while [ ! -s "$B/next" ] && preparing && [ $i -lt 6 ]; do bstatus "busy almost there"; sleep 1; i=$((i + 1)); done
-  if [ -s "$B/next" ] && [ -s "$T/backspin-next.mp3" ]; then
-    mv "$T/backspin-next.mp3" "$T/backspin-clip.mp3"; mv "$B/next" "$B/round"; mv "$B/next.url" "$B/round.url"
-    asay "clip $T/backspin-clip.mp3 Mystery song"
-    log "mystery: the prepared song"; bstatus ok
-  else   # a preparation that is still running goes on, for the round after this one
+  [ "$1" = "${PREPKIND:-$1}" ] || drop_next   # what was recorded is of another kind
+  i=0; while [ -z "$(head_q)" ] && preparing && [ $i -lt 6 ]; do bstatus "busy almost there"; sleep 1; i=$((i + 1)); done
+  took=
+  while q=$(head_q); [ -n "$q" ]; do
+    if [ -s "$T/backspin-$q.mp3" ] && ! grep -q -x -F "$(cut -d'|' -f2,3 "$B/$q")" "$B/shown" 2>/dev/null; then
+      mv "$T/backspin-$q.mp3" "$T/backspin-clip.mp3"; mv "$B/$q" "$B/round"; echo clip > "$B/round.url"
+      asay "clip $T/backspin-clip.mp3 Mystery song"
+      log "mystery: a prepared song, $(queued) more"; bstatus ok; took=1; break
+    fi
+    rm -f "$B/$q" "$T/backspin-$q.mp3"   # its recording is gone, or it was played meanwhile
+  done
+  if [ -z "$took" ]; then   # a preparation that is still running goes on, for the rounds after this one
     rm -f "$T/backspin-clip.mp3"; find_song "$1"
   fi
-  [ -s "$B/round" ] && ! preparing && [ ! -s "$B/next" ] && prepare "$1"
+  if [ -s "$B/round" ]; then
+    { cut -d'|' -f2,3 "$B/round"; head -n 199 "$B/shown" 2>/dev/null; } > "$B/shown.tmp"; mv "$B/shown.tmp" "$B/shown"
+    prepare "$1"
+  fi
 }
 mystery_again() {   # the prepared song is a clip and can be heard again; a live one is still running
   [ -s "$T/backspin-clip.mp3" ] && echo "clip $T/backspin-clip.mp3 Mystery song" >> "$A/request"

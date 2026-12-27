@@ -373,7 +373,18 @@ end
 
 local t, err = json.decode(raw)
 if t == nil then io.stderr:write("bad answer: ", tostring(err), "\n"); os.exit(1) end
-if mode == "mbrainz" then   -- a MusicBrainz recording search: the earliest first release of that artist's song
+if mode == "deezer" then   -- a Deezer search: the ids of the first three tracks with that title
+  local ti, n = simple(arg[4] or ""), 0
+  for _, x in ipairs(type(t) == "table" and type(t.data) == "table" and t.data or {}) do
+    if n < 3 and simple(bare(str(x.title))) == ti and tonumber(x.id) then io.write(string.format("%.0f\n", tonumber(x.id))); n = n + 1 end
+  end
+elseif mode == "deezertrack" then
+  local y = str(type(t) == "table" and t.release_date):match("^(%d%d%d%d)")
+  local who = type(t) == "table" and type(t.artist) == "table" and str(t.artist.name) or ""
+  if y and tonumber(y) > 1900 and simple(who):find(simple(arg[3] or ""), 1, true) then
+    io.write(y, "|", field(who, 60), "|", field(bare(str(t.title)), 60), "|", tostring(floor(tonumber(t.duration) or 0)), "\n")
+  end
+elseif mode == "mbrainz" then   -- a MusicBrainz recording search: the earliest first release of that artist's song
   local a, ti, best = simple(arg[3] or ""), simple(arg[4] or ""), nil
   for _, x in ipairs(type(t) == "table" and type(t.recordings) == "table" and t.recordings or {}) do
     local y, who = str(x["first-release-date"]):match("^(%d%d%d%d)"), nil
