@@ -501,10 +501,30 @@ deezer_year() {  # deezer_year ARTIST TITLE -> "year|artist|title|seconds": the 
   done
   echo "$best"
 }
+# The same song written two ways is still the same song: only the first artist, no "the", no brackets, no punctuation.
+had() {  # had ARTIST TITLE FILE: is it in there?
+  [ -s "$3" ] && HAD="$1|$2" awk '
+    function key(l,   p, a, t) { split(l, p, "|"); a = tolower(p[1]); t = tolower(p[2])
+      sub(/ *(,|&|;|\/| x | vs[.]? | feat[.]? | ft[.]? | and | und ).*/, "", a); sub(/^the /, "", a)
+      gsub(/[(][^)]*[)]/, "", t); gsub(/[[:space:][:punct:]]/, "", a); gsub(/[[:space:][:punct:]]/, "", t); return a "|" t }
+    BEGIN { want = key(ENVIRON["HAD"]) }
+    key($0) == want { found = 1; exit }
+    END { exit !found }' "$3"
+}
+remember() {  # remember ARTIST TITLE DBARTIST DBTITLE STATION: as the station and as the database write it
+  { printf '%s|%s\n' "$1" "$2"; [ "$1|$2" = "$3|$4" ] || printf '%s|%s\n' "$3" "$4"; head -n 398 "$B/played" 2>/dev/null; } > "$B/played.$OUT"
+  mv "$B/played.$OUT" "$B/played"
+  { printf '%s|%s\n' "$(date +%s)" "$5"; head -n 19 "$B/stations" 2>/dev/null; } > "$B/stations.$OUT"; mv "$B/stations.$OUT" "$B/stations"
+}
+rested() {  # rested FILE: the stations heard in the last two minutes go to the end of the list
+  [ -s "$B/stations" ] || return 0
+  awk -F'|' -v now="$(date +%s)" 'FILENAME == ARGV[1] { if (now - $1 < 120) used[$2] = 1; next }
+    $2 in used { late = late $0 "\n"; next } { print } END { printf "%s", late }' "$B/stations" "$1" > "$1.rested" && mv "$1.rested" "$1"
+}
 round_from() {  # round_from URL NAME SONG AGE: true when that song has a year and is new to this table
   ar=${3%%"$TAB"*}; ti=${3#*"$TAB"}
   [ "$(printf %s "$ar" | tr 'A-Z' 'a-z')" = "$(printf %s "$2" | tr 'A-Z' 'a-z')" ] && return 1   # the station names itself
-  grep -q -i -x -F "$ar|$ti" "$B/played" 2>/dev/null && { log "mystery $OUT: had it"; return 1; }
+  had "$ar" "$ti" "$B/played" && { log "mystery $OUT: had it"; return 1; }
   found=$(year_of "$ar" "$ti")
   [ -n "$found" ] || { log "mystery $OUT: no year"; return 1; }
   case $tag in   # a decade means the song's year
@@ -512,13 +532,16 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
       yy=${found%%|*}; [ $yy -ge $yfrom ] && [ $yy -lt $((yfrom + 10)) ] || { log "mystery $OUT: another decade"; return 1; } ;;
   esac
   fy=${found%%|*}; rest=${found#*|}; fa=${rest%%|*}; rest=${rest#*|}; ft=${rest%%|*}; fl=${rest#*|}
+  had "$fa" "$ft" "$B/played" && { log "mystery $OUT: had it"; return 1; }
   if [ $OUT = next ]; then   # not played yet: the song's start is kept as a clip in memory
     curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS -A "$UA" -o "$T/backspin-next-$tag.mp3" --url "$1" 2>/dev/null
     got=$(wc -c < "$T/backspin-next-$tag.mp3" 2>/dev/null || echo 0); [ $got -gt 100000 ] || { log "mystery next: recording too small ($got)"; return 1; }
     after=$(nowplaying "$1")   # no answer says nothing; another title says two songs are in the clip
     [ -z "$after" ] || [ "$after" = "$3" ] || { log "mystery next: title changed while recording"; rm -f "$T/backspin-next-$tag.mp3"; return 1; }
+    had "$fa" "$ft" "$B/played" && { log "mystery next: had it meanwhile"; rm -f "$T/backspin-next-$tag.mp3"; return 1; }
     q=$(date +%s); mv "$T/backspin-next-$tag.mp3" "$T/backspin-q$q.mp3"   # into the queue: the recording first, then its line
     printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/q$q"
+    remember "$ar" "$ti" "$fa" "$ft" "$2"
   else
     if [ -n "$PHONE" ]; then   # phones always get a recording: browsers refuse some stations, and all hear the same
       bstatus "busy recording it"
@@ -528,7 +551,7 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
       if kill -0 $rec 2>/dev/null && [ $(wc -c < "$T/backspin-clip.mp3" 2>/dev/null || echo 0) -gt 20000 ]; then   # start now, record on
         : > "$B/round.more"; echo clip > "$B/round.url"
         printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
-        { printf '%s|%s\n' "$ar" "$ti"; head -n 199 "$B/played" 2>/dev/null; } > "$B/played.$OUT"; mv "$B/played.$OUT" "$B/played"
+        remember "$ar" "$ti" "$fa" "$ft" "$2"
         bstatus ok
         while kill -0 $rec 2>/dev/null; do
           grep -q -E '^mystery(_end)? ' "$D/request" 2>/dev/null && { kill $rec 2>/dev/null; break; }   # skipped, or the end
@@ -544,7 +567,7 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
     printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
     asay "radio $1 Mystery song"
   fi
-  { printf '%s|%s\n' "$ar" "$ti"; head -n 199 "$B/played" 2>/dev/null; } > "$B/played.$OUT"; mv "$B/played.$OUT" "$B/played"
+  [ $OUT = next ] || remember "$ar" "$ti" "$fa" "$ft" "$2"
   return 0
 }
 find_song() {  # find_song TAG: into $B/$OUT
@@ -567,6 +590,7 @@ NF > 2 && (k == "" ? $1 !~ /de|fr|es/ && !($1 == "hiphop" && $2 ~ /laut\.fm/) : 
     rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40&tag=$rbtag" "$ANS" &&
       L stations "$ANS" 2>>"$LOG" | grep '^http' | grep -v -i 'remix\|dj\|party\|mix\|top 100' | head -n 16 >> "$W/all"   # not the mixes: their songs have no year
   fi
+  rested "$W/all"
   [ -s "$W/all" ] || { bstatus "error: no answer from the radio directory"; rm -rf "$W"; cleanup; return; }
   : > "$W/watch"; from=1; watched=0
   while [ $watched -lt $WATCH ] && [ $from -le 24 ]; do   # the first look: only stations that name a song are kept
@@ -637,7 +661,8 @@ mystery() {  # mystery TAG: a round at once (from the queue when it has one), an
   i=0; while [ -z "$(head_q)" ] && preparing && [ $i -lt 6 ]; do bstatus "busy almost there"; sleep 1; i=$((i + 1)); done
   took=
   while q=$(head_q); [ -n "$q" ]; do
-    if [ -s "$T/backspin-$q.mp3" ] && ! grep -q -x -F "$(cut -d'|' -f2,3 "$B/$q")" "$B/shown" 2>/dev/null; then
+    IFS='|' read -r qy qa qt qrest < "$B/$q"
+    if [ -s "$T/backspin-$q.mp3" ] && ! had "$qa" "$qt" "$B/shown"; then
       mv "$T/backspin-$q.mp3" "$T/backspin-clip.mp3"; mv "$B/$q" "$B/round"; echo clip > "$B/round.url"
       asay "clip $T/backspin-clip.mp3 Mystery song"
       log "mystery: a prepared song, $(queued) more"; bstatus ok; took=1; break
