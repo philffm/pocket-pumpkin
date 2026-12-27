@@ -415,7 +415,8 @@ MB=${LISTEN_MB:-https://musicbrainz.org}
 # The year of a song: the Kindle's own list first (PALM/Backspin/years.tsv, which grows with every song found), then
 # iTunes (also with title and artist the other way round, and with the first of several artists), then MusicBrainz.
 # Stations that name their songs (checked 2026-12-27): kinds|address|name. Asked first. The ones without advertising
-# come before "ADS": only they are asked for Any, a genre or a decade. A language is what a station mostly sings in.
+# for Any, a genre or a decade are without advertising. Those of German, French and Spanish mostly have it: there are
+# hardly any without. A language is what a station mostly sings in.
 adfree() {
   cat <<'ADFREE'
 pop|https://stream.srg-ssr.ch/m/rsp/mp3_128|Radio Swiss Pop
@@ -593,7 +594,15 @@ mystery() {  # mystery TAG: a round at once (the prepared one when it is ready),
 mystery_again() {   # the prepared song is a clip and can be heard again; a live one is still running
   [ -s "$T/backspin-clip.mp3" ] && echo "clip $T/backspin-clip.mp3 Mystery song" >> "$A/request"
 }
-mystery_end() { drop_next; rm -f "$T/backspin-clip.mp3"; asay stop; }
+# The recordings are in RAM. The next one goes when the game ends; the last one stays for a while, so phones can still
+# save it; and anything older than CLIPKEEP minutes is thrown away even when a game was simply left open.
+CLIPKEEP=15
+mystery_end() { drop_next; [ "$PHONE" = phone ] || rm -f "$T/backspin-clip.mp3"; asay stop; }
+tidy() {
+  [ $(( $(date +%s) - ${TIDIED:-0} )) -lt 60 ] && return
+  TIDIED=$(date +%s)
+  find "$T" -maxdepth 1 -name 'backspin-*.mp3' -mmin +$CLIPKEEP -exec rm -f {} \; 2>/dev/null
+}
 
 # ------------------------------------------------------------------ the loop
 handle() {
@@ -642,6 +651,7 @@ while :; do
   track
   sleeptimer
   autosync
+  tidy
   [ -n "${LISTEN_ONCE:-}" ] && break
   pause 2
 done
