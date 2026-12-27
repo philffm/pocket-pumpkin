@@ -481,7 +481,7 @@ static int bk_tick(void) {   // while searching: has the helper found something?
   if (!strncmp(st, "error: ", 7)) { snprintf(bk_err, sizeof bk_err, "%.90s", st + 7); ver++; return 1; }
   if (strcmp(st, "ok")) {
     const char *m = !strncmp(st, "busy ", 5) ? st + 5 : st;
-    if (time(NULL) - bk_asked > 240) { snprintf(bk_err, sizeof bk_err, "no song found, try again"); ver++; return 1; }
+    if (time(NULL) - bk_asked > 480) { snprintf(bk_err, sizeof bk_err, "no song found, try again"); ver++; return 1; }
     if (strncmp(bk_note, m, sizeof bk_note - 1)) { snprintf(bk_note, sizeof bk_note, "%.90s", m); ver++; return 1; }
     return 0;
   }
@@ -644,6 +644,17 @@ static void answer_state(int fd, const char *id) {
 // The table on the Kindle's own screen: after every change a small text file (out=FILE) says what the Games app draws.
 //   game fourrow|tilewords|none / turn N / over 0|1 / msg TEXT / one "p SEAT SCORE NAME" per person / "b ROW" per board row
 static const char *snap_path;
+static void bk_file(FILE *f, const char *s) {   // Windows-1252 (the round file) to the UTF-8 the Games app reads
+  static const unsigned short hi[32] = { 0x20AC,0,0x201A,0x192,0x201E,0x2026,0x2020,0x2021,0x2C6,0x2030,0x160,0x2039,0x152,0,0x17D,0, 0,0x2018,0x2019,0x201C,0x201D,0x2022,0x2013,0x2014,0x2DC,0x2122,0x161,0x203A,0x153,0,0x17E,0x178 };
+  for (; *s; s++) {
+    unsigned c = (unsigned char)*s;
+    if (c >= 0x80 && c < 0xA0) c = hi[c - 0x80];
+    if (!c || c < 32) continue;
+    if (c < 0x80) fputc((int)c, f);
+    else if (c < 0x800) { fputc(0xC0 | (c >> 6), f); fputc(0x80 | (c & 0x3F), f); }
+    else { fputc(0xE0 | (c >> 12), f); fputc(0x80 | ((c >> 6) & 0x3F), f); fputc(0x80 | (c & 0x3F), f); }
+  }
+}
 static void snapshot(void) {
   char tmp[512], row[64]; FILE *f; int i, r, c;
   if (!snap_path) return;
@@ -653,7 +664,7 @@ static void snapshot(void) {
           game == G_FOURROW ? fr_turn : game == G_TALK ? tk_turn : tw_turn, game == G_FOURROW ? fr_win : game == G_TALK ? 0 : tw_over, msg);
   if (game == G_SONG) {
     fprintf(f, "round %d %d\nphase %d\nnote %s\nturn %d\nover %d\ncaught %d\n", bk_no, BKWIN, bk_phase, bk_err[0] ? bk_err : bk_note, bk_turn, bk_phase == 3, bk_ok);
-    if (bk_phase >= 2) fprintf(f, "year %d\nartist %s\ntitle %s\n", bk_year, bk_artist, bk_title);
+    if (bk_phase >= 2) { fprintf(f, "year %d\nartist ", bk_year); bk_file(f, bk_artist); fprintf(f, "\ntitle "); bk_file(f, bk_title); fprintf(f, "\n"); }
   }
   if (game == G_TALK) fprintf(f, "card %s\ndeck %s\ncardno %d\n", TALK_Q[tk_lang][tk_cd][tk_ci], TALK_DECK[tk_lang][tk_cd], tk_no);
   if (game == G_LIKELY || game == G_RATHER || game == G_SPY) {
@@ -703,7 +714,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
     if (v == ver && nwait < MAXW) { waiting[nwait].fd = fd; waiting[nwait].v = v; snprintf(waiting[nwait].id, sizeof waiting[0].id, "%s", id); waiting[nwait].t = time(NULL); nwait++; return; }
     answer_state(fd, id); close(fd); return;
   }
-  if (!post && !strcmp(path, "/clip")) { send_clip(fd, path + strlen(path) + 1 + strlen(q)); close(fd); return; }
+  if (!post && !strcmp(path, "/clip")) { send_clip(fd, q + strlen(q) + 1); close(fd); return; }
   if (!post) { reply(fd, "404 Not Found", "text/plain", "no", 2); close(fd); return; }
   param(body, "id", id, sizeof id);
   if (local && !strcmp(path, "/api/kstart")) {   // the Games app on the Kindle starts a game for the table (games.sh posts it from 127.0.0.1)

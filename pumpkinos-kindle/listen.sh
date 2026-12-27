@@ -395,6 +395,7 @@ EVERY=${LISTEN_MYSTERY_EVERY:-10}    # seconds between two looks
 MAXWAIT=${LISTEN_MYSTERY_WAIT:-45}   # after this, a song that is already running will do
 CLIPSECS=${LISTEN_MYSTERY_CLIP:-45}  # the next song is recorded this long while the current one is being guessed
 OUT=round PREP= PHONE=
+PHONESECS=${LISTEN_MYSTERY_PHONE:-30}
 asay() { [ -n "$PHONE" ] || echo "$*" >> "$A/request"; }   # for players' phones the Kindle stays silent
 bstatus() { [ $OUT = round ] || return 0; echo "$*" > "$B/status.tmp"; mv "$B/status.tmp" "$B/status"; }   # preparing is silent
 nowplaying() {  # nowplaying URL: "artist<TAB>title"
@@ -420,11 +421,18 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
   if [ $OUT = next ]; then   # not played yet: the song's start is kept as a clip in memory
     curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS --max-filesize 4000000 -A "$UA" -o "$T/backspin-next.mp3" --url "$1" 2>/dev/null
     [ $(wc -c < "$T/backspin-next.mp3" 2>/dev/null || echo 0) -gt 100000 ] || return 1
-    [ "$(nowplaying "$1")" = "$3" ] || { rm -f "$T/backspin-next.mp3"; return 1; }   # it ended meanwhile: two songs in the clip
+    after=$(nowplaying "$1")   # no answer says nothing; another title says two songs are in the clip
+    [ -z "$after" ] || [ "$after" = "$3" ] || { rm -f "$T/backspin-next.mp3"; return 1; }
     echo clip > "$B/next.url"; printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/next"
   else
+    if [ -n "$PHONE" ]; then   # phones always get a recording: browsers refuse some stations, and all hear the same
+      bstatus "busy recording it"
+      curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $PHONESECS --max-filesize 4000000 -A "$UA" -o "$T/backspin-clip.mp3" --url "$1" 2>/dev/null
+      [ $(wc -c < "$T/backspin-clip.mp3" 2>/dev/null || echo 0) -gt 100000 ] || return 1
+      echo clip > "$B/round.url"
+    else echo "$1" > "$B/round.url"; fi
     printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
-    echo "$1" > "$B/round.url"; asay "radio $1 Mystery song"
+    asay "radio $1 Mystery song"
   fi
   { printf '%s|%s\n' "$ar" "$ti"; head -n 199 "$B/played" 2>/dev/null; } > "$B/played.tmp"; mv "$B/played.tmp" "$B/played"
   return 0
@@ -483,7 +491,7 @@ drop_next() {
 prepare() {  # prepare TAG: the next round, in the background while this one is guessed
   drop_next
   ( trap - INT TERM HUP; OUT=next; ANS=$T/listen.next.ans.$$; CC=$T/listen.next.curl.$$; BODY=$T/listen.next.body.$$
-    find_song "$1" ) &
+    find_song "$1"; [ -s "$B/next" ] || find_song "$1" ) &   # nothing new on the first stations: others
   PREP=$!
 }
 mystery() {  # mystery TAG: a round now (the prepared one when it is ready), then the next one is prepared

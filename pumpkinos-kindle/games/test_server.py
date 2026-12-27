@@ -120,6 +120,33 @@ try:
     check('still alive', state('x')['game'] == 'tilewords')
 except Exception as e:
     check('no exception', False, repr(e))
+# Backspin: started from the Kindle, the song written by hand as the radio helper would
 p.terminate(); err = p.communicate()[1].decode()
+import os, shutil
+d = tempfile.mkdtemp(); os.makedirs(d + '/Backspin')
+clip = bytes(range(256)) * 4; open(d + '/c.mp3', 'wb').write(clip)
+def get(path, rng=None):
+    r = urllib.request.urlopen(urllib.request.Request(B + path, headers={'Range': rng} if rng else {}), timeout=6)
+    return r.status, r.headers.get('Content-Range'), r.read()
+p = subprocess.Popen([exe, str(P), wl, 'radio=' + d, 'clip=' + d + '/c.mp3', 'out=' + d + '/table'], stderr=subprocess.PIPE); time.sleep(1.2)
+try:
+    a = raw('/api/join', name='Ann')
+    raw('/api/kstart', game='backspin'); time.sleep(0.3)
+    check('backspin asks the radio helper', open(d + '/Listen/request').read() == 'mystery any phone\n')
+    open(d + '/Backspin/round', 'wb').write(b'1984|a-ha|Don\x92t go|S\xf8s FM|225|0\n')
+    open(d + '/Backspin/round.url', 'w').write('clip\n'); open(d + '/Backspin/status', 'w').write('ok\n'); time.sleep(2.2)
+    st = state(a['id'])
+    check('backspin plays without giving the answer away', st['phase'] == 1 and st['audio'] == '/clip?n=1' and 'year' not in st and 'title' not in st, str(st))
+    check('clip: whole file', get('/clip?n=1') == (200, None, clip))
+    check('clip: a range (iPhones need it)', get('/clip?n=1', 'bytes=0-1') == (206, 'bytes 0-1/1024', clip[:2]), str(get('/clip?n=1', 'bytes=0-1')[:2]))
+    check('clip: the last bytes', get('/clip', 'bytes=-2')[2] == clip[-2:])
+    st = raw('/api/song', id=a['id'], op='place', slot='0')
+    check('backspin reveals after placing', st['phase'] == 2 and st['year'] == 1984 and st['title'] == "Don't go" and st['station'] == 'S\u00f8s FM', str(st))
+    time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
+    check('the Kindle gets the table in UTF-8', 'title Don\u2019t go' in table, table)
+except Exception as e:
+    check('no exception in backspin', False, repr(e))
+shutil.rmtree(d, ignore_errors=True)
+p.terminate(); err += p.communicate()[1].decode()
 check('no sanitizer report', 'ERROR: AddressSanitizer' not in err and 'runtime error' not in err, err[-400:])
 print('FAILED: %s' % bad if bad else 'ALL RIGHT'); sys.exit(1 if bad else 0)
