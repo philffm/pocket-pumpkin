@@ -19,6 +19,7 @@
 --                                          prints "ts N" and "changed N"
 --   lua listen.lua actsout FILE            pending actions (TSV) -> the JSON body of episode_action/create
 --   lua listen.lua ts FILE                 the "timestamp" of an answer
+--   lua listen.lua mbrainz FILE ARTIST TITLE  the same line from a MusicBrainz recording search (when iTunes has none)
 --   lua listen.lua icy                     stdin: a stream fetched with "Icy-MetaData: 1" and curl -i -> "artist<TAB>title"
 --                                          of the song playing (nothing when the station names none)
 --   lua listen.lua itunes FILE ARTIST TITLE  an iTunes search answer -> "year|artist|title|seconds" of the earliest release by
@@ -372,7 +373,19 @@ end
 
 local t, err = json.decode(raw)
 if t == nil then io.stderr:write("bad answer: ", tostring(err), "\n"); os.exit(1) end
-if mode == "itunes" then
+if mode == "mbrainz" then   -- a MusicBrainz recording search: the earliest first release of that artist's song
+  local a, ti, best = simple(arg[3] or ""), simple(arg[4] or ""), nil
+  for _, x in ipairs(type(t) == "table" and type(t.recordings) == "table" and t.recordings or {}) do
+    local y, who = str(x["first-release-date"]):match("^(%d%d%d%d)"), nil
+    for _, c in ipairs(type(x["artist-credit"]) == "table" and x["artist-credit"] or {}) do
+      if simple(str(c.name)):find(a, 1, true) then who = str(c.name) end
+    end
+    if y and who and simple(bare(str(x.title))) == ti and (not best or y < best.y) then
+      best = { y = y, a = who, t = bare(str(x.title)), s = floor((tonumber(x.length) or 0) / 1000) }
+    end
+  end
+  if best then io.write(best.y, "|", field(best.a, 60), "|", field(best.t, 60), "|", tostring(best.s), "\n") end
+elseif mode == "itunes" then
   local a, ti, best = simple(arg[3] or ""), simple(arg[4] or ""), nil
   for _, x in ipairs(type(t) == "table" and type(t.results) == "table" and t.results or {}) do
     local y = str(x.releaseDate):match("^(%d%d%d%d)")
