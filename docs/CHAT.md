@@ -14,8 +14,9 @@ its helpers talk to the servers, and only while the app is open and the screen i
 Two more services are in the same list:
 
 - **Mesh** (Meshtastic or MeshCore through your own node, [MESH.md](MESH.md)): set up in the Mesh app. Chat reads and
-  writes the files of `PALM/Mesh` (`apps/Chat/meshsvc.h`) and keeps `meshd` running while it is open. A "Write" button in
-  Mesh opens the chat here, through the note `PALM/Chat/open` (`mesh|KEY|NAME`).
+  writes the files of `PALM/Mesh` (`apps/Chat/meshsvc.h`) and keeps `meshd` running while it is open. Mesh shows the same
+  messages itself; with its "Messages in Chat" switch on, a tap there opens the chat here instead, through the note
+  `PALM/Chat/open` (`mesh|KEY|NAME`).
 - **bitchat's places**, below.
 
 **Quick** under a chat puts a ready-made line into the field (`PALM/Mesh/quick`, one a line); in mesh chats also emoji.

@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Mesh shows its messages again.** Chat still lists them too; the Mesh menu's "Messages in Chat on/off" leaves them to Chat alone.
 - **One drop-down everywhere:** the list at the top right now looks and works like the Calculator's in App Shelf, Listen, Offgrid, Mail, Travel, Transit, Dictionary and System's value lists.
 - Backspin at the table: a song that has to be recorded first starts after about six seconds, while the rest is still being recorded.
 - Chat: bitchat conversations say whether they go over Bluetooth or the internet.

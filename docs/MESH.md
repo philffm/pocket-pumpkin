@@ -9,7 +9,8 @@ Messages over LoRa through your own node. The Kindle has no LoRa radio, so the n
 | Meshtastic | a board with Wi-Fi (ESP32) or Ethernet, Wi-Fi switched on (which switches its Bluetooth off) | 4403 |
 | MeshCore | a companion radio build with Wi-Fi or Ethernet | 5000 |
 
-**Messages are read and written in [Chat](CHAT.md)**, beside the other services; Mesh is the radio itself: nodes, map,
+**Messages are read and written in Mesh, and in [Chat](CHAT.md)** beside the other services while Mesh is on there. The menu's
+"Messages in Chat on/off" leaves them to Chat alone. Mesh is also the radio itself: nodes, map,
 sensors and setup. Chat keeps the link up while it is open.
 
 Open **Mesh**, choose the network, enter the node's address (`192.168.1.40`, or `address:port`) and tap Connect. `.local` names are not found.

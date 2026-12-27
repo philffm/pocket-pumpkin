@@ -10,6 +10,7 @@
 #define mapCmd       9
 #define keepCmd      6
 #define soundCmd     7
+#define inChatCmd    10
 #define InfoAlert      1003
 #define ClearChatAlert 1001
 #define ClearAllAlert  1002

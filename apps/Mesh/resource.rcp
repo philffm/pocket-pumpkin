@@ -4,13 +4,16 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Mesh"
   BEGIN
+    MENUITEM "Nodes" nodesCmd "N"
     MENUITEM "Map" mapCmd "M"
     MENUITEM "Sensors" sensorsCmd
     MENUITEM "Set up" setupCmd "S"
     MENUITEM SEPARATOR
     MENUITEM "Stay connected" keepCmd
     MENUITEM "Sound for new messages" soundCmd
+    MENUITEM "Messages in Chat on/off" inChatCmd
     MENUITEM SEPARATOR
+    MENUITEM "Clear this chat" clearChatCmd
     MENUITEM "Clear all chats" clearAllCmd
     MENUITEM SEPARATOR
     MENUITEM "About" aboutCmd
@@ -29,7 +32,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Mesh"
-  MESSAGE "Your own Meshtastic or MeshCore node: nodes, map and sensors. Messages are in Chat. The Kindle reaches the node over Wi-Fi, or MeshCore over Bluetooth. Not part of either project."
+  MESSAGE "Messages over LoRa through your own Meshtastic or MeshCore node. The Kindle reaches the node over Wi-Fi, or MeshCore over Bluetooth. Not part of either project."
   BUTTONS "OK"
 END
 

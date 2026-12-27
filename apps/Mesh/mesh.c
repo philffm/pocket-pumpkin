@@ -1,8 +1,8 @@
 // Mesh: messages over a LoRa mesh, through your own node: Meshtastic or MeshCore. The Kindle has no LoRa radio and
 // meshd (tools/mesh) talks to the node over the network. This app only reads and writes /PALM/Mesh:
 // account and request are written; status, channels, nodes, positions and msgs are read (formats: tools/mesh/meshd.c).
-// Messages are read and written in Chat (apps/Chat/meshsvc.h): here is the radio itself, its nodes, map, sensors and
-// setup.
+// Messages are read and written here, or in Chat (apps/Chat/meshsvc.h): the menu's "Messages in Chat" (the file
+// PALM/Mesh/inchat) leaves this app to the radio itself, its nodes, map, sensors and setup.
 // The Map view shows the nodes that told their position on Offgrid's map packs (../map.h, PALM/Offgrid/maps).
 // "active" exists while the app is open; "seen" keeps what was read in each chat.
 #include <PalmOS.h>
@@ -26,7 +26,9 @@ typedef struct { char key[16], nick[24]; UInt8 fav, ign; } NMark;
 typedef struct { UInt32 id, time; char *chat, *from, *state, *text; } Msg;
 
 enum { V_LIST, V_CHAT, V_NODES, V_SETUP, V_PIN, V_SENSE, V_MAP, V_NODE };
-static UInt8 view = V_NODES;   // V_LIST, V_CHAT: gone, messages are in Chat
+static UInt8 view = V_LIST;
+static Boolean inChat;   // messages in Chat: no list and no chats here, the nodes are the first page
+#define HOME_VIEW (inChat ? V_NODES : V_LIST)
 static Chat chats[MAXCH + 32];
 static UInt16 nchats;
 static Node *nodes;
@@ -332,6 +334,95 @@ static void pager(UInt16 rows, UInt16 per) {
   { KButton *b = kAdd(2002, ">", x0 + 134, y, 44, 36); kDrawButton(b, boldFont); }
 }
 
+static void drawList(void) {
+  char t[96];
+  UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / ROWH;
+  Coord y = KTITLE + 34;
+  connState(t);
+  kcStatus(t);
+  if (!per) per = 1;
+  for (i = page * per; i < nchats && i < (page + 1) * per; i++, y += ROWH) {
+    Chat *c = &chats[i];
+    char when[16];
+    ago(c->at, when);
+    kcRow(100 + i, y, niceName(c->key, c->name[0] ? c->name : c->key), c->line[0] ? c->line : c->key[0] == 'c' ? "Channel" : "", when, c->unread, NULL);
+  }
+  if (!nchats && !StrCompare(state, "on")) kText("No channels yet.", 8, y + 6, stdFont, false);
+  btn(2000, "Done", 8, 78, false);
+  pager(nchats, per);
+  btn(2005, "Sensors", W - 290, 106, false);
+  btn(2003, "Nodes", W - 180, 84, false);
+  btn(2004, "Set up", W - 90, 84, false);
+}
+
+static void quickLoad(void) {   // PALM/Mesh/quick: one line each; without it the ready-made lines below
+  static char buf[500];
+  char *p = buf, *f[1];
+  static const char *const std[] = { "I'm here", "OK", "On my way", "Need help", "Thanks", "Where are you?", "Arrived safely", "Back soon" };
+  UInt16 i;
+  nq = 0;
+  if (readFile("quick", buf, sizeof(buf) - 1))
+    while (nq < NQ && fields(&p, f, 1)) { if (f[0][0]) copy(qline[nq++], f[0], sizeof(qline[0])); }
+  if (!nq) for (i = 0; i < 8; i++) copy(qline[nq++], std[i], sizeof(qline[0]));
+}
+// the panel: emoji in two rows, then the lines; a tap puts it into the field, the Send button sends
+static void drawQuick(Coord top, Coord bottom) {
+  Coord y = top, cw = (W - 16) / 8, rh = 52;
+  UInt16 i;
+  if (u8) {
+    FontID old = FntSetFont(largeFont);
+    for (i = 0; i < 16; i++) {
+      Coord x = 8 + (i % 8) * cw, yy = top + (i / 8) * rh;
+      kAdd(2050 + i, "", x, yy, cw, rh);
+      kFrame(x + 2, yy + 2, cw - 4, rh - 4, 1);
+      WinDrawChars(EMOJI[i], StrLen(EMOJI[i]), x + cw / 2 - FntCharsWidth(EMOJI[i], StrLen(EMOJI[i])) / 2, yy + 12);
+    }
+    FntSetFont(old);
+    y += 2 * rh + 6;
+  }
+  for (i = 0; i < nq && y + 44 <= bottom; i++, y += 44) {
+    kAdd(2070 + i, "", 0, y, W, 44);
+    kcFit(qline[i], 12, y + 10, W - 24, largeFont, false);
+    kFill(0, y + 43, W, 1, true);
+  }
+}
+
+static void drawChat(void) {
+  char t[96], when[16];
+  Int16 i;
+  Coord bottom = H - 100, y = bottom, h;
+  UInt32 newest = 0;
+  if (StrCompare(state, "on")) connState(t);
+  else StrCopy(t, cur[0] == 'c' ? "Everyone on this channel" : "Only the two of you");
+  kcStatus(t);
+  if (quick) drawQuick(KTITLE + 38, bottom);
+  for (i = nmsg - 1; i >= 0 && !quick; i--) {
+    Msg *m = &msgs[i];
+    Boolean mine = !StrCompare(m->state, "wait") || !StrCompare(m->state, "sent") || !StrCompare(m->state, "heard") || !StrCompare(m->state, "delivered") || (!StrCompare(m->state, "failed") && !m->from[0]);
+    if (StrCompare(m->chat, cur)) continue;
+    if (m->id > newest) newest = m->id;
+    ago(m->time, when);
+    if (mine) StrPrintF(t, "%s%s%s", !StrCompare(m->state, "wait") ? "sending" : !StrCompare(m->state, "failed") ? "NOT SENT" : m->state, when[0] ? " - " : "", when);
+    else StrPrintF(t, "%s - %s", m->from, when);
+    h = kcBubble(m->text, t, mine, KTITLE + 34, y, 8);
+    if (h < 0) break;
+    y = h;
+  }
+  if (newest) seenMark(cur, newest);
+  // the field
+  { KButton *b = kAdd(2010, "", 8, H - 94, W - 16, 42); kDrawButton(b, stdFont); }
+  { RectangleType r;
+    FormType *frm = FrmGetActiveForm();
+    RctSetRectangle(&r, 20, H - 85, W - 40, 26);
+    FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, QueryField), &r);
+    FldDrawField(field()); }
+  btn(2000, "Back", 8, 78, false);
+  btn(2012, "Quick", 96, 100, quick);
+  StrPrintF(t, "%u / %u", (UInt16)StrLen(fieldText()), maxText);
+  kText(t, CNTX - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
+  btn(2011, "Send", W - 90, 82, true);
+}
+
 static void drawNodes(void) {
   char t[96], when[16];
   UInt16 i, per = (H - KTITLE - 34 - 52 - PAGERH) / ROWH;
@@ -365,11 +456,13 @@ static void drawNodes(void) {
     kcFit(t, 52, y + 29, W - 52 - 72, stdFont, false);
     kFill(0, y + ROWH - 1, W, 1, true);
   }
-  btn(2000, "Done", 8, 78, false);
+  btn(2000, inChat ? "Done" : "Back", 8, 78, false);
   if (nign) btn(2007, showIgn ? "Hide hidden" : "Show hidden", 94, 150, showIgn);
   pager(nvis, per);
-  btn(2005, "Sensors", W - 290, 106, false);
-  btn(2004, "Set up", W - 180, 84, false);
+  if (inChat) {   // the first page: what the list's bar would hold
+    btn(2005, "Sensors", W - 290, 106, false);
+    btn(2004, "Set up", W - 180, 84, false);
+  }
   btn(2006, "Map", W - 90, 82, false);
 }
 static Node *selNode(void) {
@@ -826,10 +919,12 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle(view == V_NODE ? "Node" : view == V_SENSE ? "Sensors" : view == V_NODES ? "Mesh" : view == V_MAP ? "Map" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
+  kTitle(view == V_CHAT ? curName : view == V_NODE ? "Node" : view == V_SENSE ? "Sensors" : view == V_NODES ? "Nodes" : view == V_MAP ? "Map" : view == V_SETUP ? "Set up" : view == V_PIN ? "Pair" : "Mesh", view == V_SETUP || view == V_PIN ? NULL : netTitle());
   FrmHideObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
-  if (view == V_PIN || view == V_NODE || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
-  if (view == V_NODES) drawNodes();
+  if (view == V_CHAT || view == V_PIN || view == V_NODE || (view == V_SETUP && !(useBle && !StrCompare(netSel, "meshcore")))) FrmShowObject(FrmGetActiveForm(), FrmGetObjectIndex(FrmGetActiveForm(), QueryField));
+  if (view == V_LIST) drawList();
+  else if (view == V_CHAT) drawChat();
+  else if (view == V_NODES) drawNodes();
   else if (view == V_NODE) drawNodeSheet();
   else if (view == V_PIN) drawPin();
   else if (view == V_SENSE) drawSense();
@@ -844,7 +939,7 @@ static void go(UInt8 v) {
   if (typing) stopTyping();
   if (view == V_SENSE && v != V_SENSE) request("sense off");
   if (v == V_SENSE && view != V_SENSE) request("sense on");
-  view = v; page = 0; kFocus = 0;
+  view = v; page = 0; kFocus = 0; quick = false;
   if (scanning && v != V_SETUP) { bleScan(false); scanning = false; }
   if (v == V_SETUP) {
     static char buf[200];
@@ -865,16 +960,34 @@ static void go(UInt8 v) {
   if (v == V_MAP) mapEnter();
   draw();
 }
-// messages are Chat's: a note says which chat, then Chat starts
-static void openChat(const char *key, const char *name) {
+// with the messages in Chat: a note says which chat, then Chat starts
+static void openInChat(const char *key, const char *name) {
   static char note[80];
   LocalID id;
   UInt16 card;
   DmSearchStateType st;
-  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kcht', true, &card, &id) != errNone) { FrmCustomAlert(InfoAlert, "Messages are read and written in Chat. Install it from App Shelf.", "", ""); draw(); return; }
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kcht', true, &card, &id) != errNone) { FrmCustomAlert(InfoAlert, "Install Chat from App Shelf, or switch Messages in Chat off in the menu.", "", ""); draw(); return; }
   StrPrintF(note, "mesh|%s|%s\n", key, name);
   kWriteFile("/PALM/Chat", "/PALM/Chat/open", note, StrLen(note));
   SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
+}
+static void openChat(const char *key, const char *name) {
+  if (inChat) { openInChat(key, name); return; }
+  copy(cur, key, sizeof(cur));
+  copy(curName, name, 17);
+  go(V_CHAT);
+}
+static void send(void) {
+  static char line[260];
+  const char *t = fieldText();
+  if (!t[0]) return;
+  if (StrLen(t) > maxText) return;
+  StrPrintF(line, "send %s ", cur);
+  copy(line + StrLen(line), t, sizeof(line) - StrLen(line));
+  request(line);
+  fieldSet("");
+  quick = false;
+  draw();
 }
 static void connect(void) {
   static char text[200];
@@ -890,7 +1003,7 @@ static void connect(void) {
   }
   writeFile("account", text);
   request("reload");
-  go(V_NODES);
+  go(HOME_VIEW);
 }
 static void pairNow(void) {
   static char line[24];
@@ -916,9 +1029,10 @@ static Boolean tap(Coord x, Coord y) {
   id = b->id;
   if (id == 2000 && view == V_PIN) cancelPair();
   else if (id == 2000 && view == V_NODE) go(V_NODES);
-  else if (id == 2000) { if (view == V_NODES) return true; if (view == V_SETUP) request("reload"); go(V_NODES); }
+  else if (id == 2000) { if (view == HOME_VIEW) return true; if (view == V_SETUP) request("reload"); go(HOME_VIEW); }
   else if (id == 2001) { if (page) page--; draw(); }
   else if (id == 2002) { if (page + 1 < pages) page++; draw(); }
+  else if (id == 2003) go(V_NODES);
   else if (id == 2007 && view == V_NODES) { showIgn = !showIgn; page = 0; load(); draw(); }
   else if (id == 2006) go(V_MAP);
   else if (id == 2080 && view == V_MAP) { if (mapLvl < 2) mapLvl++; mapAuto = false; draw(); }
@@ -933,11 +1047,16 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2004) go(V_SETUP);
   else if (id == 2010) { quick = false; type(); draw(); }
   else if (id == 2060 && view == V_SENSE) { static char buf[200]; readFile("sensors", buf, sizeof(buf)); request(StrStr(buf, "v|gps|on") ? "gps off" : "gps on"); }
+  else if (id == 2012 && view == V_CHAT) { if (typing) stopTyping(); quick = !quick; draw(); }
+  else if (id >= 2050 && id < 2066 && view == V_CHAT) { FldInsert(field(), EMOJI[id - 2050], StrLen(EMOJI[id - 2050])); draw(); }
+  else if (id >= 2070 && id < 2070 + NQ && view == V_CHAT && id - 2070 < nq) { fieldSet(qline[id - 2070]); quick = false; draw(); }
+  else if (id == 2011) send();
   else if (id == 2020 || id == 2021) { StrCopy(netSel, id == 2020 ? "meshtastic" : "meshcore"); if (id == 2020 && useBle) { useBle = false; if (scanning) { bleScan(false); scanning = false; } } draw(); }
   else if (id == 2022) connect();
   else if (id == 2023) pairNow();
   else if (id == 2030 || id == 2031) { useBle = id == 2031 && !StrCompare(netSel, "meshcore"); if (useBle && !scanning) { bleSum = 0; bleRead(); bleScan(true); scanning = true; scanAt = TimGetTicks(); } else if (!useBle && scanning) { bleScan(false); scanning = false; } draw(); }
   else if (id >= 2040 && id < 2040 + MAXBLE && view == V_SETUP) { if (id - 2040 < nbles) { copy(bleSel, bles[id - 2040].mac, sizeof(bleSel)); bleType[0] = bles[id - 2040].atype ? '1' : '0'; bleType[1] = 0; } draw(); }
+  else if (id >= 100 && view == V_LIST && id - 100 < nchats) openChat(chats[id - 100].key, chats[id - 100].name);
   else if (id >= 100 && id < 100 + MAXND && view == V_NODES && id - 100 < nvis) openChat(nodes[vis[id - 100]].key, nodes[vis[id - 100]].nick[0] ? nodes[vis[id - 100]].nick : nodes[vis[id - 100]].name);
   else if (id >= 3000 && id < 3000 + MAXND && view == V_NODES && id - 3000 < nvis) { NMark *m = markOf(nodes[vis[id - 3000]].key, true); if (m) { m->fav = !m->fav; marksSave(); load(); draw(); } }
   else if (id >= 3300 && id < 3300 + MAXND && view == V_NODES && id - 3300 < nvis) { copy(selKey, nodes[vis[id - 3300]].key, 16); go(V_NODE); { Node *n = selNode(); fieldSet(n ? n->nick : ""); } }
@@ -960,6 +1079,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in the text is UTF-8 (emoji, other scripts); meshd follows PALM/Mesh/utf8
     if (ul) { LanguageSelect(ul); u8 = true; writeFile("utf8", "1"); } else if (vol != 0xffff) VFSFileDelete(vol, DIR "/utf8"); }
   seenLoad();
+  { char flag[4]; inChat = readFile("inchat", flag, 3) != 0; view = HOME_VIEW; }
+  quickLoad();
   marksLoad();
   emojiInit();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
@@ -993,9 +1114,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       FormType *frm = FrmGetActiveForm();
       WChar c = e.data.keyDown.chr;
       Boolean inField = FrmGetFocus(frm) != noFocus;
-      if (inField && (c == '\n' || c == '\r')) { if (view == V_SETUP) connect(); else if (view == V_PIN) pairNow(); continue; }
+      if (inField && (c == '\n' || c == '\r')) { if (view == V_CHAT) send(); else if (view == V_SETUP) connect(); else if (view == V_PIN) pairNow(); continue; }
       if (inField && c == '\t') { stopTyping(); draw(); kFocus = 2010; kFocusKey(&e); continue; }
-      if (!inField && (view == V_SETUP || view == V_PIN || view == V_NODE) && ((c > ' ' && c < 0x100) || c == '\b')) { typing = true; FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField)); }
+      if (!inField && (view == V_CHAT || view == V_SETUP || view == V_PIN || view == V_NODE) && ((c > ' ' && c < 0x100) || c == '\b')) { typing = true; FrmSetFocus(frm, FrmGetObjectIndex(frm, QueryField)); }
     }
     if (e.eType == nilEvent) {
       if (mapFetchPoll(view == V_MAP, mapReload) && view == V_MAP) draw();
@@ -1015,7 +1136,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
           UInt32 was = posSum;
           load();
           if (!StrCompare(state, "pin") && view != V_PIN) { fieldSet(""); go(V_PIN); continue; }   // the node asks for its number
-          if (view == V_PIN && StrCompare(state, "pin") && StrCompare(state, "failed")) { go(!StrCompare(state, "on") ? V_NODES : V_SETUP); continue; }
+          if (view == V_PIN && StrCompare(state, "pin") && StrCompare(state, "failed")) { go(!StrCompare(state, "on") ? HOME_VIEW : V_SETUP); continue; }
           if (view == V_MAP) { if (posSum == was) continue; if (mapAuto) mapCentre(true); }   // e-ink: the map only for new positions
           draw();
         }
@@ -1034,7 +1155,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == menuEvent) {
       if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert);
       if (e.data.menu.itemID == setupCmd) { go(V_SETUP); continue; }
-      if (e.data.menu.itemID == clearAllCmd && kAlert(ClearAllAlert) == 0) { request("clear all"); draw(); continue; }
+      if (e.data.menu.itemID == clearChatCmd && view == V_CHAT && kAlert(ClearChatAlert) == 0) { static char c[24]; StrPrintF(c, "clear %s", cur); request(c); go(V_LIST); continue; }
+      if (e.data.menu.itemID == clearAllCmd && kAlert(ClearAllAlert) == 0) { request("clear all"); go(HOME_VIEW); continue; }
       if (e.data.menu.itemID == keepCmd || e.data.menu.itemID == soundCmd) {   // two switches meshd and mesh.sh read: files in PALM/Mesh
         Boolean isKeep = e.data.menu.itemID == keepCmd;
         const char *name = isKeep ? "keep" : "sound";
@@ -1050,11 +1172,24 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       if (e.data.menu.itemID == sensorsCmd) { go(V_SENSE); continue; }
       if (e.data.menu.itemID == nodesCmd) { go(V_NODES); continue; }
+      if (e.data.menu.itemID == inChatCmd) {
+        inChat = !inChat;
+        if (inChat) writeFile("inchat", "1"); else if (vol != 0xffff) VFSFileDelete(vol, DIR "/inchat");
+        FrmCustomAlert(InfoAlert, inChat ? "Messages are read and written in Chat now. Switch Mesh on there, under Services." : "Messages are read and written here again. Chat shows them too while Mesh is on under its Services.", "", "");
+        go(HOME_VIEW); continue;
+      }
       if (e.data.menu.itemID == mapCmd) { go(V_MAP); continue; }
       draw();
       continue;
     }
-    FrmDispatchEvent(&e);
+    { UInt16 before = view == V_CHAT ? StrLen(fieldText()) : 0;
+      FrmDispatchEvent(&e);
+      if (view == V_CHAT && StrLen(fieldText()) != before) {   // the count under the field
+        char t[24];
+        StrPrintF(t, "%u / %u", (UInt16)StrLen(fieldText()), maxText);
+        kFill(CNTX - 50, H - 40, 100, 28, false);
+        kText(t, CNTX - kTextW(t, stdFont) / 2, H - 36, stdFont, false);
+      } }
   }
   if (scanning) bleScan(false);
   if (vol != 0xffff) VFSFileDelete(vol, DIR "/active");
