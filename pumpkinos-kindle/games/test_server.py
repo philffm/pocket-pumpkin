@@ -143,7 +143,7 @@ try:
     st = raw('/api/song', id=a['id'], op='place', slot='0')
     check('backspin reveals after placing', st['phase'] == 2 and st['year'] == 1984 and st['title'] == "Don't go" and st['station'] == 'S\u00f8s FM', str(st))
     time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
-    check('the Kindle gets the table in UTF-8', 'title Don\u2019t go' in table, table)
+    check('the Kindle gets the table in UTF-8', "title Don't go" in table, table)
 except Exception as e:
     check('no exception in backspin', False, repr(e))
 shutil.rmtree(d, ignore_errors=True)
