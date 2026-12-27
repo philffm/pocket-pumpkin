@@ -68,7 +68,7 @@ static UInt32 shownHash;
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS, V_NET };
 enum { B_VISITED = 600, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 620 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_NET, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_NET, B_NLIVE, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_PLPREV = 90, B_PLNEXT, B_EARLIER = 260, B_LATER, B_CAL, B_CONN = 270 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
@@ -721,6 +721,7 @@ static Boolean liveCentre(float *la, float *lo) {
 }
 static void liveEnter(void);
 static void netLoad(void);   // net.h
+static void netLoadLive(void);
 static Boolean liveInPack(double la, double lo);
 static void loadLive(void) {
   UInt32 size = 0, got = 0;
@@ -792,7 +793,7 @@ static void load(void) {
   }
   if (view == V_ROUTE || (view == V_LIVE && follow)) loadRoute();
   if (view == V_LIVE) loadLive();
-  if (view == V_NET) netLoad();
+  if (view == V_NET) { netLoad(); netLoadLive(); }
 }
 
 // ------------------------------------------------------------------ drawing
@@ -1662,7 +1663,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h); h = hash(&netSum, 4, h); h = hash(&netLvl, 1, h); h = hash(&netSel, 2, h); h = hash(&netCx, 4, h); h = hash(&netCy, 4, h);
+  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h); h = hash(&netSum, 4, h); h = hash(&netCarSum, 4, h); h = hash(&netLive, 1, h); h = hash(&netLvl, 1, h); h = hash(&netSel, 2, h); h = hash(&netCx, 4, h); h = hash(&netCy, 4, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1672,7 +1673,7 @@ static void ask(void) {
   if (view == V_BOARD && sel < nfav) requestN("board", sel + 1);
   else if (view == V_LIVE && sel < nfav && follow) { char r[48]; StrPrintF(r, "follow %u %lu %s", sel + 1, routeLeaves, routeLine); request(r); }
   else if (view == V_LIVE && sel < nfav) requestN("live", sel + 1);
-  else if (view == V_NET && sel < nfav) { char path[48]; netPath(path); if (!exists(path)) requestN("net", sel + 1); }   // kept: Reload fetches it again
+  else if (view == V_NET && sel < nfav) { char path[48]; netPath(path); if (!exists(path)) requestN("net", sel + 1); else if (netLive) requestN("netlive", sel + 1); }   // kept: Reload fetches it again
   else if (view == V_MAIN) {
     if (pick == P_FAV && pickN < nfav) requestN("trip", pickN + 1);
     else if (pick == P_SUG && pickN < nsug && sug[pickN].place >= 0) {
@@ -1875,9 +1876,13 @@ static void tap(Coord x, Coord y) {
         Int16 h = here(); UInt16 i;
         if (h >= 0 && fav[h].placed) sel = h;
         else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
-        netSum = 0; netN = netNE = 0; statusText[0] = 0; show(V_NET);
+        netSum = 0; netN = netNE = 0; netLive = false; netNV = 0; statusText[0] = 0; show(V_NET);
       } else if (sel < nfav) { requestN("net", sel + 1); refreshScreen(true); }
       break;
+    case B_NLIVE:
+      netLive = !netLive; netNV = 0; VFSFileDelete(vol, BASE "/net_live");
+      if (netLive) ask();
+      refreshScreen(true); break;
     case B_GETMAP: { float la, lo; if (liveCentre(&la, &lo)) { mapAsk(la, lo); refreshScreen(true); } } break;
     case B_STOPS:
       VFSFileDelete(vol, BASE "/route");
@@ -1914,7 +1919,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
   for (;;) {
-    kGetEvent(&e, (busy() || mapWait ? 1 : view == V_LIVE ? 5 : 10) * SysTicksPerSecond());
+    kGetEvent(&e, (busy() || mapWait ? 1 : view == V_LIVE || (view == V_NET && netLive) ? 5 : 10) * SysTicksPerSecond());
     if (kMenuOpen() && kMenu(&e)) continue;
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
@@ -1939,6 +1944,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) {
       if (view == V_BOARD && now() - asked >= 120) ask();
       if (mapFetchPoll(view == V_LIVE, liveMapEnter)) refreshScreen(true);
+      if (view == V_NET && netLive && now() - asked >= 30 && now() - lastTap < 600) ask();   // as the live map, a little slower: a whole town
       if (view == V_LIVE && now() - asked >= 15 && now() - lastTap < 600) ask();   // every 15 s while the map is looked at; ten minutes after the last tap it stops until the next one
       refreshScreen(false);
       continue;

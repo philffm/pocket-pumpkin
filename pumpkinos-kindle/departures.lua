@@ -122,6 +122,7 @@ if mode == "net" then
   -- U underground, in the order they are drawn). x, y: km east and south of the network's middle, spread (r^0.6) so the
   -- centre is readable, times 100
   -- the app holds 500 stations, 800 stretches and 32 KB (net.h): a town with more is drawn without its trams
+  local centre
   local function build(kinds)
   local rank = { S = 1, U = 2, T = 3 }
   local segs = {}
@@ -184,6 +185,7 @@ if mode == "net" then
     return v[math.floor((#v + 1) / 2)]
   end
   local cla, clo = median(function(s) return s.lat end), median(function(s) return s.lon end)
+  centre = { cla, clo }
   local cs = math.cos(math.rad(cla))
   local function spread(la, lo)
     local x, y = (lo - clo) * cs * 111, -(la - cla) * 111
@@ -222,6 +224,7 @@ if mode == "net" then
   if not fits then out = build({ SUBWAY = "U", METRO = "S", SUBURBAN = "S" }) or out end
   if not out then os.exit(1) end
   io.write(out)
+  io.write(string.format("C\t%.5f\t%.5f\n", centre[1], centre[2]))   -- the spread's centre: what moves is placed with it
 elseif mode == "find" then
   local seen, n = {}, 0
   for _, x in ipairs(j) do
@@ -331,7 +334,7 @@ elseif mode == "live" then
     end
     return pts
   end
-  local want_id = arg[8]
+  local want_id, rail = arg[8], arg[9] == "rail"   -- rail: only what the network plan draws
   local out, cla, clo = {}, ((la0 or 0) + (la1 or 0)) / 2, ((lo0 or 0) + (lo1 or 0)) / 2
   for _, t in ipairs(j) do
     local dep, arr = epoch(t.departure), epoch(t.arrival)
@@ -354,7 +357,7 @@ elseif mode == "live" then
           break
         end
       end
-      if (not la0 or la >= la0 and la <= la1) and (not lo0 or lo >= lo0 and lo <= lo1) then
+      if (not rail or ({ S = 1, U = 1, T = 1 })[kinds[t.mode] or ""]) and (not la0 or la >= la0 and la <= la1) and (not lo0 or lo >= lo0 and lo <= lo1) then
         local name = t.trips and t.trips[1] and t.trips[1].routeShortName or ""
         local sarr = epoch(t.scheduledArrival)
         local late = sarr and math.floor((arr - sarr) / 60 + 0.5) or 0
@@ -367,7 +370,17 @@ elseif mode == "live" then
     end
   end
   table.sort(out, function(a, b) return a.d < b.d end)
-  for i = 1, math.min(#out, 80) do io.write(out[i].s) end
+  local cla, clo = tonumber(arg[10]), tonumber(arg[11])   -- the network plan's centre: then "x<TAB>y<TAB>line<TAB>kind" in its coordinates
+  for i = 1, math.min(#out, rail and 250 or 80) do
+    if not cla then io.write(out[i].s)
+    else
+      local la, lo, name, kind = out[i].s:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+      local x, y = (tonumber(lo) - clo) * math.cos(math.rad(cla)) * 111, -(tonumber(la) - cla) * 111
+      local r = math.sqrt(x * x + y * y)
+      if r > 0 then local f = r ^ 0.6 / r; x, y = x * f, y * f end
+      io.write(string.format("%d\t%d\t%s\t%s\n", math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5), name, kind))
+    end
+  end
 elseif mode == "board" then
   local ids = arg[3] and io.open(arg[3], "w")
   for _, x in ipairs(j.stopTimes or {}) do

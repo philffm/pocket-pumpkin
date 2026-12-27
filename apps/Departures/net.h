@@ -17,6 +17,12 @@ static RectangleType netBox[80];
 static UInt16 netNBox;
 static UInt8 netNamed[NETST];   // a station is named once
 static Int32 netNum, netFit, netMx, netMy;   // the scale netNum / netFit, and the screen's middle
+#define NETV 250
+typedef struct { Int16 x, y; char line[8]; char k; } NetCar;
+static NetCar netCar[NETV];
+static UInt16 netNV;
+static Boolean netLive;          // the trains and trams are asked for and shown
+static UInt32 netCarSum;
 
 static void netPath(char *path) { StrPrintF(path, BASE "/net_%s", fav[sel].key); }
 static Int32 netInt(char **p) {
@@ -94,6 +100,52 @@ static void netLoad(void) {
   MemPtrFree(buf);
 }
 
+// a position between two stops lies beside the straight stretch drawn for it: put it on the nearest one of its kind
+static void netSnap(NetCar *c) {
+  Int32 best = 45L * 45L, bx = c->x, by = c->y;
+  UInt16 i;
+  for (i = 0; i < netNE; i++) {
+    const NetStop *a = &netSt[netE[i].a], *b = &netSt[netE[i].b];
+    Int32 dx = b->x - a->x, dy = b->y - a->y, len = dx * dx + dy * dy, t, x, y, d;
+    if (netE[i].k != c->k || !len) continue;
+    t = ((c->x - a->x) * dx + (c->y - a->y) * dy);
+    t = t < 0 ? 0 : t > len ? len : t;
+    x = a->x + dx * (t / 16) / (len / 16 ? len / 16 : 1); y = a->y + dy * (t / 16) / (len / 16 ? len / 16 : 1);
+    d = (c->x - x) * (c->x - x) + (c->y - y) * (c->y - y);
+    if (d < best) { best = d; bx = x; by = y; }
+  }
+  c->x = bx; c->y = by;
+}
+// "net_live": "#time<TAB>key", then "x<TAB>y<TAB>line<TAB>kind"; positions older than a minute and a half are not shown
+static void netLoadLive(void) {
+  char *buf, *p, *l, *next, key[20], kind[4];
+  UInt32 got, sum = 2166136261UL, i, at = 0;
+  if (!netLive || sel >= nfav) { netNV = 0; netCarSum = 0; return; }
+  buf = MemPtrNew(12000);
+  if (!buf) return;
+  got = readFile(BASE "/net_live", buf, 12000);
+  for (i = 0; i < got; i++) sum = (sum ^ (UInt8)buf[i]) * 16777619UL;
+  netNV = 0;
+  key[0] = 0;
+  for (p = buf; got && *p; p = next) {
+    for (next = p; *next && *next != '\n'; next++) ;
+    if (*next) *next++ = 0;
+    l = p;
+    if (*p == '#') { l++; at = (UInt32)netInt(&l); netField(&l, key, sizeof key); continue; }
+    if (netNV < NETV) {
+      NetCar *c = &netCar[netNV];
+      c->x = netInt(&l); c->y = netInt(&l);
+      netField(&l, c->line, sizeof c->line); netField(&l, kind, sizeof kind);
+      c->k = kind[0];
+      netSnap(c);
+      netNV++;
+    }
+  }
+  if (StrCompare(key, fav[sel].key) || now() > at + 90) netNV = 0;
+  netCarSum = netNV ? sum : 0;
+  MemPtrFree(buf);
+}
+
 static void netLine(Coord x0, Coord y0, Coord x1, Coord y1, UInt16 w) {
   Boolean flat_ = (x1 > x0 ? x1 - x0 : x0 - x1) > (y1 > y0 ? y1 - y0 : y0 - y1);
   Int16 i;
@@ -146,7 +198,10 @@ static void netDot(UInt16 i) {
   else { kFill(x - 2, y - 2, 4, 4, true); kFill(x - 1, y - 1, 2, 2, false); }
 }
 
+#define NETTOOK 80
 static void drawNet(void) {
+  static RectangleType took[NETTOOK];   // where the vehicles' numbers go
+  static UInt16 tookCar[NETTOOK], nt;
   Coord top = KTITLE + 2, bottom = H - 46;
   RectangleType clip;
   Int16 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -154,8 +209,9 @@ static void drawNet(void) {
   kTitle("Lines", NULL);
   if (sel >= nfav) return;
   trunc(name(&fav[sel]), 90, 9, W - 98, boldFont);
-  button(B_BACK, "Back", 8, H - 40, 72, 34);
-  button(B_NET, "Reload", 86, H - 40, 84, 34);
+  button(B_BACK, "Back", 8, H - 40, 60, 34);
+  button(B_NET, "Reload", 74, H - 40, 82, 34);
+  { KButton *b = kAdd(B_NLIVE, "Live", 162, H - 40, 66, 34); b->inv = netLive; kDrawButton(b, boldFont); }
   if (!netN || !netFrame(&x0, &y0, &x1, &y1)) {
     kTextC(busy() ? "Loading the network ..." : !StrNCompare(statusText, "offline", 7) ? "No connection" :
            !StrNCompare(statusText, "error", 5) ? kStatusText(statusText) : "No network yet: tap Reload", W / 2, H / 2 - 10, boldFont);
@@ -186,6 +242,20 @@ static void drawNet(void) {
   RctSetRectangle(&netBox[netNBox++], W - 60, bottom - 96, 60, 96);
   { Coord hx = netMx + ((Int32)netHx - netCx) * netNum / netFit, hy = netMy + ((Int32)netHy - netCy) * netNum / netFit;
     if (netHx > -3000 && netHx < 3000) { ring(hx, hy); RctSetRectangle(&netBox[netNBox++], hx - 8, hy - 8, 16, 16); } }
+  nt = 0;
+  for (i = 0; netLvl && i < netNV && nt < NETTOOK; i++) {
+    Coord x = netMx + ((Int32)netCar[i].x - netCx) * netNum / netFit, y = netMy + ((Int32)netCar[i].y - netCy) * netNum / netFit;
+    Coord w = kTextW(netCar[i].line, stdFont) + 6, h = 16;
+    UInt16 j;
+    if (x <= 0 || x >= W || y <= top || y >= bottom) continue;
+    for (j = 0; j < nt; j++)
+      if (x - w / 2 <= took[j].topLeft.x + took[j].extent.x && took[j].topLeft.x <= x + w / 2 &&
+          y - h / 2 <= took[j].topLeft.y + took[j].extent.y && took[j].topLeft.y <= y + h / 2) break;
+    if (j < nt) continue;
+    tookCar[nt] = i;
+    RctSetRectangle(&took[nt++], x - w / 2, y - h / 2, w, h);
+    if (netNBox < 60) netBox[netNBox++] = took[nt - 1];
+  }
   if (netSel >= 0 && netSel < (Int16)netN) {
     kFrame(netSx[netSel] - 9, netSy[netSel] - 9, 18, 18, 2);
     netLabel(netSel, netSt[netSel].name, boldFont, true, top, bottom);
@@ -198,17 +268,34 @@ static void drawNet(void) {
       for (i = 0; i < netN && (netLvl || hubs < 8); i++)
         if (netSt[i].both && (deg[i] == k || (k == 12 && deg[i] > k))) { netLabel(i, netSt[i].name, stdFont, false, top, bottom); hubs += netNamed[i]; }
   }
-  for (i = 0; i < netN; i++) netLabel(i, netSt[i].ends, boldFont, true, top, bottom);   // the line numbers where lines end
+  if (!netLive) for (i = 0; i < netN; i++) netLabel(i, netSt[i].ends, boldFont, true, top, bottom);   // the line numbers where lines end
   for (i = 0; i < netN; i++) if (netSt[i].ends[0]) netLabel(i, netSt[i].name, stdFont, false, top, bottom);
-  if (netLvl) for (i = 0; i < netN; i++) netLabel(i, netSt[i].name, stdFont, false, top, bottom);
+  if (netLvl && !netLive) for (i = 0; i < netN; i++) netLabel(i, netSt[i].name, stdFont, false, top, bottom);
+  // the trains and trams on top: each with its number where there is room for it, else a dot; on the whole network all dots
+  for (i = 0; i < nt; i++) {
+    const NetCar *c = &netCar[tookCar[i]];
+    kFill(took[i].topLeft.x - 1, took[i].topLeft.y - 1, took[i].extent.x + 2, took[i].extent.y + 2, false);
+    kFill(took[i].topLeft.x, took[i].topLeft.y, took[i].extent.x, took[i].extent.y, true);
+    kText(c->line, took[i].topLeft.x + 3, took[i].topLeft.y + 1, stdFont, true);
+  }
+  for (i = 0; i < netNV; i++) {
+    Coord x = netMx + ((Int32)netCar[i].x - netCx) * netNum / netFit, y = netMy + ((Int32)netCar[i].y - netCy) * netNum / netFit;
+    UInt16 j;
+    if (x <= 0 || x >= W || y <= top || y >= bottom) continue;
+    for (j = 0; j < nt; j++)
+      if (x + 5 > took[j].topLeft.x && x - 5 < took[j].topLeft.x + took[j].extent.x && y + 5 > took[j].topLeft.y && y - 5 < took[j].topLeft.y + took[j].extent.y) break;
+    if (j < nt) continue;
+    kFill(x - 4, y - 4, 9, 9, false);
+    kFill(x - 3, y - 3, 7, 7, true);
+  }
   WinResetClip();
   mapZoomButtons(B_ZIN, B_ZOUT, bottom, netLvl >= 2, netLvl == 0);
-  kText("S", 186, H - 34, boldFont, false); kFill(198, H - 26, 24, 5, true);
-  kText("U", 232, H - 34, boldFont, false);
+  kText("S", 240, H - 34, boldFont, false); kFill(252, H - 26, 24, 5, true);
+  kText("U", 286, H - 34, boldFont, false);
   { RGBColorType c = { 0, 0x55, 0x55, 0x55 }, t = { 0, 0x99, 0x99, 0x99 }, old;
-    WinSetForeColorRGB(&c, &old); netLine(246, H - 23, 270, H - 23, 4);
-    kText("Tram", 280, H - 34, boldFont, false);
-    WinSetForeColorRGB(&t, NULL); netLine(316, H - 23, 340, H - 23, 2);
+    WinSetForeColorRGB(&c, &old); netLine(300, H - 23, 324, H - 23, 4);
+    kText("Tram", 334, H - 34, boldFont, false);
+    WinSetForeColorRGB(&t, NULL); netLine(384, H - 23, 408, H - 23, 2);
     WinSetForeColorRGB(&old, NULL); }
 }
 static void netOut(void) {

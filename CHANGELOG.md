@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Transit: Lines has Live.** The suburban and underground trains and trams on the plan where they are now, asked again every 30 seconds while you look (about 300 KB each time in a big city).
 - **Backspin** (new, prototype): a music timeline game. The Kindle shows a song as a QR code, a phone scans it and plays it in Spotify, and you place it on your timeline of years. Ten starter songs in two editions; your own editions are text files in PALM/Backspin.
 - **Maps: getting a map works again on the Kindle.** Since the map step was added, the request carried a wrong value for one edge of the area, and the server refused it; the app called that "busy".
 - **Transit: Lines.** On the map, **Lines** draws the suburban, underground and tram network around the place, made from the timetable data; stations where you are and their neighbours are named, **-** shows all of it. It is fetched once per place (about 600 KB) and kept (about 10 KB); **Reload** fetches it again. It is a geographic plan with a spread centre, not a designed network map, and a line can be missing around holidays or building work.

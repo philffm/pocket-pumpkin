@@ -29,4 +29,11 @@ out=$( { printf '['
   printf ']'; } | "$LUA" departures.lua net 0 50.110 8.610 )
 count S 2 "too many stops: the trams are left out"
 count E 1 "and the underground stays"
+# what moves is placed on the plan: a train at the plan's centre lands at 0 0, a bus is left out
+out=$( { printf '['
+  printf '{"mode":"SUBWAY","trips":[{"routeShortName":"U1"}],"departure":"2026-01-05T08:00:00Z","arrival":"2026-01-05T08:02:00Z","polyline":"%s","from":{"name":"A"},"to":{"name":"B"}},' '_p~iF~ps|U??'
+  printf '{"mode":"BUS","trips":[{"routeShortName":"30"}],"departure":"2026-01-05T08:00:00Z","arrival":"2026-01-05T08:02:00Z","polyline":"%s","from":{"name":"A"},"to":{"name":"B"}}' '_p~iF~ps|U??'
+  printf ']'; } | "$LUA" departures.lua live 0 1767600060 -90 -180 90 180 "" rail 38.5 -120.2 )
+check '^0	0	U1	U$' "a train is placed in the plan's coordinates"
+count "" 1 "and a bus is not"
 exit $fail
