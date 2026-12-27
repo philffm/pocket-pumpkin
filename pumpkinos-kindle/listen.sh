@@ -509,10 +509,11 @@ find_song() {  # find_song TAG: into $B/$OUT
   # stations without advertising first, in a new order each time; the radio directory only when there are too few
   # a decade goes by the song's year (round_from), so any station without advertising may be asked for it
   case $tag in [0-9]0s) pick= ;; *) pick=$tag ;; esac
-  adfree | awk -F'|' -v k="$pick" -v s="$$$(date +%S)" 'BEGIN { srand(s) } NF > 2 && (k == "" ? $1 !~ /de|fr|es/ : index(" " $1 " ", " " k " ")) { print rand() "\t" $2 "|" $3 "||" }' | sort | cut -f2 > "$W/all"
+  adfree | awk -F'|' -v k="$pick" -v s="$$$(date +%S)" 'BEGIN { srand(s) } t ~ /^[0-9]0s$/ && $1 ~ /[0-9]0s/ && !index(" " $1 " ", " " t " ") { next }  # a station of another decade: its reissues carry wrong years
+NF > 2 && (k == "" ? $1 !~ /de|fr|es/ : index(" " $1 " ", " " k " ")) { print (index(" " $1 " ", " " t " ") ? 0 : 1) rand() "\t" $2 "|" $3 "||" }' t="$tag" | sort | cut -f2 > "$W/all"
   case $tag in   # then the radio directory: the decades always (more songs of the time), a genre only when the list is short
     de|en|fr|es) rbtag= ;;
-    00s|10s) head -n 8 "$W/all" > "$W/few"; mv "$W/few" "$W/all"; rbtag=20$tag ;;
+    [0-9]0s) head -n 8 "$W/all" > "$W/few"; mv "$W/few" "$W/all"; case $tag in 00s|10s) rbtag=20$tag ;; *) rbtag=$tag ;; esac ;;
     *) rbtag=; [ $(grep -c . "$W/all") -lt 8 ] && rbtag=${tag:-pop} ;;
   esac
   if [ -n "$rbtag" ]; then
