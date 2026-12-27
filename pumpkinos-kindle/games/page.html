@@ -162,7 +162,7 @@ function snd(){return document.getElementById('snd')}
 function snd(){return document.getElementById('snd')}
 // All phones play together. The recording is decoded as a whole and put on the phone's audio clock to the millisecond:
 // the table names the moment (S.at, on its clock), each phone measures how far its own clock and its speaker are off.
-var AC=null,BUF=null,BURL='',LOADING='',SRC=null,ZERO=0,AT=0,CHECKS=[],PINGS=[],OFF=null,RTT=0,SPK=0,PINGING=false,TRIM=+(localStorage.gtrim||0);
+var PART=false,MORE=0,AC=null,BUF=null,BURL='',LOADING='',SRC=null,ZERO=0,AT=0,CHECKS=[],PINGS=[],OFF=null,RTT=0,SPK=0,PINGING=false,TRIM=+(localStorage.gtrim||0);
 function sound(){
   var a=snd(),want=S&&S.game=='backspin'&&S.audio?String(S.audio):'';
   if(want.indexOf('/clip')!=0){   // nothing to play, or (not on the Kindle) a stream that cannot be put on a clock
@@ -172,16 +172,31 @@ function sound(){
     if(SND){var p=a.play();if(p&&p.catch)p.catch(function(){})}else a.pause();
     return
   }
-  if(want!=BURL){stopSong();BURL=want;BUF=null;AT=0}
+  if(want!=BURL){stopSong();BURL=want;BUF=null;AT=0;PART=false}
   if(!SND||!AC)return;
-  if(!BUF)loadSong();else if(S.at!=AT)startSong()
+  if(!BUF)loadSong();else{if(S.at!=AT)startSong();if(PART&&!S.more)loadSong()}   // the whole recording is there now
 }
 function loadSong(){
   var u=BURL;if(LOADING==u)return;LOADING=u;
+  var part=!!S.more;
   fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()})
     .then(function(b){return new Promise(function(ok,no){AC.decodeAudioData(b,ok,no)})})
-    .then(function(buf){LOADING='';if(u!=BURL)return;BUF=buf;AT=0;sound()})
-    .catch(function(){setTimeout(function(){if(LOADING==u){LOADING='';sound()}},1500)})
+    .then(function(buf){LOADING='';if(u!=BURL)return;PART=part;if(!BUF){BUF=buf;AT=0;sound()}else{longer(buf);sound()}})
+    .catch(function(){setTimeout(function(){if(LOADING==u){LOADING='';sound();if(BUF&&PART)again()}},1500)})
+}
+// While the Kindle is still recording, the phone has only the beginning: before that runs out it fetches the longer
+// recording and changes over on the audio clock. Both are the same from the first sample on, so there is no seam.
+function again(){clearTimeout(MORE);if(!PART||!SND||!BUF)return;var left=BUF.duration-Math.max(0,heardNow()-ZERO);MORE=setTimeout(loadSong,Math.max(1500,(left-2)*1000))}
+function longer(buf){
+  if(buf.duration>BUF.duration+0.05){
+    BUF=buf;
+    if(SND){
+      var when=AC.currentTime+0.1,from=when-ZERO;
+      if(from<0)startSong();
+      else if(from<BUF.duration){var n=AC.createBufferSource();n.buffer=BUF;n.connect(AC.destination);n.start(when,from);if(SRC)try{SRC.stop(when)}catch(e){}SRC=n}
+    }
+  }
+  again()
 }
 // The table's clock: several short questions, the quickest answer is the most exact one.
 function clockSync(n,done){
@@ -204,7 +219,7 @@ function heardNow(){   // the moment on the audio clock that is coming out of th
   SPK=lat;return now-lat
 }
 function zeroWanted(){return heardNow()+(AT-OFF-TRIM-performance.now())/1000}   // where on the audio clock the song's first sample belongs
-function stopSong(){CHECKS.forEach(clearTimeout);CHECKS=[];if(SRC){try{SRC.stop()}catch(e){}SRC.disconnect();SRC=null}}
+function stopSong(){clearTimeout(MORE);CHECKS.forEach(clearTimeout);CHECKS=[];if(SRC){try{SRC.stop()}catch(e){}SRC.disconnect();SRC=null}}
 function startSong(){
   if(!SND||!BUF)return;
   if(OFF===null){clockSync(10,startSong);return}
@@ -212,6 +227,7 @@ function startSong(){
   var when=Math.max(ZERO,AC.currentTime+0.03),from=when-ZERO;
   if(from<BUF.duration){SRC=AC.createBufferSource();SRC.buffer=BUF;SRC.connect(AC.destination);SRC.start(when,from)}
   CHECKS=[setTimeout(check,1500),setTimeout(check,5000)];
+  again();
   clockSync(6,function(){draw()})
 }
 function check(){if(SRC&&SND&&Math.abs(zeroWanted()-ZERO)>0.03)startSong()}   // off by more than an ear forgives: put it right
@@ -232,7 +248,7 @@ var CLIPS={};   // the recordings of the songs heard so far, kept by this phone:
 function clipKey(a,t){return a+' - '+t}
 function keepClip(){
   var k=clipKey(S.artist,S.title),src=String(S.audio);
-  if(S.phase!=2||src.indexOf('/clip')!=0||CLIPS[k]!==undefined||!window.fetch)return;
+  if(S.phase!=2||S.more||src.indexOf('/clip')!=0||CLIPS[k]!==undefined||!window.fetch)return;
   CLIPS[k]='';fetch(src).then(function(r){return r.ok?r.blob():null}).then(function(b){if(b){CLIPS[k]=URL.createObjectURL(b);draw()}else delete CLIPS[k]}).catch(function(){delete CLIPS[k]});
 }
 function saveLink(artist,title,label,cls){

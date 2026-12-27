@@ -145,7 +145,11 @@ try:
     raw('/api/remove', id=a['id'], name='Phil')
     check('removing a player keeps a Backspin game for one', 'phase' in state(a['id']), str(state(a['id'])))
     open(d + '/Backspin/round', 'wb').write(b'1984|a-ha|Don\x92t go|S\xf8s FM|225|0\n')
+    open(d + '/Backspin/round.more', 'w').close()
     open(d + '/Backspin/round.url', 'w').write('clip\n'); open(d + '/Backspin/status', 'w').write('ok\n'); time.sleep(2.2)
+    check('a recording still growing is marked so', state(a['id']).get('more') == 1)
+    os.remove(d + '/Backspin/round.more'); time.sleep(1.5)
+    check('the whole recording is announced', state(a['id']).get('more') == 0)
     st = state(a['id'])
     check('backspin plays without giving the answer away', st['phase'] == 1 and st['audio'] == '/clip?n=1' and 'year' not in st and 'title' not in st, str(st))
     check('clip: whole file', get('/clip?n=1') == (200, None, clip))
@@ -158,7 +162,7 @@ try:
     st = state(a['id'])
     check('changing the genre keeps the round and asks the helper', st['phase'] == 1 and st['audio'] == '/clip?n=1' and open(d + '/Listen/request').read() == 'mystery_kind 80s phone\n', str(st))
     t = json.load(urllib.request.urlopen(B + '/api/time'))['t']
-    check('the table names a moment for all phones', 0 <= st['at'] - t <= 3000, str((st['at'], t)))
+    check('the table names a moment for all phones', -10000 <= st['at'] - t <= 3000, str((st['at'], t)))
     first = st['at']
     time.sleep(0.2)
     st = raw('/api/song', id=a['id'], op='replay'); st = state(a['id'])

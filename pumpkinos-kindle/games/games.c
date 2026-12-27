@@ -457,8 +457,15 @@ static int bk_read(const char *name, char *out, size_t max) {   // the first lin
   fclose(f);
   return out[0] != 0;
 }
+static int bk_more;   // the recording is still growing: the phones fetch it again until it is whole
+static int bk_growing(void) {
+  char p[600];
+  snprintf(p, sizeof p, "%s/Backspin/round.more", bk_dir ? bk_dir : ".");
+  return !access(p, F_OK);
+}
 static void bk_search(void) {
   char p[600];
+  bk_more = 0;
   bk_phase = 0; bk_err[0] = 0; snprintf(bk_note, sizeof bk_note, "Asking the radio");
   if (!bk_dir) { snprintf(bk_err, sizeof bk_err, "this Kindle has no radio helper"); return; }
   snprintf(p, sizeof p, "%s/Backspin", bk_dir); mkdir(p, 0755);
@@ -497,6 +504,7 @@ static void bk_left(int rs) {   // somebody left: the seats close up, and the ti
 static int bk_tick(void) {   // while searching: has the helper found something? 1 when the table should be told
   char st[120], round[500], *f[6], *p;
   int k;
+  if (game == G_SONG && bk_more && !bk_growing()) { bk_more = 0; ver++; return 1; }
   if (game != G_SONG || bk_phase != 0 || bk_err[0]) return 0;
   if (!bk_read("status", st, sizeof st)) {
     if (time(NULL) - bk_asked < 20) return 0;
@@ -515,7 +523,8 @@ static int bk_tick(void) {   // while searching: has the helper found something?
   if (bk_year < 1000) { bk_search(); return 1; }
   snprintf(bk_artist, sizeof bk_artist, "%.120s", f[1]); snprintf(bk_title, sizeof bk_title, "%.120s", f[2]); snprintf(bk_station, sizeof bk_station, "%.120s", f[3]);
   bk_no++; bk_phase = 1; bk_cards(); ver++;
-  bk_at = now_ms() + 3000;   // time enough for every phone to fetch the recording
+  bk_at = now_ms() + 2000;   // time enough for every phone to fetch the recording
+  bk_more = !strcmp(bk_url, "clip") && bk_growing();
   return 1;
 }
 static void bk_latin(const char *s) {   // the round file is in the Kindle's Windows-1252; the phones want UTF-8
@@ -536,7 +545,7 @@ static void bk_json(void) {
   for (s = 1; s <= 4; s++) if (bk_n[s]) { J("%s\"%d\":[", n++ ? "," : "", s); for (i = 0; i < bk_n[s]; i++) J("%s%d", i ? "," : "", bk_line[s][i]); J("]"); }
   J("}");
   if (bk_phase == 1 || bk_phase == 2) {
-    J(",\"at\":%lld", bk_at);
+    J(",\"at\":%lld,\"more\":%d", bk_at, bk_more);
     J(",\"audio\":"); if (!strcmp(bk_url, "clip")) J("\"/clip?n=%d\"", bk_no); else jstr(bk_url);
   }
   if (bk_phase >= 2) { J(",\"year\":%d,\"artist\":", bk_year); bk_latin(bk_artist); J(",\"title\":"); bk_latin(bk_title); J(",\"station\":"); bk_latin(bk_station); }

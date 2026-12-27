@@ -397,6 +397,7 @@ NEXTWAIT=${LISTEN_MYSTERY_WAIT:-90}  # how long the preparation watches for a ne
 CLIPSECS=${LISTEN_MYSTERY_CLIP:-30}  # the next song is recorded this long while the current one is being guessed
 OUT=round PREP= PHONE=
 PHONESECS=${LISTEN_MYSTERY_PHONE:-20}
+FIRSTSECS=${LISTEN_MYSTERY_FIRST:-6}   # the phones start with this much; the rest follows while they play
 asay() { [ -n "$PHONE" ] || echo "$*" >> "$A/request"; }   # for players' phones the Kindle stays silent
 bstatus() { [ $OUT = round ] || return 0; echo "$*" > "$B/status.tmp"; mv "$B/status.tmp" "$B/status"; }   # preparing is silent
 nowplaying() {  # nowplaying URL: "artist<TAB>title"
@@ -521,7 +522,22 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
   else
     if [ -n "$PHONE" ]; then   # phones always get a recording: browsers refuse some stations, and all hear the same
       bstatus "busy recording it"
-      curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $PHONESECS -A "$UA" -o "$T/backspin-clip.mp3" --url "$1" 2>/dev/null
+      rm -f "$T/backspin-clip.mp3"
+      curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $PHONESECS -A "$UA" -o "$T/backspin-clip.mp3" --url "$1" 2>/dev/null &
+      rec=$!; i=0; while [ $i -lt $FIRSTSECS ] && kill -0 $rec 2>/dev/null; do sleep 1; i=$((i + 1)); done
+      if kill -0 $rec 2>/dev/null && [ $(wc -c < "$T/backspin-clip.mp3" 2>/dev/null || echo 0) -gt 20000 ]; then   # start now, record on
+        : > "$B/round.more"; echo clip > "$B/round.url"
+        printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
+        { printf '%s|%s\n' "$ar" "$ti"; head -n 199 "$B/played" 2>/dev/null; } > "$B/played.$OUT"; mv "$B/played.$OUT" "$B/played"
+        bstatus ok
+        while kill -0 $rec 2>/dev/null; do
+          grep -q -E '^mystery(_end)? ' "$D/request" 2>/dev/null && { kill $rec 2>/dev/null; break; }   # skipped, or the end
+          sleep 1
+        done
+        wait $rec 2>/dev/null; rm -f "$B/round.more"
+        return 0
+      fi
+      wait $rec 2>/dev/null
       [ $(wc -c < "$T/backspin-clip.mp3" 2>/dev/null || echo 0) -gt 100000 ] || return 1
       echo clip > "$B/round.url"
     else echo "$1" > "$B/round.url"; fi
@@ -615,7 +631,7 @@ prepare() {  # prepare TAG: fill the queue in the background, one song after the
 }
 preparing() { [ -n "$PREP" ] && kill -0 $PREP 2>/dev/null; }
 mystery() {  # mystery TAG: a round at once (from the queue when it has one), and the queue is filled again
-  mkdir -p "$B" "$A"; rm -f "$B/round"
+  mkdir -p "$B" "$A"; rm -f "$B/round" "$B/round.more"
   asay stop
   [ "$1" = "${PREPKIND:-$1}" ] || drop_next   # what was recorded is of another kind
   i=0; while [ -z "$(head_q)" ] && preparing && [ $i -lt 6 ]; do bstatus "busy almost there"; sleep 1; i=$((i + 1)); done
