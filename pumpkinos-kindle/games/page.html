@@ -72,6 +72,7 @@ body.tw .row{flex:none}body.tw .row button{min-height:44px;padding:8px}
 .year{background:var(--ink);color:var(--paper);border-radius:10px;text-align:center;font-weight:700;font-size:22px;padding:7px 0}
 .winner{background:var(--ink);color:var(--paper);border-radius:14px;padding:16px;text-align:center;margin-bottom:10px}.winner h2{color:var(--paper);font-size:34px;margin:0 0 4px}
 .song{display:flex;gap:10px;align-items:center;border-bottom:2px solid var(--ink);padding:7px 0}.song>b{width:48px}.song span{flex:1;min-width:0}a.save.small{margin:0;padding:8px 12px}
+.answer{text-align:center}.bigyear{font-size:76px;font-weight:700;line-height:1.1;margin:6px 0}.songtitle{font-size:28px;font-weight:700}
 </style></head><body><main id="app"></main><audio id="snd" preload="none"></audio>
 <script>
 var S=null,ME=new URLSearchParams(location.search).get('id')||localStorage.gid||'',NAME=localStorage.gname||'',V=0,ERR='',sel=-1,pend=[];
@@ -177,7 +178,7 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
   if(S.phase==0){h+='<div class="card tcard"><h2 style="margin-top:0">Finding a song</h2><div>'+esc(S.err||S.note||'')+'</div></div>';if(S.err&&(mine||first))h+='<button onclick="song(\'skip\')">Try again</button>'}
   else{
     keepClip();
-    h+='<div class="player"><div class="record" role="img" aria-label="A record, the song is hidden"><b>'+(S.phase==1?'?':S.year)+'</b></div><div>';
+    h+=S.phase==1?'<div class="player"><div class="record" role="img" aria-label="A record, the song is hidden"><b>?</b></div><div>':'<div class="player"><div>';   // the record hides the song; after that the year has its own place
     h+='<button onclick="playHere()">'+(SND?'Sound: on':'Play here')+'</button>';
     if(SND&&String(S.audio).indexOf('/clip')==0)h+='<button class="ghost" onclick="replay()">Hear it again</button>';
     if(S.phase==1&&(mine||first))h+='<button class="ghost" onclick="song(\'skip\')">Skip song</button>';
@@ -189,7 +190,7 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
         if(i<line.length)h+='<div class="year">'+line[i]+'</div>'
       }
     }else{
-      h+='<div class="card tcard"><small>'+(S.ok?'Right place: '+name+' keeps it':'Not there: it goes back')+'</small><h2 style="margin:6px 0">'+esc(S.title)+'</h2><div>'+esc(S.artist)+'</div><small>Heard on '+esc(S.station)+'</small></div>';
+      h+='<div class="card tcard answer"><small>'+(S.ok?'Right place: '+name+' keeps it':'Not there: it goes back')+'</small><div class="bigyear">'+S.year+'</div><div class="songtitle">'+esc(S.title)+'</div><div>'+esc(S.artist)+'</div><small>Heard on '+esc(S.station)+'</small></div>';
       h+=saveLink(S.artist,S.title,'Save the clip','save');
       if(mine||first)h+='<button style="width:100%" onclick="song(\'next\')">'+(S.winner?'See who won':'Next song')+'</button>';
       h+='<p><small>Your years: '+(line.join(' · ')||'none yet')+'</small></p>'
