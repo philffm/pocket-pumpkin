@@ -19,7 +19,7 @@
 #include "../agenda.h"
 
 #define CREATOR   'Khom'
-#define MAX_APPS  64
+#define MAX_APPS  128   // Palm programs and Kindle programs; what does not fit is left out (there were more than 64)
 #define NCAT      5
 #define NDOCK     4
 
