@@ -339,7 +339,7 @@ static void drawList(void) {
   for (i = 1; i < nconv; i++) if (convs[i].svc != convs[0].svc) both = 1;   // the service is named when there are two
   for (i = page * per; i < nconv && i < (page + 1) * per; i++, y += KC_ROW) {
     Conv *c = &convs[i];
-    kcRow(100 + i, y, c->name, c->last, c->when, c->unread, both ? svcName[c->svc] : NULL);
+    kcRow(100 + i, y, c->name, c->last, c->when, c->unread, c->svc == 2 ? (c->id[0] == '~' ? "Bluetooth" : "Internet") : both ? svcName[c->svc] : NULL);
   }
   if (!nconv) {
     if (!svcOn[0] && !svcOn[1] && !svcOn[2] && !svcOn[MESH]) { kText("Tap Services and switch on what you", 8, y + 6, stdFont, false); kText("want to use.", 8, y + 28, stdFont, false); }
@@ -572,7 +572,7 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle(view == V_CHAT ? curName : view == V_PEOPLE ? "Contacts" : view == V_NEAR ? "Around you" : view == V_SERVICES ? "Services" : "Chat", view == V_CHAT ? svcName[curSvc] : NULL);
+  kTitle(view == V_CHAT ? curName : view == V_PEOPLE ? "Contacts" : view == V_NEAR ? "Around you" : view == V_SERVICES ? "Services" : "Chat", view == V_CHAT ? (curSvc == 2 ? (cur[0] == '~' ? "Bluetooth" : "Internet") : svcName[curSvc]) : NULL);
   if (view == V_CHAT) FrmShowObject(frm, FrmGetObjectIndex(frm, QueryField)); else FrmHideObject(frm, FrmGetObjectIndex(frm, QueryField));
   if (view == V_LIST) drawList(); else if (view == V_CHAT) drawChat(); else if (view == V_NEAR) drawNear(); else if (view == V_SERVICES) drawServices(); else if (view == V_PIC) drawPic(); else drawPeople();
 }

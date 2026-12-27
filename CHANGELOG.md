@@ -2,6 +2,7 @@
 
 ## Next
 
+- Chat: bitchat conversations say whether they go over Bluetooth or the internet.
 - Button frames no longer appear a second time at half size in the middle of the screen (seen on the Kindle in Videotext and Web).
 - **Backspin with live radio:** no Spotify and no phone. The Kindle waits for a station to start a new song, plays it over your Bluetooth speaker without showing what it is, and records the next one while you guess. It is also a game in Games: phones join with the code, play the songs themselves and place them on their own timelines.
 - **Games: hearts show at once.** The count on "What shall we play?" now updates on every phone at the table.
