@@ -419,6 +419,7 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
   if [ $OUT = next ]; then   # not played yet: the song's start is kept as a clip in memory
     curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS --max-filesize 4000000 -A "$UA" -o "$T/backspin-next.mp3" --url "$1" 2>/dev/null
     [ $(wc -c < "$T/backspin-next.mp3" 2>/dev/null || echo 0) -gt 100000 ] || return 1
+    [ "$(nowplaying "$1")" = "$3" ] || { rm -f "$T/backspin-next.mp3"; return 1; }   # it ended meanwhile: two songs in the clip
     printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/next"
   else
     printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
@@ -446,8 +447,9 @@ find_song() {  # find_song TAG: into $B/$OUT
   done
   [ $watched -gt 0 ] || { bstatus "error: no song found, try again"; rm -rf "$W"; cleanup; return; }
   bstatus "busy waiting for a new song"
-  began=$(date +%s); last=$began
-  while [ $(( $(date +%s) - began )) -lt $MAXWAIT ]; do
+  began=$(date +%s); last=$began; wait_s=$MAXWAIT
+  [ $OUT = next ] && wait_s=$((MAXWAIT * 4))   # nobody is waiting, and only a song from its start is worth keeping
+  while [ $(( $(date +%s) - began )) -lt $wait_s ]; do
     sleep $EVERY
     look "$W/watch"; now=$(date +%s); since=$((now - last)); last=$now; k=0; : > "$W/next"
     while IFS='|' read -r url name song <&4; do
@@ -463,6 +465,7 @@ find_song() {  # find_song TAG: into $B/$OUT
     done 4< "$W/watch"
     mv "$W/next" "$W/watch"
   done
+  [ $OUT = next ] && { log "mystery: no new song to prepare"; rm -rf "$W"; cleanup; return; }
   while IFS='|' read -r url name song <&4; do
     if round_from "$url" "$name" "$song" ""; then
       log "mystery: nothing new in $MAXWAIT s, a running song"

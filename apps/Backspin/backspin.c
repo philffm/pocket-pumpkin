@@ -39,6 +39,7 @@ static UInt16 kind;
 static char *radioText[MAXSONG];   // each radio round's line, cut up in place
 static UInt32 asked;               // when the search was asked for, in ticks
 static char findMsg[80];
+static Boolean findFailed;   // only then another search may be asked for
 static Boolean replay, justBegan;
 
 static char *readAll(const char *path) {
@@ -140,7 +141,7 @@ static void deal(void) {
     if (nsong >= MAXSONG) { screen = S_END; return; }
     VFSFileDelete(vol, BASE "/status"); VFSFileDelete(vol, BASE "/round");
     StrPrintF(line, "mystery %s", kindTag[kind]); helper(line);
-    asked = TimGetTicks(); StrCopy(findMsg, "Asking the radio"); screen = S_FIND;
+    asked = TimGetTicks(); StrCopy(findMsg, "Asking the radio"); findFailed = false; screen = S_FIND;
     return;
   }
   if (next_ + players > ndeck && !turn) { screen = S_END; return; }   // everyone gets the same number of songs
@@ -170,7 +171,7 @@ static Boolean poll(void) {   // while searching: true when the screen changed
   Boolean changed = false;
   if (!s) {
     if (TimGetTicks() - asked > 20 * SysTicksPerSecond() && !StrCompare(findMsg, "Asking the radio")) {
-      StrCopy(findMsg, "No answer. System > About > Reboot OS."); return true; }
+      StrCopy(findMsg, "No answer. System > About > Reboot OS."); findFailed = true; return true; }
     return false;
   }
   for (nl = s; *nl && *nl != '\n'; nl++) ;
@@ -178,6 +179,7 @@ static Boolean poll(void) {   // while searching: true when the screen changed
   if (!StrCompare(s, "ok")) { radioSong(); changed = screen == S_SONG; }
   else {
     const char *m = !StrNCompare(s, "busy ", 5) ? s + 5 : !StrNCompare(s, "error: ", 7) ? s + 7 : s;
+    if (!StrNCompare(s, "error: ", 7) && !findFailed) { findFailed = changed = true; }
     if (StrCompare(findMsg, m)) { StrNCopy(findMsg, m, sizeof findMsg - 1); changed = true; }
   }
   MemPtrFree(s);
@@ -247,7 +249,7 @@ static void draw(void) {
     kTextC("Finding a song", W / 2, y + 60, largeBoldFont);
     kTextC(findMsg, W / 2, y + 96, stdFont);
     button(B_AGAIN, "Stop", 8, H - 40, 80, 34);
-    button(B_SKIP, "Try again", W - 130, H - 40, 122, 34);
+    if (findFailed) button(B_SKIP, "Try again", W - 130, H - 40, 122, 34);
   } else if (screen == S_SONG && radio()) {
     char *a = readAll("/PALM/Audio/status");
     who(s); kTitle("Backspin", s);
