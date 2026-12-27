@@ -151,7 +151,7 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
     if(S.phase==1){
       h+='<div class="card tcard"><small>'+(mine?'Your turn':name+' is up')+'</small><div style="margin-top:6px">'+(mine?'When was it released?':'Listen along')+'</div></div>';
       if(mine){for(var i=0;i<=line.length;i++){var t=i==0?'Before '+line[0]:i==line.length?line[i-1]+' or later':'Between '+line[i-1]+' and '+line[i];h+='<button class="ghost" style="width:100%;margin-bottom:8px" onclick="song(\'place\','+i+')">'+t+'</button>'}}
-      if(mine||first)h+='<button class="ghost" style="width:100%" onclick="song(\'skip\')">Another song</button>'
+      if(mine||first)h+='<button class="ghost" style="width:100%" onclick="song(\'skip\')">Skip song</button>'
     }else{
       h+='<div class="card tcard"><small>'+(S.ok?'Right place: '+name+' keeps it':'Not there: it goes back')+'</small><h2 style="margin:6px 0;font-size:56px">'+S.year+'</h2><b>'+esc(S.title)+'</b><div>'+esc(S.artist)+'</div><small>Heard on '+esc(S.station)+'</small></div>';
       if(mine||first)h+='<button style="width:100%" onclick="song(\'next\')">'+(S.winner?'See who won':'Next song')+'</button>'

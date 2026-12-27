@@ -261,8 +261,8 @@ static void draw(void) {
     if (a && (!StrNCompare(a, "error", 5) || !StrNCompare(a, "setup", 5))) kTextC("No sound: check Listen, Speakers.", W / 2, y, stdFont);
     else kTextC("Sound comes from your speaker.", W / 2, y, stdFont);
     if (a) MemPtrFree(a);
-    button(B_SKIP, "Other", 8, H - 40, 80, 34);
-    if (replay) button(B_REPLAY, "Again", 96, H - 40, 80, 34);
+    button(B_SKIP, "Skip song", 8, H - 40, 120, 34);
+    if (replay) button(B_REPLAY, "Again", 136, H - 40, 80, 34);
     button(B_PLACE, "Place it", W - 130, H - 40, 122, 34);
   } else if (screen == S_SONG) {
     Coord used;
