@@ -5,7 +5,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "countries.h"
-#include "zh.h"
+#include "phrases.h"
 
 #define NNOTE 3
 #define VMAX 82
@@ -13,7 +13,7 @@ static const char *noteName[NNOTE] = { "Embassy", "Where you sleep", "Note" };
 static char note[NNOTE][VMAX];
 static UInt16 cur;
 static Boolean picking;
-static UInt8 china;     // 0 the country page, 1 the phrases, 2 one phrase full screen, 3 good to know
+static UInt8 sub;       // 0 the country page, 1 the phrases, 2 one phrase full screen, 3 good to know (China)
 static UInt16 shown;    // which phrase
 
 enum { B_PICK = 1, B_PREV, B_NEXT, B_ABOUT, B_GUIDE, B_PHRASES, B_KNOW, B_DONE, B_NOTE = 10, B_PHRASE = 20, B_TRIP = 40, B_TFROM, B_TTO, B_TADD, B_TREM, B_TNEW, B_TUP, B_TDOWN, B_TCLR1, B_TCLR2, B_ITEM = 60, B_COUNTRY = 100 };
@@ -103,13 +103,19 @@ static void drawPicker(void) {
   }
 }
 
-// ------------------------------------------------------------------ China: phrases to show, and good to know
-static void glyph(Int16 g, Coord x0, Coord y0) {
-  const unsigned char *d = zhGlyph + (UInt32)g * (ZH_SIZE * ZH_SIZE / 8);
+// ------------------------------------------------------------------ phrases to show (phrases.h), and China: good to know
+static Int16 pack(void) {   // the phrase pack of this country, -1 none
+  Int16 i;
+  for (i = 0; i < PHR_PACKS; i++) if (!StrCompare(phrPack[i].country, country[cur].name)) return i;
+  return -1;
+}
+static void picture(const PhrLine *l, Coord y0) {   // one line of a phrase, in the middle
+  const unsigned char *d = phrBits + l->at;
+  Coord x0 = (W - (Coord)l->w) / 2;
   Int16 x, y, from;
-  for (y = 0; y < ZH_SIZE; y++) {
-    for (x = 0, from = -1; x <= ZH_SIZE; x++) {
-      Boolean on = x < ZH_SIZE && (d[(y * ZH_SIZE + x) >> 3] & (0x80 >> ((y * ZH_SIZE + x) & 7)));
+  for (y = 0; y < PHR_ROW; y++, d += l->w / 8) {
+    for (x = 0, from = -1; x <= (Int16)l->w; x++) {
+      Boolean on = x < (Int16)l->w && (d[x >> 3] & (0x80 >> (x & 7)));
       if (on && from < 0) from = x;
       if (!on && from >= 0) { kFill(x0 + from, y0 + y, x - from, 1, true); from = -1; }
     }
@@ -119,34 +125,30 @@ static void done(void) { kDrawButton(kAdd(B_DONE, "Done", 8, H - 38, 90, 32), bo
 static void drawPhrases(void) {
   UInt16 i;
   Coord y = KTITLE + 2;
-  kTitle("China", "tap to show");
-  for (i = 0; i < ZH_N; i++) {
-    kText(zhEnglish[i], 12, y + 2, boldFont, false);
-    kText(zhSay[i], 12, y + 20, stdFont, false);
-    rule(y + 40);
-    kAdd(B_PHRASE + i, "", 0, y, W, 41);
-    y += 41;
+  Int16 k = pack();
+  if (k < 0) { sub = 0; return; }
+  kTitle(country[cur].name, "tap to show");
+  for (i = 0; i < PHR_N; i++) {
+    kText(phrEnglish[i], 12, y + 2, boldFont, false);
+    kText(phrPack[k].p[i].say, 12, y + 22, stdFont, false);
+    rule(y + 43);
+    kAdd(B_PHRASE + i, "", 0, y, W, 44);
+    y += 44;
   }
   done();
 }
 static void drawShow(void) {
-  const Int8 *t = zhText[shown];
-  Int16 i, n = 0, lines = 1, at = 0;
+  Int16 k = pack(), i;
+  const Phr *p;
   Coord y;
-  for (i = 0; t[i] != -2; i++) if (t[i] == -1) lines++;
-  kTitle("China", NULL);
-  y = KTITLE + 40 + (2 - lines) * ZH_SIZE / 2;
-  for (i = 0;; i++) {
-    if (t[i] >= 0) { n++; continue; }
-    { Coord x = (W - n * (ZH_SIZE - 2)) / 2;
-      Int16 k;
-      for (k = at; k < i; k++, x += ZH_SIZE - 2) glyph(t[k], x, y); }
-    if (t[i] == -2) break;
-    at = i + 1; n = 0; y += ZH_SIZE + 6;
-  }
-  y = KTITLE + 40 + 2 * ZH_SIZE + 34;
-  kTextC(zhSay[shown], W / 2, y, largeBoldFont);
-  kTextC(zhEnglish[shown], W / 2, y + 30, stdFont);
+  if (k < 0) { sub = 0; return; }
+  p = &phrPack[k].p[shown];
+  kTitle(country[cur].name, NULL);
+  y = KTITLE + 16 + (3 - p->lines) * PHR_ROW / 2;
+  for (i = 0; i < p->lines; i++, y += PHR_ROW) picture(&phrLine[p->first + i], y);
+  y = KTITLE + 16 + 3 * PHR_ROW + 14;
+  kTextC(p->say, W / 2, y, largeBoldFont);
+  kTextC(phrEnglish[shown], W / 2, y + 30, stdFont);
   done();
   kDrawButton(kAdd(B_PREV, "<", W - 116, H - 38, 50, 32), boldFont);
   kDrawButton(kAdd(B_NEXT, ">", W - 58, H - 38, 50, 32), boldFont);
@@ -326,9 +328,9 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   if (picking) { drawPicker(); return; }
-  if (china == 1) { drawPhrases(); return; }
-  if (china == 2) { drawShow(); return; }
-  if (china == 3) { drawKnow(); return; }
+  if (sub == 1) { drawPhrases(); return; }
+  if (sub == 2) { drawShow(); return; }
+  if (sub == 3) { drawKnow(); return; }
   if (trip) { drawTrip(); return; }
   c = &country[cur];
   StrPrintF(s, "%s  >", c->name);
@@ -353,12 +355,14 @@ static void draw(void) {
   y += 66;
   StrPrintF(s, "%s  \xB7  %s", c->drive == 'L' ? "on the left" : "on the right", c->dial);
   y = fact("Driving, dialling", s, y);
-  if (!StrCompare(c->name, "China")) {
+  if (pack() >= 0) {
     y += 8;
     kDrawButton(kAdd(B_PHRASES, "Phrases to show", 8, y, W - 16, 40), boldFont);
     y += 48;
-    kDrawButton(kAdd(B_KNOW, "Good to know", 8, y, W - 16, 40), boldFont);
-    y += 50;
+    if (!StrCompare(c->name, "China")) {
+      kDrawButton(kAdd(B_KNOW, "Good to know", 8, y, W - 16, 40), boldFont);
+      y += 50;
+    }
   } else if (c->lang >= 0) {
     y = section("SAY IT", y);
     for (i = 0; i < NPHRASE && y < H - 62 - (NNOTE * 24 + 22); i++) {
@@ -448,15 +452,15 @@ static Boolean handler(EventType *e) {
     case frmUpdateEvent: case winDisplayChangedEvent: draw(); return true;
     case penDownEvent: {
       KButton *b = kHit(e->screenX, e->screenY);
-      if (!b && china == 2 && !trip && !picking) {   // a phrase: swipe to the next or the one before
+      if (!b && sub == 2 && !trip && !picking) {   // a phrase: swipe to the next or the one before
         Int16 d = kSwipe(e->screenX, e->screenY);
-        if (d) { shown = (shown + ZH_N + d) % ZH_N; draw(); return true; }
+        if (d) { shown = (shown + PHR_N + d) % PHR_N; draw(); return true; }
       }
       if (!b) return false;
       if (b->id == B_PICK) picking = true;
-      else if (b->id == B_PHRASES) china = 1;
-      else if (b->id == B_KNOW) china = 3;
-      else if (b->id == B_DONE) { if (trip) { trip = false; removing = false; } else china = china == 2 ? 1 : 0; }
+      else if (b->id == B_PHRASES) sub = 1;
+      else if (b->id == B_KNOW) sub = 3;
+      else if (b->id == B_DONE) { if (trip) { trip = false; removing = false; } else sub = sub == 2 ? 1 : 0; }
       else if (b->id == B_TRIP) { if (!tripCountry[0]) newTrip(); trip = true; removing = false; }
       else if (b->id == B_TFROM || b->id == B_TTO) { tripAsk(b->id == B_TFROM); return true; }
       else if (b->id == B_TCLR1 || b->id == B_TCLR2) tripClear(b->id == B_TCLR1);
@@ -471,9 +475,9 @@ static Boolean handler(EventType *e) {
         else packed[i] = !packed[i];
         saveTrip();
       }
-      else if (b->id == B_PREV) shown = (shown + ZH_N - 1) % ZH_N;
-      else if (b->id == B_NEXT) shown = (shown + 1) % ZH_N;
-      else if (b->id >= B_PHRASE && b->id < B_PHRASE + ZH_N) { shown = b->id - B_PHRASE; china = 2; }
+      else if (b->id == B_PREV) shown = (shown + PHR_N - 1) % PHR_N;
+      else if (b->id == B_NEXT) shown = (shown + 1) % PHR_N;
+      else if (b->id >= B_PHRASE && b->id < B_PHRASE + PHR_N) { shown = b->id - B_PHRASE; sub = 2; }
       else if (b->id == B_ABOUT) { readMore("wikipedia"); return true; }
       else if (b->id == B_GUIDE) { readMore("wikivoyage"); return true; }
       else if (b->id >= B_COUNTRY) { choose(b->id - B_COUNTRY); picking = false; }

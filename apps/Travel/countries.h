@@ -29,6 +29,7 @@ static const Country country[] = {
   { "Norway", "police 112, ambulance 113, fire 110", "C, F", "230", "NOK", 'R', "+47", -1 },
   { "Poland", "112", "C, E", "230", "PLN", 'R', "+48", -1 },
   { "Portugal", "112", "C, F", "230", "EUR", 'R', "+351", 4 },
+  { "Russia", "112, police 102, ambulance 103", "C, F", "220", "RUB", 'R', "+7", -1 },
   { "South Africa", "mobile 112, police 10111", "C, D, M, N", "230", "ZAR", 'L', "+27", -1 },
   { "South Korea", "police 112, ambulance 119", "C, F", "220", "KRW", 'R', "+82", -1 },
   { "Spain", "112", "C, F", "230", "EUR", 'R', "+34", 0 },
