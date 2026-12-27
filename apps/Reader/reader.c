@@ -516,14 +516,10 @@ static void fieldCopy(UInt16 i, UInt16 n, char *out, UInt16 max) {
   out[k] = 0;
 }
 
-// the same round corners as the buttons: a frame in standard coordinates
+// the same round corners as the buttons
 static void roundBox(Coord x, Coord y, Coord w, Coord h, Boolean fill) {
-  RectangleType rs;
-  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard);
-  RctSetRectangle(&rs, x / 2 + 1, y / 2 + 1, w / 2 - 2, h / 2 - 2);
-  if (fill) WinDrawRectangle(&rs, KRADIUS);
-  WinDrawRectangleFrame(roundFrame, &rs);
-  WinSetCoordinateSystem(prev);
+  if (fill) kRound(x / 2 + 1, y / 2 + 1, w / 2 - 2, h / 2 - 2, true);
+  kRound(x / 2 + 1, y / 2 + 1, w / 2 - 2, h / 2 - 2, false);
 }
 static Coord fontH(FontID f) { FontID o = FntSetFont(f); Coord h = FntLineHeight(); FntSetFont(o); return h; }
 // one line cut to w with "..." (the font is set; WinDrawTruncChars does not cut at this size)

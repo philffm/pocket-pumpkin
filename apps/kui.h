@@ -114,21 +114,32 @@ static KButton *kAdd(UInt16 id, const char *label, Coord x, Coord y, Coord w, Co
   RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false; b->off = false;
   return b;
 }
-// buttons drawn the way Palm draws its own (Done, Details...): a round frame in standard coordinates,
-// filled black when selected. Coordinates come in double units and are halved for the frame.
+// buttons drawn the way Palm draws its own (Done, Details...): a round frame one low-resolution pixel wide, filled black
+// when selected. The pixels are laid down in the app's own (double) coordinates, like everything else on the screen:
+// switching to standard coordinates for the frame did not always take on the Kindle, and the frames then appeared at
+// half their place and size.
+static void kRound(Coord x, Coord y, Coord w, Coord h, Boolean fill) {   // x y w h: the frame's inside, in standard pixels
+  Coord x2 = x + w - 1, y2 = y + h - 1, c = (KRADIUS + 1) / 2, row, d;
+  if (w < 1 || h < 1) return;
+  if (c > h / 2) c = h / 2;
+  if (!fill) { kFill(2 * (x + c), 2 * (y - 1), 2 * (w - 2 * c), 2, true); kFill(2 * (x + c), 2 * (y2 + 1), 2 * (w - 2 * c), 2, true); }
+  for (row = y; row <= y2; row++) {
+    d = row - y <= c ? c - (row - y) : y2 - row <= c ? c - (y2 - row) : 0;   // how far the corner cuts in here
+    if (fill) kFill(2 * (x + d), 2 * row, 2 * (w - 2 * d), 2, true);
+    else { kFill(2 * (x + d - 1), 2 * row, 2, 2, true); kFill(2 * (x2 - d + 1), 2 * row, 2, 2, true); }
+  }
+}
 static void kDrawButton(KButton *b, FontID f) {
-  RectangleType r, rs;
+  RectangleType r;
   Boolean dark = b->on || b->inv;
-  UInt16 prev;
+  Coord sx, sy, sw, sh;
   RGBColorType grey = { 0, KT_GRAY_DIMMED, KT_GRAY_DIMMED, KT_GRAY_DIMMED }, fore, text;
   RctSetRectangle(&r, b->r.topLeft.x, b->r.topLeft.y, b->r.extent.x, b->r.extent.y);
   WinEraseRectangle(&r, 0);
   if (b->off) { WinSetForeColorRGB(&grey, &fore); WinSetTextColorRGB(&grey, &text); }
-  prev = WinSetCoordinateSystem(kCoordinatesStandard);
-  RctSetRectangle(&rs, r.topLeft.x / 2 + 1, r.topLeft.y / 2 + 1, r.extent.x / 2 - 2, r.extent.y / 2 - 2);
-  if (dark) WinDrawRectangle(&rs, KRADIUS);
-  WinDrawRectangleFrame(roundFrame, &rs);
-  WinSetCoordinateSystem(prev);
+  sx = r.topLeft.x / 2 + 1; sy = r.topLeft.y / 2 + 1; sw = r.extent.x / 2 - 2; sh = r.extent.y / 2 - 2;
+  if (dark) kRound(sx, sy, sw, sh, true);
+  kRound(sx, sy, sw, sh, false);
   {
     FontID old = FntSetFont(f);
     Coord tw = FntCharsWidth(b->label, StrLen(b->label)), th = FntCharHeight();
