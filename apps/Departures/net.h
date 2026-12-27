@@ -241,7 +241,7 @@ static void drawNet(void) {
   // the corner of the zoom buttons takes no labels
   RctSetRectangle(&netBox[netNBox++], W - 60, bottom - 96, 60, 96);
   mL = 0; mT = top; mR = W; mB = bottom;   // the arrows step by the size of this, and take no labels either
-  { Coord px, py; mapPadAt(bottom, &px, &py); RctSetRectangle(&netBox[netNBox++], px - 2, py - 2, 140, 128); }
+  mapPadAt(bottom, &netBox[netNBox++]);
   { Coord hx = netMx + ((Int32)netHx - netCx) * netNum / netFit, hy = netMy + ((Int32)netHy - netCy) * netNum / netFit;
     if (netHx > -3000 && netHx < 3000) { ring(hx, hy); RctSetRectangle(&netBox[netNBox++], hx - 8, hy - 8, 16, 16); } }
   nt = 0;

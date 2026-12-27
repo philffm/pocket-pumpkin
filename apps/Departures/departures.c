@@ -1581,9 +1581,9 @@ static void drawLive(void) {
   WinSetClip(&old);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   { Coord zb = vsel >= 0 ? mB - 112 : mB - 44;   // zoom: stacked at the map's bottom right, above the card when one is open
-    mapPanButtons(B_PAN, zb, !have, true);
+    mapPanButtons(B_PAN, have && !mapHave && !mapWait && vsel < 0 ? mB - (follow ? 50 : 30) : zb, !have, true);   // above the map offer
     mapZoomButtons(B_ZIN, B_ZOUT, zb, liveLvl == 0, liveLvl == 2);
-    if (follow) { kFill(4, zb - 94, 72, 40, false); button(B_STOPS, "Stops", 8, zb - 92, 64, 36); } }
+    if (follow) { kFill(W - 76, zb - 140, 72, 40, false); button(B_STOPS, "Stops", W - 72, zb - 138, 64, 36); } }
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
   if (have && !mapHave && !mapWait && vsel < 0) {   // the map is an offer: what it costs, and that it is not needed
     Coord by = mB - (follow ? 50 : 30);
