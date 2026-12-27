@@ -47,6 +47,21 @@ try:
     raw('/api/like', id=a['id'], game='tilewords'); raw('/api/like', id=b['id'], game='tilewords'); raw('/api/like', id=b['id'], game='fourrow')
     st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
     raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0], str(st['likes']))
+    # a heart reaches the phones that are waiting for a change, not only the one that tapped
+    v = state(a['id'])['v']
+    w = socket.create_connection(('127.0.0.1', P)); w.settimeout(3)
+    w.send(('GET /api/state?id=%s&v=%d HTTP/1.1\r\nHost: x\r\n\r\n' % (b['id'], v)).encode()); time.sleep(0.3)
+    raw('/api/like', id=a['id'], game='talk')
+    try:
+        d = b''
+        while True:
+            c = w.recv(65536)
+            if not c: break
+            d += c
+        got = json.loads(d.split(b'\r\n\r\n', 1)[1].decode('utf-8'))['likes']
+    except Exception as e: got = repr(e)
+    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0], str(got)); w.close()
+    raw('/api/like', id=a['id'], game='talk')
     check('unknown game refused', raw('/api/like', id=a['id'], game='chess').get('error') == 'unknown game')
     raw('/api/new', id=a['id'], game='fourrow'); st = state(a['id']); check('starting uses the likes up; the running game is not next', st['likes'][0] == 0 and st['next'] == 1, str(st['likes']) + str(st['next']))
     raw('/api/new', id=a['id'], game='none')

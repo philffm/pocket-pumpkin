@@ -696,6 +696,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
     } else if (!strcmp(path, "/api/like")) {   // a heart on a game toggles; it is used up when that game starts
       param(body, "game", t1, sizeof t1);
       if (!strcmp(t1, "fourrow")) p->likes ^= 1; else if (!strcmp(t1, "tilewords")) p->likes ^= 2; else if (!strcmp(t1, "talk")) p->likes ^= 4; else if (!strcmp(t1, "likely")) p->likes ^= 8; else if (!strcmp(t1, "rather")) p->likes ^= 16; else if (!strcmp(t1, "spy")) p->likes ^= 32; else err = "unknown game";
+      if (!err) ver++;   // every waiting phone gets the new count
     } else if (!strcmp(path, "/api/hint")) {   // the phone shows the Kindle which letters are laid down right now (no new version: nobody else is woken)
       char *tok, *sv, out[96]; size_t n = 0; int k = 0;
       hint[0] = 0;

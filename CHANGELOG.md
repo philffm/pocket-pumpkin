@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Games: hearts show at once.** The count on "What shall we play?" now updates on every phone at the table.
 - **Fixed: News no longer deletes feeds.** Adding or removing one rewrote `feeds.txt` from the first 24 addresses; now only that line changes.
 - **Long lists turn pages** in Family (lists and a person's day) and Expense, instead of running under the bar. Home Control wraps scenes and scripts onto more rows.
 - **Limits say so:** Monitor's 7 places, Offgrid's 24 points (and Mark here without a position).
