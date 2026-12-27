@@ -149,14 +149,49 @@ function draw(){
   app.innerHTML=h
 }
 var SND=false;   // this phone plays the songs (a tap is needed once: phones do not start sound by themselves)
+function snd(){return document.getElementById('snd')}
 function sound(){
-  var a=document.getElementById('snd'),want=S&&S.game=='backspin'&&S.audio?S.audio:'';
-  if(!want){if(a.getAttribute('src')){a.pause();a.removeAttribute('src');a.load()}return}
-  if(a.getAttribute('data-no')!=String(S.no)||a.getAttribute('src')!=want){a.setAttribute('data-no',S.no);a.src=want}
-  if(SND){var p=a.play();if(p&&p.catch)p.catch(function(){})}else a.pause()
+  var a=snd(),want=S&&S.game=='backspin'&&S.audio?S.audio:'';
+  if(!want){AT=0;stopSync();if(a.getAttribute('src')){a.pause();a.removeAttribute('src');a.load()}return}
+  var fresh=a.getAttribute('data-no')!=String(S.no)||a.getAttribute('src')!=want;
+  if(fresh){a.setAttribute('data-no',S.no);a.preload='auto';a.src=want;a.load()}
+  if(!SND){a.pause();return}
+  if(fresh||S.at!=AT){AT=S.at;syncPlay();clockSync(4)}
 }
-function playHere(){var a=document.getElementById('snd');SND=!SND;if(SND){if(a.ended)a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){SND=false;draw()})}else a.pause();draw()}
-function replay(){var a=document.getElementById('snd');SND=true;a.load();a.play();draw()}
+// All phones play together: the table names the moment (S.at, on its clock), each phone measures how far its own clock is off.
+var AT=0,OFF=null,PT=0,FIX=[];
+function clockSync(n,best){
+  var t0=performance.now();
+  fetch('/api/time',{cache:'no-store'}).then(function(r){return r.json()}).then(function(r){
+    var t1=performance.now();if(!best||t1-t0<best.rtt)best={rtt:t1-t0,off:r.t-(t0+t1)/2};
+    if(n>1)clockSync(n-1,best);else{var first=OFF===null;OFF=best.off;if(first||PT)syncPlay();else nudge()}
+  }).catch(function(){})
+}
+function due(){return AT&&OFF!==null?(performance.now()+OFF-AT)/1000:null}   // seconds into the song; negative: not yet
+function stopSync(){clearTimeout(PT);PT=0;FIX.forEach(clearTimeout);FIX=[]}
+function syncPlay(){
+  var a=snd(),d=due();stopSync();
+  if(!SND||!a.getAttribute('src')||d===null)return;   // without the table's clock yet: clockSync comes back here
+  if(d<0){a.pause();try{a.currentTime=0}catch(e){}PT=setTimeout(go,-d*1000)}else go()
+}
+function go(){
+  var a=snd(),d=due();PT=0;
+  if(!SND||d===null||(isFinite(a.duration)&&d>=a.duration))return;
+  try{a.currentTime=Math.max(0,d)}catch(e){}
+  var p=a.play();if(p&&p.catch)p.catch(function(e){if(e&&e.name=='NotAllowedError'){SND=false;draw()}});
+  FIX=[700,2500,6000].map(function(ms){return setTimeout(nudge,ms)})
+}
+function nudge(){var a=snd(),d=due();if(!SND||a.paused||d===null||d<0)return;if(Math.abs(a.currentTime-d)>0.09)a.currentTime=d+0.03}
+function playHere(){
+  var a=snd();SND=!SND;
+  if(!SND){stopSync();a.pause();draw();return}
+  // this tap is what lets the phone start sound later by itself
+  a.muted=true;var p=a.play(),then=function(){a.pause();a.muted=false;AT=S.at;syncPlay();clockSync(4)};
+  if(p&&p.then)p.then(then,then);else then();
+  draw()
+}
+function replay(){song('replay')}
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&SND&&AT)clockSync(4)});
 function song(op,slot){api('/api/song','id='+ME+'&op='+op+(slot===undefined?'':'&slot='+slot)).then(function(r){ERR=r.error||'';draw()})}
 var CLIPS={};   // the recordings of the songs heard so far, kept by this phone: the Kindle has only the one that is playing
 function clipKey(a,t){return a+' - '+t}

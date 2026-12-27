@@ -439,6 +439,9 @@ static void bk_choose(const char *k) {   // a known choice; anything else keeps 
 #define BKSONGS 30       // the songs of the game, for the end screen; the oldest go first
 static struct { int no, year; char artist[80], title[80]; } bk_hist[BKSONGS];
 static int bk_nh;
+// Every phone starts the same song at the same moment: the table says when (its own clock), each phone asks for that clock.
+static long long bk_at;
+static long long now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
 static void bk_ask(const char *what) {
   char tmp[600], p[600]; FILE *f;
   if (!bk_dir) return;
@@ -512,6 +515,7 @@ static int bk_tick(void) {   // while searching: has the helper found something?
   if (bk_year < 1000) { bk_search(); return 1; }
   snprintf(bk_artist, sizeof bk_artist, "%.120s", f[1]); snprintf(bk_title, sizeof bk_title, "%.120s", f[2]); snprintf(bk_station, sizeof bk_station, "%.120s", f[3]);
   bk_no++; bk_phase = 1; bk_cards(); ver++;
+  bk_at = now_ms() + 3000;   // time enough for every phone to fetch the recording
   return 1;
 }
 static void bk_latin(const char *s) {   // the round file is in the Kindle's Windows-1252; the phones want UTF-8
@@ -532,6 +536,7 @@ static void bk_json(void) {
   for (s = 1; s <= 4; s++) if (bk_n[s]) { J("%s\"%d\":[", n++ ? "," : "", s); for (i = 0; i < bk_n[s]; i++) J("%s%d", i ? "," : "", bk_line[s][i]); J("]"); }
   J("}");
   if (bk_phase == 1 || bk_phase == 2) {
+    J(",\"at\":%lld", bk_at);
     J(",\"audio\":"); if (!strcmp(bk_url, "clip")) J("\"/clip?n=%d\"", bk_no); else jstr(bk_url);
   }
   if (bk_phase >= 2) { J(",\"year\":%d,\"artist\":", bk_year); bk_latin(bk_artist); J(",\"title\":"); bk_latin(bk_title); J(",\"station\":"); bk_latin(bk_station); }
@@ -566,6 +571,9 @@ static const char *bk_op(player_t *p, const char *op, int slot) {
     if (p->seat != 1) return "the first player starts it";
     if (bk_phase != 3) return "not now";
     bk_start();
+  } else if (!strcmp(op, "replay")) {   // hear it again, all phones together
+    if (bk_phase != 1 && bk_phase != 2) return "not now";
+    bk_at = now_ms() + 1500;
   } else if (!strcmp(op, "skip")) {
     if (!mine) return "it is not your turn";
     if (bk_phase != 1 && !bk_err[0]) return "not now";
@@ -745,6 +753,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
   body = strstr(path + strlen(path) + 1, "\r\n\r\n"); body = body ? body + 4 : buf + n;
   q = strchr(path, '?'); if (q) *q++ = 0; else q = path + strlen(path);
   if (!strcmp(path, "/") || !strcmp(path, "/index.html")) { reply(fd, "200 OK", "text/html; charset=utf-8", PAGE, sizeof PAGE - 1); close(fd); return; }
+  if (!post && !strcmp(path, "/api/time")) { jlen = 0; J("{\"t\":%lld}", now_ms()); reply_json(fd, "200 OK"); close(fd); return; }
   if (!strcmp(path, "/api/state")) {
     unsigned v = param(q, "v", t1, sizeof t1) ? (unsigned)strtoul(t1, NULL, 10) : 0;
     param(q, "id", id, sizeof id);

@@ -157,6 +157,12 @@ try:
     raw('/api/kstart', game='backspin', lang='to-80s'); time.sleep(0.3)
     st = state(a['id'])
     check('changing the genre keeps the round and asks the helper', st['phase'] == 1 and st['audio'] == '/clip?n=1' and open(d + '/Listen/request').read() == 'mystery_kind 80s phone\n', str(st))
+    t = json.load(urllib.request.urlopen(B + '/api/time'))['t']
+    check('the table names a moment for all phones', 0 <= st['at'] - t <= 3000, str((st['at'], t)))
+    first = st['at']
+    time.sleep(0.2)
+    st = raw('/api/song', id=a['id'], op='replay'); st = state(a['id'])
+    check('hear it again moves the moment for everybody', st['at'] > first, str((first, st['at'])))
     st = raw('/api/song', id=a['id'], op='place', slot='0')
     check('backspin reveals after placing', st['phase'] == 2 and st['year'] == 1984 and st['title'] == "Don't go" and st['station'] == 'S\u00f8s FM', str(st))
     time.sleep(0.3); table = open(d + '/table', 'rb').read().decode('utf-8')
