@@ -394,7 +394,8 @@ WATCH=8                              # stations watched at once
 EVERY=${LISTEN_MYSTERY_EVERY:-10}    # seconds between two looks
 MAXWAIT=${LISTEN_MYSTERY_WAIT:-45}   # after this, a song that is already running will do
 CLIPSECS=${LISTEN_MYSTERY_CLIP:-45}  # the next song is recorded this long while the current one is being guessed
-OUT=round PREP=
+OUT=round PREP= PHONE=
+asay() { [ -n "$PHONE" ] || echo "$*" >> "$A/request"; }   # for players' phones the Kindle stays silent
 bstatus() { [ $OUT = round ] || return 0; echo "$*" > "$B/status.tmp"; mv "$B/status.tmp" "$B/status"; }   # preparing is silent
 nowplaying() {  # nowplaying URL: "artist<TAB>title"
   curl -sS -i -L --http0.9 -k --proto =http,https --proto-redir =http,https -m 8 -A "$UA" -H 'Icy-MetaData: 1' --url "$1" 2>/dev/null | L icy 2>/dev/null
@@ -420,10 +421,10 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
     curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS --max-filesize 4000000 -A "$UA" -o "$T/backspin-next.mp3" --url "$1" 2>/dev/null
     [ $(wc -c < "$T/backspin-next.mp3" 2>/dev/null || echo 0) -gt 100000 ] || return 1
     [ "$(nowplaying "$1")" = "$3" ] || { rm -f "$T/backspin-next.mp3"; return 1; }   # it ended meanwhile: two songs in the clip
-    printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/next"
+    echo clip > "$B/next.url"; printf '%s|%s|%s|%s|%s|0\n' "$fy" "$fa" "$ft" "$2" "$fl" > "$B/next.tmp"; mv "$B/next.tmp" "$B/next"
   else
     printf '%s|%s|%s|%s|%s|%s\n' "$fy" "$fa" "$ft" "$2" "$fl" "$4" > "$B/round.tmp"; mv "$B/round.tmp" "$B/round"
-    echo "radio $1 Mystery song" >> "$A/request"
+    echo "$1" > "$B/round.url"; asay "radio $1 Mystery song"
   fi
   { printf '%s|%s\n' "$ar" "$ti"; head -n 199 "$B/played" 2>/dev/null; } > "$B/played.tmp"; mv "$B/played.tmp" "$B/played"
   return 0
@@ -448,7 +449,7 @@ find_song() {  # find_song TAG: into $B/$OUT
   [ $watched -gt 0 ] || { bstatus "error: no song found, try again"; rm -rf "$W"; cleanup; return; }
   bstatus "busy waiting for a new song"
   began=$(date +%s); last=$began; wait_s=$MAXWAIT
-  [ $OUT = next ] && wait_s=$((MAXWAIT * 4))   # nobody is waiting, and only a song from its start is worth keeping
+  [ $OUT = next ] && wait_s=$((MAXWAIT * 2))   # nobody is waiting, and only a song from its start is worth keeping
   while [ $(( $(date +%s) - began )) -lt $wait_s ]; do
     sleep $EVERY
     look "$W/watch"; now=$(date +%s); since=$((now - last)); last=$now; k=0; : > "$W/next"
@@ -487,10 +488,13 @@ prepare() {  # prepare TAG: the next round, in the background while this one is 
 }
 mystery() {  # mystery TAG: a round now (the prepared one when it is ready), then the next one is prepared
   mkdir -p "$B" "$A"; rm -f "$B/round"
-  echo stop >> "$A/request"
+  asay stop
+  if [ ! -s "$B/next" ] && [ -n "$PREP" ] && kill -0 $PREP 2>/dev/null; then   # the next one is on its way: don't start over
+    bstatus "busy waiting for a new song"; wait $PREP 2>/dev/null; PREP=
+  fi
   if [ -s "$B/next" ] && [ -s "$T/backspin-next.mp3" ]; then
-    mv "$T/backspin-next.mp3" "$T/backspin-clip.mp3"; mv "$B/next" "$B/round"
-    echo "clip $T/backspin-clip.mp3 Mystery song" >> "$A/request"
+    mv "$T/backspin-next.mp3" "$T/backspin-clip.mp3"; mv "$B/next" "$B/round"; mv "$B/next.url" "$B/round.url"
+    asay "clip $T/backspin-clip.mp3 Mystery song"
     log "mystery: the prepared song"; bstatus ok
   else
     drop_next; rm -f "$T/backspin-clip.mp3"; find_song "$1"
@@ -500,15 +504,15 @@ mystery() {  # mystery TAG: a round now (the prepared one when it is ready), the
 mystery_again() {   # the prepared song is a clip and can be heard again; a live one is still running
   [ -s "$T/backspin-clip.mp3" ] && echo "clip $T/backspin-clip.mp3 Mystery song" >> "$A/request"
 }
-mystery_end() { drop_next; rm -f "$T/backspin-clip.mp3"; echo stop >> "$A/request"; }
+mystery_end() { drop_next; rm -f "$T/backspin-clip.mp3"; asay stop; }
 
 # ------------------------------------------------------------------ the loop
 handle() {
   case $1 in
     find) set -- "$2" "$3"; find_radio "$1" "$2";;
-    mystery) mystery "$2";;
+    mystery) PHONE=$3; mystery "$2";;
     mystery_again) mystery_again;;
-    mystery_end) mystery_end;;
+    mystery_end) PHONE=$2; mystery_end;;
     rplay) rplay "$2" "$3";;
     add) u=$(utf8 "$2"); subscribe "$u" && views;;
     search) dirsearch "$2 $3";;

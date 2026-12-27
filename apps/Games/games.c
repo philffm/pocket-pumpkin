@@ -25,10 +25,12 @@ static UInt16 vol = 0xffff;
 static char url[96], wifi[40], note[40], shown[160];
 typedef struct { Int16 seat, score; char name[22]; } Person;
 static char game[12], tmsg[100], brows[15][18], shownTable[24], card[160], deckName[24];   // card, deckName, cardNo: Tell me more
-static Int16 cardNo, likes[6], pickGame = -1;   // likes: the hearts of the phones, per game (Four in a Row, Tilewords, Tell me more); pickGame: the language question is open for this one
+static Int16 cardNo, likes[7], pickGame = -1;   // likes: the hearts of the phones, per game (Four in a Row, Tilewords, Tell me more); pickGame: the language question is open for this one
 static Int16 turn, over, nbrows, npers;
 // the party games (Most likely to, Would you rather, Imposter): round, phase (0 answering/talking, 1 vote, 2 result, 3 end), who has answered
 static Int16 pround, prounds, pphase, pdone, pof, ptally[4], pcaught, nord;
+static Int16 syear;   // Backspin: the year, artist and title once they are revealed
+static char sartist[80], stitle[80];
 static char pprompt[160], popta[100], poptb[100], pcat[28], pord[4][22], podd[22], pwords[64];
 static Person pers[6];
 static Boolean tableOn, wifiPage, codeView;
@@ -95,7 +97,7 @@ static UInt16 hintSeat;
 static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
 static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
   char *data, *p, ln[200];   // a card line is "card " and up to 140 bytes of question
-  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; for (nord = 0; nord < 6; nord++) likes[nord] = 0; nord = nbrows = npers = 0; pround = prounds = pphase = pdone = pof = pcaught = 0; ptally[0] = ptally[1] = ptally[2] = ptally[3] = 0; pprompt[0] = popta[0] = poptb[0] = pcat[0] = podd[0] = pwords[0] = 0; hintStr[0] = 0; hintSeat = 0;
+  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; for (nord = 0; nord < 7; nord++) likes[nord] = 0; syear = 0; sartist[0] = stitle[0] = pprompt[0] = 0; nord = nbrows = npers = 0; pround = prounds = pphase = pdone = pof = pcaught = 0; ptally[0] = ptally[1] = ptally[2] = ptally[3] = 0; pprompt[0] = popta[0] = poptb[0] = pcat[0] = podd[0] = pwords[0] = 0; hintStr[0] = 0; hintSeat = 0;
   StrCopy(shownTable, "");
   if ((data = readAll(BASE "/table")) == NULL) return;
   StrPrintF(shownTable, "%lx", tableSig(data));
@@ -109,7 +111,7 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     else if (!StrNCompare(ln, "card ", 5)) { StrNCopy(card, ln + 5, sizeof card - 1); card[sizeof card - 1] = 0; }
     else if (!StrNCompare(ln, "deck ", 5)) { StrNCopy(deckName, ln + 5, sizeof deckName - 1); deckName[sizeof deckName - 1] = 0; }
     else if (!StrNCompare(ln, "cardno ", 7)) cardNo = StrAToI(ln + 7);
-    else if (!StrNCompare(ln, "likes ", 6)) { char *q = ln + 6; Int16 k; for (k = 0; k < 6; k++) { likes[k] = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; } }
+    else if (!StrNCompare(ln, "likes ", 6)) { char *q = ln + 6; Int16 k; for (k = 0; k < 7; k++) { likes[k] = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; } }
     else if (!StrNCompare(ln, "round ", 6)) { char *q = ln + 6; pround = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; prounds = StrAToI(q); }
     else if (!StrNCompare(ln, "phase ", 6)) pphase = StrAToI(ln + 6);
     else if (!StrNCompare(ln, "done ", 5)) { char *q = ln + 5; pdone = StrAToI(q); while (*q && *q != ' ') q++; if (*q) q++; pof = StrAToI(q); }
@@ -122,6 +124,10 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     else if (!StrNCompare(ln, "odd ", 4)) { StrNCopy(podd, ln + 4, sizeof podd - 1); podd[sizeof podd - 1] = 0; }
     else if (!StrNCompare(ln, "words ", 6)) { StrNCopy(pwords, ln + 6, sizeof pwords - 1); pwords[sizeof pwords - 1] = 0; }
     else if (!StrNCompare(ln, "caught ", 7)) pcaught = StrAToI(ln + 7);
+    else if (!StrNCompare(ln, "note ", 5)) { StrNCopy(pprompt, ln + 5, sizeof pprompt - 1); pprompt[sizeof pprompt - 1] = 0; }
+    else if (!StrNCompare(ln, "year ", 5)) syear = StrAToI(ln + 5);
+    else if (!StrNCompare(ln, "artist ", 7)) { StrNCopy(sartist, ln + 7, sizeof sartist - 1); sartist[sizeof sartist - 1] = 0; }
+    else if (!StrNCompare(ln, "title ", 6)) { StrNCopy(stitle, ln + 6, sizeof stitle - 1); stitle[sizeof stitle - 1] = 0; }
     else if (!StrNCompare(ln, "msg ", 4)) { StrNCopy(tmsg, ln + 4, sizeof tmsg - 1); tmsg[sizeof tmsg - 1] = 0; }
     else if (!StrNCompare(ln, "b ", 2) && nbrows < 15) { StrNCopy(brows[nbrows], ln + 2, 17); brows[nbrows++][17] = 0; }
     else if (!StrNCompare(ln, "p ", 2) && npers < 6) {
@@ -397,9 +403,10 @@ static void drawBoard(void) {
 
 // the lobby: the join code on the left (on top when the screen is upright), who is at the table, and the games, the ones the phones
 // voted for most first. Start asks for the language here; the phones only join and vote.
-static const char *GNAME[6] = { "Four in a Row", "Tilewords", "Tell me more", "Most likely to", "Would you rather", "Imposter" };
-static const char *GSUB[6] = { "two players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "3 to 4 players" };
-static const char *GKEY[6] = { "fourrow", "tilewords", "talk", "likely", "rather", "spy" };
+static const char *GNAME[7] = { "Four in a Row", "Tilewords", "Tell me more", "Most likely to", "Would you rather", "Imposter", "Backspin" };
+static const char *GSUB[7] = { "two players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "3 to 4 players", "sound on phones" };
+static const char *GKEY[7] = { "fourrow", "tilewords", "talk", "likely", "rather", "spy", "backspin" };
+static Int16 minPlayers(Int16 g) { return g == 6 ? 1 : g == 5 ? 3 : 2; }
 static void drawLanguage(void) {
   Coord y = KTITLE + (H - KTITLE) / 2 - 130, bw = (W - 72) / 2;
   KButton *b;
@@ -413,7 +420,8 @@ static void drawLanguage(void) {
 static void drawLobby(Boolean running) {
   Boolean wide = W > H;
   Coord y = KTITLE + 10, lw = wide ? W * 2 / 5 : W, rx = wide ? lw + 14 : 16, rw = W - rx - 14, qb = wide ? H - 140 : y + (H - KTITLE) / 4;
-  Int16 ord[6] = { 0, 1, 2, 3, 4, 5 }, i, j;
+  Int16 ord[7] = { 0, 1, 2, 3, 4, 5, 6 }, i, j;
+  Coord rh;
   char t[100];
   KButton *b;
   kTextC("Scan to join", lw / 2, y, boldFont);
@@ -440,15 +448,21 @@ static void drawLobby(Boolean running) {
   }
   kText("Most wanted first", rx, y, boldFont, false);
   y += 28;
-  for (i = 1; i < 6; i++) for (j = i; j > 0 && likes[ord[j]] > likes[ord[j - 1]]; j--) { Int16 k = ord[j]; ord[j] = ord[j - 1]; ord[j - 1] = k; }
-  for (i = 0; i < 6; i++) {
+  for (i = 1; i < 7; i++) for (j = i; j > 0 && likes[ord[j]] > likes[ord[j - 1]]; j--) { Int16 k = ord[j]; ord[j] = ord[j - 1]; ord[j - 1] = k; }
+  rh = (H - 68 - y) / 7; if (rh > 40) rh = 40;
+  for (i = 0; i < 7; i++) {
     Int16 g = ord[i];
-    Coord rh = 40, bwid = 84;
-    fitText(GNAME[g], rx, y, rw - bwid - 92, boldFont);
-    StrPrintF(t, "%s, %d vote%s", GSUB[g], likes[g], likes[g] == 1 ? "" : "s");
-    fitText(t, rx, y + 19, rw - bwid - 8, stdFont);
-    b = kAdd(B_GAME + g, "Start", rx + rw - bwid, y + 1, bwid, 34);
-    b->on = i == 0; b->off = npers < (g == 5 ? 3 : 2);
+    Coord bwid = 84;
+    if (rh >= 40) {
+      fitText(GNAME[g], rx, y, rw - bwid - 92, boldFont);
+      StrPrintF(t, "%s, %d vote%s", GSUB[g], likes[g], likes[g] == 1 ? "" : "s");
+      fitText(t, rx, y + 19, rw - bwid - 8, stdFont);
+    } else {   // one line each when the list is long: the name, and the votes when there are some
+      if (likes[g]) StrPrintF(t, "%s (%d)", GNAME[g], likes[g]); else StrCopy(t, GNAME[g]);
+      fitText(t, rx, y + (rh - 24) / 2, rw - bwid - 8, boldFont);
+    }
+    b = kAdd(B_GAME + g, "Start", rx + rw - bwid, y + 1, bwid, rh - 6);
+    b->on = i == 0; b->off = npers < minPlayers(g);
     kDrawButton(b, boldFont);
     kFill(rx, y + rh - 2, rw, 1, true);
     y += rh;
@@ -456,6 +470,27 @@ static void drawLobby(Boolean running) {
   if (y + 24 < H - 68) { if (npers < 2) kText("Needs two at the table (Imposter: three).", rx, y + 2, stdFont, false); else kText("Phones heart what they want to play.", rx, y + 2, stdFont, false); }
 }
 
+static void drawSong(void) {   // Backspin: who is up and how far everybody is; the sound and the choosing are on the phones
+  Coord y = KTITLE + 24;
+  Int16 i;
+  char t[100];
+  KButton *b;
+  if (pphase == 0) { kTextC("Finding a song", W / 2, y, largeBoldFont); kTextC(pprompt, W / 2, y + 36, stdFont); y += 76; }
+  else if (pphase == 1) { kTextC("Listen", W / 2, y, largeBoldFont); kTextC("The song plays on the phones.", W / 2, y + 36, stdFont); y += 76; }
+  else {
+    char yr[8];
+    kTextC(pphase == 3 ? "Game over" : pcaught ? "Right place" : "Not there", W / 2, y, largeBoldFont); y += 36;
+    StrPrintF(yr, "%d", syear);
+    if (syear) kDigits(yr, W / 2, y, 36, 64, 8);
+    y += 76; kTextC(stitle, W / 2, y, largeBoldFont); kTextC(sartist, W / 2, y + 28, boldFont); y += 68;
+  }
+  for (i = 0; i < npers; i++, y += 30) {
+    StrPrintF(t, "%s: %d card%s", pers[i].name, pers[i].score, pers[i].score == 1 ? "" : "s");
+    kTextC(t, W / 2, y, pers[i].seat == turn ? largeBoldFont : largeFont);
+  }
+  b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
+  b = kAdd(B_END, "End the game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
+}
 static void draw(void) {
   KButton *b;
   Coord y;
@@ -465,6 +500,12 @@ static void draw(void) {
   if (playing() && !codeView && !wifiPage) {
     char hd[60];
     Boolean party = !StrCompare(game, "likely") || !StrCompare(game, "rather") || !StrCompare(game, "spy");
+    if (!StrCompare(game, "backspin")) {
+      StrPrintF(hd, pphase == 3 ? "game over" : "%s is up", seatName(turn));
+      kTitle("Backspin", hd);
+      drawSong();
+      return;
+    }
     if (party) {
       StrPrintF(hd, "round %d of %d", pround, prounds);
       kTitle(!StrCompare(game, "likely") ? "Most likely to" : !StrCompare(game, "rather") ? "Would you rather" : "Imposter", hd);
@@ -562,9 +603,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       else if (b && b->id == B_BACK) { wifiPage = false; draw(); }
       else if (b && b->id == B_END) { ask("game none\n"); pickGame = -1; }   // the table answers with the lobby
-      else if (b && b->id >= B_GAME && b->id < B_GAME + 6) {
+      else if (b && b->id >= B_GAME && b->id < B_GAME + 7) {
         Int16 g = b->id - B_GAME;
-        if (npers >= (g == 5 ? 3 : 2)) { if (g == 0) ask("game fourrow en\n"); else { pickGame = g; draw(); } }   // the others ask which language
+        if (npers >= minPlayers(g)) { if (g == 0) ask("game fourrow en\n"); else if (g == 6) ask("game backspin en\n"); else { pickGame = g; draw(); } }   // the others ask which language
       }
       else if (b && (b->id == B_EN || b->id == B_DE) && pickGame >= 0) {
         char l[40];

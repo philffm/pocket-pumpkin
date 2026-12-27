@@ -43,10 +43,10 @@ try:
     # reclaim: the same name after a quiet moment gives the same seat (10 s: just check the table does not grow)
     st = state(a['id']); check('two players', len(st['players']) == 2)
     # likes: a jukebox, the most liked game is next; a game that starts uses its likes up
-    st = state(a['id']); check('no likes at first', st['likes'] == [0] * 6 and st['next'] == -1, str(st['likes']))
+    st = state(a['id']); check('no likes at first', st['likes'] == [0] * 7 and st['next'] == -1, str(st['likes']))
     raw('/api/like', id=a['id'], game='tilewords'); raw('/api/like', id=b['id'], game='tilewords'); raw('/api/like', id=b['id'], game='fourrow')
-    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
-    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0], str(st['likes']))
+    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
+    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0, 0], str(st['likes']))
     # a heart reaches the phones that are waiting for a change, not only the one that tapped
     v = state(a['id'])['v']
     w = socket.create_connection(('127.0.0.1', P)); w.settimeout(3)
@@ -60,7 +60,7 @@ try:
             d += c
         got = json.loads(d.split(b'\r\n\r\n', 1)[1].decode('utf-8'))['likes']
     except Exception as e: got = repr(e)
-    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0], str(got)); w.close()
+    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0, 0], str(got)); w.close()
     raw('/api/like', id=a['id'], game='talk')
     check('unknown game refused', raw('/api/like', id=a['id'], game='chess').get('error') == 'unknown game')
     raw('/api/new', id=a['id'], game='fourrow'); st = state(a['id']); check('starting uses the likes up; the running game is not next', st['likes'][0] == 0 and st['next'] == 1, str(st['likes']) + str(st['next']))

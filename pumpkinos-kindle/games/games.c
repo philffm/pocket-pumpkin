@@ -1,7 +1,7 @@
 // pumpkin-games: the multiplayer server. The Kindle hosts the game, the phones play on a web page (no app), the
 // Kindle's own screen (a Palm app, later) shows the board. One small static program, like pumpkin-screen:
 //
-//   pumpkin-games PORT [wordlist.txt] [en=DICTPACK] [de=DICTPACK] [out=TABLEFILE]
+//   pumpkin-games PORT [wordlist.txt] [en=DICTPACK] [de=DICTPACK] [out=TABLEFILE] [radio=PALMDIR] [clip=FILE]
 //
 // Phones open  http://<kindle>:PORT/  , type a name, join. The first two to join play Four in a Row; Tilewords takes
 // 2 to 4. Everything is plain HTTP: GET /api/state?id=..&v=N waits (long poll) until the game changed since version N.
@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/stat.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +37,7 @@ typedef struct { char id[17]; char name[24]; int seat; time_t seen; int score; c
 static player_t pl[MAXP];
 static int np;
 static unsigned ver = 1;
-static enum { G_NONE, G_FOURROW, G_TILEWORDS, G_TALK, G_LIKELY, G_RATHER, G_SPY } game = G_NONE;
+static enum { G_NONE, G_FOURROW, G_TILEWORDS, G_TALK, G_LIKELY, G_RATHER, G_SPY, G_SONG } game = G_NONE;
 static struct { int on, by; char spec[300], word[48]; int vote[8]; } pend;   // a word the list does not know: the table decides whether it passes
 static int tw_force;     // 1 while a word the table let through is played
 static char tw_unknown[48];   // the word tw_move turned down because the list does not have it
@@ -160,8 +161,11 @@ static char hint[96]; static int hint_seat;   // the letters the player to move 
 static int seats(void);
 static void pr_start_round(void);
 static int pr_round, pr_rounds;
+static void bk_start(void);
+static void bk_stop(void);
 static void reset(int kind) {
   int r, c, i;
+  if (game == G_SONG && kind != G_SONG) bk_stop();
   game = kind; msg[0] = 0; ver++; hint[0] = 0; pend.on = 0;
   memset(fr, 0, sizeof fr); fr_turn = 1; fr_win = 0;
   for (r = 0; r < TW; r++) { for (c = 0; c < TW; c++) tw[r][c] = '.'; tw[r][TW] = 0; }
@@ -174,6 +178,7 @@ static void reset(int kind) {
   pr_round = 0; pr_rounds = kind == G_SPY ? 4 : 8;
   if (kind == G_LIKELY || kind == G_RATHER || kind == G_SPY) pr_start_round();
   for (i = 0; i < np; i++) { pl[i].score = 0; pl[i].rack[0] = 0; if (kind == G_TILEWORDS && pl[i].seat <= 4) refill(&pl[i]); }
+  if (kind == G_SONG) bk_start();
 }
 static int seats(void) { int i, n = 0; for (i = 0; i < np; i++) if (pl[i].seat > 0) n++; return n; }
 
@@ -411,20 +416,143 @@ static void jstr(const char *s) { J("\""); for (; *s; s++) { if (*s == '"' || *s
 // the games the table can play, and who wants which next (a collaborative jukebox: the most liked goes first)
 static int like_count(int g) { int i, n = 0; for (i = 0; i < np; i++) if (pl[i].likes & (1 << g)) n++; return n; }
 static int next_game(void) {   // 0 Four in a Row, 1 Tilewords, 2 Tell me more, 3 Most likely to, 4 Would you rather, 5 Imposter, -1: nobody asked; the game that is on now does not count, the next one is asked for
-  int g, best = -1, bn = 0, now = game == G_FOURROW ? 0 : game == G_TILEWORDS ? 1 : game == G_TALK ? 2 : game == G_LIKELY ? 3 : game == G_RATHER ? 4 : game == G_SPY ? 5 : -1;
-  for (g = 0; g < 6; g++) if (g != now && like_count(g) > bn) { best = g; bn = like_count(g); }
+  int g, best = -1, bn = 0, now = game == G_FOURROW ? 0 : game == G_TILEWORDS ? 1 : game == G_TALK ? 2 : game == G_LIKELY ? 3 : game == G_RATHER ? 4 : game == G_SPY ? 5 : game == G_SONG ? 6 : -1;
+  for (g = 0; g < 7; g++) if (g != now && like_count(g) > bn) { best = g; bn = like_count(g); }
   return best;
+}
+// ------------------------------------------------------------------------------------------------ Backspin
+// A song from live radio (the Kindle's listen.sh finds it, PALM/Listen/request "mystery any phone"); the phones play it,
+// and the one who is up says where it belongs on their own timeline of years. The Kindle stays silent.
+#define BKMAX 8          // years on one timeline; BKWIN of them win
+#define BKWIN 6
+static const char *bk_dir, *bk_clip = "/tmp/backspin-clip.mp3";
+static int bk_turn, bk_phase, bk_no, bk_ok, bk_winner;   // phase: 0 searching, 1 listening, 2 the reveal, 3 the end
+static int bk_year, bk_line[5][BKMAX], bk_n[5];
+static char bk_artist[128], bk_title[128], bk_station[128], bk_url[600], bk_note[96], bk_err[96];
+static time_t bk_asked;
+static void bk_ask(const char *what) {
+  char tmp[600], p[600]; FILE *f;
+  if (!bk_dir) return;
+  snprintf(tmp, sizeof tmp, "%s/Listen/request.new", bk_dir); snprintf(p, sizeof p, "%s/Listen/request", bk_dir);
+  if ((f = fopen(tmp, "w"))) { fprintf(f, "%s\n", what); fclose(f); rename(tmp, p); }
+}
+static int bk_read(const char *name, char *out, size_t max) {   // the first line of PALM/Backspin/name
+  char p[600]; FILE *f;
+  out[0] = 0;
+  snprintf(p, sizeof p, "%s/Backspin/%s", bk_dir ? bk_dir : ".", name);
+  if (!(f = fopen(p, "r"))) return 0;
+  if (fgets(out, (int)max, f)) out[strcspn(out, "\r\n")] = 0;
+  fclose(f);
+  return out[0] != 0;
+}
+static void bk_search(void) {
+  char p[600];
+  bk_phase = 0; bk_err[0] = 0; snprintf(bk_note, sizeof bk_note, "Asking the radio");
+  if (!bk_dir) { snprintf(bk_err, sizeof bk_err, "this Kindle has no radio helper"); return; }
+  snprintf(p, sizeof p, "%s/Backspin", bk_dir); mkdir(p, 0755);
+  snprintf(p, sizeof p, "%s/Listen", bk_dir); mkdir(p, 0755);
+  snprintf(p, sizeof p, "%s/Backspin/status", bk_dir); unlink(p);
+  bk_ask("mystery any phone");
+  bk_asked = time(NULL);
+}
+static void bk_cards(void) {   // everybody at the table has one open year to start from
+  int i;
+  for (i = 0; i < np; i++) {
+    int s = pl[i].seat;
+    if (s < 1 || s > 4) continue;
+    if (!bk_n[s]) { bk_line[s][0] = 1970 + (int)(rnd() % 40); bk_n[s] = 1; }
+    pl[i].score = bk_n[s];
+  }
+}
+static int bk_seated(int s) { int i; for (i = 0; i < np; i++) if (pl[i].seat == s) return 1; return 0; }
+static void bk_advance(void) { int n, s = bk_turn; for (n = 0; n < 4; n++) { s = s % 4 + 1; if (bk_seated(s)) break; } bk_turn = s; }
+static void bk_start(void) {
+  memset(bk_n, 0, sizeof bk_n); bk_no = bk_winner = 0; bk_turn = 0; bk_advance(); bk_cards(); bk_search();
+}
+static void bk_stop(void) { bk_ask("mystery_end phone"); }
+static int bk_tick(void) {   // while searching: has the helper found something? 1 when the table should be told
+  char st[120], round[500], *f[6], *p;
+  int k;
+  if (game != G_SONG || bk_phase != 0 || bk_err[0]) return 0;
+  if (!bk_read("status", st, sizeof st)) {
+    if (time(NULL) - bk_asked < 20) return 0;
+    snprintf(bk_err, sizeof bk_err, "the radio helper does not answer"); ver++; return 1;
+  }
+  if (!strncmp(st, "error: ", 7)) { snprintf(bk_err, sizeof bk_err, "%.90s", st + 7); ver++; return 1; }
+  if (strcmp(st, "ok")) {
+    const char *m = !strncmp(st, "busy ", 5) ? st + 5 : st;
+    if (time(NULL) - bk_asked > 240) { snprintf(bk_err, sizeof bk_err, "no song found, try again"); ver++; return 1; }
+    if (strncmp(bk_note, m, sizeof bk_note - 1)) { snprintf(bk_note, sizeof bk_note, "%.90s", m); ver++; return 1; }
+    return 0;
+  }
+  if (!bk_read("round", round, sizeof round) || !bk_read("round.url", bk_url, sizeof bk_url)) return 0;
+  for (p = round, k = 0; k < 6; k++) { f[k] = p; while (*p && *p != '|') p++; if (*p) *p++ = 0; }
+  bk_year = atoi(f[0]);
+  if (bk_year < 1000) { bk_search(); return 1; }
+  snprintf(bk_artist, sizeof bk_artist, "%.120s", f[1]); snprintf(bk_title, sizeof bk_title, "%.120s", f[2]); snprintf(bk_station, sizeof bk_station, "%.120s", f[3]);
+  bk_no++; bk_phase = 1; bk_cards(); ver++;
+  return 1;
+}
+static void bk_latin(const char *s) {   // the round file is in the Kindle's Windows-1252; the phones want UTF-8
+  J("\"");
+  for (; *s; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c == 0x91 || c == 0x92) J("'"); else if (c == 0x96 || c == 0x97) J("-");
+    else if (c >= 0xA0) J("%c%c", 0xC0 | (c >> 6), 0x80 | (c & 0x3F));
+    else if (c == '"' || c == '\\') J("\\%c", c); else if (c >= 32 && c < 0x80) J("%c", c);
+  }
+  J("\"");
+}
+static void bk_json(void) {
+  int s, i, n = 0;
+  J(",\"turn\":%d,\"phase\":%d,\"no\":%d,\"winner\":%d,\"ok\":%d,\"note\":", bk_turn, bk_phase, bk_no, bk_winner, bk_ok); jstr(bk_note);
+  J(",\"err\":"); jstr(bk_err);
+  J(",\"lines\":{");
+  for (s = 1; s <= 4; s++) if (bk_n[s]) { J("%s\"%d\":[", n++ ? "," : "", s); for (i = 0; i < bk_n[s]; i++) J("%s%d", i ? "," : "", bk_line[s][i]); J("]"); }
+  J("}");
+  if (bk_phase == 1 || bk_phase == 2) {
+    J(",\"audio\":"); if (!strcmp(bk_url, "clip")) J("\"/clip?n=%d\"", bk_no); else jstr(bk_url);
+  }
+  if (bk_phase >= 2) { J(",\"year\":%d,\"artist\":", bk_year); bk_latin(bk_artist); J(",\"title\":"); bk_latin(bk_title); J(",\"station\":"); bk_latin(bk_station); }
+}
+// op "place" (slot 0..n, the one who is up), "next" (they or the first player, after the reveal), "skip" (another song)
+static const char *bk_op(player_t *p, const char *op, int slot) {
+  int mine = p->seat == bk_turn || p->seat == 1, s = bk_turn, i;
+  if (game != G_SONG) return "no game";
+  if (!strcmp(op, "place")) {
+    if (p->seat != bk_turn) return "it is not your turn";
+    if (bk_phase != 1 || slot < 0 || slot > bk_n[s]) return "not now";
+    bk_ok = (slot == 0 || bk_line[s][slot - 1] <= bk_year) && (slot == bk_n[s] || bk_year <= bk_line[s][slot]);
+    if (bk_ok && bk_n[s] < BKMAX) {
+      for (i = bk_n[s]; i > slot; i--) bk_line[s][i] = bk_line[s][i - 1];
+      bk_line[s][slot] = bk_year; bk_n[s]++;
+    }
+    bk_phase = 2; bk_cards();
+    if (bk_n[s] >= BKWIN) bk_winner = s;
+  } else if (!strcmp(op, "next")) {
+    if (!mine) return "it is not your turn";
+    if (bk_phase != 2) return "not now";
+    if (bk_winner) { bk_phase = 3; bk_stop(); } else { bk_advance(); bk_search(); }
+  } else if (!strcmp(op, "skip")) {
+    if (!mine) return "it is not your turn";
+    if (bk_phase != 1 && !bk_err[0]) return "not now";
+    if (!bk_seated(bk_turn)) bk_advance();
+    bk_search();
+  } else return "unknown request";
+  ver++;
+  return NULL;
 }
 static void state_json(player_t *me) {
   int i, r, c;
   jlen = 0;
-  J("{\"v\":%u,\"game\":\"%s\",\"msg\":", ver, game == G_FOURROW ? "fourrow" : game == G_TILEWORDS ? "tilewords" : game == G_TALK ? "talk" : game == G_LIKELY ? "likely" : game == G_RATHER ? "rather" : game == G_SPY ? "spy" : "none");
+  J("{\"v\":%u,\"game\":\"%s\",\"msg\":", ver, game == G_FOURROW ? "fourrow" : game == G_TILEWORDS ? "tilewords" : game == G_TALK ? "talk" : game == G_LIKELY ? "likely" : game == G_RATHER ? "rather" : game == G_SPY ? "spy" : game == G_SONG ? "backspin" : "none");
   jstr(msg);
   J(",\"me\":%d,\"words\":%d,\"players\":[", me ? me->seat : -1, (nwords || pk_idx[0]) ? (pk_idx[!strcmp(tw_lang, "de")] || nwords ? 1 : 0) : 0);
   for (i = 0; i < np; i++) { if (i) J(","); J("{\"name\":"); jstr(pl[i].name); J(",\"seat\":%d,\"score\":%d}", pl[i].seat, pl[i].score); }
-  J("],\"likes\":[%d,%d,%d,%d,%d,%d],\"mine\":%d,\"next\":%d", like_count(0), like_count(1), like_count(2), like_count(3), like_count(4), like_count(5), me ? me->likes : 0, next_game());
+  J("],\"likes\":[%d,%d,%d,%d,%d,%d,%d],\"mine\":%d,\"next\":%d", like_count(0), like_count(1), like_count(2), like_count(3), like_count(4), like_count(5), like_count(6), me ? me->likes : 0, next_game());
   if (pend.on) { J(",\"pend\":{\"by\":%d,\"vote\":%d,\"word\":", pend.by, me && me->seat > 0 && me->seat < 8 ? pend.vote[me->seat] : 0); jstr(pend.word); J("}"); }
-  if (game == G_FOURROW) {
+  if (game == G_SONG) bk_json();
+  else if (game == G_FOURROW) {
     J(",\"turn\":%d,\"winner\":%d,\"board\":[", fr_turn, fr_win);
     for (r = 0; r < 6; r++) for (c = 0; c < 7; c++) J("%s%d", r || c ? "," : "", fr[r][c]);
     J("]");
@@ -468,6 +596,25 @@ static void reply_json(int fd, const char *status) { reply(fd, status, "applicat
 static void reply_err(int fd, const char *e) { jlen = 0; J("{\"error\":"); jstr(e); J(",\"msg\":"); jstr(msg); J("}"); reply_json(fd, "200 OK"); }
 
 #include "page.h"   // generated from page.html by mkpage.py: static const char PAGE[]
+// the recorded song, from a child process so that a slow phone holds nobody up
+static void send_clip(int fd, const char *headers) {
+  struct stat st; FILE *f; long from = 0, to, n; const char *r; char h[320], b[16384];
+  if (game != G_SONG || stat(bk_clip, &st) || st.st_size < 1 || !(f = fopen(bk_clip, "rb"))) { reply(fd, "404 Not Found", "text/plain", "no", 2); return; }
+  if (fork()) { fclose(f); return; }
+  alarm(90);
+  to = (long)st.st_size - 1;
+  r = strcasestr(headers, "\r\nrange: bytes=");
+  if (r) { char *e; r += 15; if (*r == '-') { long last = strtol(r + 1, NULL, 10); from = last > 0 && last <= to ? to + 1 - last : 0; }
+    else { from = strtol(r, &e, 10); if (*e == '-' && e[1] >= '0' && e[1] <= '9') { long t = strtol(e + 1, NULL, 10); if (t < to) to = t; } } }
+  if (from < 0 || from > to) from = 0;
+  n = to - from + 1;
+  if (r) snprintf(h, sizeof h, "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/mpeg\r\nContent-Length: %ld\r\nContent-Range: bytes %ld-%ld/%ld\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", n, from, to, (long)st.st_size);
+  else snprintf(h, sizeof h, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: %ld\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", n);
+  send_all(fd, h, (int)strlen(h));
+  fseek(f, from, SEEK_SET);
+  while (n > 0) { size_t k = fread(b, 1, n < (long)sizeof b ? (size_t)n : sizeof b, f); if (!k) break; send_all(fd, b, k); n -= (long)k; }
+  _exit(0);
+}
 #include <sys/time.h>
 
 // ------------------------------------------------------------------------------------------------ requests
@@ -502,8 +649,12 @@ static void snapshot(void) {
   if (!snap_path) return;
   snprintf(tmp, sizeof tmp, "%s.new", snap_path);
   if (!(f = fopen(tmp, "w"))) return;
-  fprintf(f, "game %s\nturn %d\nover %d\nmsg %s\n", game == G_FOURROW ? "fourrow" : game == G_TILEWORDS ? "tilewords" : game == G_TALK ? "talk" : game == G_LIKELY ? "likely" : game == G_RATHER ? "rather" : game == G_SPY ? "spy" : "none",
+  fprintf(f, "game %s\nturn %d\nover %d\nmsg %s\n", game == G_FOURROW ? "fourrow" : game == G_TILEWORDS ? "tilewords" : game == G_TALK ? "talk" : game == G_LIKELY ? "likely" : game == G_RATHER ? "rather" : game == G_SPY ? "spy" : game == G_SONG ? "backspin" : "none",
           game == G_FOURROW ? fr_turn : game == G_TALK ? tk_turn : tw_turn, game == G_FOURROW ? fr_win : game == G_TALK ? 0 : tw_over, msg);
+  if (game == G_SONG) {
+    fprintf(f, "round %d %d\nphase %d\nnote %s\nturn %d\nover %d\ncaught %d\n", bk_no, BKWIN, bk_phase, bk_err[0] ? bk_err : bk_note, bk_turn, bk_phase == 3, bk_ok);
+    if (bk_phase >= 2) fprintf(f, "year %d\nartist %s\ntitle %s\n", bk_year, bk_artist, bk_title);
+  }
   if (game == G_TALK) fprintf(f, "card %s\ndeck %s\ncardno %d\n", TALK_Q[tk_lang][tk_cd][tk_ci], TALK_DECK[tk_lang][tk_cd], tk_no);
   if (game == G_LIKELY || game == G_RATHER || game == G_SPY) {
     char buf[160], *b; int ndone = 0;
@@ -522,7 +673,7 @@ static void snapshot(void) {
     }
   }
   for (i = 0; i < np; i++) { char nm[24]; int k; for (k = 0; pl[i].name[k] && k < 23; k++) nm[k] = (pl[i].name[k] == '\n' || pl[i].name[k] == '\r') ? ' ' : pl[i].name[k]; nm[k] = 0; fprintf(f, "p %d %d %s\n", pl[i].seat, pl[i].score, nm); }
-  fprintf(f, "likes %d %d %d %d %d %d\nnext %d\n", like_count(0), like_count(1), like_count(2), like_count(3), like_count(4), like_count(5), next_game());
+  fprintf(f, "likes %d %d %d %d %d %d %d\nnext %d\n", like_count(0), like_count(1), like_count(2), like_count(3), like_count(4), like_count(5), like_count(6), next_game());
   if (hint[0] && game == G_TILEWORDS) fprintf(f, "hint %d %s\n", hint_seat, hint);
   if (game == G_FOURROW) for (r = 0; r < 6; r++) { for (c = 0; c < 7; c++) row[c] = (char)('0' + fr[r][c]); row[7] = 0; fprintf(f, "b %s\n", row); }
   else if (game == G_TILEWORDS) for (r = 0; r < TW; r++) fprintf(f, "b %s\n", tw[r]);
@@ -552,6 +703,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
     if (v == ver && nwait < MAXW) { waiting[nwait].fd = fd; waiting[nwait].v = v; snprintf(waiting[nwait].id, sizeof waiting[0].id, "%s", id); waiting[nwait].t = time(NULL); nwait++; return; }
     answer_state(fd, id); close(fd); return;
   }
+  if (!post && !strcmp(path, "/clip")) { send_clip(fd, path + strlen(path) + 1 + strlen(q)); close(fd); return; }
   if (!post) { reply(fd, "404 Not Found", "text/plain", "no", 2); close(fd); return; }
   param(body, "id", id, sizeof id);
   if (local && !strcmp(path, "/api/kstart")) {   // the Games app on the Kindle starts a game for the table (games.sh posts it from 127.0.0.1)
@@ -617,6 +769,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
       if (p->seat < 1) { reply_err(fd, "watchers cannot start a game"); close(fd); return; }
       param(body, "game", t1, sizeof t1); param(body, "lang", t2, 8);
       if (game != G_NONE && p->seat != 1) err = "only the first player can start another game";
+      else if (!strcmp(t1, "backspin")) { int k; reset(G_SONG); for (k = 0; k < np; k++) pl[k].likes &= ~64; }
       else if (!strcmp(t1, "fourrow")) { if (seats() < 2) err = "Four in a Row needs two players"; else { reset(G_FOURROW); { int k; for (k = 0; k < np; k++) pl[k].likes &= ~1; } } }
       else if (!strcmp(t1, "tilewords")) { if (seats() < 2) err = "Tilewords needs at least two players"; else { tw_lang = !strcmp(t2, "de") ? "de" : "en"; reset(G_TILEWORDS); { int k; for (k = 0; k < np; k++) pl[k].likes &= ~2; } } }
       else if (!strcmp(t1, "talk")) {
@@ -693,9 +846,13 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
         } else if (n * 2 >= nv) { pend.on = 0; snprintf(msg, sizeof msg, "%s was not accepted. Try another word.", pend.word); ver++; }
         else ver++;
       }
+    } else if (!strcmp(path, "/api/song")) {
+      char op[8], sl[8];
+      param(body, "op", op, sizeof op);
+      err = bk_op(p, op, param(body, "slot", sl, sizeof sl) ? atoi(sl) : -1);
     } else if (!strcmp(path, "/api/like")) {   // a heart on a game toggles; it is used up when that game starts
       param(body, "game", t1, sizeof t1);
-      if (!strcmp(t1, "fourrow")) p->likes ^= 1; else if (!strcmp(t1, "tilewords")) p->likes ^= 2; else if (!strcmp(t1, "talk")) p->likes ^= 4; else if (!strcmp(t1, "likely")) p->likes ^= 8; else if (!strcmp(t1, "rather")) p->likes ^= 16; else if (!strcmp(t1, "spy")) p->likes ^= 32; else err = "unknown game";
+      if (!strcmp(t1, "fourrow")) p->likes ^= 1; else if (!strcmp(t1, "tilewords")) p->likes ^= 2; else if (!strcmp(t1, "talk")) p->likes ^= 4; else if (!strcmp(t1, "likely")) p->likes ^= 8; else if (!strcmp(t1, "rather")) p->likes ^= 16; else if (!strcmp(t1, "spy")) p->likes ^= 32; else if (!strcmp(t1, "backspin")) p->likes ^= 64; else err = "unknown game";
       if (!err) ver++;   // every waiting phone gets the new count
     } else if (!strcmp(path, "/api/hint")) {   // the phone shows the Kindle which letters are laid down right now (no new version: nobody else is woken)
       char *tok, *sv, out[96]; size_t n = 0; int k = 0;
@@ -764,10 +921,12 @@ int main(int argc, char **argv) {
       if (!strncmp(argv[a], "en=", 3)) load_pack(0, argv[a] + 3);
       else if (!strncmp(argv[a], "de=", 3)) load_pack(1, argv[a] + 3);
       else if (!strncmp(argv[a], "out=", 4)) snap_path = argv[a] + 4;
+      else if (!strncmp(argv[a], "radio=", 6)) bk_dir = argv[a] + 6;
+      else if (!strncmp(argv[a], "clip=", 5)) bk_clip = argv[a] + 5;
       else if (strcmp(argv[a], "-")) load_words(argv[a]);
   } }
   rnd_state = (unsigned)time(NULL) ^ (unsigned)getpid();
-  signal(SIGPIPE, SIG_IGN); signal(SIGTERM, on_quit); signal(SIGINT, on_quit);
+  signal(SIGPIPE, SIG_IGN); signal(SIGCHLD, SIG_IGN); signal(SIGTERM, on_quit); signal(SIGINT, on_quit);
   s = socket(AF_INET, SOCK_STREAM, 0);
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
   memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -780,6 +939,7 @@ int main(int argc, char **argv) {
     pf[0].fd = s; pf[0].events = POLLIN;
     for (i = 0; i < ncn; i++) { pf[i + 1].fd = cn[i].fd; pf[i + 1].events = POLLIN; }
     poll(pf, ncn + 1, 1000);
+    if (bk_tick()) wake();
     for (i = ncn - 1; i >= 0; i--) {   // whoever sent something; the quiet ones are dropped after 3 s
       int done = 0;
       if (pf[i + 1].revents & (POLLIN | POLLHUP | POLLERR)) {
