@@ -414,7 +414,8 @@ look() {  # look FILE: every line "url|name" of it at the same time -> $W/N.now
 MB=${LISTEN_MB:-https://musicbrainz.org}
 # The year of a song: the Kindle's own list first (PALM/Backspin/years.tsv, which grows with every song found), then
 # iTunes (also with title and artist the other way round, and with the first of several artists), then MusicBrainz.
-# Stations without advertising that name their songs (checked 2026-12-27): kinds|address|name. Asked first.
+# Stations that name their songs (checked 2026-12-27): kinds|address|name. Asked first. The ones without advertising
+# come before "ADS": only they are asked for Any, a genre or a decade. A language is what a station mostly sings in.
 adfree() {
   cat <<'ADFREE'
 pop|https://stream.srg-ssr.ch/m/rsp/mp3_128|Radio Swiss Pop
@@ -422,17 +423,31 @@ pop|https://stream.srg-ssr.ch/m/drs3/mp3_128|SRF 3
 |https://stream.srg-ssr.ch/m/couleur3/mp3_128|Couleur 3
 pop|https://stream.srg-ssr.ch/m/rr/mp3_128|Radio Rumantsch
 |https://wdr-cosmo-live.icecastssl.wdr.de/wdr/cosmo/live/mp3/128/stream.mp3|COSMO
-|https://stream.radioparadise.com/mp3-128|Radio Paradise
-rock|https://stream.radioparadise.com/rock-128|Radio Paradise Rock
-|https://stream.radioparadise.com/mellow-128|Radio Paradise Mellow
-80s|https://ice1.somafm.com/u80s-128-mp3|SomaFM Underground 80s
-70s|https://ice1.somafm.com/seventies-128-mp3|SomaFM Left Coast 70s
-70s|https://ice1.somafm.com/7soul-128-mp3|SomaFM Seven Inch Soul
-pop|https://ice1.somafm.com/indiepop-128-mp3|SomaFM Indie Pop Rocks
-pop|https://ice1.somafm.com/poptron-128-mp3|SomaFM PopTron
-|https://ice1.somafm.com/folkfwd-128-mp3|SomaFM Folk Forward
-|https://ice1.somafm.com/digitalis-128-mp3|SomaFM Digitalis
-|https://ice1.somafm.com/thetrip-128-mp3|SomaFM The Trip
+en|https://stream.radioparadise.com/mp3-128|Radio Paradise
+rock en|https://stream.radioparadise.com/rock-128|Radio Paradise Rock
+en|https://stream.radioparadise.com/mellow-128|Radio Paradise Mellow
+80s en|https://ice1.somafm.com/u80s-128-mp3|SomaFM Underground 80s
+70s en|https://ice1.somafm.com/seventies-128-mp3|SomaFM Left Coast 70s
+70s en|https://ice1.somafm.com/7soul-128-mp3|SomaFM Seven Inch Soul
+pop en|https://ice1.somafm.com/indiepop-128-mp3|SomaFM Indie Pop Rocks
+pop en|https://ice1.somafm.com/poptron-128-mp3|SomaFM PopTron
+en|https://ice1.somafm.com/folkfwd-128-mp3|SomaFM Folk Forward
+en|https://ice1.somafm.com/digitalis-128-mp3|SomaFM Digitalis
+en|https://ice1.somafm.com/thetrip-128-mp3|SomaFM The Trip
+fr|https://stream.srg-ssr.ch/srgssr/option-musique/mp3/128|RTS Option Musique
+fr|https://chantefrance.ice.infomaniak.ch/chantefrance-128.mp3|Chante France
+fr|https://chantefrance70s.ice.infomaniak.ch/chantefrance70s-128.mp3|Chante France 70s
+fr|http://radiocaroline.ice.infomaniak.ch/radiocaroline-128.mp3|Radio Caroline
+fr|https://live.4uradios.com/4ufrench.mp3|4U French 80s
+de|http://icepool.silvacast.com/RADIOPALOMA.mp3|Radio Paloma
+de|https://webstream.schlagerparadies.de/schlager30842|Schlagerparadies
+de|https://schlager-oldies-high.rautemusik.fm/|Schlager Oldies
+de|http://stream.laut.fm/deutschrap|laut.fm Deutschrap
+de|https://deutschrap-high.rautemusik.fm/|rm.fm Deutschrap
+es|http://playerservices.streamtheworld.com/api/livestream-redirect/CADENADIAL.mp3|Cadena Dial
+es|https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_CLASSIC.mp3|LOS40 Classic
+es|http://20103.live.streamtheworld.com/LOS40_SC|LOS40
+es|http://streaming5.elitecomunicacion.es:8082/live.mp3|Chocolate FM
 ADFREE
 }
 itunes_year() {  # itunes_year ARTIST TITLE
@@ -462,6 +477,10 @@ round_from() {  # round_from URL NAME SONG AGE: true when that song has a year a
   grep -q -i -x -F "$ar|$ti" "$B/played" 2>/dev/null && { log "mystery $OUT: had it"; return 1; }
   found=$(year_of "$ar" "$ti")
   [ -n "$found" ] || { log "mystery $OUT: no year"; return 1; }
+  case $tag in   # a decade means the song's year
+    [0-9]0s) yfrom=${tag%s}; [ $yfrom -lt 30 ] && yfrom=$((2000 + yfrom)) || yfrom=$((1900 + yfrom))   # not "from": the caller's
+      yy=${found%%|*}; [ $yy -ge $yfrom ] && [ $yy -lt $((yfrom + 10)) ] || { log "mystery $OUT: another decade"; return 1; } ;;
+  esac
   fy=${found%%|*}; rest=${found#*|}; fa=${rest%%|*}; rest=${rest#*|}; ft=${rest%%|*}; fl=${rest#*|}
   if [ $OUT = next ]; then   # not played yet: the song's start is kept as a clip in memory
     curl -sS -L --http0.9 -k --proto =http,https --proto-redir =http,https -m $CLIPSECS -A "$UA" -o "$T/backspin-next.mp3" --url "$1" 2>/dev/null
@@ -487,10 +506,17 @@ find_song() {  # find_song TAG: into $B/$OUT
   W=$T/listen.mystery.$OUT.$$; rm -rf "$W"; mkdir -p "$W"
   bstatus "busy finding stations"
   # stations without advertising first, in a new order each time; the radio directory only when there are too few
-  adfree | awk -F'|' -v k="$tag" -v s="$$$(date +%S)" 'BEGIN { srand(s) } NF > 2 && (k == "" || index($1, k)) { print rand() "\t" $2 "|" $3 "||" }' | sort | cut -f2 > "$W/all"
-  if [ $(grep -c . "$W/all") -lt 8 ]; then
-    rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40${tag:+&tag=$tag}" "$ANS" &&
-      L stations "$ANS" 2>>"$LOG" | grep '^http' | head -n 24 >> "$W/all"
+  # a decade goes by the song's year (round_from), so any station without advertising may be asked for it
+  case $tag in [0-9]0s) pick= ;; *) pick=$tag ;; esac
+  adfree | awk -F'|' -v k="$pick" -v s="$$$(date +%S)" 'BEGIN { srand(s) } NF > 2 && (k == "" ? $1 !~ /de|fr|es/ : index(" " $1 " ", " " k " ")) { print rand() "\t" $2 "|" $3 "||" }' | sort | cut -f2 > "$W/all"
+  case $tag in   # then the radio directory: the decades always (more songs of the time), a genre only when the list is short
+    de|en|fr|es) rbtag= ;;
+    00s|10s) head -n 8 "$W/all" > "$W/few"; mv "$W/few" "$W/all"; rbtag=20$tag ;;
+    *) rbtag=; [ $(grep -c . "$W/all") -lt 8 ] && rbtag=${tag:-pop} ;;
+  esac
+  if [ -n "$rbtag" ]; then
+    rb_get "/json/stations/search?hidebroken=true&codec=MP3&order=random&limit=40&tag=$rbtag" "$ANS" &&
+      L stations "$ANS" 2>>"$LOG" | grep '^http' | head -n 16 >> "$W/all"
   fi
   [ -s "$W/all" ] || { bstatus "error: no answer from the radio directory"; rm -rf "$W"; cleanup; return; }
   : > "$W/watch"; from=1; watched=0
