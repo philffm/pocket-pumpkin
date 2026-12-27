@@ -6,7 +6,8 @@
 #include "../mapui.h"   // the zoom buttons and the request to maps.sh, shared with Transit and Mesh
 
 enum { B_MZOUT = 500, B_MZIN, B_MME, B_MPLACES, B_MREGION, B_MSAVE, B_MCLOSE, B_MDONE, B_MGET, B_MGSTOP, B_MGREF, B_MGMORE,
-       B_MROUTE, B_MRCLEAR, B_MART, B_MCAT = 520, B_MPACK = 560, B_MGROW = 580, B_MGDEL = 600 };
+       B_MROUTE, B_MRCLEAR, B_MART, B_MPAN, B_MCAT = 520,   // B_MPAN + 0..3: the map arrows
+       B_MPACK = 560, B_MGROW = 580, B_MGDEL = 600 };
 
 static Boolean mapFollow = true;          // the centre follows your position
 static UInt8 mapSheet;                    // 0 the map, 1 the legend (what is shown), 2 the regions, 3 get maps, 4 the places list
@@ -547,7 +548,7 @@ static void drawMapArea(void) {
     if (fix || lastHave) { toMap(fix ? lat : lastLat, fix ? lon : lastLon, &x, &y); mapAvoid((Coord)(bx0 + x * 256 / (T * 10)) - 16, (Coord)(by0 + y * 256 / (T * 10)) - 16, 32, 32); }
     for (i = 0; i < npts && nmhit < MAXHIT - 2; i++) { toMap(pts[i].lat, pts[i].lon, &x, &y); mapAvoid((Coord)(bx0 + x * 256 / (T * 10)) - 12, (Coord)(by0 + y * 256 / (T * 10)) - 12, 24, 24); }
     mapAvoid(W - 150, mB - 28, 150, 28);
-    mapAvoid(W - 58, zoomBottom() - 94, 58, 94);
+    mapControlsAvoid(zoomBottom());
     if (mapOut) mapAvoid(0, mT, W, 28);
     if (rtShown()) mapAvoid(0, rtBarY(), W, 58);
     if (dstHave) { toMap(dstLat, dstLon, &x, &y); mapAvoid(mapSX(x) - 16, mapSY(y) - 16, 32, 32); }
@@ -757,7 +758,10 @@ static void drawMap(void) {
     scaleBar(H - 64);
     if (rtShown()) rtBar();
   }
-  if (mapHave) mapZoomButtons(B_MZIN, B_MZOUT, zoomBottom(), mapLvl == 0, mapLvl == 2);
+  if (mapHave) {
+    mapPanButtons(B_MPAN, zoomBottom(), false, false);
+    mapZoomButtons(B_MZIN, B_MZOUT, zoomBottom(), mapLvl == 0, mapLvl == 2);
+  }
   for (i = 0; i < 3; i++, x += bw + 6) {
     b = kAdd((UInt16)(B_MME + i), lab[i], x, H - 42, bw, 36);
     b->off = !mapHave && i < 2;
@@ -767,24 +771,19 @@ static void drawMap(void) {
   if (mapHave && mapSel >= 0) drawMapInfo();
 }
 // a tap on the map: a place (its name), else a drag moves the map
+static void mapPanBy(Coord dx, Coord dy) {   // screen pixels (arrows, drag): the map stops following you
+  Int32 T = mapT[mapLvl];
+  mapCx += (Int32)dx * T * 10 / 256; mapCy += (Int32)dy * T * 10 / 256;
+  mapFollow = false; mapSel = -1;
+  mapState(); draw();
+}
 static Boolean mapPen(Coord x, Coord y) {
-  EventType e;
-  Coord px = x, py = y;
-  Boolean down = true;
+  Coord px, py;
   UInt16 i;
   if (!mapHave || mapSheet || x < mL || x >= mR || y < mT || y >= mB) return false;
   if (mapSel >= 0 && y >= mB - infoH()) return false;   // the info panel's buttons
-  while (down) {
-    EvtGetEvent(&e, 20);
-    if (e.eType == penUpEvent) { px = e.screenX; py = e.screenY; down = false; }
-    else if (e.eType == penMoveEvent) { px = e.screenX; py = e.screenY; }
-    else if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return true; }
-  }
-  if ((px - x) * (px - x) + (py - y) * (py - y) > 64) {   // dragged: the map follows the pen
-    Int32 T = mapT[mapLvl];
-    mapCx -= (Int32)(px - x) * T * 10 / 256; mapCy -= (Int32)(py - y) * T * 10 / 256;
-    mapFollow = false; mapSel = -1;
-    mapState(); draw();
+  if (mapDragWait(x, y, &px, &py)) {   // dragged: the map follows the pen
+    mapPanBy(x - px, y - py);
     return true;
   }
   if (rtShown() && y >= rtBarY() && y < rtBarY() + 58) return true;   // the route's bar (its button is hit before this)
@@ -830,6 +829,7 @@ static void mapSavePoint(void) {
 static Boolean mapButton(UInt16 id) {
   if (id == B_MZOUT && mapLvl < 2) { mapLvl++; mapSel = -1; }
   else if (id == B_MZIN && mapLvl > 0) { mapLvl--; mapSel = -1; }
+  else if (id >= B_MPAN && id < B_MPAN + 4) { Coord dx, dy; mapPanStep(id - B_MPAN, &dx, &dy); mapPanBy(dx, dy); return true; }
   else if (id == B_MME) { mapFollow = true; mapSel = -1; }
   else if (id == B_MPLACES) { plSync(); mapSheet = plN ? 4 : 1; plTop = 0; }
   else if (id == B_MREGION) mapSheet = 2;

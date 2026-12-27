@@ -783,7 +783,11 @@ static void drawMap(void) {
     scaleBar(H - 68);
   }
   btn(2000, "Back", 8, 78, false);
-  if (mapHave) mapZoomButtons(2081, 2080, mapSel[0] ? MAPB - 134 : MAPB - 44, mapLvl == 0, mapLvl == 2);   // above the panel when one is open
+  if (mapHave) {   // above the panel when one is open
+    Coord zb = mapSel[0] ? MAPB - 134 : MAPB - 44;
+    mapPanButtons(2090, zb, false, false);
+    mapZoomButtons(2081, 2080, zb, mapLvl == 0, mapLvl == 2);
+  }
   b = kAdd(2082, "Me", 94, H - 46, 70, 40); b->off = !mapHave || !myHave; kDrawButton(b, boldFont);
   { double la, lo;
     if (!mapCovers() && !mapWait && mapTarget(&la, &lo)) { b = kAdd(2084, "Get map", 172, H - 46, 120, 40); kDrawButton(b, boldFont); } }
@@ -805,13 +809,16 @@ static void mapTap(Coord x, Coord y) {   // the nearest marker within reach, els
   else return;
   draw();
 }
-static Boolean mapDrag(Coord x, Coord y) {   // a drag on the map moves it
+static void mapMove(Coord dx, Coord dy) {   // screen pixels (arrows, drag)
   Int32 T = mapT[mapLvl];
-  if (!mapHave || downY < mT || downY >= mB || (downX - x) * (downX - x) + (downY - y) * (downY - y) <= 64) return false;
-  if (mapSel[0] && downY >= mB - 132) return false;   // on the panel
-  mapCx -= (Int32)(x - downX) * T * 10 / 256; mapCy -= (Int32)(y - downY) * T * 10 / 256;
+  mapCx += (Int32)dx * T * 10 / 256; mapCy += (Int32)dy * T * 10 / 256;
   mapAuto = false;
   draw();
+}
+static Boolean mapDrag(Coord x, Coord y) {   // a drag on the map moves it
+  if (!mapHave || downY < mT || downY >= mB || (downX - x) * (downX - x) + (downY - y) * (downY - y) <= 64) return false;
+  if (mapSel[0] && downY >= mB - 132) return false;   // on the panel
+  mapMove(downX - x, downY - y);
   return true;
 }
 static void draw(void) {
@@ -915,6 +922,7 @@ static Boolean tap(Coord x, Coord y) {
   else if (id == 2006) go(V_MAP);
   else if (id == 2080 && view == V_MAP) { if (mapLvl < 2) mapLvl++; mapAuto = false; draw(); }
   else if (id == 2081 && view == V_MAP) { if (mapLvl > 0) mapLvl--; mapAuto = false; draw(); }
+  else if (id >= 2090 && id < 2094 && view == V_MAP) { Coord dx, dy; mapPanStep(id - 2090, &dx, &dy); mapMove(dx, dy); }
   else if (id == 2082 && view == V_MAP) { mapCentre(true); mapAuto = false; draw(); }
   else if (id == 2083 && view == V_MAP) { mapCentre(false); mapAuto = false; draw(); }
   else if (id == 2084 && view == V_MAP) { double la, lo; if (mapTarget(&la, &lo)) { mapAsk(la, lo); draw(); } }

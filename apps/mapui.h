@@ -1,5 +1,5 @@
-// mapui.h: what the maps of the apps (Transit, Mesh) share on top of map.h: the zoom buttons, stacked at the map's bottom
-// right, and "Get map" (the helper maps.sh fetches the map of a place as an offline pack). Include after kui.h and map.h.
+// mapui.h: what the maps of the apps (Transit, Mesh, Offgrid) share on top of map.h: moving (arrow buttons or a drag, never
+// a tap), the zoom buttons stacked at the map's bottom right with the arrows above them, and "Get map" (the helper maps.sh fetches the map of a place as an offline pack). Include after kui.h and map.h.
 #ifndef KMAPUI_H
 #define KMAPUI_H
 #include "mapreq.h"
@@ -10,6 +10,48 @@ static void mapZoomButtons(UInt16 in, UInt16 out, Coord bottom, Boolean offIn, B
   kFill(W - 58, bottom - 94, 52, 94, false);
   b = kAdd(in, "+", W - 54, bottom - 92, 44, 42); b->off = offIn; kDrawButton(b, boldFont);
   b = kAdd(out, "-", W - 54, bottom - 46, 44, 42); b->off = offOut; kDrawButton(b, boldFont);
+}
+
+// The arrows: ids base + 0 left, 1 right, 2 up, 3 down, and 4 "back to the place" when centre is true
+static void mapPanButtons(UInt16 base, Coord bottom, Boolean off, Boolean centre) {
+  static const UInt8 col[5] = { 0, 2, 1, 1, 1 }, row[5] = { 1, 1, 0, 2, 1 };
+  UInt16 i;
+  for (i = 0; i < (centre ? 5 : 4); i++) {
+    Coord x = W - 146 + col[i] * 46, y = bottom - 220 + row[i] * 42, cx = x + 22, cy = y + 20, k;
+    KButton *b;
+    kFill(x - 2, y - 1, 48, 42, false);
+    b = kAdd((UInt16)(base + i), " ", x, y, 44, 40); b->off = off; kDrawButton(b, boldFont);
+    if (i == 4) { kFill(cx - 4, cy - 4, 9, 9, true); if (off) kFill(cx - 2, cy - 2, 5, 5, false); continue; }
+    for (k = 0; k < 9; k++) {   // a triangle, its tip towards the way it moves
+      if (i == 0) kFill(cx - 5 + k, cy - k, 1, 2 * k + 1, true);
+      else if (i == 1) kFill(cx + 5 - k, cy - k, 1, 2 * k + 1, true);
+      else if (i == 2) kFill(cx - k, cy - 5 + k, 2 * k + 1, 1, true);
+      else kFill(cx - k, cy + 5 - k, 2 * k + 1, 1, true);
+    }
+  }
+}
+// the boxes of both, so no label is drawn under them: after mapBegin, before mapDrawTiles
+static void mapControlsAvoid(Coord bottom) {
+  mapAvoid(W - 148, bottom - 222, 148, 128);
+  mapAvoid(W - 58, bottom - 94, 58, 94);
+}
+// how far an arrow (0 to 3, as above) moves the view, in screen pixels: a third of the map
+static void mapPanStep(UInt16 dir, Coord *dx, Coord *dy) {
+  *dx = dir == 0 ? -(mR - mL) / 3 : dir == 1 ? (mR - mL) / 3 : 0;
+  *dy = dir == 2 ? -(mB - mT) / 3 : dir == 3 ? (mB - mT) / 3 : 0;
+}
+// after a pen down on bare map: waits for the pen up. True when it was dragged (to px, py), false for a tap
+static Boolean mapDragWait(Coord x, Coord y, Coord *px, Coord *py) {
+  EventType e;
+  *px = x; *py = y;
+  for (;;) {
+    EvtGetEvent(&e, 20);
+    if (e.eType == penUpEvent) { *px = e.screenX; *py = e.screenY; break; }
+    if (e.eType == penMoveEvent) { *px = e.screenX; *py = e.screenY; }
+    else if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return false; }
+    else if (e.eType != nilEvent) SysHandleEvent(&e);
+  }
+  return (*px - x) * (*px - x) + (*py - y) * (*py - y) > 64;
 }
 
 // Get map: "area <lat> <lon>" in PALM/Offgrid/mapreq asks maps.sh for a map around the place, fetched once and kept as a

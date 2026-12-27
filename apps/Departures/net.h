@@ -289,6 +289,8 @@ static void drawNet(void) {
     kFill(x - 3, y - 3, 7, 7, true);
   }
   WinResetClip();
+  mL = 0; mT = top; mR = W; mB = bottom;   // the arrows step by the size of this
+  mapPanButtons(B_PAN, bottom, netLvl == 0, true);
   mapZoomButtons(B_ZIN, B_ZOUT, bottom, netLvl >= 2, netLvl == 0);
   kText("S", 240, H - 34, boldFont, false); kFill(252, H - 26, 24, 5, true);
   kText("U", 286, H - 34, boldFont, false);
@@ -301,7 +303,17 @@ static void drawNet(void) {
 static void netOut(void) {
   if (netLvl && !--netLvl) netMiddle();
 }
-// a tap: the station under it names itself; elsewhere the map moves there
+// moves the view by screen pixels (arrows, drag); the whole network stays in the middle
+static void netPan(Coord dx, Coord dy) {
+  if (!netLvl || !netNum) return;
+  netCx += (Int32)dx * netFit / netNum; netCy += (Int32)dy * netFit / netNum;
+}
+static void netCentre(void) {   // back to the place
+  Int16 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+  netMiddle();
+  if (netLvl && netFrame(&x0, &y0, &x1, &y1) && netHx >= x0 && netHx <= x1 && netHy >= y0 && netHy <= y1) { netCx = netHx; netCy = netHy; }
+}
+// a tap: the station under it names itself; elsewhere the name goes (a tap never moves the map)
 static void netTap(Coord x, Coord y) {
   Int16 i, best = -1; Int32 bd = 16L * 16L;
   if (!netN || !netNum) return;
@@ -309,9 +321,5 @@ static void netTap(Coord x, Coord y) {
     Int32 dx = x - netSx[i], dy = y - netSy[i], d = dx * dx + dy * dy;
     if (d < bd) { bd = d; best = i; }
   }
-  if (best >= 0) netSel = best;
-  else {
-    netSel = -1;
-    if (netLvl) { netCx += (x - netMx) * netFit / netNum; netCy += (y - netMy) * netFit / netNum; }
-  }
+  netSel = best;
 }

@@ -78,7 +78,8 @@ enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_L
 enum { B_VISITED = 600, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 620 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
   B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_NET, B_NLIVE, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
-  B_PLPREV = 90, B_PLNEXT, B_EARLIER = 260, B_LATER, B_CAL, B_CONN = 270 };
+  B_PAN = 80, B_PLPREV = 90,   // B_PAN + 0..4: the map arrows
+   B_PLNEXT, B_EARLIER = 260, B_LATER, B_CAL, B_CONN = 270 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
 // every label there is: the common ones, then yours
 #define MAXLABEL 14
@@ -715,6 +716,7 @@ static Veh veh[MAXVEH];
 static UInt16 liveFrom = V_BOARD;   // the view the live map was opened from: Back goes there
 static Coord vsx[MAXVEH], vsy[MAXVEH];   // where each vehicle was drawn (kept out of veh: that is hashed to see what changed)
 static Int16 vsel = -1;   // the vehicle whose card is open
+static float liveOx, liveOy;   // how far the live map is moved from the place or the followed vehicle: metres east and south
 static UInt16 nveh, liveLvl = 1;   // liveLvl: 0 close, 1, 2 far (the map's levels, or 1.2, 2.5 and 5 km without a map)
 static UInt32 liveFetched;
 // following one departure of the board (routeLine, routeLeaves): the map is around where it is, not around the place
@@ -1534,15 +1536,16 @@ static void drawLive(void) {
   for (i = 0; i < MAXVEH; i++) vsx[i] = vsy[i] = -1000;   // only what is drawn now can be tapped
   if (have && mapHave) {
     Int32 cx, cy;
-    toMap(la, lo, &cx, &cy);
+    toMap(la - liveOy / 111200.0f, lo + liveOx / (111200.0f * cosDeg(la)), &cx, &cy);
     mapCx = cx; mapCy = cy; mapLvl = (UInt8)liveLvl;
     mapBegin();
+    mapControlsAvoid(vsel >= 0 ? mB - 112 : mB - 44);
     mapAvoid(W - 150, mB - 28, 150, 28);
     mapAvoid(0, mT, W, 28);
     WinSetClip(&clip);
     mapDrawTiles();
     for (i = nveh; i-- > 0;) { Int32 x, y; toMap(veh[i].lat, veh[i].lon, &x, &y); vehMark(mapSX(x), mapSY(y), &veh[i]); }
-    if (!found) ring(mapSX(cx), mapSY(cy));
+    if (!found) { Int32 px, py; toMap(la, lo, &px, &py); ring(mapSX(px), mapSY(py)); }
   } else if (have) {
     static const float km[3] = { 1.2f, 2.5f, 5.0f };
     float pxKm = (W / 2) / km[liveLvl], c = cosDeg(la);
@@ -1550,11 +1553,11 @@ static void drawLive(void) {
     WinSetClip(&clip);
     kFill(mL, mT, mR - mL, mB - mT, false);
     for (i = nveh; i-- > 0;) {
-      Coord x = cx + (Coord)((veh[i].lon - lo) * 111.2f * c * pxKm), y = cy - (Coord)((veh[i].lat - la) * 111.2f * pxKm);
+      Coord x = cx + (Coord)(((veh[i].lon - lo) * 111.2f * c - liveOx / 1000) * pxKm), y = cy - (Coord)(((veh[i].lat - la) * 111.2f + liveOy / 1000) * pxKm);
       if (x < 12 || x > W - 12 || y < mT + 30 || y > mB - 12) continue;
       vehMark(x, y, &veh[i]);
     }
-    if (!found) ring(cx, cy);
+    if (!found) ring(cx - (Coord)(liveOx / 1000 * pxKm), cy - (Coord)(liveOy / 1000 * pxKm));
     StrPrintF(t, "%s km across", liveLvl == 0 ? "2.4" : liveLvl == 1 ? "5" : "10");
     kText(t, W - 8 - kTextW(t, stdFont), mB - 18, stdFont, false);
   }
@@ -1578,6 +1581,7 @@ static void drawLive(void) {
   WinSetClip(&old);
   button(B_BACK, "Back", 8, H - 40, 92, 34);
   { Coord zb = vsel >= 0 ? mB - 112 : mB - 44;   // zoom: stacked at the map's bottom right, above the card when one is open
+    mapPanButtons(B_PAN, zb, !have, true);
     mapZoomButtons(B_ZIN, B_ZOUT, zb, liveLvl == 0, liveLvl == 2);
     if (follow) { kFill(4, zb - 94, 72, 40, false); button(B_STOPS, "Stops", 8, zb - 92, 64, 36); } }
   button(B_REFRESH, "Refresh", W - 108, H - 40, 100, 34);
@@ -1694,7 +1698,7 @@ static void ask(void) {
   }
   asked = now();
 }
-static void show(UInt16 v) { if (v == V_BOARD) boardTop = 0xFFFF; view = v; load(); ask(); refreshScreen(true); }
+static void show(UInt16 v) { if (v == V_BOARD) boardTop = 0xFFFF; if (v == V_LIVE) liveOx = liveOy = 0; view = v; load(); ask(); refreshScreen(true); }
 static void open(UInt16 v) { view = v; refreshScreen(true); }   // nothing to fetch
 
 static Boolean askText(const char *label, char *out, UInt16 max) {
@@ -1723,12 +1727,30 @@ static void search(const char *text, Boolean toGo) {
   open(V_FOUND);
 }
 
+static void livePan(Coord dx, Coord dy) {   // screen pixels to metres at the level shown
+  static const float km[3] = { 1.2f, 2.5f, 5.0f };
+  float m = mapHave ? (float)mapT[liveLvl] / 256.0f : 1000.0f * km[liveLvl] / (W / 2);
+  liveOx += dx * m; liveOy += dy * m;
+}
 static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
-  if (!k) {
-    if (view == V_LIVE) selectVeh(x, y);
-    else if (view == V_NET && y > KTITLE && y < H - 46) { netTap(x, y); refreshScreen(true); }
+  if (!k) {   // on the maps: a drag moves, a tap picks what is under it
+    Coord px, py;
+    if (view == V_LIVE) {
+      if (y >= mT && y < mB && !(vsel >= 0 && y >= mB - 104) && mapDragWait(x, y, &px, &py)) { livePan(x - px, y - py); refreshScreen(true); }
+      else selectVeh(x, y);
+    } else if (view == V_NET && y > KTITLE && y < H - 46) {
+      if (mapDragWait(x, y, &px, &py)) netPan(x - px, y - py); else netTap(x, y);
+      refreshScreen(true);
+    }
+    return;
+  }
+  if (k->id >= B_PAN && k->id < B_PAN + 5) {
+    Coord dx, dy;
+    if (k->id == B_PAN + 4) { if (view == V_NET) netCentre(); else liveOx = liveOy = 0; }
+    else { mapPanStep(k->id - B_PAN, &dx, &dy); if (view == V_NET) netPan(dx, dy); else livePan(dx, dy); }
+    refreshScreen(true);
     return;
   }
   if (k->id == B_CAL) { addToCalendar(); refreshScreen(true); return; }

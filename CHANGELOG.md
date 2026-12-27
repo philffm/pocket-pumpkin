@@ -2,6 +2,7 @@
 
 ## Next
 
+- Maps (Transit, Mesh, Offgrid): arrow buttons above + and - move the map, as does a drag; a tap on an empty spot no longer moves it. Transit's live map can now be moved at all, and its middle button goes back.
 - **The Unicode plug-in takes less memory.** It loads a block of characters only when one of them is first shown, not all of them when an app starts.
 - **Transit shows station names in other scripts** (Japanese, Chinese, Korean, Cyrillic, Greek) with the Unicode plug-in from App Shelf; without it nothing changes. Home and the lock screen keep showing the next train in Latin letters.
 - **Travel: large phrases to show for Japan, Russia and South Korea** too, in their own script, as for China. Russia is new in the list of countries.
