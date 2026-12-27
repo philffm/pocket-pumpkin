@@ -131,7 +131,11 @@ def get(path, rng=None):
 p = subprocess.Popen([exe, str(P), wl, 'radio=' + d, 'clip=' + d + '/c.mp3', 'out=' + d + '/table'], stderr=subprocess.PIPE); time.sleep(1.2)
 try:
     a = raw('/api/join', name='Ann')
-    raw('/api/kstart', game='backspin'); time.sleep(0.3)
+    raw('/api/kstart', game='backspin', lang='hiphop'); time.sleep(0.3)
+    check('the genre chosen on the Kindle reaches the radio', open(d + '/Listen/request').read() == 'mystery hiphop phone\n')
+    raw('/api/kstart', game='backspin', lang='again'); time.sleep(0.3)
+    check('play again keeps the genre', open(d + '/Listen/request').read() == 'mystery hiphop phone\n')
+    raw('/api/kstart', game='backspin', lang='any'); time.sleep(0.3)
     check('backspin asks the radio helper', open(d + '/Listen/request').read() == 'mystery any phone\n')
     open(d + '/Backspin/round', 'wb').write(b'1984|a-ha|Don\x92t go|S\xf8s FM|225|0\n')
     open(d + '/Backspin/round.url', 'w').write('clip\n'); open(d + '/Backspin/status', 'w').write('ok\n'); time.sleep(2.2)

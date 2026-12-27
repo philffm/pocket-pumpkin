@@ -430,6 +430,11 @@ static int bk_turn, bk_phase, bk_no, bk_ok, bk_winner;   // phase: 0 searching, 
 static int bk_year, bk_line[5][BKMAX], bk_n[5];
 static char bk_artist[128], bk_title[128], bk_station[128], bk_url[600], bk_note[96], bk_err[96];
 static time_t bk_asked;
+static char bk_kind[10] = "any";   // what the radio is asked for; chosen on the Kindle when the game is started
+static void bk_choose(const char *k) {   // a known choice; anything else keeps the one there is
+  static const char *const K[] = { "any", "70s", "80s", "90s", "00s", "10s", "rock", "pop", "hiphop", "schlager", "de", "en", "fr", "es" };
+  unsigned i; for (i = 0; i < sizeof K / sizeof K[0]; i++) if (!strcmp(k, K[i])) snprintf(bk_kind, sizeof bk_kind, "%s", k);
+}
 #define BKSONGS 30       // the songs of the game, for the end screen; the oldest go first
 static struct { int no, year; char artist[80], title[80]; } bk_hist[BKSONGS];
 static int bk_nh;
@@ -455,7 +460,7 @@ static void bk_search(void) {
   snprintf(p, sizeof p, "%s/Backspin", bk_dir); mkdir(p, 0755);
   snprintf(p, sizeof p, "%s/Listen", bk_dir); mkdir(p, 0755);
   snprintf(p, sizeof p, "%s/Backspin/status", bk_dir); unlink(p);
-  bk_ask("mystery any phone");
+  { char what[32]; snprintf(what, sizeof what, "mystery %s phone", bk_kind); bk_ask(what); }
   bk_asked = time(NULL);
 }
 static void bk_cards(void) {   // everybody at the table has one open year to start from
@@ -746,6 +751,7 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
     for (k = 0; k < np; k++) if (pl[k].seat == 1) break;
     if (k == np) { reply_err(fd, "nobody at the table yet"); close(fd); return; }
     snprintf(id, sizeof id, "%s", pl[k].id);
+    { char g[12], c[12]; param(body, "game", g, sizeof g); if (!strcmp(g, "backspin")) { param(body, "lang", c, sizeof c); bk_choose(c); } }   // Backspin's "language" is the genre
     path = "/api/new";
   }
   if (!strcmp(path, "/api/join")) {

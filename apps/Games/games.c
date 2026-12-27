@@ -21,6 +21,7 @@
 #define B_DE    21
 #define B_LBACK 22
 #define B_AGAIN 23
+#define B_KIND  40   // .. B_KIND + 13
 
 static UInt16 vol = 0xffff;
 static char url[96], wifi[40], note[40], shown[160];
@@ -421,6 +422,21 @@ static void drawLanguage(void) {
   b = kAdd(B_DE, "Deutsch", 48 + bw, y + 120, bw, 96); kDrawButton(b, largeBoldFont);
   b = kAdd(B_LBACK, "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
 }
+static const char *const KNAME[14] = { "Any", "70s", "80s", "90s", "00s", "10s", "Rock", "Pop", "Hip-Hop", "Schlager", "Deutsch", "English", "Français", "Español" };
+static const char *const KKEY[14] = { "any", "70s", "80s", "90s", "00s", "10s", "rock", "pop", "hiphop", "schlager", "de", "en", "fr", "es" };
+static void drawKinds(void) {   // Backspin: what the radio plays; years, genres, languages
+  Coord y = KTITLE + (H - KTITLE) / 2 - 150;
+  Int16 i;
+  KButton *b;
+  kTextC("What shall the radio play?", W / 2, y, largeBoldFont);
+  y += 48;
+  for (i = 0; i < 14; i++) {
+    Int16 row = i < 6 ? 0 : i < 10 ? 1 : 2, col = i < 6 ? i : (i - 6) % 4, per = row ? 4 : 6;
+    b = kAdd(B_KIND + i, KNAME[i], 24 + col * ((W - 48) / per), y + row * 64, (W - 48) / per - 6, 52);
+    b->on = i == 0; kDrawButton(b, boldFont);
+  }
+  b = kAdd(B_LBACK, "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
+}
 static void drawLobby(Boolean running) {
   Boolean wide = W > H;
   Coord y = KTITLE + 10, lw = wide ? W * 2 / 5 : W, rx = wide ? lw + 14 : 16, rw = W - rx - 14, qb = wide ? H - 140 : y + (H - KTITLE) / 4;
@@ -589,7 +605,7 @@ static void draw(void) {
     return;
   }
   if (tableOn) {
-    if (pickGame >= 0 && !playing()) drawLanguage(); else drawLobby(playing() && codeView);
+    if (pickGame >= 0 && !playing()) (pickGame == 6 ? drawKinds() : drawLanguage()); else drawLobby(playing() && codeView);
   } else {
     kTextC("Play with other people", W / 2, y + 10, boldFont);
     kTextC("This Kindle is the table. Phones on", W / 2, y + 52, stdFont);
@@ -657,15 +673,20 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       else if (b && b->id == B_END) { ask("game none\n"); pickGame = -1; }   // the table answers with the lobby
       else if (b && b->id >= B_GAME && b->id < B_GAME + 7) {
         Int16 g = b->id - B_GAME;
-        if (npers >= minPlayers(g)) { if (g == 0) ask("game fourrow en\n"); else if (g == 6) ask("game backspin en\n"); else { pickGame = g; draw(); } }   // the others ask which language
+        if (npers >= minPlayers(g)) { if (g == 0) ask("game fourrow en\n"); else { pickGame = g; draw(); } }   // the others ask which language
       }
       else if (b && (b->id == B_EN || b->id == B_DE) && pickGame >= 0) {
         char l[40];
         StrPrintF(l, "game %s %s\n", GKEY[pickGame], b->id == B_EN ? "en" : "de");
         ask(l); pickGame = -1;
       }
+      else if (b && b->id >= B_KIND && b->id < B_KIND + 14 && pickGame == 6) {
+        char l[32];
+        StrPrintF(l, "game backspin %s\n", KKEY[b->id - B_KIND]);
+        ask(l); pickGame = -1;
+      }
       else if (b && b->id == B_LBACK) { pickGame = -1; draw(); }
-      else if (b && b->id == B_AGAIN) { ask("game backspin en\n"); }
+      else if (b && b->id == B_AGAIN) { ask("game backspin again\n"); }   // the same genre
       else if (b && b->id == B_CODE) { codeView = !codeView; draw(); }
       else if (b && b->id == B_WIFI && wifi[0]) {
         if (!wpass[0]) {   // once: it is kept on this Kindle (PALM/Games/wifi) and nowhere else
