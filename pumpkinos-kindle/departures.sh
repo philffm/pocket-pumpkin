@@ -39,7 +39,9 @@ get() {  # get OUTFILE PATH [name=value ...]: the values are URL-encoded
   gn=$#; while [ $gn -gt 0 ]; do set -- "$@" --data-urlencode "$1"; shift; gn=$((gn - 1)); done   # not n: callers count with it
   curl -fsS -G -m 60 --compressed -A "palmos-departures/0.1 (+https://github.com/philffm/pocket-pumpkin)" "$@" -o "$o" "$u" 2>>./departures.log
 }
-parse() { m=$1; shift; lua ./departures.lua $m 0 "$@" 2>>./departures.log; }   # JSON on stdin
+# the app writes PALM/Departures/utf8 when it shows UTF-8 (Unicode plug-in)
+parse() { m=$1; shift; u=0; [ -f "$D/utf8" ] && u=1; DEP_UTF8=$u lua ./departures.lua $m 0 "$@" 2>>./departures.log; }   # JSON on stdin
+latinfile() { parse latin < "$1" > "$D/.latin" && mv "$D/.latin" "$1"; }   # for Home and the lock screen: no plug-in there
 TAB=$(printf '\t')
 fav() { sed -n "${1}p" "$D/favs" 2>/dev/null; }                                  # the n-th place
 col() { printf '%s\n' "$1" | cut -f"$2"; }
@@ -67,12 +69,13 @@ dest() {  # dest HERE-LINE: where the line on Home leads from there
   [ -n "$w" ] && [ "$(col "$w" 2)" != "$(col "$1" 2)" ] && { echo "$w"; return; }
   h=$(first Home); [ -n "$h" ] && [ "$(col "$h" 2)" != "$(col "$1" 2)" ] && echo "$h"
 }
-short() { nick "$1" | sed 's/ *[,(].*//' | cut -c1-12; }
+short() { nick "$1" | sed 's/ *[,(].*//' | parse latin | cut -c1-12; }
 nick() { n=$(col "$1" 4); [ -n "$n" ] && echo "$n" || col "$1" 3; }
 
 put() {  # put FILE [header fields]: what is in $T.new, headed by the time it was fetched
   f=$1; shift
   { printf '#%s' "$(now)"; for h; do printf '\t%s' "$h"; done; echo; cat $T.new; } > "$D/.new" && mv "$D/.new" "$D/$f"
+  case $f in trip_next*) latinfile "$D/$f";; esac
   case $f in trip_*.off) ;; trip_*) cp $T.legs "$D/$f.legs" 2>/dev/null;; esac   # the connections' legs
   case $f in board_*.off) ;; board_*) cp $T.ids "$D/$f.ids" 2>/dev/null;; esac    # the trip ids of the rows (the route view)
 }
@@ -220,7 +223,7 @@ offline() {
     if [ "$(col "$A" 2)" != "$(col "$B" 2)" ]; then
       { plan "$A" "$B" searchWindow=86400 numItineraries=60 && plan "$A" "$B" searchWindow=86400 numItineraries=60 "time=$tomorrow"; } > $T.new || { status offline; return; }
       put "trip_$(col "$B" 5).off" "To $(short "$B")" "$(nick "$A")" "$(nick "$B")"
-      [ "$(col "$B" 2)" = "$(col "$(dest "$A")" 2)" ] && cp "$D/trip_$(col "$B" 5).off" "$D/trip_next.off"
+      [ "$(col "$B" 2)" = "$(col "$(dest "$A")" 2)" ] && { cp "$D/trip_$(col "$B" 5).off" "$D/trip_next.off"; latinfile "$D/trip_next.off"; }
     fi
     board "$B" .off 1000 || { status offline; return; }
     i=$((i + 1))

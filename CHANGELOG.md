@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Transit shows station names in other scripts** (Japanese, Chinese, Korean, Cyrillic, Greek) with the Unicode plug-in from App Shelf; without it nothing changes. Home and the lock screen keep showing the next train in Latin letters.
 - **Travel: large phrases to show for Japan, Russia and South Korea** too, in their own script, as for China. Russia is new in the list of countries.
 - **Home shows every app again.** It stopped at 64, so with more installed some were missing from the list.
 - **Weather** (new app): the week with warnings, what to wear, sun, moon, air and pollen (the page Today shows too), and the next 48 hours as a curve of temperature and chance of rain with the pressure trend. **Town** changes the place.

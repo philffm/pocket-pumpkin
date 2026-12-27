@@ -11,10 +11,18 @@
 #include "resource.h"
 #define KMAXB 64   // a map with every place on it
 #include "../kui.h"
+#include "language.h"   // from PumpkinOS libpumpkin: the Unicode plug-in (apps/Unicode), when it is installed
 #include "map.h"
 
 #define CREATOR 'Kdep'
 #define BASE "/PALM/Departures"
+// with the Unicode plug-in the helper keeps names as UTF-8: a name cut to a buffer must not end inside a character
+// (a byte that is not UTF-8, as in Windows-1252, stays)
+static void u8Trim(char *s) {
+  Int16 n = StrLen(s), k = n - 1;
+  while (k >= 0 && ((UInt8)s[k] & 0xC0) == 0x80) k--;
+  if (k >= 0 && (UInt8)s[k] >= 0xC0 && n - k < ((UInt8)s[k] >= 0xF0 ? 4 : (UInt8)s[k] >= 0xE0 ? 3 : 2)) s[k] = 0;
+}
 #define UNIX_1904 2082844800UL
 #define MAXFAV 40
 #define MAXROW 100
@@ -199,6 +207,7 @@ static Boolean visAdd(double la, double lo, const char *nm) {   // false when th
   MemSet(v, sizeof(Vis), 0);
   v->lat = (float)la; v->lon = (float)lo;
   StrNCopy(v->name, nm, sizeof(v->name) - 1);
+  u8Trim(v->name);
   for (n = 0; v->name[n]; n++) if ((UInt8)v->name[n] < 32) v->name[n] = ' ';
   return true;
 }
@@ -804,7 +813,8 @@ static void trunc(const char *s, Coord x, Coord y, Coord w, FontID f) {
   UInt16 len = StrLen(s);
   if (FntCharsWidth(s, len) > w) {
     if (len > sizeof(cut) - 3) len = sizeof(cut) - 3;
-    while (len && FntCharsWidth(s, len) + FntCharsWidth("..", 2) > w) len--;
+    while (len && FntCharsWidth(s, len) + FntCharsWidth("..", 2) > w)
+      do len--; while (len && ((UInt8)s[len] & 0xC0) == 0x80);   // a whole character at a time
     MemMove(cut, s, len); StrCopy(cut + len, "..");
     s = cut; len = StrLen(cut);
   }
@@ -889,7 +899,7 @@ static void drawMain(void) {
       whenText(&sug[i], s);
       { char *sp = StrChr(s, ' '); if (sp && (s[0] == 'T')) *sp = 0; else if (sp) sp[0] = 0; }
       StrNCopy(chipText[n], sug[i].place >= 0 ? name(&fav[sug[i].place]) : sug[i].word, 18);
-      chipText[n][18] = 0;
+      chipText[n][18] = 0; u8Trim(chipText[n]);
       StrCat(chipText[n], " \xB7 "); StrNCat(chipText[n], s, 32);
       chip(B_SUG + i, chipText[n], byEvent && pickN == i, &x, &y);
       n++;
@@ -901,7 +911,7 @@ static void drawMain(void) {
         i = ord[k];
         if ((Int16)i == h || (away() && ((Int16)i == mainOf("Work") || (Int16)i == mainOf("Home")))) continue;   // travelling
         if (!fav[i].nick[0]) { if ((Int16)i == mainOf("Home")) t = "Home"; else if ((Int16)i == mainOf("Work")) t = "Work"; }
-        StrNCopy(chipText[n], t, 22); chipText[n][22] = 0;
+        StrNCopy(chipText[n], t, 22); chipText[n][22] = 0; u8Trim(chipText[n]);
         if ((comma = StrChr(chipText[n], ',')) != NULL) *comma = 0;
         if ((comma = StrStr(chipText[n], " (")) != NULL) *comma = 0;
         chip(B_CHIP + i, chipText[n], pick == P_FAV && pickN == i, &x, &y);
@@ -1911,6 +1921,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, "/PALM");
   VFSDirCreate(vol, BASE);
+  { language_t *ul = LanguageInit(langUTF8);   // with the Unicode plug-in other scripts show; the helper follows the flag
+    if (ul) { LanguageSelect(ul); kWriteFile(BASE, BASE "/utf8", "1", 1); } else VFSFileDelete(vol, BASE "/utf8"); }
   view = V_MAIN;
   pick = P_NONE;
   filter[0] = 0;

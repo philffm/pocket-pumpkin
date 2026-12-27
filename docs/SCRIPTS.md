@@ -8,6 +8,8 @@ Palm OS text is Windows-1252, one byte per character. PumpkinOS has a way around
 - **Pages in it now:** Latin extended, IPA, Greek, Cyrillic, Armenian, Hebrew and Arabic from Unscii (8x8 at 72 dpi, 16x16 at 144 dpi), and some symbols. `tools/fonts/gen_rcp.py` makes the plug-in's resource file from a folder of page files.
 - **Mail opts in:** with the plug-in installed it writes `PALM/Mail/utf8`; `mail.sh` and `mail.lua` then keep the mail as UTF-8 instead of turning it into Windows-1252. Without the plug-in nothing changes. Tried in the simulator with Russian and Greek mail (Latin umlauts next to them are right); not tried on the Kindle.
 
+**Apps that ask for the plug-in now:** Mail, News, Reader, Wiki, Chat, Mesh, Dict, Games, Departures. Departures' helper keeps names as UTF-8 while `PALM/Departures/utf8` exists; `trip_next` stays Windows-1252 because Home and the lock screen read it. Places saved before need no conversion: the plug-in shows a byte that is not UTF-8 as Latin-1. Not yet: Weather has nothing to show in other scripts; Mastodon, Bluesky, Web, Videotext, Highlights, Listen and Claude are still Windows-1252. The plug-in loads all its fonts when an app starts (about 1.5 MB).
+
 ## Emoji (0.80)
 
 Windows-1252 has no emoji. The helper scripts of Mail, Wiki, Mastodon, Reader, Departures and Ride now turn the usual ones into short text (`pumpkinos-kindle/emoji.lua`, and `emoji.awk` made from it for Mastodon): :) :D ;) :( <3 +1 (fire) (check) (sun) (bike) ..., a flag as the two letters of its country; skin tones and joiners are dropped, other emoji left out instead of "?". Not yet in the Claude and Highlights helpers. Picture-like monochrome emoji from a font page (16x16) are a later step and need an emoji font that is not in the repo.

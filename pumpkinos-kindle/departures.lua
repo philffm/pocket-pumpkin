@@ -67,8 +67,16 @@ end
 local win = { [8364] = 128, [8218] = 130, [8222] = 132, [8230] = 133, [352] = 138, [338] = 140, [381] = 142, [8216] = 145, [8217] = 146,
   [8220] = 147, [8221] = 148, [8226] = 149, [8211] = 150, [8212] = 151, [353] = 154, [339] = 156, [382] = 158, [376] = 159 }
 local emoji = (pcall(require, "emoji") and require("emoji")) or function() end   -- emoji.lua: text for emoji
-local function palm(t)   -- UTF-8 -> Windows-1252, no tabs or newlines
+-- with the Unicode plug-in (PALM/Departures/utf8, DEP_UTF8=1) names stay UTF-8, so other scripts can be read
+local keep = os.getenv("DEP_UTF8") == "1"
+local function clip(t, n)   -- at most n bytes, never a part of a character
+  if #t <= n then return t end
+  while keep and n > 0 and t:byte(n + 1) >= 128 and t:byte(n + 1) < 192 do n = n - 1 end
+  return t:sub(1, n)
+end
+local function palm(t)   -- UTF-8 -> Windows-1252 (or as it is, see keep), no tabs or newlines
   t = tostring(t or ""):gsub("[\t\r\n]", " ")
+  if keep then return t end
   return (t:gsub("[\192-\255][\128-\191]*", function(ch)
     local b = { ch:byte(1, -1) }
     local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
@@ -103,10 +111,16 @@ end
 
 local function line(leaves, sched, name, to, arrives, changes, live, gone)
   local delay = sched and math.floor((leaves - sched) / 60 + 0.5) or 0
-  io.write(string.format("%d\t%d\t%s\t%s\t%d\t%d\t%s\n", leaves + offset, delay, palm(name):sub(1, 7), palm(to):sub(1, 40),
+  io.write(string.format("%d\t%d\t%s\t%s\t%d\t%d\t%s\n", leaves + offset, delay, clip(palm(name), 7), clip(palm(to), 40),
     arrives and arrives + offset or 0, changes, gone and "C" or live and "L" or "-"))
 end
 
+-- latin: what Home and the lock screen read is Windows-1252; a byte that is not UTF-8 stays as it is
+if mode == "latin" then
+  keep = false
+  io.write((s:gsub("[\194-\244][\128-\191]+", function(ch) return palm(ch) end)))
+  os.exit(0)
+end
 if mode == "utf8" then
   local high = {}
   for u, b in pairs(win) do high[b] = u end
@@ -209,7 +223,7 @@ if mode == "net" then
     end
     table.sort(ends, lineorder)
     local x, y = spread(s.lat, s.lon)
-    out[#out + 1] = (string.format("S\t%d\t%d\t%d\t%s\t%s\n", x, y, s.nk > 1 and 1 or 0, palm(s.name):sub(1, 27), palm(table.concat(ends, " ")):sub(1, 27)))
+    out[#out + 1] = (string.format("S\t%d\t%d\t%d\t%s\t%s\n", x, y, s.nk > 1 and 1 or 0, clip(palm(s.name), 27), clip(palm(table.concat(ends, " ")), 27)))
   end
   local stretches = 0
   for _, k in ipairs({ "T", "S", "U" }) do
@@ -237,7 +251,7 @@ elseif mode == "find" then
     if n < 6 and not seen[key] then
       seen[key], n = true, n + 1
       local id = stop and x.id or string.format("@%.6f,%.6f", x.lat, x.lon)
-      io.write(id, "\t", palm(name):sub(1, 40), "\t", x.lat and string.format("%.4f,%.4f", x.lat, x.lon) or "", "\n")
+      io.write(id, "\t", clip(palm(name), 40), "\t", x.lat and string.format("%.4f,%.4f", x.lat, x.lon) or "", "\n")
     end
   end
 elseif mode == "near" then
@@ -251,7 +265,7 @@ elseif mode == "near" then
   for _, x in ipairs(list) do
     if not seen[x.name] and n < 6 then
       seen[x.name] = true; n = n + 1
-      io.write(x.id, "\t", palm(x.name):sub(1, 40), " (", math.floor(x.d / 10 + 0.5) * 10, " m)\t", string.format("%.4f,%.4f", x.lat, x.lon), "\n")
+      io.write(x.id, "\t", clip(palm(x.name), 40), " (", math.floor(x.d / 10 + 0.5) * 10, " m)\t", string.format("%.4f,%.4f", x.lat, x.lon), "\n")
     end
   end
 elseif mode == "pos" then
@@ -266,8 +280,8 @@ elseif mode == "route" then
       local arr, dep = epoch(x.arrival), epoch(x.departure)
       local sa, sd = epoch(x.scheduledArrival), epoch(x.scheduledDeparture)
       local late = (arr and sa and arr - sa) or (dep and sd and dep - sd) or 0
-      io.write(string.format("%s\t%d\t%d\t%s\t%d\t%s\n", palm(x.name or ""):sub(1, 40), arr and arr + offset or 0, dep and dep + offset or 0,
-        palm(x.track or x.scheduledTrack or ""):sub(1, 7), math.floor(late / 60 + 0.5), x.cancelled and "C" or live))
+      io.write(string.format("%s\t%d\t%d\t%s\t%d\t%s\n", clip(palm(x.name or ""), 40), arr and arr + offset or 0, dep and dep + offset or 0,
+        clip(palm(x.track or x.scheduledTrack or ""), 7), math.floor(late / 60 + 0.5), x.cancelled and "C" or live))
     end
     local f = leg.from or {}
     if f.name ~= last then stop(f) end   -- a service that goes on as another one: the stop between is listed once
@@ -365,7 +379,7 @@ elseif mode == "live" then
         local from, to = t.from and t.from.name or "", t.to and t.to.name or ""
         local mine = want_id and t.trips and t.trips[1] and t.trips[1].tripId == want_id
         out[#out + 1] = { d = mine and -1 or (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", la, lo,
-          palm(name):sub(1, 7), kinds[t.mode] or "?", t.realTime and "L" or "-", late, kmh, dep, arr, palm(from):sub(1, 30), palm(to):sub(1, 30), mine and "\t*" or "") }
+          clip(palm(name), 7), kinds[t.mode] or "?", t.realTime and "L" or "-", late, kmh, dep, arr, clip(palm(from), 30), clip(palm(to), 30), mine and "\t*" or "") }
       end
     end
   end
@@ -388,7 +402,7 @@ elseif mode == "board" then
     local t = epoch(p.departure or p.scheduledDeparture)
     if t then
       line(t, epoch(p.scheduledDeparture), linename(x), x.headsign, nil, 0, x.realTime, x.cancelled or x.tripCancelled)
-      if ids and x.tripId then ids:write(string.format("%d\t%s\t%s\n", t + offset, palm(linename(x)):sub(1, 7), (x.tripId:gsub("[%c]", "")))) end
+      if ids and x.tripId then ids:write(string.format("%d\t%s\t%s\n", t + offset, clip(palm(linename(x)), 7), (x.tripId:gsub("[%c]", "")))) end
     end
   end
   if ids then ids:close() end
@@ -401,10 +415,10 @@ else
       local walk = leg.mode == "WALK"
       if dep and arr then
         local sched = epoch(f.scheduledDeparture or leg.scheduledStartTime)
-        local function place(x) local n = x.name or ""; return (n == "START" or n == "END") and "" or palm(n):sub(1, 40) end
+        local function place(x) local n = x.name or ""; return (n == "START" or n == "END") and "" or clip(palm(n), 40) end
         out:write(table.concat({ leaves, arrives, walk and "W" or "T", dep + offset, arr + offset,
-          walk and "" or palm(linename(leg)):sub(1, 7), walk and "" or palm(leg.headsign):sub(1, 40), place(f), place(t),
-          palm(f.track or f.scheduledTrack or ""):sub(1, 7), leg.intermediateStops and #leg.intermediateStops + 1 or 0,
+          walk and "" or clip(palm(linename(leg)), 7), walk and "" or clip(palm(leg.headsign), 40), place(f), place(t),
+          clip(palm(f.track or f.scheduledTrack or ""), 7), leg.intermediateStops and #leg.intermediateStops + 1 or 0,
           sched and math.floor((dep - sched) / 60 + 0.5) or 0, leg.cancelled and "C" or leg.realTime and "L" or "-" }, "\t"), "\n")
       end
     end
