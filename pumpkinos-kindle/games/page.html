@@ -81,17 +81,19 @@ var app=document.getElementById('app');
 var LP=[];try{LP=JSON.parse(localStorage.glp||'[]')}catch(e){}
 if(ME&&!LP.some(function(p){return p.id==ME}))LP.unshift({id:ME,name:NAME,seat:0});
 var veil=false;
+var DEV=localStorage.gdev||(localStorage.gdev=Math.random().toString(36).slice(2,12)),JOINING=false;   // this phone's own mark
 function saveLP(){localStorage.glp=JSON.stringify(LP)}
 function hostId(){var h=LP.filter(function(p){return p.seat==1})[0];return h?h.id:ME}
 function addLocal(){
   var n=document.getElementById('nm2').value.trim();if(!n)return;
-  api('/api/join','name='+encodeURIComponent(n)).then(function(r){if(r.error){ERR=r.error;draw();return}LP.push({id:r.id,name:n,seat:r.seat});saveLP();ERR='';V=0;draw()})
+  api('/api/join','name='+encodeURIComponent(n)+'&dev='+DEV).then(function(r){if(r.error){ERR=r.error;draw();return}LP=LP.filter(function(p){return p.id!=r.id});LP.push({id:r.id,name:n,seat:r.seat});saveLP();ERR='';V=0;draw()})
 }
 function el(h){var d=document.createElement('div');d.innerHTML=h;return d}
 function api(p,body){return fetch(p,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}).then(function(r){return r.json()})}
 function poll(){
   var asked=ME;   // an answer for somebody else (we joined or handed over meanwhile) is thrown away: ask again at once
-  fetch('/api/state?id='+encodeURIComponent(ME)+'&v='+V).then(function(r){return r.json()}).then(function(s){
+  var stop=window.AbortController&&new AbortController(),t=stop&&setTimeout(function(){stop.abort()},40000);
+  fetch('/api/state?id='+encodeURIComponent(ME)+'&v='+V,stop?{signal:stop.signal}:{}).then(function(r){return r.json()}).then(function(s){
     if(asked!=ME){V=0;poll();return}
     S=s;V=s.v;if(s.me<0&&ME&&!s.players.length){ME='';LP=[];saveLP()}
     var cur=LP.filter(function(p){return p.id==ME})[0];if(cur&&s.me>=0&&cur.seat!=s.me){cur.seat=s.me;saveLP()}
@@ -100,7 +102,7 @@ function poll(){
       if(nx&&nx.id!=ME){ME=nx.id;V=0;if(s.game=='tilewords')veil=true;pend=[];sel=-1;ERR='';poll();return}
     }
     draw();poll()
-  }).catch(function(){setTimeout(poll,1500)})
+  }).catch(function(){setTimeout(poll,1500)}).finally(function(){clearTimeout(t)})
 }
 function seatDot(n){return '<span class="dot s'+n+'"></span>'}
 function players(){
@@ -114,8 +116,12 @@ function rm(i){var p=S.players[i];if(!p)return;if(RMI!==i){RMI=i;draw();setTimeo
   RMI=-1;api('/api/remove','id='+hostId()+'&name='+encodeURIComponent(p.name)).then(function(r){ERR=r.error||'';draw()})}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function join(){
-  var n=document.getElementById('nm').value.trim();if(!n)return;
-  api('/api/join','name='+encodeURIComponent(n)).then(function(r){if(r.error){ERR=r.error;draw();return}ME=r.id;NAME=n;localStorage.gid=ME;localStorage.gname=n;LP=[{id:r.id,name:n,seat:r.seat}];saveLP();ERR='';V=0})
+  var n=document.getElementById('nm').value.trim();if(!n||JOINING)return;
+  JOINING=true;
+  api('/api/join','name='+encodeURIComponent(n)+'&dev='+DEV).then(function(r){JOINING=false;if(r.error){ERR=r.error;draw();return}ME=r.id;NAME=n;localStorage.gid=ME;localStorage.gname=n;LP=[{id:r.id,name:n,seat:r.seat}];saveLP();ERR='';V=0;
+    // show it at once: the page's waiting request may be one the network has long dropped
+    return fetch('/api/state?id='+encodeURIComponent(ME)+'&v=0').then(function(x){return x.json()}).then(function(s){S=s;V=s.v;draw()})
+  }).catch(function(){JOINING=false;ERR='The Kindle does not answer';draw()})
 }
 function start(g,l){api('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')+'&deck=4').then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
 function draw(){

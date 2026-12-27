@@ -137,6 +137,9 @@ try:
     check('play again keeps the genre', open(d + '/Listen/request').read() == 'mystery hiphop phone\n')
     raw('/api/kstart', game='backspin', lang='any'); time.sleep(0.3)
     check('backspin asks the radio helper', open(d + '/Listen/request').read() == 'mystery any phone\n')
+    two = [raw('/api/join', name='Phil', dev='abc123')['id'] for _ in range(3)]
+    check('joining again from the same phone is one player', len(set(two)) == 1 and sum(x['name'] == 'Phil' for x in state(a['id'])['players']) == 1, str(two))
+    raw('/api/remove', id=a['id'], name='Phil')
     open(d + '/Backspin/round', 'wb').write(b'1984|a-ha|Don\x92t go|S\xf8s FM|225|0\n')
     open(d + '/Backspin/round.url', 'w').write('clip\n'); open(d + '/Backspin/status', 'w').write('ok\n'); time.sleep(2.2)
     st = state(a['id'])
