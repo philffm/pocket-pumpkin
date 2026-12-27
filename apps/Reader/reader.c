@@ -738,8 +738,8 @@ static void drawTiles(void) {
     if (++col == cols) { col = 0; y += rowH; }
   }
   if (noHelper) {
-    kTextC("Needs the system update 0.42", W / 2, 130, boldFont);
-    kTextC("System > Software, then restart", W / 2, 154, stdFont);
+    kTextC("The Kindle helper did not answer.", W / 2, 130, boldFont);
+    kTextC("System > About this device > Reboot OS", W / 2, 154, stdFont);
   } else if (!nbooks && !waiting) {
     kTextC("No books found.", W / 2, 130, boldFont);
     kTextC("TXT, HTML or EPUB in documents", W / 2, 154, stdFont);
@@ -795,8 +795,8 @@ static void drawList(void) {
     y += 44;
   }
   if (noHelper) {
-    kTextC("Needs the system update 0.42", W / 2, 130, boldFont);
-    kTextC("System > Software, then restart", W / 2, 154, stdFont);
+    kTextC("The Kindle helper did not answer.", W / 2, 130, boldFont);
+    kTextC("System > About this device > Reboot OS", W / 2, 154, stdFont);
   } else if (!nbooks && !waiting) {
     kTextC("No books found.", W / 2, 130, boldFont);
     kTextC("TXT, HTML or EPUB in documents", W / 2, 154, stdFont);

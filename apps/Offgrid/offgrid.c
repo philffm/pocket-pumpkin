@@ -972,7 +972,8 @@ static void draw(void) {
 static void mark(void) {
   Point *p;
   DateTimeType dt;
-  if (!fix || npts >= MAXP) return;
+  if (!fix) { kCustomAlert(InfoAlert, "No position yet, so nothing to mark.", NULL, NULL); return; }
+  if (npts >= MAXP) { kCustomAlert(InfoAlert, "24 points at most: delete one in Points first.", NULL, NULL); return; }
   p = &pts[npts];
   TimSecondsToDateTime(TimGetSeconds(), &dt);
   StrPrintF(p->name, "Point %d %02d:%02d", npts + 1, dt.hour, dt.minute);

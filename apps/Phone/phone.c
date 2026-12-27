@@ -191,7 +191,7 @@ static void drawAccount(void) {   // one line a field: it all stays visible abov
     y += row;
   }
   y += 6;
-  if (noHelper) wrap("Update Palm OS first (System > Install) to change the account here.", 12, &y, W - 24, boldFont);
+  if (noHelper) wrap("The Kindle helper did not answer. System > About this device > Reboot OS, then try again.", 12, &y, W - 24, boldFont);
   else if (note[0]) wrap(note, 12, &y, W - 24, boldFont);
   else if (!StrNCompare(status, "error", 5)) wrap(status, 12, &y, W - 24, boldFont);
   else if (H >= 300) wrap(hasPass ? "Saved on the Kindle. Leave the password empty to keep it." : "Your Fritz!Box, sipgate, easybell or a company phone system. Stored on the Kindle only.", 12, &y, W - 24, stdFont);

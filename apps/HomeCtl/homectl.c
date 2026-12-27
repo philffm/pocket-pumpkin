@@ -9,6 +9,7 @@
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
+#define KMAXB 120   // a page of scene rows is more than 48 buttons
 #include "../kui.h"
 
 #define BASE "/PALM/HomeAssistant"
@@ -91,14 +92,18 @@ typedef struct { UInt8 kind; UInt16 i; } Line;   // kind 0 heading (i = first en
 static Line lines[MAXE * 2];
 static UInt16 nlines;
 
-static void layout(void) {
+static Coord sceneW(const Ent *e) { Coord w = kTextW(e->name, boldFont) + 28; return w > W - 28 ? W - 28 : w; }
+static void layout(void) {   // scenes and scripts of an area take as many rows as they need
   UInt16 i;
+  Coord sx = 0;
   nlines = 0;
   for (i = 0; i < nents; i++) {
     if (i == 0 || StrCompare(ents[i].area, ents[i - 1].area)) { lines[nlines].kind = 0; lines[nlines++].i = i; }
     if (runnable(&ents[i])) {
-      if (nlines > 0 && lines[nlines - 1].kind == 2 && !StrCompare(ents[lines[nlines - 1].i].area, ents[i].area)) continue;   // one row per area
+      Coord w = sceneW(&ents[i]);
+      if (nlines > 0 && lines[nlines - 1].kind == 2 && !StrCompare(ents[lines[nlines - 1].i].area, ents[i].area) && sx + w <= W - 14) { sx += w + 8; continue; }
       lines[nlines].kind = 2; lines[nlines++].i = i;
+      sx = 14 + w + 8;
     } else { lines[nlines].kind = 1; lines[nlines++].i = i; }
   }
 }
@@ -109,9 +114,9 @@ static void drawSceneRow(UInt16 first, Coord y) {
   UInt16 i;
   Coord x = 14;
   for (i = first; i < nents && !StrCompare(ents[i].area, ents[first].area) && runnable(&ents[i]); i++) {
-    Coord w = kTextW(ents[i].name, boldFont) + 28;
+    Coord w = sceneW(&ents[i]);
     KButton *b;
-    if (x + w > W - 14) break;
+    if (x + w > W - 14 && i > first) break;
     b = kAdd(1000 + i, ents[i].name, x, y + 6, w, 34);
     b->inv = ents[i].pending;
     kDrawButton(b, boldFont);

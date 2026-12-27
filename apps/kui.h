@@ -389,6 +389,15 @@ static void kGetEvent(EventType *e, Int32 timeout) {
   // the key that opens the menu: it draws itself while handling it, so it needs standard coordinates already
   if (e->eType == keyDownEvent && e->data.keyDown.chr == vchrMenu) WinSetCoordinateSystem(kCoordinatesStandard);
 }
+// for a wait on a helper: half a second in which the dock and Home still work (the app's own buttons do not).
+// False when the app is being left: stop waiting, the event is queued again for the main loop.
+static Boolean kPump(void) {
+  EventType e;
+  EvtGetEvent(&e, SysTicksPerSecond() / 2);
+  if (e.eType == appStopEvent) { EvtAddEventToQueue(&e); return false; }
+  if (e.eType != nilEvent) SysHandleEvent(&e);
+  return true;
+}
 // a swipe that starts on bare screen: 1 (towards the left: next), -1 (back) or 0 (a tap, or anything slower than 0.4 s);
 // a quick, long, flat stroke. Waits for the pen-up, so call it only when a tap on bare screen does nothing
 static Int16 kSwipe(Coord x, Coord y) {

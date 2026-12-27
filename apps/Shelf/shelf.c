@@ -322,14 +322,17 @@ static Boolean request(const char *req, const char *what) {
   writeText(BASE "/request", req);
   while (!exists(BASE "/done")) {
     UInt32 s = TimGetSeconds() - t0;
+    static UInt32 drawn;
     if (busyApp) drawBusyButton(progressOf(busyApp), false);   // on the app's own button
-    else {   // looking at the shelf: in the title, the list stays usable to look at
+    else if (drawn != t0) {   // looking at the shelf: in the title, once per request
+      drawn = t0;
       StrPrintF(msg, "%s", what);
       kFill(W - 190, 2, 188, KTITLE - 8, false);
       kText(msg, W - 8 - kTextW(msg, boldFont), 9, boldFont, false);
     }
     if (s > (busyApp ? 900UL : 45UL)) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
-    SysTaskDelay(SysTicksPerSecond() / 2);
+    if (busyApp) SysTaskDelay(SysTicksPerSecond() / 2);   // an install is seen through
+    else if (!kPump()) { status[0] = 0; return false; }   // else the dock and Home work while it waits
   }
   VFSFileDelete(vol, BASE "/done");
   { char *st = readAll(BASE "/status", NULL);

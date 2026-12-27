@@ -10,7 +10,7 @@
 #define DBNAME  "FamilyDB"
 #define MAXP 6
 #define NOTIME 0xffff
-#define MAXROWS 40
+#define MAXROWS 200
 enum { K_EVENT, K_ITEM };
 typedef struct { UInt8 kind, who, done, list; UInt32 day; UInt16 mins, pad; } Rec;   // + the text, NUL-terminated
 typedef struct { char names[MAXP][14]; UInt8 n; char pin[60]; } Fam;
@@ -22,6 +22,8 @@ enum { M_TODAY, M_PERSON, M_LIST };
 static UInt16 mode = M_TODAY, who, list;
 static Int16 off;                          // the day shown for a person: 0 today
 static UInt32 shownDay;                    // today when the screen was drawn: a new day redraws it
+static UInt16 fpage;                        // the page of a long list
+static Boolean jumpNew;                    // after Add: turn to the page with the new row
 static UInt16 idx[MAXROWS], nidx;          // the rows on screen, as record numbers
 static const char *listName[2] = { "Shopping", "Chores" };
 static const char *dayName[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
@@ -524,6 +526,7 @@ static void drawToday(void) {
   if (fam.n == 0) {
     kText("Who is in the family?", 16, y + 10, boldFont, false);
     kText("Tap People and type names, with a comma between.", 16, y + 44, stdFont, false);
+    y += 80;   // the lists start below the hint
   }
   for (i = 0; i < fam.n; i++, y += ph) {
     eventsLine(i, t, line, W - 100);
@@ -551,6 +554,23 @@ static void drawToday(void) {
   else kText("Pinned note: tap to write one", 16, y + 14, stdFont, false);
   bottom("People", 400, NULL, 0, NULL, 0);
 }
+// rows of h points from y down, above the bar: what fits on a page, and < 1/3 > when there is more than one
+static UInt16 famPages(Coord y, Coord h, UInt16 *first) {
+  UInt16 per = (UInt16)((H - 60 - y) / h), pages;
+  if (nidx > per) per = (UInt16)((H - 110 - y) / h);
+  if (!per) per = 1;
+  pages = nidx ? (nidx + per - 1) / per : 1;
+  if (fpage >= pages) fpage = pages - 1;
+  *first = fpage * per;
+  if (pages > 1) {
+    char t[16];
+    KButton *b;
+    b = kAdd(5, "<", W / 2 - 110, H - 104, 60, 44); b->off = !fpage; kDrawButton(b, boldFont);
+    StrPrintF(t, "%u / %u", fpage + 1, pages); kTextC(t, W / 2, H - 94, boldFont);
+    b = kAdd(6, ">", W / 2 + 50, H - 104, 60, 44); b->off = fpage + 1 >= pages; kDrawButton(b, boldFont);
+  }
+  return per;
+}
 static void drawPerson(void) {
   UInt16 k;
   Coord y;
@@ -568,7 +588,8 @@ static void drawPerson(void) {
   y += 62;
   collectEvents(who, d);
   if (nidx == 0) kText("Nothing planned.", 16, y + 10, stdFont, false);
-  for (k = 0; k < nidx; k++, y += 52) {
+  { UInt16 first, per = famPages(y, 52, &first);
+  for (k = first; k < nidx && k < first + per; k++, y += 52) {
     if (!get(idx[k], &r, t, sizeof(t))) continue;
     timeText(r.mins, tm);
     kAdd(100 + k, "", 0, y, W, 50);
@@ -576,7 +597,7 @@ static void drawPerson(void) {
     kText(t, 150, y + 12, stdFont, false);
     if (r.pad) { char dt[40]; daysText(r.pad, dt); kText(dt, 150, y + 30, stdFont, false); }   // a weekly event says which days
     kDotRule(y + 50);
-  }
+  } }
   bottom("Back", 1, NULL, 0, "Add", 2);
 }
 static void drawList(void) {
@@ -588,13 +609,19 @@ static void drawList(void) {
   kTitle(listName[list], cnt);
   collectItems(list);
   if (nidx == 0) kText("Nothing here yet. Tap Add.", 16, y + 14, stdFont, false);
-  for (k = 0; k < nidx; k++, y += 54) {
+  if (jumpNew && n) {   // the new row is the last of the open ones
+    UInt16 per = (UInt16)((H - (nidx > (H - 60 - y) / 54 ? 110 : 60) - y) / 54);
+    fpage = (n - 1) / (per ? per : 1);
+  }
+  jumpNew = false;
+  { UInt16 first, per = famPages(y, 54, &first);
+  for (k = first; k < nidx && k < first + per; k++, y += 54) {
     if (!get(idx[k], &r, t, sizeof(t))) continue;
     kAdd(100 + k, "", 0, y, W, 52);
     kCheck(16, y + 8, r.done != 0);
     kText(t, 80, y + 12, r.done ? stdFont : boldFont, false);
     kDotRule(y + 52);
-  }
+  } }
   bottom("Back", 1, "Clear ticked", 3, "Add", 2);
 }
 static void draw(void) {
@@ -615,21 +642,25 @@ static void tap(Coord x, Coord y) {
   if (!b) return;
   id = b->id;
   if (mode == M_TODAY) {
-    if (id >= 100 && id < 100 + MAXP) { who = id - 100; off = 0; mode = M_PERSON; }
-    else if (id == 200 || id == 201) { list = id - 200; mode = M_LIST; }
+    if (id >= 100 && id < 100 + MAXP) { who = id - 100; off = 0; fpage = 0; mode = M_PERSON; }
+    else if (id == 200 || id == 201) { list = id - 200; fpage = 0; mode = M_LIST; }
     else if (id == 300) editNote();
     else if (id == 400) editPeople();
   } else if (mode == M_PERSON) {
     if (id == 1) mode = M_TODAY;
     else if (id == 2) addEvent();
-    else if (id == 10) off--;
-    else if (id == 11) off++;
+    else if (id == 10) { off--; fpage = 0; }
+    else if (id == 11) { off++; fpage = 0; }
+    else if (id == 5) { if (fpage) fpage--; }
+    else if (id == 6) fpage++;
     else if (id >= 100 && id < 100 + nidx && get(idx[id - 100], &r, t, sizeof(t))) {
       if (kCustomAlert(DeleteAlert, t, NULL, NULL) == 0) removeLogged(idx[id - 100]);
     }
   } else {
     if (id == 1) mode = M_TODAY;
-    else if (id == 2) addItem();
+    else if (id == 2) { addItem(); jumpNew = true; }
+    else if (id == 5) { if (fpage) fpage--; }
+    else if (id == 6) fpage++;
     else if (id == 3) clearTicked(list);
     else if (id >= 100 && id < 100 + nidx && get(idx[id - 100], &r, NULL, 0)) setDone(idx[id - 100], r.done ? 0 : 1);
   }

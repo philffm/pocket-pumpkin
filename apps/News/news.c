@@ -197,11 +197,9 @@ static void request(const char *cmd, Boolean wait) {
   if (!wait) return;
   { UInt32 t0 = TimGetSeconds();
     VFSFileDelete(vol, BASE "/done");
-    while (!exists(BASE "/done") && TimGetSeconds() - t0 < 90) {
-      kFill(0, H - 40, W, 40, false);
-      kText("Fetching the news...", 12, H - 34, stdFont, false);
-      SysTaskDelay(SysTicksPerSecond() / 2);
-    }
+    kFill(0, H - 40, W, 40, false);
+    kText("Fetching the news...", 12, H - 34, stdFont, false);
+    while (!exists(BASE "/done") && TimGetSeconds() - t0 < 90) if (!kPump()) return;
     VFSFileDelete(vol, BASE "/done"); }
 }
 static void mark(Item *it, const char *as) {   // queued for rss.sh, which handles it when it next looks
@@ -223,7 +221,8 @@ static void filter(void) {
   }
 }
 static Boolean offline(void) { return !StrNCompare(status, "offline", 7); }   // "offline HH:MM": when what is shown was fetched
-static UInt16 perPage(void) { return (UInt16)((H - listTop - (offline() ? 70 : 48)) / rowH); }
+static Boolean failed(void) { return !StrNCompare(status, "error", 5); }
+static UInt16 perPage(void) { return (UInt16)((H - listTop - (offline() || failed() ? 70 : 48)) / rowH); }
 
 static void drawList(void) {
   UInt16 i, pp;
@@ -269,7 +268,11 @@ static void drawList(void) {
     StrPrintF(pg, "%u/%u", page + 1, pages); kText(pg, W - 122, H - 36, boldFont, false);
     b = kAdd(202, ">", W - 56, H - 42, 40, 34); kDrawButton(b, boldFont);
   }
-  if (!StrNCompare(status, "error", 5)) kText("Server error", 120, H - 36, stdFont, false);
+  if (failed()) {   // why, in the server's or the helper's own words
+    const char *why = kStatusText(status);
+    if (!why[0]) why = "The news server did not answer.";
+    WinDrawTruncChars(why, StrLen(why), 8, H - 64, W - 16);
+  }
 }
 
 // ------------------------------------------------------------------ reader
@@ -337,7 +340,23 @@ static void openArticle(Item *it) {
 // ------------------------------------------------------------------ feeds (no server): PALM/News/feeds.txt
 // One address a line; rss.sh writes three to start with. The menu shows them in a list with "Add a feed..."
 // at the end; picking one offers to remove it.
-#define MAXFEEDS 24
+#define MAXFEEDS 100
+// feeds.txt without the line "drop", or with "add" at its end. Every other line stays, listed or not.
+static void feedsChange(const char *add, const char *drop) {
+  char *data = readAll(BASE "/feeds.txt"), *all, *p, *e;
+  UInt32 n = 0, len = data ? StrLen(data) : 0;
+  if ((all = MemPtrNew(len + (add ? StrLen(add) : 0) + 3)) == NULL) { if (data) MemPtrFree(data); return; }
+  for (p = data; p && *p; p = e) {
+    for (e = p; *e && *e != '\n'; e++) ;
+    if (!(drop && (UInt32)(e - p) == StrLen(drop) && !StrNCompare(p, drop, e - p))) { MemMove(all + n, p, e - p); n += e - p; all[n++] = '\n'; }
+    if (*e) e++;
+  }
+  if (add) { MemMove(all + n, add, StrLen(add)); n += StrLen(add); all[n++] = '\n'; }
+  all[n] = 0;
+  writeText(BASE "/feeds.txt", all);
+  MemPtrFree(all);
+  if (data) MemPtrFree(data);
+}
 static void feedsMenu(void) {
   char *data = readAll(BASE "/feeds.txt"), *lines[MAXFEEDS + 1], *labels[MAXFEEDS + 1], *p, url[200];
   UInt16 n = 0, i, prev;
@@ -369,32 +388,13 @@ static void feedsMenu(void) {
     url[0] = 0;
     prev = WinSetCoordinateSystem(kCoordinatesStandard);
     if (FrmCustomResponseAlert(AddFeedAlert, "", "", "", url, sizeof(url) - 1, NULL) == 0 && url[0]) {
-      char *all;
-      UInt16 k;
       if (StrNCompare(url, "http", 4)) { MemMove(url + 8, url, StrLen(url) + 1 > sizeof(url) - 9 ? sizeof(url) - 9 : StrLen(url) + 1); MemMove(url, "https://", 8); }
-      { UInt32 need = StrLen(url) + 2; for (k = 0; k < n; k++) need += StrLen(lines[k]) + 1; all = MemPtrNew(need); }
-      if (all != NULL) {
-        all[0] = 0;
-        for (k = 0; k < n; k++) { StrCat(all, lines[k]); StrCat(all, "\n"); }
-        StrCat(all, url); StrCat(all, "\n");
-        writeText(BASE "/feeds.txt", all);
-        MemPtrFree(all);
-      }
+      feedsChange(url, NULL);
     }
     WinSetCoordinateSystem(prev);
   } else if (sel >= 0 && sel < (Int16)n) {   // remove one
     prev = WinSetCoordinateSystem(kCoordinatesStandard);
-    if (FrmCustomAlert(RemoveFeedAlert, labels[sel], "", "") == 0) {
-      char *all;
-      UInt16 k;
-      { UInt32 need = 1; for (k = 0; k < n; k++) need += StrLen(lines[k]) + 1; all = MemPtrNew(need); }
-      if (all != NULL) {
-        all[0] = 0;
-        for (k = 0; k < n; k++) if (k != (UInt16)sel) { StrCat(all, lines[k]); StrCat(all, "\n"); }
-        writeText(BASE "/feeds.txt", all);
-        MemPtrFree(all);
-      }
-    }
+    if (FrmCustomAlert(RemoveFeedAlert, labels[sel], "", "") == 0) feedsChange(NULL, lines[sel]);
     WinSetCoordinateSystem(prev);
   }
   if (data) MemPtrFree(data);

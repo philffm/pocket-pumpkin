@@ -2,7 +2,12 @@
 
 ## Next
 
-- Maps (Transit, Mesh, Offgrid): arrow buttons above + and - move the map, as does a drag; a tap on an empty spot no longer moves it. Transit's live map can now be moved at all, and its middle button goes back.
+- **Fixed: News no longer deletes feeds.** Adding or removing one rewrote `feeds.txt` from the first 24 addresses; now only that line changes.
+- **Long lists turn pages** in Family (lists and a person's day) and Expense, instead of running under the bar. Home Control wraps scenes and scripts onto more rows.
+- **Limits say so:** Monitor's 7 places, Offgrid's 24 points (and Mark here without a position).
+- **News and App Shelf no longer freeze while they wait:** the dock and Home work.
+- **A helper that does not answer is named as that,** with what to do (Reboot OS), not as a system update; News says why a refresh failed.
+- Maps (Transit, Mesh, Offgrid): arrow buttons at the map's bottom left move it (+ and - stay at the bottom right), as does a drag; a tap on an empty spot no longer moves it. Transit's live map can now be moved at all, and its middle button goes back.
 - **The Unicode plug-in takes less memory.** It loads a block of characters only when one of them is first shown, not all of them when an app starts.
 - **Transit shows station names in other scripts** (Japanese, Chinese, Korean, Cyrillic, Greek) with the Unicode plug-in from App Shelf; without it nothing changes. Home and the lock screen keep showing the next train in Latin letters.
 - **Travel: large phrases to show for Japan, Russia and South Korea** too, in their own script, as for China. Russia is new in the list of countries.

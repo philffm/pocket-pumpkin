@@ -107,7 +107,7 @@ static Boolean mapFetchPoll(Boolean onMap, Boolean (*enter)(void)) {
   StrCopy(old, mapMsg);
   mapStatusLine(st, sizeof st);
   if (mapOld[0] && !StrCompare(st, mapOld)) {
-    if (TimGetSeconds() - mapWait > 30) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
+    if (TimGetSeconds() - mapWait > 30) { mapWait = 0; StrCopy(mapMsg, "No map answer. Try Reboot OS."); }
     return StrCompare(old, mapMsg) != 0;
   }
   mapOld[0] = 0;
@@ -121,7 +121,7 @@ static Boolean mapFetchPoll(Boolean onMap, Boolean (*enter)(void)) {
     if (TimGetSeconds() - mapWait > 60) { mapWait = 0; StrNCopy(mapMsg, st + 3, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
   }
   else if (!StrNCompare(st, "error: ", 7)) { mapWait = 0; StrNCopy(mapMsg, st + 7, sizeof mapMsg - 1); mapMsg[sizeof mapMsg - 1] = 0; }
-  else if (TimGetSeconds() - mapWait > 30 && !StrNCompare(st, "idle", 4)) { mapWait = 0; StrCopy(mapMsg, "No answer from the map helper."); }
+  else if (TimGetSeconds() - mapWait > 30 && !StrNCompare(st, "idle", 4)) { mapWait = 0; StrCopy(mapMsg, "No map answer. Try Reboot OS."); }
   else if (!StrNCompare(st, "busy", 4)) StrCopy(mapMsg, "Getting the map ...");
   return StrCompare(old, mapMsg) != 0;
 }

@@ -113,7 +113,7 @@ static void writeCsv(Boolean tell) {
 }
 
 // ------------------------------------------------------------------ screens
-enum { B_PREVM = 200, B_NEXTM, B_NOTE, B_SPLIT, B_SAVE, B_LIST, B_CSV, B_BACK, B_DONE, B_SETTLE, B_CAT = 300, B_PAYER = 320, B_SHARE = 340, B_KEY = 400, B_ROW = 500 };
+enum { B_PREVM = 200, B_NEXTM, B_NOTE, B_SPLIT, B_SAVE, B_LIST, B_CSV, B_BACK, B_DONE, B_SETTLE, B_NEWER, B_OLDER, B_CAT = 300, B_PAYER = 320, B_SHARE = 340, B_KEY = 400, B_ROW = 500 };
 static char amtShown[16];
 
 static void titleBar(const char *t) {
@@ -210,6 +210,7 @@ static void layoutMain(void) {
 static void drawList(void) {
   UInt16 i, n = DmNumRecords(db), row = 0, shown = 0;
   Coord y = 42, lh = 30;
+  UInt16 per = (UInt16)((H - 90 - 66) / 30);   // above the month's total
   char nm[40], m[16], s[24];
   Exp e;
   Int32 total = 0;
@@ -221,7 +222,7 @@ static void drawList(void) {
     if (!get(i - 1, &e, nm, sizeof(nm)) || !inMonth(e.when)) continue;
     if (e.cat < NCAT) total += e.cents;
     if (row++ < listTop) continue;
-    if (y + lh > H - 50) continue;
+    if (shown >= per) continue;
     TimSecondsToDateTime(e.when, &d);
     StrPrintF(s, "%d.%d.", d.day, d.month);
     kText(s, 10, y + 4, stdFont, false);
@@ -241,6 +242,11 @@ static void drawList(void) {
   kText(kMon[month], 10, H - 78, boldFont, false);
   kText(s, W - 10 - kTextW(s, boldFont), H - 78, boldFont, false);
   { UInt16 j; for (j = 0; j < nkb; j++) if (kb[j].id == B_BACK || kb[j].id == B_CSV) kDrawButton(&kb[j], boldFont); }
+  if (row > per) {   // more than a page
+    KButton *b;
+    b = kAdd(B_NEWER, "<", W - 140, H - 42, 60, 36); b->off = !listTop; kDrawButton(b, boldFont);
+    b = kAdd(B_OLDER, ">", W - 70, H - 42, 60, 36); b->off = listTop + per >= row; kDrawButton(b, boldFont);
+  }
 }
 
 static void drawSplit(void) {
@@ -407,6 +413,9 @@ static void tap(Coord x, Coord y) {
     if (b->id == B_LIST) { mode = M_LIST; listTop = 0; drawAll(); return; }
     if (b->id == B_CSV) { writeCsv(true); drawAll(); return; }
   } else if (mode == M_LIST) {
+    { UInt16 per = (UInt16)((H - 90 - 66) / 30);
+      if (b->id == B_NEWER) { listTop = listTop > per ? listTop - per : 0; drawAll(); return; }
+      if (b->id == B_OLDER) { if (!b->off) listTop += per; drawAll(); return; } }
     if (b->id == B_BACK) { mode = M_MAIN; drawAll(); return; }
     if (b->id == B_CSV) { writeCsv(true); drawAll(); return; }
     if (b->id >= B_ROW) {
@@ -414,7 +423,7 @@ static void tap(Coord x, Coord y) {
       if (get(b->id - B_ROW, &e, nm, sizeof(nm))) {
         money(e.cents, m);
         StrPrintF(what, "%s (\200 %s)", nm[0] ? nm : (e.cat < NCAT ? cats[e.cat] : "Payback"), m);
-        if (kCustomAlert(DeleteAlert, what, NULL, NULL) == 0) { DmRemoveRecord(db, b->id - B_ROW); writeCsv(false); }
+        if (kCustomAlert(DeleteAlert, what, NULL, NULL) == 0) { DmRemoveRecord(db, b->id - B_ROW); writeCsv(false); listTop = 0; }
       }
       drawAll(); return;
     }

@@ -172,7 +172,7 @@ static Boolean poll(void) {
     }
     MemPtrFree(s);
   }
-  if (waiting && TimGetSeconds() - askedAt > 75) { waiting = false; StrCopy(note, "No answer from the helper."); changed = true; }
+  if (waiting && TimGetSeconds() - askedAt > 75) { waiting = false; StrCopy(note, "No answer. System > About > Reboot OS."); changed = true; }
   return changed;
 }
 

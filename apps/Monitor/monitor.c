@@ -402,9 +402,9 @@ static void drawSensSig(void) {
     dotted(y + 28);
   }
   if (!nplace) kText("Add the places you sit, then measure each.", 12, KTITLE + 176, stdFont, false);
-  kText("Tap a place where you are. About 10 seconds.", 12, H - 62, stdFont, false);
+  kText(nplace >= MAXPL ? "7 places at most: remove one to add more." : "Tap a place where you are. About 10 seconds.", 12, H - 62, stdFont, false);
   { Coord aw = kTextW("Add place", boldFont) + KBTNPAD, rw = kTextW("Remove", boldFont) + KBTNPAD;
-    KButton *b = kAdd(B_ADD, "Add place", W - 12 - aw, H - 40, aw, 34); kDrawButton(b, boldFont);
+    KButton *b = kAdd(B_ADD, "Add place", W - 12 - aw, H - 40, aw, 34); b->off = nplace >= MAXPL; kDrawButton(b, boldFont);
     b = kAdd(B_DEL, "Remove", W - 12 - aw - 8 - rw, H - 40, rw, 34); b->on = removing; kDrawButton(b, boldFont); }
 }
 static Boolean askName(void) {     // a name for a place, into typed
@@ -576,7 +576,8 @@ static void draw(void) {
   if (onSens && sub == S_BT) { drawBt(); return; }
   if (!shown[0] || !answersMe(shown)) {
     if (onSens) sensHead(); else kTitle("Monitor", NULL);
-    kTextC(noHelper ? (onSens ? (sub == S_SIG ? "Needs the system update 0.53" : "Needs the system update 0.50") : "Needs the system update 0.43") : "Measuring...", W / 2, H / 2 - 10, boldFont);
+    kTextC(noHelper ? "The Kindle helper did not answer." : "Measuring...", W / 2, H / 2 - 10, boldFont);
+    if (noHelper) kTextC("System > About this device > Reboot OS", W / 2, H / 2 + 16, stdFont);
     return;
   }
   if (onSens) drawSens(); else if (onProcs) drawProcs(); else drawOverview();
