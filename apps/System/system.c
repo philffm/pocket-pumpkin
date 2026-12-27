@@ -254,7 +254,6 @@ static Boolean scOn;
 static void back(void);
 static void openPage(UInt8 p);
 static void ddDraw(void);
-static void viewButton(const char *now);
 static void drawPage(void) {
   char v[48];
   KButton *b;
@@ -447,10 +446,6 @@ static UInt16 pxStyle(void) {
 static UInt8 lookFrom;    // Look: the first row shown; rows that do not fit above the bar go on a second part (< and >)
 static Int16 lookN, lookFit;
 #define LOOK(...) do { if (lookN >= lookFrom && lookN < lookFrom + lookFit) { __VA_ARGS__; } lookN++; } while (0)
-static void triangle(Coord x, Coord cy) {   // a small filled one pointing down: this value is a list
-  Coord k;
-  for (k = 0; k < 5; k++) WinDrawLine(x + k, cy + k - 2, x + 8 - k, cy + k - 2);
-}
 static const char *kbdName[5] = { "QWERTZ Deutsch", "QWERTY English", "AZERTY Fran\xE7" "ais", "QWERTY Espa\xF1ol", "QWERTY Nordic" };
 static void audio(const char *line);
 static void rule48(Coord ry) {   // the dotted rule of a settings row: 2 x 2 dots, one every 6
@@ -488,7 +483,7 @@ static void itemMenu(UInt16 id, const char *label, const char *value) {   // lik
   kAdd(id, "", 0, y, W, kRowH);
   kText(label, 12, y + 15 + (kRowH - 48) / 2, stdFont, false);
   kText(value, kValueRight - kTextW(value, boldFont), y + 15 + (kRowH - 48) / 2, boldFont, false);
-  triangle(W - KT_CHECK_RIGHT - KT_CHECK_BOX / 2 - 4, y + 22 + (kRowH - 48) / 2);   // centred in the checkbox's column
+  kTriangle(W - KT_CHECK_RIGHT - KT_CHECK_BOX / 2 - 4, y + 22 + (kRowH - 48) / 2);   // centred in the checkbox's column
   rule48(y + kRowH - 2);
   y += kRowH;
 }
@@ -500,12 +495,6 @@ static void groupRow(UInt16 id, const char *name, const char *what) {
   chevron(W - 26, y + 22 + (kRowH - 48) / 2);
   rule48(y + kRowH - 2);
   y += kRowH;
-}
-// the switch between System and Settings, top right: shows where you are, opens the list of the two
-static void viewButton(const char *now) {
-  KButton *b = kAdd(B_VIEW, now, W - 138, 4, 130, 26);
-  kDrawButton(b, boldFont);
-  triangle(W - 28, 16);
 }
 // Home's start screen: one word in PALM/launcher (apps/Home/launchers.h)
 static const char *iconWord[] = { "classic", "line", "tile", "two" };   // PALM/iconset: Home's icon style
@@ -1171,18 +1160,15 @@ static void ddDraw(void) {
     while (len) { k = FntWordWrap(t, w - 28); t += k; len -= k; h += 20; while (len && *t == ' ') { t++; len--; } }
     h += 8;
   }
-  top = ddFor == B_VIEW ? 34 : ddY + 28;
+  top = ddFor == B_VIEW ? KTITLE : ddY + 28;
+  if (ddFor == B_VIEW) { w = 200; x = W - w - 6; }   // the view switch drops from its button, as everywhere
   if (top + h > H - 4) top = H - 4 - h;
   if (top < 4) top = 4;
   kClear();
-  kFill(x - 3, top - 3, w + 6, h + 6, true);
-  kFill(x - 1, top - 1, w + 2, h + 2, false);
+  kListFrame(x, top, w, h);
   for (i = from; i < to; i++) {
-    Coord ry = top + 4 + (i - from) * rh, dx;
-    b = kAdd((UInt16)(B_DD + i), "", x + 2, ry, w - 4, rh);
-    if (i == ddCur) kFill(x + 2, ry, w - 4, rh - 2, true);
-    kText(ddOpt[i], x + 14, ry + 16, boldFont, i == ddCur);
-    if (i != ddCur) for (dx = x + 10; dx < x + w - 10; dx += 6) kFill(dx, ry + rh - 3, 2, 2, true);
+    Coord ry = top + 4 + (i - from) * rh;
+    kListRow((UInt16)(B_DD + i), ddOpt[i], x, ry, w, rh, i == ddCur)->label = "";
   }
   if (ddFor == B_PIXEL) {
     const char *t = pxHelp;

@@ -1018,30 +1018,22 @@ static void tvNext(void) {
 }
 static void drawPopup(void) {   // the lists of the library and its music folders, then the sound line and the TV line
   UInt8 i, tv = tvStyle();
-  Coord x = W - 196, y = KTITLE, w = 190, h = 42, sy;
   UInt8 n = view == V_LIB ? L_N + 1 : 0;   // the lists of the library, Music folders; the views are tabs
-  Coord tall = n * h + (n ? 3 : 0) + 2 * h;
+  Coord w = 210, x = W - w - 6, y = KTITLE, h = (H - KTITLE - 8) / (n + 2), tall, sy;
   char dev[48];
+  if (h > KT_ROW) h = KT_ROW;
+  tall = n * h + (n ? 3 : 0) + 2 * h;
   btDev(dev);
-  kFill(x - 2, y - 2, w + 4, tall + 4, true);
-  kFill(x, y, w, tall, false);
-  for (i = 0; i < n; i++) {   // B_ITEM + L_N is B_FOLDERS
-    const char *t = i < L_N ? libName[i] : "Music folders\x85";
-    Boolean on = i < L_N ? i == lib && !fmode : fmode != 0;
-    kAdd((UInt16)(B_ITEM + i), t, x, y + i * h, w, h);
-    if (on) kFill(x + 2, y + i * h + 2, w - 4, h - 4, true);
-    kText(t, x + 14, y + i * h + 11, boldFont, on);
-  }
+  kListFrame(x, y, w, tall);
+  for (i = 0; i < n; i++)   // B_ITEM + L_N is B_FOLDERS
+    kListRow((UInt16)(B_ITEM + i), i < L_N ? libName[i] : "Music folders\x85", x, y + i * h, w, h, i < L_N ? i == lib && !fmode : fmode != 0);
   if (n) kFill(x, y + n * h, w, 3, true);
   sy = y + n * h + (n ? 3 : 0);
   kAdd(B_SOUND, "", x, sy, w, h);   // the sound window
   { Coord sx = x + 14 + kTextW("Sound\x85", boldFont) + 6;
-    kText("Sound\x85", x + 14, sy + 11, boldFont, false);
-    FntSetFont(stdFont); fit(dev[0] ? dev : "no speaker", sx, sy + 11, x + w - 8 - sx); }
-  sy += h;
-  kAdd(B_TV, "", x, sy, w, h);   // stays open: a tap again for the next one
-  if (tv) kFill(x + 2, sy + 2, w - 4, h - 4, true);
-  kText(tvName[tv], x + 14, sy + 11, boldFont, tv != 0);
+    kText("Sound\x85", x + 14, sy + (h - 20) / 2, boldFont, false);
+    FntSetFont(stdFont); fit(dev[0] ? dev : "no speaker", sx, sy + (h - 20) / 2, x + w - 8 - sx); }
+  kListRow(B_TV, tvName[tv], x, sy + h, w, h, tv != 0);   // stays open: a tap again for the next one
 }
 
 static void draw(void) {
@@ -1054,11 +1046,7 @@ static void draw(void) {
   if (!picShown()) lightBack();   // a pulse of the front light (visuals.h) ends with the picture
   kTitle("Listen", NULL);
   { const char *lab = view == V_LIB ? (fmode ? "Folders" : libName[lib]) : "Sound";
-    Coord tw = kTextW(lab, boldFont) + 34, x = W - tw - 6;
-    kFill(x, 3, tw, 26, true); kFill(x + 2, 5, tw - 4, 22, false);
-    kFill(x + 8, 12, 11, 2, true); kFill(x + 10, 14, 7, 2, true); kFill(x + 12, 16, 3, 2, true);
-    kText(lab, x + 24, 7, boldFont, false);
-    kAdd(B_TRIGGER, "", x, 0, tw, KTITLE); }
+    kViewButton(B_TRIGGER, lab); }
   y = KTITLE + 6;
   if (picShown()) drawPic();   // the picture: no tabs, no trail (Controls, or the line of what plays, go back)
   else {
@@ -1245,7 +1233,7 @@ static void tap(Coord x, Coord y) {
     if (i < 0) return;
     tapRow((UInt16)i, x >= W - 64, x);
   } else switch (b->id) {
-    case B_TRIGGER: popup = true; kClear(); drawPopup(); return;   // over the page, which stays as it is
+    case B_TRIGGER: popup = true; draw(); return;   // the whole page: the press ring goes with it
     case B_TAB: case B_TAB + 1: case B_TAB + 2: case B_TAB + 3: if (b->id - B_TAB != view) openView((UInt8)(b->id - B_TAB)); break;
     case B_BTSET: openBluetooth(); return;
     case B_PREV: if (page) page--; break;

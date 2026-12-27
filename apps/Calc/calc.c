@@ -68,7 +68,6 @@ static void textRow(const char *l, const char *v, Coord y, FontID f) {   // a la
   kText(l, 14, y, f, false);
   kText(v, W - 14 - kTextW(v, f), y, f, false);
 }
-static void triangle(Coord x, Coord cy) { Coord k; for (k = 0; k < 5; k++) kFill(x + k, cy + k - 2, 9 - 2 * k, 1, true); }
 
 // an entry such as "12.5": digits, one point, Del, C, +/-. Returns true when it changed
 static Boolean edit(char *buf, UInt16 cap, UInt16 k, Boolean neg) {
@@ -646,17 +645,8 @@ static void progKey(UInt16 k) {
 
 // ================================================================== the screen
 static void drawPopup(void) {
-  UInt16 i;
-  Coord w = 230, x = W - w - 6, y = KTITLE, h = KT_ROW;
   kClear();
-  kFill(x - 2, y - 2, w + 4, NVIEWS * h + 4, true);
-  kFill(x, y, w, NVIEWS * h, false);
-  for (i = 0; i < NVIEWS; i++) {
-    Boolean on = i == s.view;
-    kAdd((UInt16)(B_ITEM + i), viewName[i], x, y + i * h, w, h);
-    if (on) { kFill(x + 2, y + i * h + 2, w - 4, h - 4, true); kText(viewName[i], x + 14, y + i * h + 14, boldFont, true); }
-    else kText(viewName[i], x + 14, y + i * h + 14, boldFont, false);
-  }
+  kViewList(B_ITEM, viewName, NVIEWS, s.view, 230);
 }
 static void showDyn(void) {
   switch (s.view) {
@@ -676,10 +666,7 @@ static void drawAll(void) {
   kClear();
   kTitle("Calc", NULL);
   y0 = KTITLE + 6;
-  { Coord tw = kTextW(viewName[s.view], boldFont) + 60, x = W - tw - 8;   // the view, a drop-down: the text centred, the triangle right
-    KButton *b = kAdd(B_TRIGGER, viewName[s.view], x, 4, tw, 26);
-    kDrawButton(b, boldFont);
-    triangle(W - 28, 16); }
+  kViewButton(B_TRIGGER, viewName[s.view]);
   switch (s.view) {
     case V_TAPE: tapeBuild(); break;
     case V_SCI: sciBuild(); break;

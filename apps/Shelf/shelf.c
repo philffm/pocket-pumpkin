@@ -327,8 +327,10 @@ static Boolean request(const char *req, const char *what) {
     else if (drawn != t0) {   // looking at the shelf: in the title, once per request
       drawn = t0;
       StrPrintF(msg, "%s", what);
-      kFill(W - 190, 2, 188, KTITLE - 8, false);
-      kText(msg, W - 8 - kTextW(msg, boldFont), 9, boldFont, false);
+      { KButton *v = kFind(121);   // left of the category's drop-down, not over it
+        Coord end = v ? v->r.topLeft.x - 8 : W - 8, from = kTextW("App Shelf", largeBoldFont) + 2 * KPAD + 4;
+        kFill(from, 2, end - from, KTITLE - 8, false);
+        kText(msg, end - kTextW(msg, boldFont), 9, boldFont, false); }
     }
     if (s > (busyApp ? 900UL : 45UL)) { StrCopy(status, "No answer from shelf.sh. Is Wi-Fi on?"); return false; }
     if (busyApp) SysTaskDelay(SysTicksPerSecond() / 2);   // an install is seen through
@@ -695,26 +697,13 @@ static void drawDetail(void) {
 #define SEARCHY (KTITLE + 8)
 static Boolean catOpen;
 static void drawHeader(void) {
-  char t[24];
-  Coord w;
   KButton *b = kAdd(120, query[0] ? query : "Search apps", 12, SEARCHY, W - 24, 44);
   kDrawButton(b, query[0] ? boldFont : stdFont);
-  StrPrintF(t, "%s  v", cats[cat]);
-  w = kTextW(t, boldFont) + 24;
-  kAdd(121, "", W - w, 0, w, KTITLE);
-  kText(t, W - w + 12, KRULE + 5, boldFont, false);
+  kViewButton(121, cats[cat]);
 }
 static void drawCats(void) {   // the list that drops down from the title; only it takes taps while open
-  UInt16 i;
-  Coord w = 190, x = W - w - 4, y = KTITLE;
   kClear();
-  kFill(x, y, w, NCAT * 44 + 8, false);
-  kFrame(x, y, w, NCAT * 44 + 8, 3);
-  for (i = 0; i < NCAT; i++) {
-    KButton *b = kAdd(110 + i, cats[i], x + 4, y + 4 + i * 44, w - 8, 44);
-    b->on = i == cat;
-    kDrawButton(b, boldFont);
-  }
+  kViewList(110, cats, NCAT, cat, 200);
 }
 
 static Boolean askText(const char *label, const char *start, char *out, UInt16 room) {

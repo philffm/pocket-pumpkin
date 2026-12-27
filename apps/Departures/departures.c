@@ -851,16 +851,21 @@ static void ring(Coord x, Coord y) {   // you are here
   kBar(x - 2, y - 2, 4, 4);
 }
 static void hereTitle(const char *t) {   // the title, with where you are on the right: tap to change it
+  static char cut[64];
   Int16 h = here();
-  Coord w = kTextW(t, largeBoldFont) + 56, tw;
-  const char *s = h < 0 ? "where?" : name(&fav[h]);
+  Coord room = W - kTextW(t, largeBoldFont) - 2 * KPAD - 96;   // beside the tab: the ring and the button
+  UInt16 len;
+  StrNCopy(cut, h < 0 ? "where?" : name(&fav[h]), sizeof(cut) - 3);
+  cut[sizeof(cut) - 3] = 0;
   kTitle(t, NULL);
-  tw = kTextW(s, boldFont);
-  if (tw > W - w - 20) tw = W - w - 20;
-  trunc(s, W - 26 - tw, 8, tw, boldFont);
-  ring(W - 38 - tw, 15);
-  kText("v", W - 16, 7, boldFont, false);
-  kAdd(B_HERE, "", W - 40 - tw, 0, 40 + tw, KTITLE);
+  len = StrLen(cut);
+  if (kTextW(cut, boldFont) > room) {
+    do {
+      do len--; while (len && ((UInt8)cut[len] & 0xC0) == 0x80);   // a whole character at a time
+      StrCopy(cut + len, "..");
+    } while (len && kTextW(cut, boldFont) > room);
+  }
+  ring(kViewButton(B_HERE, cut)->r.topLeft.x - 12, 16);
 }
 // one row: a name, a line under it, and what a tap does
 static void placeRow(UInt16 id, const char *n, const char *sub, const char *right, Coord y) {

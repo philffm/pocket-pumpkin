@@ -7,7 +7,7 @@
 
 static Coord W, H;   // the screen in double coordinates (402 x 450 with Graffiti hidden)
 
-typedef struct { RectangleType r; const char *label; UInt16 id; Boolean on, inv, off; } KButton;
+typedef struct { Boolean tall; /* takes taps over the whole height of the title */ RectangleType r; const char *label; UInt16 id; Boolean on, inv, off; } KButton;
 #ifndef KMAXB
 #define KMAXB 48
 #endif
@@ -111,7 +111,7 @@ static void kRingDraw(Boolean show) {
 static void kClear(void) { nkb = 0; kRingOn = false; kRingDue = true; }
 static KButton *kAdd(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h) {
   KButton *b = &kb[nkb < KMAXB ? nkb++ : KMAXB - 1];
-  RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false; b->off = false;
+  RctSetRectangle(&b->r, x, y, w, h); b->label = label; b->id = id; b->on = false; b->inv = false; b->off = false; b->tall = false;
   return b;
 }
 // buttons drawn the way Palm draws its own (Done, Details...): a round frame one low-resolution pixel wide, filled black
@@ -206,9 +206,34 @@ static void kCheckSet(KButton *b, Boolean on) {
 #define kToggle kCheck
 #define kToggleRow kCheckRow
 #define kToggleSet kCheckSet
+// The one drop-down (the Calculator's): at the right of the title a rounded button with the current choice and a
+// triangle, and under it the list in a 2 px frame, the current row black.
+static void kTriangle(Coord x, Coord cy) { Coord k; for (k = 0; k < 5; k++) kFill(x + k, cy + k - 2, 9 - 2 * k, 1, true); }
+static KButton *kViewButton(UInt16 id, const char *label) {
+  Coord tw = kTextW(label, boldFont) + 60, x = W - tw - 8;
+  KButton *b = kAdd(id, label, x, 4, tw, 26);
+  kDrawButton(b, boldFont);
+  kTriangle(W - 28, 16);
+  b->tall = true;
+  return b;
+}
+static void kListFrame(Coord x, Coord y, Coord w, Coord h) { kFill(x - 2, y - 2, w + 4, h + 4, true); kFill(x, y, w, h, false); }
+static KButton *kListRow(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h, Boolean on) {
+  KButton *b = kAdd(id, label, x, y, w, h);
+  if (on) kFill(x + 2, y + 2, w - 4, h - 4, true);
+  kText(label, x + 14, y + (h - 20) / 2, boldFont, on);
+  return b;
+}
+static void kViewList(UInt16 first, const char *const *names, UInt16 n, UInt16 sel, Coord w) {   // rows are first, first + 1, ...
+  Coord x = W - w - 6;
+  UInt16 i;
+  kListFrame(x, KTITLE, w, n * KT_ROW);
+  for (i = 0; i < n; i++) kListRow((UInt16)(first + i), names[i], x, KTITLE + i * KT_ROW, w, KT_ROW, i == sel);
+}
+
 static KButton *kHit(Coord x, Coord y) {
   UInt16 i;
-  for (i = 0; i < nkb; i++) if (!kb[i].off && RctPtInRectangle(x, y, &kb[i].r)) return &kb[i];
+  for (i = 0; i < nkb; i++) if (!kb[i].off && (RctPtInRectangle(x, y, &kb[i].r) || (kb[i].tall && y >= 0 && y < KTITLE && x >= kb[i].r.topLeft.x))) return &kb[i];
   return NULL;
 }
 static KButton *kFind(UInt16 id) { UInt16 i; for (i = 0; i < nkb; i++) if (kb[i].id == id) return &kb[i]; return NULL; }

@@ -333,9 +333,8 @@ static void draw(void) {
   if (sub == 3) { drawKnow(); return; }
   if (trip) { drawTrip(); return; }
   c = &country[cur];
-  StrPrintF(s, "%s  >", c->name);
-  kTitle("Travel", s);
-  kAdd(B_PICK, "", W / 2 - 20, 0, W / 2 + 20, KTITLE);
+  kTitle("Travel", NULL);
+  kViewButton(B_PICK, c->name);
   y = KTITLE + 4;
   // the number to call, first and big
   kFill(8, y, W - 16, 40, true);

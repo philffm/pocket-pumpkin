@@ -721,8 +721,7 @@ static void draw(void) {
   if (!StrCompare(status, "setup") || (!me[0] && StrNCompare(status, "ok", 2))) { kTitle("Mail", NULL); drawSetup(); return; }
   if (cur >= 0) { drawMessage(); return; }
   kTitle("Mail", NULL);
-  b = kAdd(1, viewName[view], W - 138, 4, 130, 26); kDrawButton(b, boldFont);
-  { Coord x; for (x = 0; x < 5; x++) WinDrawLine(W - 28 + x, 14 + x - 2, W - 20 - x, 14 + x - 2); }
+  kViewButton(1, viewName[view]);
   y = KTITLE + 4;
   if (view == V_TRIAGE) {
     static const char *tn[3] = { "Today", "Later", "Done" };
@@ -759,9 +758,8 @@ static void draw(void) {
     b = kAdd(5, ">", W - 42, H - 40, 34, 34); kDrawButton(b, boldFont);
   }
   if (ddOpen) {   // the list of views
-    kFill(W - 198, KTITLE, 190, 5 * 36 + 4, true);
-    kFill(W - 196, KTITLE + 2, 186, 5 * 36, false);
-    for (i = 0; i < 5; i++) { b = kAdd(40 + i, viewName[i], W - 194, KTITLE + 4 + i * 36, 182, 32); b->inv = i == view; kDrawButton(b, boldFont); }
+    for (i = 0; i < nkb; i++) if (kb[i].id != 1) kb[i].off = true;   // under the list: only its button and its rows take taps
+    kViewList(40, viewName, 5, view, 200);
   }
 }
 

@@ -122,7 +122,6 @@ static void fitted(const char *s, Coord x, Coord y, Coord w, FontID f, Boolean r
   WinDrawChars(s, len, right ? x - FntCharsWidth(s, len) : x, y);
   FntSetFont(old);
 }
-static void triangle(Coord x, Coord cy) { Coord k; for (k = 0; k < 5; k++) kFill(x + k, cy + k - 2, 9 - 2 * k, 1, true); }
 static void dotted(Coord y) { kDotRule(y); }
 static void bar(void) { kFill(0, H - KT_BAR_H, W, KT_BAR_RULE, true); }
 static KButton *button(UInt16 id, const char *label, Coord x, Coord w, Boolean primary) {
@@ -466,7 +465,7 @@ static void pairRow(Coord y) {   // the dictionary in use: "English -> German", 
     arrow += 2; while (*arrow == ' ') arrow++;
     kText(arrow, x, y + 9, boldFont, false);
   } else kText(nm, x, y + 9, boldFont, false);
-  triangle(W - KT_MARGIN - 60 - 14, y + 18);
+  kTriangle(W - KT_MARGIN - 60 - 14, y + 18);
   kText("change", W - KT_MARGIN - kTextW("change", stdFont), y + 9, stdFont, false);
 }
 static void drawLook(void) {
@@ -976,14 +975,13 @@ static void drawPopup(void) {
   UInt16 i, n = popup == 1 ? 3 : npacks;
   Coord w = popup == 1 ? 200 : W - 2 * KT_MARGIN, x = popup == 1 ? W - w - 6 : KT_MARGIN, y = popup == 1 ? KTITLE : KTITLE + 40, h = KT_ROW;
   kClear();
-  kFill(x - 2, y - 2, w + 4, n * h + 4, true);
-  kFill(x, y, w, n * h, false);
-  for (i = 0; i < n; i++) {
-    Boolean on = popup == 1 ? (i == 0 ? view == V_LOOK || view == V_ENTRY : i == 1 ? view == V_HIST : view == V_DICTS || view == V_DETAIL) : (Int16)i == curPack;
-    const char *t = popup == 1 ? viewName[i] : packs[i].name;
-    kAdd((UInt16)((popup == 1 ? B_ITEM : B_PICK) + i), t, x, y + i * h, w, h);
+  if (popup == 1) { kViewList(B_ITEM, viewName, 3, view == V_HIST ? 1 : view == V_DICTS || view == V_DETAIL ? 2 : 0, w); return; }
+  kListFrame(x, y, w, n * h);
+  for (i = 0; i < n; i++) {   // the dictionaries: full width, their names may be cut
+    Boolean on = (Int16)i == curPack;
+    kAdd((UInt16)(B_PICK + i), packs[i].name, x, y + i * h, w, h);
     if (on) kFill(x + 2, y + i * h + 2, w - 4, h - 4, true);
-    if (on) kText(t, x + 14, y + i * h + 14, boldFont, true); else fitted(t, x + 14, y + i * h + 14, w - 28, boldFont, false);
+    if (on) kText(packs[i].name, x + 14, y + i * h + 14, boldFont, true); else fitted(packs[i].name, x + 14, y + i * h + 14, w - 28, boldFont, false);
   }
 }
 static void draw(void) {
@@ -992,10 +990,7 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   kTitle("Dict", NULL);
-  { Coord tw = kTextW(vn, boldFont) + 60, x = W - tw - 8;   // the view, a drop-down (as System's): the text centred, the triangle right
-    KButton *b = kAdd(B_TRIGGER, vn, x, 4, tw, 26);
-    kDrawButton(b, boldFont);
-    triangle(W - 28, 16); }
+  kViewButton(B_TRIGGER, vn);
   if (view != V_LOOK) fieldShown(false);
   if (view == V_LOOK) drawLook();
   else if (view == V_ENTRY) drawEntry();

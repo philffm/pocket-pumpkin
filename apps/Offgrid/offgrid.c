@@ -670,17 +670,7 @@ static void arrow(Coord cx, Coord cy, Coord len, Int16 deg) {   // pointing to d
   for (i = -3; i <= 3; i++) WinDrawLine(bx + (Coord)(px * i), by + (Coord)(py * i), hx + (Coord)(px * i), hy + (Coord)(py * i));
   for (i = -hw; i <= hw; i++) WinDrawLine(hx + (Coord)(px * i), hy + (Coord)(py * i), tipx, tipy);
 }
-static void drawPopup(void) {
-  UInt8 i;
-  Coord x = W - 170, y = KTITLE, w = 164, h = 40, tall = V_N * h;
-  kFill(x - 2, y - 2, w + 4, tall + 4, true);
-  kFill(x, y, w, tall, false);
-  for (i = 0; i < V_N; i++) {
-    kAdd((UInt16)(B_ITEM + i), viewName[i], x, y + i * h, w, h);
-    if (i == view) kFill(x + 2, y + i * h + 2, w - 4, h - 4, true);
-    kText(viewName[i], x + 14, y + i * h + 10, boldFont, i == view);
-  }
-}
+static void drawPopup(void) { kViewList(B_ITEM, viewName, V_N, view, 200); }
 static void statusText(Coord y) {
   const char *s = NULL;
   if (!haveFile) s = "Open Mesh and connect your node first.";
@@ -952,11 +942,7 @@ static void draw(void) {
   kFill(0, 0, W, H, false);
   kClear();
   kTitle("Offgrid", NULL);
-  { Coord tw = kTextW(viewName[view], boldFont) + 34, x = W - tw - 6;
-    kFill(x, 3, tw, 26, true); kFill(x + 2, 5, tw - 4, 22, false);
-    kFill(x + 8, 12, 11, 2, true); kFill(x + 10, 14, 7, 2, true); kFill(x + 12, 16, 3, 2, true);
-    kText(viewName[view], x + 24, 7, boldFont, false);
-    kAdd(B_TRIGGER, "", x, 0, tw, KTITLE); }
+  kViewButton(B_TRIGGER, viewName[view]);
   if (view == V_COMPASS) drawCompass();
   else if (view == V_POINTS) drawPoints();
   else if (view == V_WEATHER) drawWeather();
