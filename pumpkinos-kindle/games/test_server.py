@@ -163,6 +163,12 @@ try:
         r = raw('/api/remove', id=h['id'], name='Ben'); check('the host removes others', 'error' not in r and 'Ben' not in [x['name'] for x in gstate(ann['id'])['players']], str(r))
         r = raw('/api/remove', id=h['id'], name='Host'); st = gstate(ann['id']); check('the host gone, seat 1 leads again', 'error' not in r and st['lead'] == 'Ann' and st['boss'] == 1, str(st['lead']))
         r = graw('/api/remove', id=ann['id'], name='Ann'); check('anybody may leave', 'error' not in r and not gstate('x')['players'], str(r))
+        # seat 1's phone goes away: after a quiet minute the next seat leads and can remove it
+        ann = graw('/api/join', name='Ann', dev='pa'); ben = graw('/api/join', name='Ben', dev='pb')
+        check('seat 1 leads while it is there', gstate(ben['id'])['boss'] == 0)
+        for _ in range(7): time.sleep(10); st = gstate(ben['id'])   # only Ben's phone asks
+        r = graw('/api/remove', id=ben['id'], name='Ann')
+        check('a quiet seat 1 hands the lead on', st['boss'] == 1 and st['lead'] == 'Ben' and 'error' not in r, str((st['boss'], st['lead'], r)))
 except Exception as e:
     check('no exception in the lead rules', False, repr(e))
 p.terminate(); err += p.communicate()[1].decode()

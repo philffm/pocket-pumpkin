@@ -40,11 +40,15 @@ typedef struct { char id[17]; char name[24]; int seat; time_t seen; int score; c
 static player_t pl[MAXP];
 static int np;
 // The lead starts and ends games, moves rounds on and removes others: a player who joined on the table's own device
-// (the host's phone in the web version, where its page asks locally), the lowest seat first. Without one, seat 1: so
-// it is always on the Kindle, whose players are all on phones, and so the game goes on when the host only runs the table.
+// (the host's phone in the web version, where its page asks locally), the lowest seat first. Without one, the lowest
+// seat heard from in the last minute (a waiting phone asks again within 25 s), so that a phone that went away does not
+// hold up the table; else seat 1. So it is on the Kindle, whose players are all on phones, and when the host only runs
+// the table.
 static player_t *lead(void) {
-  int i; player_t *l = NULL;
+  int i; player_t *l = NULL; time_t now = time(NULL);
   for (i = 0; i < np; i++) if (pl[i].local && (!l || (pl[i].seat > 0 && (l->seat == 0 || pl[i].seat < l->seat)))) l = &pl[i];
+  if (l) return l;
+  for (i = 0; i < np; i++) if (pl[i].seat > 0 && now - pl[i].seen <= 60 && (!l || pl[i].seat < l->seat)) l = &pl[i];
   for (i = 0; !l && i < np; i++) if (pl[i].seat == 1) l = &pl[i];
   return l;
 }
