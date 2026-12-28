@@ -6,7 +6,7 @@
 static struct {
   chan_t *c;
   int asked, level[3], charge[3], mode, aware, ear[2];   // level and charge: left, right, case; -1: not told yet
-  int paused;                                            // we paused the music, so we may start it again
+  int paused;                                            // how many buds were in when we paused the music; 0: we did not
   uint8_t seen[32];                                      // message kinds already logged as unknown
 } aap;
 
@@ -29,16 +29,16 @@ static void aap_open(chan_t *c) {
 }
 static void aap_closed(chan_t *c) { if (aap.c == c) aap_reset(NULL); }
 
-static void aap_ears(int first, int second) {
-  int was = aap.ear[0] == 0 && aap.ear[1] == 0, known = aap.ear[0] >= 0;
+static void aap_ears(int first, int second) {   // 0: in the ear (1 out, 2 in the case, 3 seen for one that is away)
+  int was = (aap.ear[0] == 0) + (aap.ear[1] == 0), known = aap.ear[0] >= 0;
   aap.ear[0] = first; aap.ear[1] = second;
   dirty = 1;
-  int both = first == 0 && second == 0;
-  if (!known || was == both || !av.l || !aap.c || av.l != aap.c->l) return;   // only when the music goes to them
+  int in = (first == 0) + (second == 0);
+  if (!known || in == was || !av.l || !aap.c || av.l != aap.c->l) return;   // only when the music goes to them
   char now[32];
   audio_file("now", now, sizeof(now));
-  if (!both && aap_auto() && !strncmp(now, "state: play", 11)) { audio_line(NULL, "pause"); aap.paused = 1; }
-  else if (both && aap.paused) {
+  if (in < was && aap_auto() && !strncmp(now, "state: play", 11)) { audio_line(NULL, "pause"); aap.paused = was; }
+  else if (aap.paused && in >= aap.paused) {
     if (!strncmp(now, "state: pause", 12)) audio_line(NULL, "resume");   // not if it was stopped meanwhile
     aap.paused = 0;
   }
