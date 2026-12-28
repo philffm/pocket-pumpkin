@@ -241,6 +241,18 @@ static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coor
 static void who(char *out) {
   if (players > 1) StrPrintF(out, "Player %u: %u card%s", turn + 1, nline[turn], nline[turn] == 1 ? "" : "s"); else StrPrintF(out, "%u card%s", nline[0], nline[0] == 1 ? "" : "s");
 }
+// The places a card can go, between the years already down: one tap places it. Two columns when one is not enough.
+static void gapButtons(Coord y) {
+  static char label[MAXLINE + 1][24];
+  UInt16 i, n = nline[turn], gaps = n + 1, per = (H - y - 46) / 40;
+  Coord w = gaps > per ? (W - 36) / 2 : W - 28;
+  for (i = 0; i < gaps && i < 2 * per; i++) {
+    if (!i) StrPrintF(label[i], "%u or earlier", song[line[turn][0]].year);
+    else if (i == n) StrPrintF(label[i], "%u or later", song[line[turn][n - 1]].year);
+    else StrPrintF(label[i], "%u to %u", song[line[turn][i - 1]].year, song[line[turn][i]].year);
+    button(B_GAP + i, label[i], gaps > per && i >= per ? W / 2 + 4 : 14, y + (gaps > per ? i % per : i) * 40, w, 34);
+  }
+}
 static void draw(void) {
   char s[80];
   UInt16 i;
@@ -294,19 +306,16 @@ static void draw(void) {
     button(B_CANCEL, "Back", 8, H - 40, 122, 34);
   } else if (screen == S_SONG && radio()) {
     char *a = readAll("/PALM/Audio/status");
+    Boolean silent = a && (!StrNCompare(a, "error", 5) || !StrNCompare(a, "setup", 5));
     who(s); kTitle("Backspin", s);
-    kTextC("Listen.", W / 2, y + 6, largeBoldFont); y += 44;
-    kFill(W / 2 - 60, y, 120, 120, true);
-    kTextC("?", W / 2, y + 48, largeBoldFont);
-    y += 140;
-    kTextC(replay ? "A new song, from its start." : justBegan ? "Playing live, it has just begun." : "Playing live.", W / 2, y, boldFont); y += 24;
-    if (a && (!StrNCompare(a, "error", 5) || !StrNCompare(a, "setup", 5))) kTextC("No sound: check Listen, Speakers.", W / 2, y, stdFont);
-    else kTextC("Sound comes from your speaker.", W / 2, y, stdFont);
+    kTextC("Listen.", W / 2, y, largeBoldFont); y += 30;
+    kTextC(silent ? "No sound: check Listen, Speakers." : replay ? "A new song, from its start." : justBegan ? "Playing live, it has just begun." : "Playing live.", W / 2, y, stdFont); y += 30;
     if (a) MemPtrFree(a);
+    kText("When is it from?", 14, y, boldFont, false); y += 26;
+    gapButtons(y);   // no step in between: what to do is on the screen from the start
     button(B_SKIP, "Skip song", 8, H - 40, 120, 34);
     if (replay) button(B_REPLAY, "Again", 136, H - 40, 80, 34);
     button(B_CHANGE, "Music", 224, H - 40, 100, 34);
-    button(B_PLACE, "Place it", W - 130, H - 40, 122, 34);
   } else if (screen == S_SONG) {
     Coord used;
     who(s); kTitle("Backspin", s);
@@ -316,19 +325,11 @@ static void draw(void) {
     if (!used) kTextC("No code for this link.", W / 2, y + 20, stdFont);
     button(B_SKIP, "Skip", 8, H - 40, 80, 34);
     button(B_CHANGE, "Music", 96, H - 40, 100, 34);
-    button(B_PLACE, "Place it", W - 130, H - 40, 122, 34);
-  } else if (screen == S_PLACE) {
-    UInt16 n = nline[turn], gaps = n + 1, per = (H - y - 30 - 46) / 40;
-    Coord w = gaps > per ? (W - 36) / 2 : W - 28;
+    { KButton *b = kAdd(B_PLACE, "Place it", 204, H - 40, W - 212, 34); b->inv = true; kDrawButton(b, boldFont); }
+  } else if (screen == S_PLACE) {   // with a code on the screen there is no room for the gaps: a screen of their own
     who(s); kTitle("When?", s);
-    for (i = 0; i < gaps && i < 2 * per; i++) {
-      static char label[MAXLINE + 1][24];
-      if (!i) StrPrintF(label[i], "%u or earlier", song[line[turn][0]].year);
-      else if (i == n) StrPrintF(label[i], "%u or later", song[line[turn][n - 1]].year);
-      else StrPrintF(label[i], "%u to %u", song[line[turn][i - 1]].year, song[line[turn][i]].year);
-      button(B_GAP + i, label[i], gaps > per && i >= per ? W / 2 + 4 : 14, y + (gaps > per ? i % per : i) * 40, w, 34);
-    }
-    button(B_BACK, radio() ? "Back to the song" : "Back to the code", 8, H - 40, 190, 34);
+    gapButtons(y);
+    button(B_BACK, "Back to the code", 8, H - 40, 190, 34);
   } else if (screen == S_RESULT) {
     const Song *g = &song[cur];
     char yr[8];

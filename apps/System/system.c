@@ -1225,25 +1225,31 @@ static Boolean kbTool, kbOn, kbScan, kbPairing, kbOne;   // kbOne: our own Bluet
 static char kbPin[12], kbMsg[48];
 static UInt32 kbSum;
 
+static char xbMac[18];                // the earbuds that told their battery, and left, right and case (-1: not told)
+static Int16 xbLevel[3], xbCharge[3];
 static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
-  char *p = readAll("/PALM/Keyboard/state"), *q, *f[5];
+  char *p = readAll("/PALM/Keyboard/state"), *q, *f[8];
   UInt32 sum = 0;
   UInt16 i, k;
   for (q = p; q && *q; q++) sum = sum * 31 + (UInt8)*q;
   if (sum == kbSum) { if (p) MemPtrFree(p); return false; }
   kbSum = sum;
-  nkbPaired = nkbFound = 0; kbOther = 0; kbPin[0] = kbMsg[0] = 0; kbOn = kbScan = kbPairing = kbOne = false; kbTool = true;
+  nkbPaired = nkbFound = 0; kbOther = 0; kbPin[0] = kbMsg[0] = xbMac[0] = 0; kbOn = kbScan = kbPairing = kbOne = false; kbTool = true;
   for (q = p; q && *q; ) {
     char line[96];
     for (i = 0; *q && *q != '\n'; q++) if (i < sizeof(line) - 1) line[i++] = *q;
     line[i] = 0;
     if (*q) q++;
-    for (k = 0, i = 0; k < 5; k++) { f[k] = line + i; while (line[i] && line[i] != '|') i++; if (line[i]) line[i++] = 0; }
+    for (k = 0, i = 0; k < 8; k++) { f[k] = line + i; while (line[i] && line[i] != '|') i++; if (line[i]) line[i++] = 0; }
     if (!StrCompare(f[0], "tool")) kbTool = f[1][0] == '1';
     else if (!StrCompare(f[0], "on")) kbOn = f[1][0] == '1';
     else if (!StrCompare(f[0], "stack")) kbOne = !StrCompare(f[1], "kbt");
     else if (!StrCompare(f[0], "scan")) kbScan = f[1][0] == '1';
     else if (!StrCompare(f[0], "pair")) kbPairing = f[1][0] == '1';
+    else if (!StrCompare(f[0], "xb")) {   // xb|address|left|charging|right|charging|case|charging
+      StrNCopy(xbMac, f[1], sizeof(xbMac) - 1);
+      for (k = 0; k < 3; k++) { xbLevel[k] = (Int16)StrAToI(f[2 + 2 * k]); xbCharge[k] = (Int16)StrAToI(f[3 + 2 * k]); }
+    }
     else if (!StrCompare(f[0], "other")) kbOther = (UInt16)StrAToI(f[1]);
     else if (!StrCompare(f[0], "pin")) StrNCopy(kbPin, f[1], sizeof(kbPin) - 1);
     else if (!StrCompare(f[0], "msg")) StrNCopy(kbMsg, f[1], sizeof(kbMsg) - 1);
@@ -1366,6 +1372,22 @@ static const char *btState(const Kbd *d) {   // the line under a device's name
   }
   return d->audio ? "Sound" : "Keyboard";
 }
+// left, right and case as small batteries with their percentage, in a line of their own under a connected device
+static void battLine(Coord x, Coord ty) {
+  static const char *const who[3] = { "L", "R", "Case" };
+  UInt16 k;
+  for (k = 0; k < 3; k++) {
+    char t[20];
+    Int16 v = xbLevel[k];
+    if (v < 0 || v > 100) continue;
+    kText(who[k], x, ty, stdFont, false); x += kTextW(who[k], stdFont) + 5;
+    kFrame(x, ty + 4, 22, 12, 1); kFill(x + 22, ty + 7, 2, 6, true);
+    if (v) kFill(x + 2, ty + 6, (Coord)((18 * v + 99) / 100), 8, true);
+    x += 28;
+    StrPrintF(t, "%d%%%s", v, xbCharge[k] > 0 ? "+" : "");   // +: charging
+    kText(t, x, ty, stdFont, false); x += kTextW(t, stdFont) + 14;
+  }
+}
 // with our own Bluetooth program: sound and keyboards in one list, one search, one way to pair
 static void drawBTone(void) {
   KButton *b;
@@ -1391,6 +1413,7 @@ static void drawBTone(void) {
         b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
       }
       y += ROW; rows++;
+      if (want && xbMac[0] && !StrCompare(d->mac, xbMac) && y + 26 <= H - 46) { battLine(50, y - 2); y += 24; }
     }
   }
   if (!rows) { kText("None yet.", 14, y + 8, stdFont, false); y += 36; }

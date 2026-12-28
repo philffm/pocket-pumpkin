@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Earbud battery** of Redmi and Xiaomi buds shows under **My devices** on the Bluetooth page: left, right and case.
+- **Backspin:** with live radio the places for your card are on the listening screen, so one tap places it. With a QR code on the screen, **Place it** is now a wide black button.
 - **Listen starts sooner.** A Nextcloud song plays first and its title and artist follow. A folder you have opened before shows at once from an index on the Kindle, which is checked against Nextcloud behind it; large folders also load faster the first time.
 - **Volume follows at once** with our own Bluetooth program: it takes a new volume as soon as a screen asks for it.
 - **Stutter on a speaker:** the link is kept awake while sound plays, and `kbt.log` notes when sound is sent too slowly.
