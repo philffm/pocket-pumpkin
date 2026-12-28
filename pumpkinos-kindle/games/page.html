@@ -71,6 +71,8 @@ body.tw .row{flex:none}body.tw .row button{min-height:44px;padding:8px}
 .pips i{display:inline-block;width:13px;height:17px;border:2px solid var(--ink);border-radius:3px;margin-left:4px;vertical-align:middle}.pips i.on{background:var(--ink)}
 .player{display:flex;align-items:center;gap:14px;margin:12px 0}.player>div:last-child{flex:1;display:flex;flex-direction:column;gap:8px}
 .record{flex:none;width:112px;height:112px;border-radius:50%;background:repeating-radial-gradient(circle,var(--ink) 0 9px,var(--paper) 9px 10px);display:flex;align-items:center;justify-content:center}
+.player button.record{width:112px;min-height:112px;padding:0;border:0;cursor:pointer}
+button.snd{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;font-size:17px}
 .record b{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--paper);color:var(--ink);font-size:17px}
 .where{text-align:center;font-weight:700;font-size:21px;margin:8px 0}.slot{display:block;width:100%;margin:6px 0;background:var(--paper);color:var(--ink);border-style:dashed}
 .year{background:var(--ink);color:var(--paper);border-radius:10px;text-align:center;font-weight:700;font-size:22px;padding:7px 0}
@@ -180,7 +182,8 @@ function draw(){
   if(S.game!='none'&&(S.game!='tilewords'||S.over))h+=nextBox();
   app.innerHTML=h+howSheet()
 }
-var SND=false;   // this phone plays the songs (a tap is needed once: phones do not start sound by themselves)
+var SND=false;   // this phone plays the songs: by itself, as soon as the phone allows it (a tap anywhere), unless switched off here
+function muted(){try{return localStorage.sndoff=='1'}catch(e){return false}}
 function snd(){return document.getElementById('snd')}
 function snd(){return document.getElementById('snd')}
 // All phones play together. The recording is decoded as a whole and put on the phone's audio clock to the millisecond:
@@ -196,6 +199,8 @@ function sound(){
     return
   }
   if(want!=BURL){stopSong();BURL=want;BUF=null;AT=0;PART=false}
+  if(!SND&&!muted()&&context()){   // some browsers allow it already, because of a tap made before
+    if(AC.state=='running')soundOn();else AC.resume().then(function(){if(!SND&&!muted()&&AC.state=='running')soundOn()},function(){})}
   if(!SND||!AC)return;
   if(!BUF)loadSong();else{if(S.at!=AT)startSong();if(PART&&!S.more)loadSong()}   // the whole recording is there now
 }
@@ -255,16 +260,30 @@ function startSong(){
   if(from<BUF.duration){SRC=AC.createBufferSource();SRC.buffer=BUF;SRC.connect(AC.destination);SRC.start(when,from)}
   again();
 }
-function playHere(){
-  var a=snd();SND=!SND;
-  if(!SND){stopSong();AT=0;a.pause();draw();return}
-  // this tap is what lets the phone start sound later by itself
-  if(!AC){var C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C({latencyHint:'interactive'})}
+function context(){if(!AC){var C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C({latencyHint:'interactive'})}return AC}
+function unlock(){   // inside a tap: this is what lets the phone start sound later by itself
+  if(!context())return;
+  AC.resume();var s=AC.createBufferSource();s.buffer=AC.createBuffer(1,1,AC.sampleRate);s.connect(AC.destination);s.start()
+}
+function soundOn(){
+  SND=true;
   if(navigator.audioSession)try{navigator.audioSession.type='playback'}catch(e){}   // an iPhone on silent still plays
-  if(AC){AC.resume();var s=AC.createBufferSource();s.buffer=AC.createBuffer(1,1,AC.sampleRate);s.connect(AC.destination);s.start()}
+  unlock();
   AT=0;sound();draw();   // sound() fetches the recording meanwhile
   if(AC&&!MEASURED)syncOnce();
 }
+function playHere(){
+  SND=!SND;
+  try{localStorage.sndoff=SND?'':'1'}catch(e){}
+  if(SND)return soundOn();
+  stopSong();AT=0;snd().pause();draw()
+}
+// Any tap will do (joining, choosing the radio, placing a card). After the tap's own action: redrawing first would swallow it.
+document.addEventListener('click',function(e){
+  if(SND||muted()||(e.target.closest&&e.target.closest('[data-snd]')))return;
+  if(S&&S.game=='backspin'&&S.audio)soundOn();else unlock()
+});
+var SPEAKER='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 010 6M19 6.5a8 8 0 010 11"/></svg>';
 function replay(){song('replay')}
 function syncOnce(){clockSync(10,function(){measure(function(){AT=0;sound();draw()})})}
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&SND&&AC){AC.resume();if(OFF===null||!MEASURED)syncOnce()}});
@@ -296,8 +315,9 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
   else if(S.phase==0){h+='<div class="card tcard"><h2 style="margin-top:0">Finding a song</h2><div>'+esc(S.note||'')+'</div></div>'}
   else{
     keepClip();
-    h+=S.phase==1?'<div class="player"><div class="record" role="img" aria-label="A record, the song is hidden"><b>?</b></div><div>':'<div class="player"><div>';   // the record hides the song; after that the year has its own place
-    h+='<button onclick="playHere()">'+(SND?'Sound: on':'Play here')+'</button>';
+    h+=S.phase!=1?'<div class="player"><div>':SND?'<div class="player"><div class="record" role="img" aria-label="A record, the song is hidden"><b>?</b></div><div>'
+      :'<div class="player"><button class="record" data-snd onclick="playHere()" aria-label="Play here"><b><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></b></button><div>';   // the record hides the song; after that the year has its own place
+    h+='<button class="snd'+(SND?' ghost':'')+'" data-snd onclick="playHere()">'+SPEAKER+'<span>'+(SND?'Sound: on':'Play here')+'</span></button>';
     if(SND&&String(S.audio).indexOf('/clip')==0)h+='<button class="ghost" onclick="replay()">Hear it again</button>';
     if(S.phase==1&&(mine||first))h+='<button class="ghost" onclick="song(\'skip\')">Skip song</button>';
     h+='</div></div>';
