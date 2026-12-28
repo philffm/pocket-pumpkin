@@ -213,6 +213,7 @@ static void call_start(const char *mic, const char *spk, const char *heard) {
   call.state = C_SDP; call.until = now_ms() + 8000;
   call_status("starting");
   if (av.state == 4 || av.state == 3) { uint8_t s = av.remote_seid << 2; av.state = 5; av.quiet_ms = 0; avdtp_cmd(9, &s, 1); }   // the music waits
+  xm_close();   // one RFCOMM session to a headset: the call goes first
   l2_connect(call.l, PSM_SDP, 0);
 }
 

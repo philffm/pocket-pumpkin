@@ -1220,6 +1220,7 @@ static void drawAdd(void) {
 typedef struct { char mac[18], proto[8], name[32]; Boolean on, audio; UInt8 st; } Kbd;
 static Kbd kbPaired[MAXK], kbFound[MAXK];
 static UInt16 nkbPaired, nkbFound;
+static UInt16 kbOther;            // devices heard that are neither headphones nor a keyboard
 static Boolean kbTool, kbOn, kbScan, kbPairing, kbOne;   // kbOne: our own Bluetooth program lists sound and keyboards together
 static char kbPin[12], kbMsg[48];
 static UInt32 kbSum;
@@ -1231,7 +1232,7 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
   for (q = p; q && *q; q++) sum = sum * 31 + (UInt8)*q;
   if (sum == kbSum) { if (p) MemPtrFree(p); return false; }
   kbSum = sum;
-  nkbPaired = nkbFound = 0; kbPin[0] = kbMsg[0] = 0; kbOn = kbScan = kbPairing = kbOne = false; kbTool = true;
+  nkbPaired = nkbFound = 0; kbOther = 0; kbPin[0] = kbMsg[0] = 0; kbOn = kbScan = kbPairing = kbOne = false; kbTool = true;
   for (q = p; q && *q; ) {
     char line[96];
     for (i = 0; *q && *q != '\n'; q++) if (i < sizeof(line) - 1) line[i++] = *q;
@@ -1243,6 +1244,7 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
     else if (!StrCompare(f[0], "stack")) kbOne = !StrCompare(f[1], "kbt");
     else if (!StrCompare(f[0], "scan")) kbScan = f[1][0] == '1';
     else if (!StrCompare(f[0], "pair")) kbPairing = f[1][0] == '1';
+    else if (!StrCompare(f[0], "other")) kbOther = (UInt16)StrAToI(f[1]);
     else if (!StrCompare(f[0], "pin")) StrNCopy(kbPin, f[1], sizeof(kbPin) - 1);
     else if (!StrCompare(f[0], "msg")) StrNCopy(kbMsg, f[1], sizeof(kbMsg) - 1);
     else if (((!StrCompare(f[0], "p") || !StrCompare(f[0], "a")) && nkbPaired < MAXK) || (!StrCompare(f[0], "f") && nkbFound < MAXK)) {
@@ -1258,6 +1260,9 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
 }
 
 static void kbSend(const char *line) { writeText("/PALM/Keyboard", "/PALM/Keyboard/request", line); }
+static UInt32 kbAsked, kbDrawn;   // when the search was asked for, and when its progress was last drawn
+static void kbSearch(void) { kbAsked = TimGetSeconds(); kbSend("scan"); }
+static Boolean kbSearching(void) { return kbScan || (kbAsked && TimGetSeconds() - kbAsked < 4); }   // the answer takes a moment
 
 static void kbText(const char *t) {   // a paragraph at y
   UInt16 len = StrLen(t);
@@ -1400,10 +1405,23 @@ static void drawAddOne(void) {
   if (kbPairing) { kbPairBox(); back(); return; }
   y = KTITLE + 6;
   if (kbMsg[0]) { kText(kbMsg, 14, y + 8, boldFont, false); y += 34; }
-  head(kbScan ? "LOOKING\x85" : "NEW DEVICES");
-  if (!nkbFound) {
-    if (kbScan) kbText("Put the headphones, speaker or keyboard into pairing mode now: on AirPods, open the case and hold the button until the light blinks white.");
-    else { kText("Nothing new found.", 14, y + 8, boldFont, false); y += 34; kbText("Put the device into pairing mode, then tap Search again. A device that is connected to a phone or computer does not show up: switch its Bluetooth off there first."); }
+  head(kbSearching() ? "SEARCHING\x85" : "NEW DEVICES");
+  if (kbSearching()) {
+    char t[64];
+    UInt32 sec = kbAsked ? TimGetSeconds() - kbAsked : 0;
+    RectangleType r;
+    RctSetRectangle(&r, 14, y + 8, W - 28, 10);
+    WinDrawRectangleFrame(simpleFrame, &r);
+    kFill(14, y + 8, (Coord)((W - 28) * (sec < 12 ? sec + 1 : 12) / 12), 10, true);   // about twelve seconds, names included
+    StrPrintF(t, "%lu s", sec); kText(t, 14, y + 28, boldFont, false);
+    if (kbOther) { StrPrintF(t, "%u other %s nearby", kbOther, kbOther == 1 ? "device" : "devices"); kText(t, 80, y + 28, stdFont, false); }
+    y += 56;
+    if (!nkbFound) kbText("Put the headphones, speaker or keyboard into pairing mode now: on AirPods, open the case and hold the button until the light blinks white.");
+  } else if (!nkbFound) {
+    char t[64];
+    kText("Nothing new found.", 14, y + 8, boldFont, false); y += 34;
+    if (kbOther) { StrPrintF(t, "Heard %u other %s.", kbOther, kbOther == 1 ? "device" : "devices"); kText(t, 14, y + 4, stdFont, false); y += 28; }
+    kbText("Put the device into pairing mode, then tap Search again. A device that is connected to a phone or computer does not show up: switch its Bluetooth off there first.");
   }
   for (i = 0; i < nkbFound; i++) {
     if (!btRow(kbFound[i].name, kbFound[i].audio ? "Sound" : "Keyboard", !kbFound[i].audio, false)) break;
@@ -1411,7 +1429,7 @@ static void drawAddOne(void) {
     y += ROW;
   }
   back();
-  b = kAdd(B_KBSCAN, kbScan ? "Looking\x85" : "Search again", W - 160, H - 42, 154, 34); b->inv = !nkbFound; kDrawButton(b, boldFont);
+  b = kAdd(B_KBSCAN, kbSearching() ? "Searching\x85" : "Search again", W - 160, H - 42, 154, 34); b->inv = !nkbFound; kDrawButton(b, boldFont);
 }
 static void drawAddPage(void) { if (kbOne) drawAddOne(); else drawAdd(); }
 static void drawBT(void) {
@@ -1905,7 +1923,7 @@ static void openPage(UInt8 p) {
   else VFSFileDelete(vol, "/PALM/Audio/active");
   if (p == 17 || p == 1 || (p == 2 && kbOne)) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
   else VFSFileDelete(vol, "/PALM/Keyboard/active");
-  if (p == 2) { if (kbOne) kbSend("scan"); else audio("bt scan"); }
+  if (p == 2) { if (kbOne) kbSearch(); else audio("bt scan"); }
   sig[0] = 0;
 }
 
@@ -2364,7 +2382,7 @@ static void tap(Coord x, Coord yy) {
     case B_SCDISP: { Boolean dark = (scDarkSoon && TimGetTicks() - scSoonAt < 3 * SysTicksPerSecond()) || scDark(); scDarkSoon = !dark; scSoonAt = TimGetTicks(); writeText("/PALM/Screen", "/PALM/Screen/request", dark ? "display on" : "display off"); break; }
     case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
     case B_PODS: openPods(); break;
-    case B_KBSCAN: if (kbOne && page == 1) { openPage(2); draw(); } else kbSend("scan"); break;
+    case B_KBSCAN: if (kbOne && page == 1) { openPage(2); draw(); } else if (kbOne) { kbSearch(); draw(); } else kbSend("scan"); break;
     case B_SCANAGAIN: audio("bt scan"); break;
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
     case B_PAIROK: audio("bt confirm"); btPin[0] = 0; openPage(1); draw(); break;
@@ -2451,6 +2469,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if (page == 7 && wifiChanged()) draw();
       if (page == 8 && shareChanged()) draw();
       if ((page == 17 || page == 1) && kbLoad()) draw();
+      if (page == 2 && kbOne) {   // what is found must appear, and the search must be seen to run
+        Boolean changed = kbLoad(), tick = kbSearching() && TimGetSeconds() >= kbDrawn + 2;
+        if (changed || tick || (kbDrawn && !kbSearching())) { kbDrawn = kbSearching() ? TimGetSeconds() : 0; draw(); }
+      }
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
       if (page == 23 && mpPoll()) draw();

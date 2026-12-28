@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Add a device shows the search.** The page now updates while searching, with a progress bar, the seconds and how many other devices are nearby. Before, what was found could stay hidden behind "Nothing new found".
+- **Xiaomi and Redmi buds (experimental):** kbt reads the battery of both buds and the case. Only tried against a stand-in in the tests; no screen shows it yet.
 - **Beacon app (experimental):** the Kindle can send a signal for Apple's Find My network, so that Apple devices passing by report where it is. Off until you switch it on; works with the Custom Key files of findmykindle. Sending works on the Kindle; reading the locations does not work for now, because Apple refuses new sign-ins from FindMy.py (December 2026). Not in the App Shelf.
 - **Bluetooth page:** each device says what is going on: Connecting, Disconnecting, Not reachable, Refused (pair again), Could not connect.
 - **About this device:** the heading "This Kindle" is now "This device".

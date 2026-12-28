@@ -144,6 +144,10 @@ For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory
 
 The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. The Earbuds app (`apps/Earbuds`) shows all this; the Bluetooth page of System has a Settings button beside connected AirPods.
 
+## Xiaomi and Redmi buds (not yet tried on a real pair)
+
+For an audio device named "REDMI Buds", "Redmi Buds" or "Xiaomi Buds", `kbt` opens the buds' own channel (RFCOMM, service 0xFD2D) a few seconds after connecting and every five minutes, signs in, asks for the battery and closes it. A call closes it first. The result is the `xb|` line in the state: address, then level and charging for left, right and case. Nothing is written to the buds' settings. The frame layout and the sign-in (`tools/kbt/xiaomi_auth.h`, a port, licence kept in the file) come from [redmi-buds-linux](https://github.com/creeperkafasi/redmi-buds-linux) (MIT), the battery question from [Komimi](https://github.com/muirbil/Komimi) (MIT).
+
 ## Beacon (Find My network)
 
 `kbt` can tell passing Apple devices where the Kindle is (`tools/kbt/findmy.h`, app **Beacon**, `apps/Beacon`). Key scheme and advertisement follow [findmykindle](https://github.com/DroidThug/findmykindle) (MIT), so its computer program makes the key and reads the locations; the code is our own.
@@ -155,4 +159,4 @@ The protocol is as described by [LibrePods](https://github.com/librepods-org/lib
 - **Where is it:** `tools/findmy_where.py` (needs [FindMy.py](https://github.com/malmeloo/FindMy.py), Python 3.10 to 3.14) reads `accessory.json`, signs in to your Apple Account on your computer and prints the last place seen.
 - **Tested:** against a stand-in chip; the keys agree with FindMy.py and the curve maths with OpenSSL. Not yet against Apple's network. A first sign-in with FindMy.py 0.10.2 failed on 28 December 2026 ([its issue 286](https://github.com/malmeloo/FindMy.py/issues/286)), so reading locations does not work for now.
 
-AirPods and Find My are trademarks of Apple Inc. This project is not made or endorsed by Apple.
+Xiaomi and Redmi are trademarks of Xiaomi. AirPods and Find My are trademarks of Apple Inc. This project is not made or endorsed by Apple.

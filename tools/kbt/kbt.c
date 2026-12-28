@@ -50,7 +50,7 @@ typedef struct {
   int used, state, incoming, cfg_in, cfg_out, media;   // state: 1 wait encryption, 2 connecting, 3 config, 4 open
   link_t *l;
   uint16_t psm, scid, dcid, mtu;
-  uint8_t id;
+  uint8_t id, use;   // use: 1 for the Xiaomi buds' own channels, 0 for everything else
 } chan_t;
 
 // Bluetooth LE: what is on the air nearby. An active scan: the chip asks each device for its scan answer (where MeshCore keeps its name)
@@ -402,7 +402,7 @@ static void on_signal_pdu(link_t *l, uint8_t code, uint8_t id, const uint8_t *d,
     uint16_t dcid = le16(d), scid = le16(d + 2), result = le16(d + 4);
     if (!(c = chan_by_scid(l, scid)) || c->state != 2) return;
     if (result == 1) return;   // pending
-    if (result) { c->used = 0; say("channel %u refused (%u)", c->psm, result); if (c->psm != PSM_AAP) failed(c->l->addr, 5); return; }
+    if (result) { c->used = 0; say("channel %u refused (%u)", c->psm, result); if (c->psm != PSM_AAP && !c->use) failed(c->l->addr, 5); return; }
     c->dcid = dcid;
     send_config(c);
   } else if (code == 4 && n >= 4) {   // configure request
@@ -846,12 +846,18 @@ static void on_hid(chan_t *c, const uint8_t *d, int n) {
 }
 
 #include "aap.h"
+static void xm_open(chan_t *c);
+static void xm_closed(chan_t *c);
+static void xm_data(chan_t *c, const uint8_t *d, int n);
+static void xm_close(void);
+static void xm_link_gone(link_t *l);
 
 // ---- what a channel is for ----
 static void call_sdp_ask(chan_t *c);
 static void call_chan_open(chan_t *c);
 static void chan_open(chan_t *c) {
   link_t *l = c->l;
+  if (c->use) { xm_open(c); return; }
   if ((c->psm == PSM_SDP && !c->incoming) || c->psm == PSM_RFCOMM) { call_chan_open(c); return; }
   if (c->psm == PSM_AVDTP && !c->media) { if (!c->incoming && av.l == l) avdtp_cmd(1, NULL, 0); else av.l = l; }
   else if (c->psm == PSM_AVDTP) media_ready();
@@ -863,6 +869,7 @@ static void chan_open(chan_t *c) {
   else if (c->psm == PSM_AAP) aap_open(c);
 }
 static void chan_closed(chan_t *c) {
+  if (c->use) { xm_closed(c); return; }
   if (c->psm == PSM_HIDI && c->l == kbd_link) kbd_close();
   if (c->psm == PSM_AAP) aap_closed(c);
   if (c->psm == PSM_AVDTP && c->l == av.l) { av.state = 0; dirty = 1; abs_reset(); }
@@ -930,11 +937,13 @@ static void link_gone(link_t *l) {
   le_gone(l);
   if (av.l == l) { av.l = NULL; av.state = 0; }
   call_link_gone(l);
+  xm_link_gone(l);
   l->used = 0;
   dirty = 1;
 }
 
 #include "hfp.h"
+#include "xm.h"
 static void call_chan_open(chan_t *c) {
   if (c->psm == PSM_SDP) call_sdp_ask(c);
   else if (call.state == C_MUX && c->l == call.l) rfc_send(0, 0x3f, 0, NULL, 0);
@@ -951,9 +960,15 @@ static void name_next(void) {
   }
   naming = -1; scanning = 0; dirty = 1;
 }
+static uint8_t others[32][6];   // heard while searching, and not something we could pair: only counted
+static int nothers;
 static void on_found(const uint8_t *a, const uint8_t *cod) {
   int major = cod[1] & 0x1f;
-  if (!(major == 4 || (major == 5 && (cod[0] & 0x40)))) return;   // audio, or a keyboard
+  if (!(major == 4 || (major == 5 && (cod[0] & 0x40)))) {   // neither audio nor a keyboard
+    for (int i = 0; i < nothers; i++) if (!memcmp(others[i], a, 6)) return;
+    if (nothers < 32) { memcpy(others[nothers++], a, 6); dirty = 1; }
+    return;
+  }
   for (int i = 0; i < nfound; i++) if (!memcmp(found[i].addr, a, 6)) return;
   if (nfound == 16) return;
   found_t *f = &found[nfound++];
@@ -1262,7 +1277,8 @@ static void on_acl(const uint8_t *p, int n) {
   }
   chan_t *c = chan_by_scid(l, cid);
   if (!c || c->state != 4) return;
-  if (c->psm == PSM_SDP && !c->incoming) call_sdp_answer(c, d, dn);
+  if (c->use) xm_data(c, d, dn);
+  else if (c->psm == PSM_SDP && !c->incoming) call_sdp_answer(c, d, dn);
   else if (c->psm == PSM_SDP) on_sdp(c, d, dn);
   else if (c->psm == PSM_RFCOMM) rfc_data(d, dn);
   else if (c->psm == PSM_AVDTP && !c->media) on_avdtp(c, d, dn);
@@ -1303,6 +1319,7 @@ static void state_write(void) {
   FILE *f = fopen(tmp, "w");
   if (!f) return;
   fprintf(f, "tool|1\non|1\nstack|kbt\nscan|%d\npair|%d\n", scanning, is_pairing);   // stack: one list for sound and keyboards
+  if (nothers) fprintf(f, "other|%d\n", nothers);
   if (pin_shown[0]) fprintf(f, "pin|%s\n", pin_shown);
   if (message[0]) fprintf(f, "msg|%s\n", message);
   for (int i = 0; i < 12; i++) {
@@ -1322,6 +1339,7 @@ static void state_write(void) {
     fprintf(f, "l|%s|%d|%s|%u|%d|%u|%d|%d\n", a, x->rssi, x->name, x->company, x->nus, (now_ms() - x->at) / 1000, x->connectable, x->atype);
   }
   aap_state_write(f);
+  xm_state_write(f);
   fprintf(f, "le|%d\n", le_scanning);
   fprintf(f, "fm|%d|%d|%d|%lld\n", fm.have, fm.on, fm.sending, fm.since);   // key there, switched on, sending, since when
   le_state_write(f);
@@ -1369,7 +1387,7 @@ static void command(char *line) {
   }
   else if (!strcmp(line, "scan") && !scanning) {
     static const uint8_t inq[5] = { 0x33, 0x8b, 0x9e, 8, 0 };
-    nfound = 0; naming = -1; scanning = 1;
+    nfound = 0; nothers = 0; naming = -1; scanning = 1;
     cmd(0x0401, inq, 5);
   } else if (arg && addr_parse(arg, a)) {
     if (!strcmp(line, "pair")) {
@@ -1601,6 +1619,7 @@ int main(int argc, char **argv) {
     if (p[3].revents) bridge_accept();
     if (p[4].revents) bridge_in();
     call_tick();
+    xm_tick(call.state != C_OFF);
     call_busy = call.state != C_OFF;
     cmd_pump();
     audio_tick();

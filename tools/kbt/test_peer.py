@@ -244,6 +244,8 @@ def on_frame(l, cid, d):
         elif not d[0] & 2 and len(d) == 14 and d[6:10] == bytes([0x00, 0x19, 0x58, 0x50]):
             volumes.append(d[13])
             l.send(ch['remote'], bytes([d[0] | 2]) + d[1:3] + bytes([0x09]) + d[4:])
+    elif psm == 0x03 and l.addr == BUDS:
+        buds_rfcomm(l, ch, d)
     elif psm == 0x03:
         headset(l, ch, d)
     elif psm == 0x1001:   # the AirPods' own channel
@@ -251,6 +253,13 @@ def on_frame(l, cid, d):
         if d[:6] == bytes([0, 0, 4, 0, 1, 0]):
             pods['chan'] = ch['remote']
             l.send(ch['remote'], bytes([1, 0, 4, 0, 0, 0, 1, 0, 0, 0]))
+    elif psm == 0x01 and l.addr == BUDS and d[0] == 0x06:
+        long = b'\x1c\x00\x00\xfd\x2d' in d
+        buds['sdp'].append('long' if long else 'short' if b'\x19\xfd\x2d' in d else 'other')
+        attrs = bytes([0x35, 0x0c, 0x35, 3, 0x19, 0x01, 0x00, 0x35, 5, 0x19, 0x00, 0x03, 0x08, 28]) if long else b''
+        rec = bytes([0x35, len(attrs) + 5, 0x35, len(attrs) + 3, 0x09, 0x00, 0x04]) + attrs if attrs else bytes([0x35, 0])
+        body = struct.pack('>H', len(rec)) + rec + b'\0'
+        l.send(ch['remote'], struct.pack('>BHH', 7, d[1] << 8 | d[2], len(body)) + body)
     elif psm == 0x01:
         if d[0] == 0x06 and b'\x19\x11\x1e' in d:      # which channel is your hands-free on: 3
             attrs = bytes([0x35, 17, 0x35, 15, 0x09, 0x00, 0x04, 0x35, 0x0c, 0x35, 3, 0x19, 0x01, 0x00, 0x35, 5, 0x19, 0x00, 0x03, 0x08, 3])
@@ -261,6 +270,29 @@ def on_frame(l, cid, d):
             sdp_answers.append(d)
 
 pods = {'got': [], 'chan': None}
+buds = {'on_air': False, 'sdp': [], 'got': [], 'closed': 0, 'answer': None}
+BUDS_ASK, BUDS_WANT = bytes.fromhex('385c2aecb03bfb32af3c54ec18db5c02'), bytes.fromhex('99a16782b8e05df000099bc2cb3417bf')   # captured
+def buds_frame(flags, op, payload): return bytes([0xfe, 0xdc, 0xba, flags, op]) + struct.pack('>H', len(payload)) + payload + b'\xef'
+def buds_rfcomm(l, ch, d):
+    dlci, control, n = d[0] >> 2, d[1], d[2] >> 1
+    if d[-1] != rfc_fcs(d[:2] if control & 0xef == 0xef else d[:3]): check('buds: RFCOMM checksum', False, d.hex())
+    data = d[3 + (control == 0xff):][:n]
+    def out(*a): l.send(ch['remote'], rfc_frame(*a))
+    if control == 0x3f: out(dlci, 0x73)
+    elif control == 0x53: buds['closed'] += 1
+    elif dlci == 0 and data[:1] == b'\x83': out(0, 0xef, bytes([0x81, data[1], data[2], 0xe0]) + data[4:9] + bytes([7]))
+    elif dlci == 0 and data[:1] == b'\xe3': out(0, 0xef, bytes([0xe1]) + data[1:])
+    elif dlci == 56 and data[:3] == b'\xfe\xdc\xba':
+        flags, op, body = data[3], data[4], data[7:-1]
+        buds['got'].append((flags, op, body))
+        if op == 0x50 and flags & 0x80:
+            out(56, 0xef, buds_frame(0x01, 0x50, bytes([0, body[0], 1]) + bytes(16)))
+            out(56, 0xef, buds_frame(0xc1, 0x50, bytes([9, 1]) + BUDS_ASK))       # they want to know us too
+        elif op == 0x50: buds['answer'] = body
+        elif op == 0x51: out(56, 0xef, buds_frame(0x01, 0x51, bytes([0, body[0]])))
+        elif op == 0x02:
+            f = buds_frame(0x00, 0x02, bytes([0, body[0], 2, 2, 50, 4, 7, 0xe4, 0xe4, 0x32]))
+            out(56, 0xef, f[:5]); out(56, 0xef, f[5:])                            # in two pieces
 commands = []
 unreachable = []
 slow = []
@@ -268,8 +300,10 @@ def connect_complete(addr, handle):
     Link(addr, handle)
     event(0x03, bytes([0]) + struct.pack('<H', handle) + raw(addr) + b'\x01\x00')
 
-HANDLES = {SPK: 0x21, KBD: 0x22, NEW: 0x23}
-keys_for = {SPK: KEY_SPK, KBD: KEY_KBD, NEW: KEY_NEW}
+BUDS = 'B0:00:00:00:00:05'
+HANDLES = {SPK: 0x21, KBD: 0x22, NEW: 0x23, BUDS: 0x24}
+KEY_BUDS = bytes(range(60, 76))
+keys_for = {SPK: KEY_SPK, KBD: KEY_KBD, NEW: KEY_NEW, BUDS: KEY_BUDS}
 def addr_of(b): return ':'.join('%02X' % x for x in b[::-1])
 
 fm_log = []   # what kbt tells the chip to advertise
@@ -303,7 +337,7 @@ def on_command(op, p):
             check('link key for %s is the stored one' % a[:2], p[6:22] == keys_for[a])
             event(0x06, b'\0' + struct.pack('<H', l.handle))
         else:
-            check('no key offered while pairing anew', a == NEW)
+            check('no key offered while pairing anew', a in (NEW, BUDS))
             event(0x31, raw(a))
     elif op == 0x042b:
         complete(op); pairing_log.append(('iocap', p[6], p[8]))
@@ -312,13 +346,17 @@ def on_command(op, p):
     elif op == 0x0413:
         status(op); h = struct.unpack('<H', p[:2])[0]
         event(0x08, b'\0' + struct.pack('<HB', h, 1))
+    elif op == 0x0401 and buds['on_air']:
+        status(op)
+        event(0x02, b'\x01' + raw(BUDS) + b'\x01\0\0' + bytes([0x04, 0x04, 0x24]) + b'\0\0')
+        event(0x01, b'\0')
     elif op == 0x0401:
         status(op)
         event(0x02, b'\x01' + raw(NEW) + b'\x01\0\0' + bytes([0x40, 0x05, 0x00]) + b'\0\0')
         event(0x22, b'\x01' + raw('DD:00:00:00:00:04') + b'\x01\0' + bytes([0x0c, 0x02, 0x5a]) + b'\0\0\xc0')   # a phone: not shown
         event(0x01, b'\0')
     elif op == 0x0419:
-        status(op); event(0x07, b'\0' + p[:6] + 'Testtastatur \u00fc'.encode().ljust(248, b'\0'))
+        status(op); event(0x07, b'\0' + p[:6] + ('REDMI Buds 8 Lite' if addr_of(p[:6]) == BUDS else 'Testtastatur \u00fc').encode().ljust(248, b'\0'))
     elif op == 0x0406:
         status(op); h = struct.unpack('<H', p[:2])[0]
         event(0x05, b'\0' + struct.pack('<H', h) + b'\x16'); links.pop(h, None)
@@ -526,6 +564,7 @@ check('unknown device rejected', 0x040a in commands)
 # 6. search and pair a new keyboard with a passkey
 ctl('scan')
 pump(4, lambda: ('f|%s|classic|Testtastatur' % NEW) in state())
+check('search counts what it cannot pair', 'other|1\n' in state(), repr(state()))
 check('search finds the keyboard, not the phone', ('f|%s|classic|Testtastatur \xfc' % NEW) in state() and 'DD:00' not in state(), repr(state()))
 ctl('pair ' + NEW)
 seen_pin = []
@@ -771,6 +810,23 @@ check('find my: a refusing chip is not asked again at once', tries == 1 and enab
 ctl('findmy off'); pump(1)
 check('find my: off', enabled()[-1:] == [0] and fm_line().startswith('fm|1|0|0|') and not os.path.exists('d/findmy.on'), fm_line())
 check('find my: the key is not in the log or the state', skn.hex() not in open('kbt.log').read() + state() and master.hex() not in open('kbt.log').read() + state())
+
+# 6h. Xiaomi buds: paired like any headphones, then asked for their battery on their own channel
+buds['on_air'] = True
+ctl('scan')
+pump(4, lambda: ('f|%s|classic|REDMI Buds 8 Lite' % BUDS) in state())
+ctl('pair ' + BUDS)
+pump(2, lambda: BUDS in by_addr)
+pump(1)
+event(0x36, b'\0' + raw(BUDS)); event(0x18, raw(BUDS) + KEY_BUDS + b'\x05'); event(0x06, b'\0' + struct.pack('<H', HANDLES[BUDS]))
+def xb(): return next((x for x in state().split('\n') if x.startswith('xb|')), '')
+pump(14, lambda: xb() != '')
+check('buds: the channel is looked up, the long name if the short finds nothing', buds['sdp'][:2] == ['short', 'long'], repr(buds['sdp']))
+check('buds: their sign-in question is answered rightly', buds['answer'] == bytes([0, 9, 1]) + BUDS_WANT, repr(buds['answer']))
+check('buds: only sign-in and the battery question are sent', sorted(set(op for f, op, b in buds['got'])) == [0x02, 0x50, 0x51], repr(buds['got']))
+check('buds: battery of both buds and the case', xb() == 'xb|%s|100|1|100|1|50|0' % BUDS, xb())
+pump(1)
+check('buds: the channel is closed again', buds['closed'] == 2, str(buds['closed']))
 
 # 7. removed, and a clean stop
 ctl('remove ' + NEW)
