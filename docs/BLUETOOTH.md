@@ -153,4 +153,4 @@ The protocol is as described by [LibrePods](https://github.com/librepods-org/lib
 - **Only Apple.** Google's Find Hub is not supported.
 - **Use it for your own devices only.** It has no anti-tracking features beyond the changing address: who has the key file can follow the Kindle.
 - **Where is it:** `tools/findmy_where.py` (needs [FindMy.py](https://github.com/malmeloo/FindMy.py), Python 3.10 to 3.14) reads `accessory.json`, signs in to your Apple Account on your computer and prints the last place seen.
-- **Tested:** against a stand-in chip; the keys agree with FindMy.py and the curve maths with OpenSSL. Not yet against Apple's network.
+- **Tested:** against a stand-in chip; the keys agree with FindMy.py and the curve maths with OpenSSL. Not yet against Apple's network. A first sign-in with FindMy.py 0.10.2 failed on 28 December 2026 ([its issue 286](https://github.com/malmeloo/FindMy.py/issues/286)), so reading locations does not work for now.

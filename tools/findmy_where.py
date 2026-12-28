@@ -22,7 +22,14 @@ if os.path.exists(session):
     account = AppleAccount.from_json(session, anisette_libs_path=libs)
 else:
     account = AppleAccount(LocalAnisetteProvider(libs_path=libs))
-    step = account.login(input('Apple Account (email): '), getpass.getpass('Password (not shown, not saved): '))
+    email, password = input('Apple Account (email): '), getpass.getpass('Password (not shown, not saved): ')
+    try:
+        step = account.login(email, password)
+    except KeyError as e:
+        if e.args != ('ptm',):
+            raise
+        sys.exit('Apple refused to register this computer, before your password was sent. A known fault of FindMy.py since\n'
+                 'late November 2026: https://github.com/malmeloo/FindMy.py/issues/286')
     if step == LoginState.REQUIRE_2FA:
         ways = account.get_2fa_methods()
         for i, way in enumerate(ways):
