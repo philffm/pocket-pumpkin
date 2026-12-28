@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Icons:** every app now has its icon in all of Home's styles (Line, Tile, Two-tone). Atlas Quiz, Cards, Elements, Mental Math, Type and Accounts get their own picture instead of the mail envelope.
 - **Battery of more devices:** speakers and headphones that tell it over the hands-free link show it under **My devices** and in **Earbuds**; AirPods show theirs there too.
 - **Bluetooth search shows names while it searches** instead of only afterwards.
 - **NoBoredGames:** the Games app has its new name, a pixel logo and icon, a face that is bored while the table is empty and wakes up when somebody joins, and a picture for every game.
