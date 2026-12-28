@@ -1051,7 +1051,7 @@ static void le_meta(const uint8_t *p, int n) {
 #include "findmy.h"
 // Find My: one advertisement, paused whenever the radio scans or starts a connection (the chip has one random
 // address, and it may not change then). fm_tick() takes it up again.
-static struct { int have, on, sending; uint32_t idx; long long paired, since; uint8_t master[28], skn0[32], sk[32], key[28]; uint32_t keyed; } fm;
+static struct { int have, on, sending; uint32_t idx; long long paired, since; uint8_t master[28], skn0[32], sk[32], key[28]; uint32_t keyed, hold; } fm;
 static void fm_pause(void) {
   uint8_t off = 0;
   if (fm.sending) { cmd(0x200a, &off, 1); fm.sending = 0; dirty = 1; }
@@ -1104,7 +1104,10 @@ static void on_event(const uint8_t *e, int n) {
     case 0x0e:   // command complete
       cmd_busy = 0;
       { uint16_t op = le16(p + 1); if (p[3] && (op == 0x0c6d || op == 0x200b || op == 0x200c || op == 0x2005 || op == 0x2006 || op == 0x2008 || op == 0x200a)) say("chip: LE command %04x refused (%02x)", op, p[3]);
-        if (p[3] && op == 0x200a && fm.sending) fm.sending = 0; }
+        if (p[3] && fm.sending && (op == 0x2005 || op == 0x2006 || op == 0x2008 || op == 0x200a)) {
+          fm_pause();   // no sending under a half-set address
+          fm.hold = (now_ms() + 60000) | 1;
+        } }
       if (le16(p + 1) == 0x1405) say("le: the chip knows this link: status %02x, signal %d dBm", p[3], p[3] ? 0 : (int8_t)p[6]);
       if (le16(p + 1) == 0x2015) say("le: channel map asked: status %02x", p[3]);
       if (le16(p + 1) == 0x2002 && !p[3] && le16(p + 4) && p[6]) { le_buf_len = le16(p + 4); le_buf_n = le_credits = p[6]; say("chip: LE buffers %d of %d bytes", le_buf_n, le_buf_len); }
@@ -1442,6 +1445,8 @@ static uint8_t fm_battery(void) {   // two bits of the status byte: full, medium
 }
 static void fm_tick(void) {
   if (!fm.have || !fm.on) { fm_pause(); return; }
+  if (fm.hold && (int32_t)(now_ms() - fm.hold) < 0) return;   // the chip said no: not again at once
+  fm.hold = 0;
   if (le_scanning || le.state == LE_CONNECTING) return;
   long long t = time(NULL);
   uint32_t step = t > fm.paired ? (uint32_t)((t - fm.paired) / 900) : 0;

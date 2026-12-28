@@ -273,8 +273,10 @@ keys_for = {SPK: KEY_SPK, KBD: KEY_KBD, NEW: KEY_NEW}
 def addr_of(b): return ':'.join('%02X' % x for x in b[::-1])
 
 fm_log = []   # what kbt tells the chip to advertise
+refuse = []   # one entry: the chip refuses the next address
 def on_command(op, p):
     if op in (0x2005, 0x2006, 0x2008, 0x200a, 0x200c, 0x200d): fm_log.append((op, bytes(p)))
+    if op == 0x2005 and refuse: refuse.pop(); commands.append(op); complete(op, b'\x0c'); return
     if le_command(op, p): commands.append(op); return
     if op == 0x0428:     # open the voice link: agreed
         commands.append(op); status(op)
@@ -761,6 +763,11 @@ seq = [(op, p[:1]) for op, p in fm_log if op in (0x200a, 0x200c)]
 check('find my: paused before a scan', seq[:2] == [(0x200a, b'\0'), (0x200c, b'\x01')], repr(seq))
 ctl('lestop'); pump(3, lambda: enabled()[-1:] == [1])
 check('find my: back after the scan', enabled()[-1:] == [1], repr(enabled()))
+ctl('findmy off'); pump(1)
+fm_log.clear(); refuse.append(1)
+ctl('findmy on'); pump(5)
+tries = sum(op == 0x2005 for op, p in fm_log)
+check('find my: a refusing chip is not asked again at once', tries == 1 and enabled()[-1:] == [0] and fm_line().startswith('fm|1|1|0|'), '%d %r %s' % (tries, enabled(), fm_line()))
 ctl('findmy off'); pump(1)
 check('find my: off', enabled()[-1:] == [0] and fm_line().startswith('fm|1|0|0|') and not os.path.exists('d/findmy.on'), fm_line())
 check('find my: the key is not in the log or the state', skn.hex() not in open('kbt.log').read() + state() and master.hex() not in open('kbt.log').read() + state())
