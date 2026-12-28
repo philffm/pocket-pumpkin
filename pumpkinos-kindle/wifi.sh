@@ -42,6 +42,14 @@ state() {
 
 n=0
 while :; do
+  if [ -f $D/restart ]; then   # asked for on the page: the radio off and on, unless flight mode is chosen
+    rm -f $D/restart
+    if [ ! -e $D/../flightmode ]; then
+      echo "$(date '+%F %T') restart asked" >> /tmp/wifi.log
+      lipc-set-prop com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1; sleep 5; lipc-set-prop com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1
+    fi
+    n=0
+  fi
   if [ -f $D/connect ]; then
     i=$(cat $D/connect); rm -f $D/connect
     case $i in *[!0-9]*|'') ;; *)

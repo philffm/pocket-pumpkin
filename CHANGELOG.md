@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Wi-Fi that dies comes back.** When the connection is lost while the radio is on, Palm OS switches the radio off and on again (after a minute and a half, then less and less often, never while locked) and keeps the log lines from then in `wifi-lost.log`. The Wi-Fi page has a **Restart Wi-Fi** button for doing it at once.
 - **Add a device shows the search.** The page now updates while searching, with a progress bar, the seconds and how many other devices are nearby. Before, what was found could stay hidden behind "Nothing new found".
 - **Xiaomi and Redmi buds (experimental):** kbt reads the battery of both buds and the case. Only tried against a stand-in in the tests; no screen shows it yet.
 - **Beacon app (experimental):** the Kindle can send a signal for Apple's Find My network, so that Apple devices passing by report where it is. Off until you switch it on; works with the Custom Key files of findmykindle. Sending works on the Kindle; reading the locations does not work for now, because Apple refuses new sign-ins from FindMy.py (December 2026). Not in the App Shelf.

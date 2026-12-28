@@ -72,4 +72,16 @@ echo $(( $(date +%s) - 5 )) > $D/PALM/quiet; : > $D/qmark; runq; chk "  quiet ho
 reset; echo $(( $(date +%s) + 600 )) > $D/PALM/quiet; runq; chk "quiet hour alone: off, lasting marker" "$(offs)|$(there $D/PALM/Radio/quiet)" "1|y"
 rm $D/PALM/quiet; : > $LOG; runq; chk "  ends: on, markers gone" "$(ons)|$(there $D/qmark)$(there $D/PALM/Radio/quiet)" "1|nn"
 
+echo "-- Wi-Fi that died with the radio on"
+printf '#!/bin/sh\n[ -f %s/up ] && echo "  inet addr:10.0.0.2"\nexit 0\n' $D > $D/bin/ifconfig; chmod +x $D/bin/ifconfig
+export WIFILOST=2 WIFIOFF=0 SYSLOG=$D/syslog
+printf 'x wifid[1]: ssid=MyHome, bssid=aa:bb:cc:dd:ee:ff failed\nother line\n' > $D/syslog
+reset; rm -f $D/up; runp 5; chk "never connected: left alone" "$(offs)" 0
+reset; : > $D/up; ( sleep 2; rm $D/up ) & runp 8; chk "connection lost: radio off and on, once" "$(offs)|$(ons)|$(cat $ST)" "1|1|1"
+chk "  and said so" "$(grep -c 'restarting it' $D/heal.log)" 1
+chk "  and the log lines are kept, masked" "$(cat $D/wifi-lost.log)" "x wifid[1]: ssid=-, bssid=xx failed"
+reset; : > $D/up; ( sleep 2; rm $D/up; : > $D/PALM/asleep ) & runp 7; chk "lost while locked: left alone" "$(offs)" 0
+reset; : > $D/up; ( sleep 2; rm $D/up; echo 0 > $ST ) & runp 7; chk "radio switched off by someone: left off" "$(offs)|$(cat $ST)" "0|0"
+rm -f $D/up $D/bin/ifconfig
+
 rm -rf $D; exit $fail

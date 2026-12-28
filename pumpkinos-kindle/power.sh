@@ -48,6 +48,28 @@ heal() {
 }
 if [ "$1" = heal ]; then heal "$2"; exit 0; fi
 
+# The Wi-Fi sometimes dies under Palm OS: the radio is on, but the connection does not come back by itself. Once
+# there was an address and it has been gone for a while, the radio is switched off and on, as flight mode on and off
+# in the Kindle would. Longer waits each time (you may simply be out of range), and never while locked.
+had= down= tries=0
+# what the Kindle's log said when it was lost, kept for finding the cause (one file, network names and addresses masked)
+keep_why() {
+  grep -h "wifid\|wlan\|wmt_service" "${SYSLOG:-/var/log/messages}" 2>/dev/null | grep -v "prStaRec is null" | tail -n 80 |
+    sed -e 's/[0-9a-fA-F]\{2\}\([:-][0-9a-fA-F]\{2\}\)\{5\}/xx/g' -e 's/\([^bB]\)\([sS][sS][iI][dD][=: ][ ]*\)[^,:]*/\1\2-/g' > "${LOG%/*}/wifi-lost.log" 2>/dev/null
+}
+connected() { ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | grep -q 'inet addr'; }
+wifi_watch() {
+  if connected; then had=1 down= tries=0; return; fi
+  [ -n "$had" ] && [ ! -e "$PALM/asleep" ] && [ ! -f "$QON" ] && [ "$(wireless)" = 1 ] || { down=; return; }
+  now=$(date +%s); [ -n "$down" ] || down=$now
+  case $tries in 0) w=${WIFILOST:-90};; 1) w=300;; 2) w=900;; *) w=3600;; esac
+  [ $((now - down)) -ge "$w" ] || return
+  say "Wi-Fi gone for $((now - down)) s with the radio on, restarting it (wpa: $(wpa_cli -i "${DEV_WIFI_IF:-wlan0}" status 2>/dev/null | sed -n 's/^wpa_state=//p'))"
+  keep_why
+  radio 0; sleep "${WIFIOFF:-5}"; [ -e "$FLIGHT" ] || radio 1
+  down=$now tries=$((tries + 1))
+}
+
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
 # Palm OS ended without cleaning up while it was off (run.sh's heal usually came first)
 if [ -f "$ON" ] || [ -f "$R/power" ]; then [ -e "$FLIGHT" ] || radio 1; rm -f "$ON" "$R/power"; fi
@@ -78,7 +100,8 @@ while :; do
       [ "$since" -ge "$wait_s" ] && [ -z "$playing" ] && want=1
     fi
     if [ "$want" = 1 ]; then [ -f "$ON" ] || { : > "$ON"; mark power; radio 0; }   # the marker first: a crash between leaves it on record
-    elif [ -f "$ON" ]; then radio 1; rm -f "$ON" "$R/power"; fi
+    elif [ -f "$ON" ]; then radio 1; rm -f "$ON" "$R/power"
+    else wifi_watch; fi
   fi
   ${POWERSLEEP:-pause} 3
 done

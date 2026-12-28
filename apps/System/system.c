@@ -40,7 +40,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PODS, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PODS, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_WRESTART, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
 #define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
 #define B_WDSTY 4300   // a widget row's Style button (4300+i), and the looks on the Style page (4400+j)
 #define B_WDPICK 4400
@@ -1589,6 +1589,7 @@ static void drawWifi(void) {
   if (wtop + wrows < nnets) { KButton *b = kAdd(B_NEXT, ">", W - 56, H - 42, 48, 34); kDrawButton(b, boldFont); }
   back();
   { KButton *b = kAdd(B_SHARE, "Share", 94, H - 42, 100, 34); kDrawButton(b, boldFont); }
+  { KButton *b = kAdd(B_WRESTART, "Restart Wi-Fi", 202, H - 42, 160, 34); kDrawButton(b, boldFont); }
 }
 static void wifiConnect(UInt16 i) {
   char n[8];
@@ -2298,6 +2299,7 @@ static void tap(Coord x, Coord yy) {
   if (b->id >= 710 && b->id < 715) { StrPrintF(line, "sound %s", evSound[b->id - 710]); audio(line); return; }
   if ((b->id >= B_DARK && b->id <= B_SETUP) || b->id == B_IDLE || b->id == B_PMODE || b->id == B_ART || b->id == B_QHOUR || b->id == B_BOLD || b->id == B_KEYFX || b->id == B_KBCLOSED || b->id == B_SHARPKBD || b->id == B_WIDTH || b->id == B_HAND || b->id == B_START || b->id == B_ICONS) { setting(b->id); return; }
   if (b->id >= 800 && b->id < 804) { slot = b->id - 800; atop = 0; openPage(6); draw(); return; }
+  if (b->id == B_WRESTART) { writeText("/PALM/Wifi", "/PALM/Wifi/restart", "1\n"); return; }
   if (b->id == B_WIFI) { ret = page >= 10 ? page : 4; openPage(7); draw(); return; }
   if (b->id == B_RESTART) {   // no passphrase is asked; a downloaded update is installed on the way
     if (!restartSure) { restartSure = true; draw(); return; }
