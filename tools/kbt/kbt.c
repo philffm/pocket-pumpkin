@@ -36,7 +36,7 @@
 enum { PSM_SDP = 0x01, PSM_RFCOMM = 0x03, PSM_AVCTP = 0x17, PSM_AVDTP = 0x19, PSM_HIDC = 0x11, PSM_HIDI = 0x13, PSM_AAP = 0x1001 };
 #define OUR_MTU 1017
 
-typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away; } dev_t_;   // kind: k keyboard, a audio
+typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away, fail; uint32_t fail_at; } dev_t_;   // kind: k keyboard, a audio
 typedef struct { uint8_t addr[6], cod[3]; char name[48]; int named; } found_t;
 typedef struct {
   int used, up, outgoing, encrypted, authing, inflight, le;
@@ -372,6 +372,7 @@ static void chan_maybe_open(chan_t *c) {
   if (c->state == 3 && c->cfg_in && c->cfg_out) { c->state = 4; chan_open(c); }
 }
 
+static void failed(const uint8_t *a, int why);
 static void on_signal_pdu(link_t *l, uint8_t code, uint8_t id, const uint8_t *d, int n) {
   uint8_t p[64];
   chan_t *c;
@@ -401,7 +402,7 @@ static void on_signal_pdu(link_t *l, uint8_t code, uint8_t id, const uint8_t *d,
     uint16_t dcid = le16(d), scid = le16(d + 2), result = le16(d + 4);
     if (!(c = chan_by_scid(l, scid)) || c->state != 2) return;
     if (result == 1) return;   // pending
-    if (result) { c->used = 0; say("channel %u refused (%u)", c->psm, result); return; }
+    if (result) { c->used = 0; say("channel %u refused (%u)", c->psm, result); if (c->psm != PSM_AAP) failed(c->l->addr, 5); return; }
     c->dcid = dcid;
     send_config(c);
   } else if (code == 4 && n >= 4) {   // configure request
@@ -885,8 +886,16 @@ static link_t *link_new(const uint8_t *a, int outgoing) {
   }
   return NULL;
 }
+// why the last try did not work, shown for twenty seconds: 3 not reachable, 4 the key was refused, 5 refused otherwise
+static void failed(const uint8_t *a, int why) {
+  dev_t_ *d = dev_find(a);
+  if (d) { d->fail = why; d->fail_at = now_ms(); dirty = 1; }
+}
 static void connect_to(const uint8_t *a) {
+  dev_t_ *x = dev_find(a);
+  if (x) x->fail = 0;
   if (link_by_addr(a) || !link_new(a, 1)) return;
+  dirty = 1;
   uint8_t p[13] = { 0 };
   memcpy(p, a, 6);
   put16(p + 6, 0xcc18); p[8] = 1; p[12] = 1;
@@ -895,7 +904,7 @@ static void connect_to(const uint8_t *a) {
 static void link_ready(link_t *l) {   // authenticated and encrypted
   dev_t_ *d = dev_find(l->addr);
   l->encrypted = 1;
-  if (d) { d->stale = 0; d->away = 0; }
+  if (d) { d->stale = 0; d->away = 0; d->fail = 0; }
   for (int i = 0; i < 20; i++) if (chans[i].used && chans[i].l == l && chans[i].state == 1) { chans[i].state = 3; conn_rsp(&chans[i], 0); send_config(&chans[i]); }
   if (!d) return;
   if (is_pairing && !memcmp(l->addr, pairing, 6)) { is_pairing = 0; pin_shown[0] = 0; note("Paired"); keys_save(); }
@@ -1090,6 +1099,7 @@ static void on_event(const uint8_t *e, int n) {
       if (!(l = link_by_addr(p + 3))) break;
       if (p[0]) {
         l->used = 0;
+        failed(l->addr, 3);
         if (is_pairing && !memcmp(p + 3, pairing, 6)) pair_fail("Not reachable");
         break;
       }
@@ -1112,6 +1122,7 @@ static void on_event(const uint8_t *e, int n) {
       l->authing = 0;
       if (p[0]) {
         say("authentication failed (%u)", p[0]);
+        failed(l->addr, 4);
         if ((d = dev_find(l->addr)) && d->kind == 'k' && d->type >= 0 && !is_pairing) {   // its key no longer fits: it needs pairing again
           char m[64];
           d->stale = 1;
@@ -1258,7 +1269,9 @@ static void state_write(void) {
     link_t *l = link_by_addr(d->addr);
     int on = l && (d->kind == 'k' ? kbd_link == l : av.l == l && av.state >= 2);
     addr_str(d->addr, a);
-    fprintf(f, "%c|%s|classic|%s|%d\n", d->kind == 'a' ? 'a' : 'p', a, d->name[0] ? d->name : a, on);
+    // the last field: 0 not connected, 1 connected, 2 connecting, 3 to 5 why it just did not work
+    int st = on ? 1 : l && now_ms() - l->since < 20000 ? 2 : d->fail;
+    fprintf(f, "%c|%s|classic|%s|%d\n", d->kind == 'a' ? 'a' : 'p', a, d->name[0] ? d->name : a, st);
   }
   for (int i = 0; i < 24; i++) {   // l|address|signal dBm|name|company|nus|seconds ago|connectable|address type
     le_t *x = &lefound[i];
@@ -1382,6 +1395,13 @@ static void idle_tick(void) {
   if (bc_on && (int32_t)(now - bc_until) > 0) { bc_drop(); bc_on = 0; le_scan(0); bc_write(); say("bitchat: listening off (nobody asked for a while)"); }
   if (bc_on && !le_scanning && !bc_connecting() && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; le_scan(1); le_until = now + 10000; }
   le_tick();
+  // a reason shown goes away by itself, and "connecting" must not stay for ever
+  { static uint32_t st;
+    if (now - st > 1000) {
+      st = now;
+      for (int i = 0; i < 12; i++) if (devs[i].fail && now - devs[i].fail_at > 20000) { devs[i].fail = 0; dirty = 1; }
+      for (int i = 0; i < 4; i++) if (links[i].used && !links[i].le && now - links[i].since < 25000) dirty = 1;
+    } }
   { static uint32_t lt; if (le_scanning && now - lt > 1000) { lt = now; dirty = 1; } }
   for (int i = 0; i < 4; i++) {
     link_t *l = &links[i];

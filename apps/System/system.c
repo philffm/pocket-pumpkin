@@ -328,7 +328,7 @@ static void drawPage(void) {
     kAdd(B_NEWS, "", 0, y, W, 36);
     row("What's new  >", "");
   }
-  head("THIS KINDLE");
+  head("THIS DEVICE");
   StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
   if (model[0]) row("Device", model);
   kAdd(B_STORAGE, "", 0, y, W, 36);   // what takes the room
@@ -1217,7 +1217,7 @@ static void drawAdd(void) {
 }
 // ------------------------------------------------------------------ Bluetooth keyboard (keyboard.sh does the work)
 #define MAXK 12
-typedef struct { char mac[18], proto[8], name[32]; Boolean on, audio; } Kbd;
+typedef struct { char mac[18], proto[8], name[32]; Boolean on, audio; UInt8 st; } Kbd;
 static Kbd kbPaired[MAXK], kbFound[MAXK];
 static UInt16 nkbPaired, nkbFound;
 static Boolean kbTool, kbOn, kbScan, kbPairing, kbOne;   // kbOne: our own Bluetooth program lists sound and keyboards together
@@ -1250,7 +1250,7 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
       MemSet(d, sizeof(Kbd), 0);
       d->audio = f[0][0] == 'a' || (f[0][0] == 'f' && f[4][0] == 'a');
       StrNCopy(d->mac, f[1], sizeof(d->mac) - 1); StrNCopy(d->proto, f[2], sizeof(d->proto) - 1);
-      StrNCopy(d->name, f[3], sizeof(d->name) - 1); d->on = f[0][0] != 'f' && f[4][0] == '1';
+      StrNCopy(d->name, f[3], sizeof(d->name) - 1); d->st = f[0][0] != 'f' && f[4][0] >= '0' && f[4][0] <= '9' ? f[4][0] - '0' : 0; d->on = d->st == 1;
     }
   }
   if (p) MemPtrFree(p);
@@ -1350,6 +1350,17 @@ static void openPods(void) {
   LocalID id;
   if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kpod', true, &card, &id) == errNone && id) SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
+static const char *btState(const Kbd *d) {   // the line under a device's name
+  switch (d->st) {
+    case 1: return d->audio ? "Sound, connected" : "Keyboard, connected";
+    case 2: return d->audio ? "Connecting\x85" : "Connecting: press a key";
+    case 3: return "Not reachable";
+    case 4: return "Refused: pair again";
+    case 5: return "Could not connect";
+    case 6: return "Disconnecting\x85";
+  }
+  return d->audio ? "Sound" : "Keyboard";
+}
 // with our own Bluetooth program: sound and keyboards in one list, one search, one way to pair
 static void drawBTone(void) {
   KButton *b;
@@ -1364,11 +1375,14 @@ static void drawBTone(void) {
     for (i = 0; i < nkbPaired; i++) {
       Kbd *d = &kbPaired[i];
       if (d->on != want) continue;
-      if (!btRow(d->name, d->audio ? (want ? "Sound, connected" : "Sound") : (want ? "Keyboard, connected" : "Keyboard"), !d->audio, want)) break;
-      if (want) { b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont); }   // a keyboard too, to free the one keyboard slot
-      if (want && d->audio && StrStr(d->name, "AirPods") && podsApp()) { b = kAdd(B_PODS, "Settings", W - 236, y + 22, 96, 30); kDrawButton(b, boldFont); }
-      else {
-        if (!want) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
+      if (!btRow(d->name, btState(d), !d->audio, want)) break;
+      if (want) {
+        b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont);   // a keyboard too, to free the one keyboard slot
+        if (d->audio && StrStr(d->name, "AirPods") && podsApp()) { b = kAdd(B_PODS, "Settings", W - 236, y + 22, 96, 30); kDrawButton(b, boldFont); }
+      } else if (d->st == 2) {
+        b = kAdd((UInt16)(1360 + i), "Cancel", W - 100, y + 22, 90, 30); kDrawButton(b, boldFont);
+      } else {
+        if (!want && d->st != 6) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
         b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
       }
       y += ROW; rows++;
@@ -2257,8 +2271,8 @@ static void tap(Coord x, Coord yy) {
     Kbd *d = &kbFound[b->id - 1300];
     char pl[72];
     StrPrintF(pl, "pair %s %s %s", d->mac, d->proto, d->name); kbSend(pl); return; }
-  if (b->id >= 1340 && b->id < 1340 + MAXK) { StrPrintF(line, "connect %s", kbPaired[b->id - 1340].mac); kbSend(line); StrCopy(kbMsg, "connecting: press a key on the keyboard"); draw(); return; }
-  if (b->id >= 1360 && b->id < 1360 + MAXK) { StrPrintF(line, "disconnect %s", kbPaired[b->id - 1360].mac); kbSend(line); draw(); return; }
+  if (b->id >= 1340 && b->id < 1340 + MAXK) { StrPrintF(line, "connect %s", kbPaired[b->id - 1340].mac); kbSend(line); kbPaired[b->id - 1340].st = 2; kbMsg[0] = 0; draw(); return; }   // said at once; kbt's own word follows
+  if (b->id >= 1360 && b->id < 1360 + MAXK) { StrPrintF(line, "disconnect %s", kbPaired[b->id - 1360].mac); kbSend(line); kbPaired[b->id - 1360].st = 6; draw(); return; }
   if (b->id >= 1320 && b->id < 1320 + MAXK) {
     if (kCustomAlert(ForgetAlert, kbPaired[b->id - 1320].name, NULL, NULL) == 0) { StrPrintF(line, "remove %s", kbPaired[b->id - 1320].mac); kbSend(line); }
     draw(); return; }

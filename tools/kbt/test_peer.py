@@ -263,6 +263,7 @@ def on_frame(l, cid, d):
 pods = {'got': [], 'chan': None}
 commands = []
 unreachable = []
+slow = []
 def connect_complete(addr, handle):
     Link(addr, handle)
     event(0x03, bytes([0]) + struct.pack('<H', handle) + raw(addr) + b'\x01\x00')
@@ -286,7 +287,8 @@ def on_command(op, p):
         complete(op, b'\0' + struct.pack('<HBHH', 310, 0, 4, 0))   # small packets, few credits: forces splitting
     elif op == 0x0405:
         status(op); a = addr_of(p[:6])
-        if a == SPK and unreachable: event(0x03, b'\x04\0\0' + p[:6] + b'\x01\0'); pairing_log.append(('timeout',))
+        if a == SPK and slow: slow.append(lambda h=bytes(p[:6]): event(0x03, b'\x04\0\0' + h + b'\x01\0'))
+        elif a == SPK and unreachable: event(0x03, b'\x04\0\0' + p[:6] + b'\x01\0'); pairing_log.append(('timeout',))
         else: connect_complete(a, HANDLES[a])
     elif op == 0x0411:
         status(op); l = links[struct.unpack('<H', p)[0]]
@@ -583,6 +585,16 @@ tap(0x43)
 check('mute', open('volume.want').read().strip() == '0')
 
 # 6e. connect and disconnect from the Bluetooth page
+unreachable.append(1)
+slow.append(1)
+ctl('connect ' + SPK)
+seen = []
+pump(2)
+seen.append(state())
+for f in slow[1:]: f()   # only now the radio gives up
+pump(4, lambda: ('a|%s|classic|Test AirPods|3' % SPK) in state())
+del slow[:]
+check('a speaker that is away: connecting, then not reachable', any('Test AirPods|2' in x for x in seen) and ('a|%s|classic|Test AirPods|3' % SPK) in state(), repr(state()))
 unreachable.clear()
 ctl('connect ' + SPK)
 pump(5, lambda: ('a|%s|classic|Test AirPods|1' % SPK) in state())

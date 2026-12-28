@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Bluetooth page:** each device says what is going on: Connecting, Disconnecting, Not reachable, Refused (pair again), Could not connect.
+- **About this device:** the heading "This Kindle" is now "This device".
 - **AirPods app:** battery of each bud and the case, noise control, conversation awareness, pause when a bud comes out. Reading tried on AirPods Pro 2; the settings and the pause not yet.
 - **Bluetooth:** AirPods are no longer filed as a keyboard when paired without a fresh search.
 - **Transit maps:** trains and trams are drawn as carriages with the nose in the direction of travel; on the Lines plan a tap says where one is going.
