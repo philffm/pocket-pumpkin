@@ -2,6 +2,9 @@
 
 ## Next
 
+- **Listen starts sooner.** A Nextcloud song plays first and its title and artist follow. A folder you have opened before shows at once from an index on the Kindle, which is checked against Nextcloud behind it; large folders also load faster the first time.
+- **Volume follows at once** with our own Bluetooth program: it takes a new volume as soon as a screen asks for it.
+- **Stutter on a speaker:** the link is kept awake while sound plays, and `kbt.log` notes when sound is sent too slowly.
 - **Wi-Fi that dies comes back.** When the connection is lost while the radio is on, Palm OS switches the radio off and on again (after a minute and a half, then less and less often, never while locked) and keeps the log lines from then in `wifi-lost.log`. The Wi-Fi page has a **Restart Wi-Fi** button for doing it at once.
 - **Add a device shows the search.** The page now updates while searching, with a progress bar, the seconds and how many other devices are nearby. Before, what was found could stay hidden behind "Nothing new found".
 - **Xiaomi and Redmi buds (experimental):** kbt reads the battery of both buds and the case. Only tried against a stand-in in the tests; no screen shows it yet.

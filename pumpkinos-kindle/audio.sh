@@ -261,7 +261,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   web_up || own_open
   if web_up; then AR=44100; vf=$(gain); elif own_up; then AR=44100; vf=1.00; echo "$VOL" > $OWNGAIN; else AR=48000; vf=$(gain); fi   # ours sets the volume itself
   dec="-af volume=$vf$tone -ac 2 -ar $AR -f s16le pipe:1"
-  DUR=0
+  DUR=0 later=
   case $kind in
     radio|pod)   # the address comes from a feed or a directory: a web address only
       case $ref in http://?*|https://?*) ;; *) log "play refused: not a web address"; status "error: not a web address"; STATE=stop; now; return;; esac
@@ -278,15 +278,10 @@ start() {  # start <offset seconds>: the queue entry $IDX
         if [ -f "$MUSIC/$ref" ]; then src="$ff -ss $off -i $(q "$MUSIC/$ref") $dec"; SRC=offline
              probe "$MUSIC/$ref" /tmp/audio-probe; DUR=$(probedur /tmp/audio-probe); [ -n "$(tagget "$ref")" ] || tagput "$ref" /tmp/audio-probe
         else src="curl -sS -k -K /tmp/audio-curl.cfg $(q "$(davurl "$ref")") | $ff -ss $off -i pipe:0 $dec"
-             [ -n "$(tagget "$ref")" ] || { headprobe "$ref" /tmp/audio-probe && tagput "$ref" /tmp/audio-probe; }; fi;;
+             [ -n "$(tagget "$ref")" ] || later=$ref; fi;;   # its tags are read once it plays
   esac
   DUR=${DUR:-0}
-  if [ "$kind" != radio ] && [ "$kind" != pod ] && [ "$kind" != clip ]; then   # the song's own title and artist, when it has them
-    tg=$(tagget "$ref")
-    tt=$(printf %s "$tg" | cut -f2); ta=$(printf %s "$tg" | cut -f3); tal=$(printf %s "$tg" | cut -f4)   # (read would merge empty fields)
-    [ -n "$tt" ] && TITLE=$(printf %s "$tt" | latin)
-    if [ -n "$ta" ]; then ARTIST=$(printf %s "$ta" | latin); elif [ -n "$tal" ]; then ARTIST=$(printf %s "$tal" | latin); fi
-  fi
+  [ "$kind" = radio ] || [ "$kind" = pod ] || [ "$kind" = clip ] || songtags "$ref"
   printf '%s | %s\n' "$src" "$(sinkcmd)" > /tmp/audio-pipe.sh
   setsid sh /tmp/audio-pipe.sh >/dev/null 2>>/tmp/audio-gst.log &
   PID=$!; echo "$PID" > /tmp/audio-play.pid   # it has its own process group: run.sh stops it if this script can't
@@ -294,6 +289,15 @@ start() {  # start <offset seconds>: the queue entry $IDX
   log "play $kind $(printf %s "$TITLE" | head -c 60)"
   now
   case $(cat "$D/.where" 2>/dev/null) in queue*) queuelist;; esac   # it is on the screen: move it on
+  if [ -n "$later" ]; then   # the sound is on its way: now the start of the file, for its title and artist
+    ( headprobe "$later" /tmp/audio-probe.n && { tagput "$later" /tmp/audio-probe.n; printf '%s\n' "$later" > "$D/.tagged"; }; rm -f /tmp/audio-probe.n ) &
+  fi
+}
+songtags() {  # songtags PATH: the song's own title and artist, when it has them
+  tg=$(tagget "$1")
+  tt=$(printf %s "$tg" | cut -f2); ta=$(printf %s "$tg" | cut -f3); tal=$(printf %s "$tg" | cut -f4)   # (read would merge empty fields)
+  [ -n "$tt" ] && TITLE=$(printf %s "$tt" | latin)
+  if [ -n "$ta" ]; then ARTIST=$(printf %s "$ta" | latin); elif [ -n "$tal" ]; then ARTIST=$(printf %s "$tal" | latin); fi
 }
 # the volume is scaled in the decoder: the Kindle's own (audiomgrd speakerVolume) doesn't change what some Bluetooth
 # headphones play, so it stays at full. A change restarts the song where it was (radio: rejoins the stream).
@@ -336,23 +340,40 @@ show() {  # show SRC PATH: write list/.names from "t|name" lines on stdin
 }
 davurl() { printf '%s/remote.php/dav/files/%s/%s' "$NC_URL" "$NC_USER" "$(printf %s "$1" | urlenc)"; }
 ncls() {  # ncls PATH [dirs]: the entries of a Nextcloud folder (1 when it isn't there)
-  base="/remote.php/dav/files/$NC_USER"
+  dav=/tmp/audio-dav.$(printf %s "$1|$2" | cksum | tr ' ' -)   # its own file: a folder may be refreshed behind another
   curl -sS -k -m 60 -K /tmp/audio-curl.cfg -X PROPFIND -H 'Depth: 1' -H 'Content-Type: text/xml' \
-    --data '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' "$(davurl "$1" | sed 's#/*$##')/" > /tmp/audio-dav.$$ 2>>./audio.log
-  grep -q 'multistatus' /tmp/audio-dav.$$ || { rm -f /tmp/audio-dav.$$; return 1; }
-  self=$(printf %s "$base/$1" | sed 's#/*$##')
-  tr -d '\n' < /tmp/audio-dav.$$ | sed 's/<[a-zA-Z]*:response>/\n/g' | sed -n '2,$p' | while read -r r; do
-    h=$(printf %s "$r" | sed -n 's/.*<[a-zA-Z]*:href>\([^<]*\)<\/[a-zA-Z]*:href>.*/\1/p' | urldec | sed 's#/*$##')
-    case $h in *"$self") continue;; esac   # the folder itself
-    t=f; case $r in *collection*) t=d;; esac
-    n=${h##*/}
-    case $n in .*) continue;; esac
-    if [ $t = d ]; then printf 'd|%s\n' "$n"
-    elif [ "$2" = dirs ]; then :
-    elif isaudio "$n"; then printf 'f|%s\n' "$n"
-    elif isplaylist "$n"; then printf 'p|%s\n' "$n"; fi
-  done
-  rm -f /tmp/audio-dav.$$
+    --data '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' "$(davurl "$1" | sed 's#/*$##')/" > $dav 2>>./audio.log
+  grep -q 'multistatus' $dav || { rm -f $dav; return 1; }
+  # one pass of awk over the whole answer: a program started per entry made a large folder take many seconds
+  tr -d '\r\n' < $dav | sed 's/<[a-zA-Z]*:response>/\n/g' | SELF="/remote.php/dav/files/$NC_USER/$1" DIRS="$2" LC_ALL=C awk '
+    BEGIN { for (i = 0; i < 256; i++) { c = sprintf("%c", i); hex[sprintf("%02X", i)] = c; hex[sprintf("%02x", i)] = c }
+            self = ENVIRON["SELF"]; sub(/\/*$/, "", self) }
+    NR == 1 { next }
+    { if (!match($0, /<[a-zA-Z]*:href>[^<]*/)) next
+      s = substr($0, RSTART, RLENGTH); sub(/^<[a-zA-Z]*:href>/, "", s)
+      h = ""; while ((p = index(s, "%")) > 0) { x = substr(s, p + 1, 2); h = h substr(s, 1, p - 1) ((x in hex) ? hex[x] : "%" x); s = substr(s, p + 3) }
+      h = h s; sub(/\/*$/, "", h)
+      if (length(h) >= length(self) && substr(h, length(h) - length(self) + 1) == self) next   # the folder itself
+      n = h; sub(/.*\//, "", n); if (n == "" || substr(n, 1, 1) == ".") next
+      l = tolower(n)
+      if (index($0, "collection")) print "d|" n
+      else if (ENVIRON["DIRS"] == "dirs") next
+      else if (l ~ /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav)$/) print "f|" n
+      else if (l ~ /\.(m3u|m3u8)$/) print "p|" n }'
+  rm -f $dav
+}
+# The index: what a folder held when it was last looked at, in $D/index. It is shown at once; Nextcloud is asked
+# again behind it, and the list on the screen is redone only when something changed.
+idxfile() { echo "$D/index/$(printf %s "$NC_URL|$NC_USER|$1" | cksum | tr ' ' -)"; }
+ncindex() {  # ncindex PATH: ask Nextcloud and keep the answer; 0: kept and changed, 1: no such folder, 2: as before
+  f=$(idxfile "$1"); mkdir -p "$D/index"
+  ncls "$1" > "$f.new" || { rm -f "$f.new"; return 1; }
+  cmp -s "$f.new" "$f" && { rm -f "$f.new"; return 2; }
+  mv "$f.new" "$f"
+}
+ncfolder() {  # ncfolder PATH: its entries, from the index when it has them
+  f=$(idxfile "$1"); [ -f "$f" ] || ncindex "$1"
+  [ -f "$f" ] && cat "$f"
 }
 ncready() { ncload; [ -n "$NC_URL" ] || { status "setup: Nextcloud isn't set up (get the Nextcloud app in App Shelf)"; return 1; }; }
 nclist() {  # nclist PATH: a Nextcloud folder; "" = your music folders
@@ -361,9 +382,15 @@ nclist() {  # nclist PATH: a Nextcloud folder; "" = your music folders
     if [ "$(folders | wc -l)" = 1 ]; then nclist "$(folders)"; return; fi
     folders | sed 's/^/d|/' | show nc ""; status ok; return
   fi
+  f=$(idxfile "$1")
+  if [ -f "$f" ]; then
+    show nc "$1" < "$f"; status ok
+    ( ncindex "$1" && [ "$(cat "$D/.where" 2>/dev/null)" = "nc|$1" ] && touch "$D/.relist" ) &   # changed: redo the list
+    return 0
+  fi
   status "busy loading"
-  ncls "$1" > /tmp/audio-ls || { status "error: no folder \"$1\" in Nextcloud"; return 1; }
-  show nc "$1" < /tmp/audio-ls
+  ncindex "$1"; [ -f "$f" ] || { status "error: no folder \"$1\" in Nextcloud"; return 1; }
+  show nc "$1" < "$f"
   status ok
 }
 picklist() {  # picklist PATH: folders only, to choose a music folder
@@ -463,7 +490,7 @@ playall() {  # Play all: every song in this folder and the folders inside it, fo
     while [ -s /tmp/audio-dirs ] && [ $n -lt 200 ]; do   # breadth first, each folder's songs in name order
       dir=$(head -n 1 /tmp/audio-dirs); sed -i '1d' /tmp/audio-dirs; n=$((n + 1))
       status "busy collecting songs: $(grep -c . /tmp/audio-all) ($(printf %s "${dir##*/}" | latin))"
-      ncls "$dir" > /tmp/audio-ls2 || continue
+      ncfolder "$dir" > /tmp/audio-ls2 || continue
       sort -t'|' -k2 /tmp/audio-ls2 | while IFS='|' read -r t nm; do
         case $t in f) printf '%s\n' "$dir/$nm" >> /tmp/audio-all;; d) printf '%s\n' "$dir/$nm" >> /tmp/audio-dirs;; esac
       done
@@ -822,6 +849,11 @@ while :; do
     [ "$STATE" = play ] && { sleep 4; if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; }
   fi
   if [ -n "$OWNHELD" ] && [ "$STATE" != play ]; then IDLE=$((IDLE + 1)); [ $IDLE -gt 1800 ] && own_close; else IDLE=0; fi
+  if [ -f "$D/.tagged" ]; then   # the tags of a song that already plays
+    t=$(cat "$D/.tagged"); rm -f "$D/.tagged"
+    line=$(sed -n "$((IDX + 1))p" "$D/.queue"); rest=${line#*|}
+    if [ "${rest%%|*}" = "$t" ]; then songtags "$t"; now; case $(cat "$D/.where" 2>/dev/null) in queue*) queuelist;; esac; fi
+  fi
   if [ -f "$D/.retag" ]; then rm -f "$D/.retag"; where; { [ "$WSRC" = nc ] || [ "$WSRC" = local ]; } && show "$WSRC" "$WPATH" < "$D/.names"; fi   # tags came in
   if [ -f "$D/.relist" ]; then rm -f "$D/.relist"; where; [ "$WSRC" = nc ] || [ "$WSRC" = local ] && relist "$WPATH"; fi
   # a listener on the screen page came or went: what plays moves over (before "it ended": the old pipe is still open)
