@@ -138,7 +138,7 @@ alone stays silent. Not there: pictures and files, read receipts, verifying a pe
 
 Pictures (received only): a picture sent in a public or private bitchat chat shows as "Picture. Tap to see it." Only the tap converts it, with `bin/imgdither` as an unprivileged user with time and memory limits, to 16 grays with error diffusion (at most 304 x 330). Eight are kept; older ones are overwritten. Not yet tried with a real phone.
 
-## AirPods (not tried on real AirPods yet)
+## AirPods (reading tried on AirPods Pro 2; setting and auto-pause not yet)
 
 For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory channel (L2CAP PSM 0x1001) once the link is encrypted. It reads the battery of each bud and the case, the ear detection, the listening mode and conversational awareness, and writes them to the state file as an `ap|` line. Commands: `aap anc 1|2|3` (off, noise cancelling, transparency), `aap aware 0|1`, `aap auto 0|1` (pause the Audio app when a bud comes out; on by default; Listen and Backspin are not covered). The AirPods keep mode and awareness themselves, so other devices see the change.
 

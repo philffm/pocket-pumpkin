@@ -111,6 +111,9 @@ static dev_t_ *dev_add(const uint8_t *a) {
   return d;
 }
 
+// without a search hit to go by, a new device counts as a keyboard: AirPods are one by their name anyway
+static void kind_by_name(dev_t_ *d) { if (strstr(d->name, "AirPods")) d->kind = 'a'; }
+
 static void set_name_utf8(char *to, const char *from) {   // UTF-8 in, Windows-1252 (Latin part) out
   int n = 0, max = strlen(from);
   for (int i = 0; i < max && from[i] && n < 30; i++) {
@@ -161,6 +164,7 @@ static void keys_load(void) {
     memcpy(d->key, key, 16); d->type = type; d->kind = kind;
     line[strcspn(line, "\r\n")] = 0;
     snprintf(d->name, sizeof(d->name), "%s", off ? line + off : "");
+    kind_by_name(d);
   }
   fclose(f);
 }
@@ -1100,6 +1104,7 @@ static void on_event(const uint8_t *e, int n) {
       if (p[0] || !(l = link_by_handle(le16(p + 1)))) break;
       if (l->le) say("le: link closed, reason 0x%02x", p[3]);
       if (is_pairing && !memcmp(l->addr, pairing, 6)) pair_fail("Pairing failed");
+      if (!l->le) { dev_t_ *x = dev_find(l->addr); if (x && x->kind == 'a') say("speaker: gone, reason 0x%02x", p[3]); }
       link_gone(l);
       break;
     case 0x06:   // authentication complete
@@ -1166,7 +1171,7 @@ static void on_event(const uint8_t *e, int n) {
       if (le.state > LE_OFF && le.state < LE_READY && p[0] != 0x02 && p[0] != 0x01 && p[0] != 0x0a) say("le: meta event %02x, %d bytes", p[0], e[1]); le_meta(p, e[1]); break;
     case 0x01: name_next(); break;   // inquiry over: ask for the names
     case 0x07:   // a name
-      if (!p[0] && (d = dev_find(p + 1)) && !d->name[0]) { char raw[249]; memcpy(raw, p + 7, 248); raw[248] = 0; set_name_utf8(d->name, raw); keys_save(); }
+      if (!p[0] && (d = dev_find(p + 1)) && !d->name[0]) { char raw[249]; memcpy(raw, p + 7, 248); raw[248] = 0; set_name_utf8(d->name, raw); kind_by_name(d); keys_save(); }
       for (int i = 0; i < nfound; i++) if (!memcmp(found[i].addr, p + 1, 6)) { found[i].named = 1; if (!p[0]) { char raw[249]; memcpy(raw, p + 7, 248); raw[248] = 0; set_name_utf8(found[i].name, raw); }; }
       dirty = 1;
       if (naming >= 0) name_next();
@@ -1318,6 +1323,7 @@ static void command(char *line) {
         snprintf(d->name, sizeof(d->name), "%s", found[i].name);
       }
       if (d->kind == '?') d->kind = 'k';
+      kind_by_name(d);
       memcpy(pairing, a, 6); is_pairing = 1; pairing_until = now_ms() + 90000;
       link_t *l = link_by_addr(a);
       if (l && l->up) cmd_handle(0x0406, l->handle, 0x13);

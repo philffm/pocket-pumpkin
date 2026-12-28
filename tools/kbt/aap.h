@@ -45,14 +45,26 @@ static void aap_ears(int first, int second) {
 }
 static void on_aap(chan_t *c, const uint8_t *d, int n) {
   if (aap.c != c) return;
-  if (!aap.asked) {   // they answered the greeting: ask to be told what changes
-    static const uint8_t tell[10] = { 4, 0, 4, 0, 0x0f, 0, 0xff, 0xff, 0xfe, 0xff };
+  // As LibrePods does it: after their answer to the greeting, say what we can take, then ask to be told what
+  // changes. Once more when they confirm the first of these, if no battery has come by then.
+  static const uint8_t can[14] = { 4, 0, 4, 0, 0x4d, 0, 0xd7 };
+  static const uint8_t tell[11] = { 4, 0, 4, 0, 0x0f, 0, 0xff, 0xff, 0xff, 0xff, 0xff };
+  if (!aap.asked) {
+    l2_send(c->l, c->dcid, can, sizeof(can));
     l2_send(c->l, c->dcid, tell, sizeof(tell));
     aap.asked = 1;
     say("airpods: talking");
+  } else if (aap.asked == 1 && n >= 6 && d[0] == 4 && d[4] == 0x2b && aap.level[0] < 0 && aap.level[1] < 0) {
+    l2_send(c->l, c->dcid, tell, sizeof(tell));
+    aap.asked = 2;
   }
   if (n < 7 || d[0] != 4 || d[2] != 4) return;
   int what = d[4];
+  if (what == 0x04 || what == 0x06 || what == 0x09) {   // the few short reports, as they came: for firmware the notes do not cover
+    char hex[3 * 24 + 1];
+    for (int i = 0; i < n && i < 24; i++) sprintf(hex + 3 * i, " %02x", d[i]);
+    say("airpods:%s", hex);
+  }
   if (what == 0x04) {
     for (int i = 0; i < d[6] && 7 + 5 * i + 5 <= n; i++) {
       const uint8_t *b = d + 7 + 5 * i;   // part, 1, percent, status, 1

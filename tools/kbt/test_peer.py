@@ -18,6 +18,9 @@ open('bt.conf', 'w').write('[Adapter]\nAddress = 11:22:33:44:55:66\n\n[%s]\nName
 open('devices.conf', 'w').write('%s classic Apple Wireless Keyboard\n' % KBD)
 open('khp.json', 'w').write('{"%s/P": {"link_key": {"authenticated": false, "value": "%s"}, "link_key_type": 4}}' % (KBD, KEY_KBD.hex()))
 
+os.makedirs('d', exist_ok=True)
+open('d/keys', 'w').write('%s %s 4 k Test AirPods\n' % (SPK, KEY_SPK.hex()))   # filed as a keyboard by mistake
+
 results = []
 def check(name, ok, extra=''):
     results.append(ok)
@@ -586,8 +589,8 @@ pump(5, lambda: ('a|%s|classic|Test AirPods|1' % SPK) in state())
 check('speaker connects when asked', ('a|%s|classic|Test AirPods|1' % SPK) in state(), repr(state()))
 
 # 6e2. it is an AirPod: its own channel is opened and spoken to
-pump(4, lambda: len(pods['got']) >= 2)
-check('AirPods: greeted, then asked for notifications', pods['got'][:2] == [bytes([0, 0, 4, 0, 1, 0, 2] + [0] * 9), bytes([4, 0, 4, 0, 0x0f, 0, 0xff, 0xff, 0xfe, 0xff])], repr(pods['got']))
+pump(4, lambda: len(pods['got']) >= 3)
+check('AirPods: greeted, then asked for notifications', pods['got'][:3] == [bytes([0, 0, 4, 0, 1, 0, 2] + [0] * 9), bytes([4, 0, 4, 0, 0x4d, 0, 0xd7] + [0] * 7), bytes([4, 0, 4, 0, 0x0f, 0] + [0xff] * 5)], repr(pods['got']))
 def told(*b):
     s_ = by_addr[SPK]
     s_.send(pods['chan'], bytes([4, 0, 4, 0] + list(b))); pump(0.4)
