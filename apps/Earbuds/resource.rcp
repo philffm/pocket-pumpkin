@@ -2,7 +2,7 @@
 
 MENU MainMenu
 BEGIN
-  PULLDOWN "AirPods"
+  PULLDOWN "Earbuds"
   BEGIN
     MENUITEM "About" aboutCmd
   END
@@ -18,8 +18,8 @@ END
 ALERT ID AboutAlert
 INFORMATION
 BEGIN
-  TITLE "About AirPods"
-  MESSAGE "Battery and listening mode of AirPods connected to this Kindle. The mode is kept by the AirPods, so your other devices see the change too. The protocol is as described by the LibrePods project. Not made or endorsed by Apple."
+  TITLE "About Earbuds"
+  MESSAGE "Battery and listening mode of AirPods connected to this Kindle. The mode is kept by the AirPods, so your other devices see the change too. The protocol is as described by the LibrePods project. AirPods is a trademark of Apple Inc. Not made or endorsed by Apple."
   BUTTONS "OK"
 END
 

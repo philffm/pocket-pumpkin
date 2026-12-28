@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where was my Kindle last seen? For the Find My app (apps/FindMy).
+"""Where was my Kindle last seen? For the Beacon app (apps/Beacon).
 
 usage: findmy_where.py [folder]     folder: where accessory.json is (default: the current one)
 
@@ -45,6 +45,6 @@ seen = account.fetch_location(tracker)
 tracker.to_json(state)
 account.to_json(session)
 if not seen:
-    sys.exit('No reports yet. The Kindle must be on, with Find My switched on, near Apple devices; the first can take half an hour.')
+    sys.exit('No reports yet. The Kindle must be on, with Beacon switched on, near Apple devices; the first can take half an hour.')
 print('Last seen %s, within about %d m' % (seen.timestamp.astimezone().strftime('%d %b %H:%M'), seen.horizontal_accuracy))
 print('https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=16/%.5f/%.5f' % ((seen.latitude, seen.longitude) * 2))

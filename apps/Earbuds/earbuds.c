@@ -1,4 +1,4 @@
-// AirPods: what the AirPods connected to this Kindle say about themselves, and their listening mode.
+// Earbuds: what the AirPods connected to this Kindle say about themselves, and their listening mode.
 // kbt (tools/kbt/aap.h) speaks to them; this app reads its state file and writes requests, through kbt.sh.
 //   PALM/Keyboard/active   exists while this app is open: kbt.sh then copies the state
 //   PALM/Keyboard/state    "a|address|classic|name|connected" per speaker, and while AirPods are connected
@@ -78,7 +78,7 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle("AirPods", "");
+  kTitle("Earbuds", "for AirPods");
   if (!there) {
     KButton *b;
     kText("Not connected.", 16, y, boldFont, false);

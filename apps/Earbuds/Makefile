@@ -1,7 +1,7 @@
-PROGRAM=AirPods
-SOURCE=airpods.c
+PROGRAM=Earbuds
+SOURCE=earbuds.c
 RCP=resource.rcp
-APPNAME=AirPods
+APPNAME=Earbuds
 APPID=Kpod
 
 include ../common.mak

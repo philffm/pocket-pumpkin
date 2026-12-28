@@ -1,4 +1,4 @@
-// Find My: switch this Kindle's location signal on and off. kbt (tools/kbt/findmy.h) sends it; this app reads its
+// Beacon: switch this Kindle's location signal on and off. kbt (tools/kbt/findmy.h) sends it; this app reads its
 // state file and writes requests, through kbt.sh.
 //   PALM/Keyboard/active   exists while this app is open: kbt.sh then copies the state
 //   PALM/Keyboard/state    "fm|key|on|sending|since"; no such line: Bluetooth is off
@@ -76,7 +76,7 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle("Find My", "");
+  kTitle("Beacon", "experimental");
   if (!radio) {
     static const char *const t[] = { "Switch Bluetooth on in Settings. The signal", "goes out over Bluetooth." };
     kText("Bluetooth is off.", 16, y, boldFont, false);

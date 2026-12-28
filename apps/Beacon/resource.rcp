@@ -2,7 +2,7 @@
 
 MENU MainMenu
 BEGIN
-  PULLDOWN "Find My"
+  PULLDOWN "Beacon"
   BEGIN
     MENUITEM "About" aboutCmd
   END
@@ -18,8 +18,8 @@ END
 ALERT ID AboutAlert
 INFORMATION
 BEGIN
-  TITLE "About Find My"
-  MESSAGE "Lets Apple devices nearby report where this Kindle is, to you alone. Use it for your own devices only. Keys and the reading of locations as in the findmykindle project. Not made or endorsed by Apple."
+  TITLE "About Beacon"
+  MESSAGE "An experimental location beacon: lets Apple devices nearby report where this Kindle is, to you alone. Use it for your own devices only. Keys and the reading of locations as in the findmykindle project. Find My is a trademark of Apple Inc. Not made or endorsed by Apple."
   BUTTONS "OK"
 END
 

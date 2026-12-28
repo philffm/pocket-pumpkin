@@ -142,15 +142,17 @@ Pictures (received only): a picture sent in a public or private bitchat chat sho
 
 For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory channel (L2CAP PSM 0x1001) once the link is encrypted. It reads the battery of each bud and the case, the ear detection, the listening mode and conversational awareness, and writes them to the state file as an `ap|` line. Commands: `aap anc 1|2|3` (off, noise cancelling, transparency), `aap aware 0|1`, `aap auto 0|1` (pause what Listen plays when a bud comes out, and go on when it is back; on by default). The AirPods keep mode and awareness themselves, so other devices see the change.
 
-The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. The AirPods app shows all this; the Bluetooth page of System has a Settings button beside connected AirPods.
+The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. The Earbuds app (`apps/Earbuds`) shows all this; the Bluetooth page of System has a Settings button beside connected AirPods.
 
-## Find My
+## Beacon (Find My network)
 
-`kbt` can tell passing Apple devices where the Kindle is (`tools/kbt/findmy.h`, app `apps/FindMy`). Key scheme and advertisement follow [findmykindle](https://github.com/DroidThug/findmykindle) (MIT), so its computer program makes the key and reads the locations; the code is our own.
+`kbt` can tell passing Apple devices where the Kindle is (`tools/kbt/findmy.h`, app **Beacon**, `apps/Beacon`). Key scheme and advertisement follow [findmykindle](https://github.com/DroidThug/findmykindle) (MIT), so its computer program makes the key and reads the locations; the code is our own.
 
-- **Set up:** make a Custom Key in findmykindle, copy `findmy_seed.txt` to the Kindle's drive, open **Find My**, tap **Import**, switch it on. The file is moved to `/var/local/kbt/findmy.seed` (root only). Keep `accessory.json` on the computer.
+- **Set up:** make a Custom Key in findmykindle, copy `findmy_seed.txt` to the Kindle's drive, open **Beacon**, tap **Import**, switch it on. The file is moved to `/var/local/kbt/findmy.seed` (root only). Keep `accessory.json` on the computer.
 - **When it sends:** once a second while Palm OS runs and Bluetooth is on, pausing while kbt scans or connects. It does not wake a sleeping Kindle, so with power saving on it stops while the Kindle sleeps. A new address every 15 minutes, from the clock.
 - **Only Apple.** Google's Find Hub is not supported.
 - **Use it for your own devices only.** It has no anti-tracking features beyond the changing address: who has the key file can follow the Kindle.
 - **Where is it:** `tools/findmy_where.py` (needs [FindMy.py](https://github.com/malmeloo/FindMy.py), Python 3.10 to 3.14) reads `accessory.json`, signs in to your Apple Account on your computer and prints the last place seen.
 - **Tested:** against a stand-in chip; the keys agree with FindMy.py and the curve maths with OpenSSL. Not yet against Apple's network. A first sign-in with FindMy.py 0.10.2 failed on 28 December 2026 ([its issue 286](https://github.com/malmeloo/FindMy.py/issues/286)), so reading locations does not work for now.
+
+AirPods and Find My are trademarks of Apple Inc. This project is not made or endorsed by Apple.

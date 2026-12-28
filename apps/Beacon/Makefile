@@ -1,7 +1,7 @@
-PROGRAM=FindMy
-SOURCE=findmy.c
+PROGRAM=Beacon
+SOURCE=beacon.c
 RCP=resource.rcp
-APPNAME=FindMy
+APPNAME=Beacon
 APPID=Kfmy
 
 include ../common.mak

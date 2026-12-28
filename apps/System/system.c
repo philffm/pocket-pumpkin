@@ -1338,7 +1338,7 @@ static Boolean btRow(const char *name, const char *state, Boolean input, Boolean
   kText(state, 50, y + 26, stdFont, false);
   return true;
 }
-static Boolean podsApp(void) {   // the AirPods app, when it is installed
+static Boolean podsApp(void) {   // the Earbuds app (for AirPods), when it is installed
   DmSearchStateType st;
   UInt16 card;
   LocalID id;

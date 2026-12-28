@@ -2,10 +2,10 @@
 
 ## Next
 
-- **Find My app:** the Kindle can send a Find My signal, so that Apple devices passing by report where it is. Off until you switch it on; works with the Custom Key files of findmykindle. Sending works on the Kindle; reading the locations does not work for now, because Apple refuses new sign-ins from FindMy.py (December 2026). Not in the App Shelf.
+- **Beacon app (experimental):** the Kindle can send a signal for Apple's Find My network, so that Apple devices passing by report where it is. Off until you switch it on; works with the Custom Key files of findmykindle. Sending works on the Kindle; reading the locations does not work for now, because Apple refuses new sign-ins from FindMy.py (December 2026). Not in the App Shelf.
 - **Bluetooth page:** each device says what is going on: Connecting, Disconnecting, Not reachable, Refused (pair again), Could not connect.
 - **About this device:** the heading "This Kindle" is now "This device".
-- **AirPods app:** battery of each bud and the case, noise control, conversation awareness, pause when a bud comes out. Reading tried on AirPods Pro 2; the settings and the pause not yet.
+- **Earbuds app, for AirPods:** battery of each bud and the case, noise control, conversation awareness, pause when a bud comes out. Reading tried on AirPods Pro 2; the settings and the pause not yet.
 - **Bluetooth:** AirPods are no longer filed as a keyboard when paired without a fresh search.
 - **Transit maps:** trains and trams are drawn as carriages with the nose in the direction of travel, turned with their number to run along the line; on the Lines plan a tap says where one is going.
 - **Reader: your own catalogues.** Free books can browse, search and download from Calibre, Calibre-Web or any OPDS server, with a user name and password.
