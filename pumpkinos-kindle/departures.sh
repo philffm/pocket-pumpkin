@@ -17,6 +17,7 @@
 #   live <n>                    the vehicles moving around place n now (a box of about 4.5 km), placed on their way by the time -> live
 #   net <n>                     the suburban, underground and tram network around place n -> net_<key>
 #   netlive <n>                 where its trains and trams are now, placed on that network -> net_live
+#   netdest <n> <x> <y> <line>  where the one at x y on that plan is going -> net_dest
 #   trip <n> [epoch]        from here to your n-th place, or arriving there by then -> trip_<key>
 #   go <n> [epoch]          from here to the n-th thing found, without keeping it -> go, trip_go
 #   again                   the same once more ("keep": add it to your places, under Other)
@@ -139,9 +140,19 @@ netlive() {  # netlive N: where the trains and trams of place N's network are no
   set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.3f %.3f %.3f %.3f", a - 0.065, o - 0.13, a + 0.065, o + 0.13 }') $c
   n=$(now)
   get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
-  parse live "$n" "$1" "$2" "$3" "$4" "" rail "$5" "$6" < $T.json > $T.new
+  parse live "$n" "$1" "$2" "$3" "$4" "" rail "$5" "$6" "$D/net_ids" < $T.json > $T.new
   rm -f $T.json
   put net_live "$key" && status "ok $(date +%H:%M)"
+}
+netdest() {  # netdest X Y LINE: where the vehicle of the plan at X Y ends, into "net_dest" (headed by X, Y and LINE)
+  rm -f "$D/net_dest"
+  id=$(awk -F'\t' -v x="$1" -v y="$2" -v l="$3" '$1 == x && $2 == y && $3 == l { print $4; exit }' "$D/net_ids" 2>/dev/null)
+  [ -n "$id" ] || return 1
+  get $T.json /v1/trip "tripId=$id" || { status offline; return 1; }
+  parse dest < $T.json > $T.new
+  rm -f $T.json
+  [ -s $T.new ] || { status "error: its destination is not known"; return 1; }
+  put net_dest "$1" "$2" "$3" && status "ok $(date +%H:%M)"
 }
 live() {  # live N: the vehicles moving around place N right now, into the file "live" (headed by the time, the place's lat and lon)
   b=$(fav "$1"); [ -n "$b" ] || return 1
@@ -310,6 +321,7 @@ while :; do
         live) [ -n "$a" ] && live "$a";;
         net) [ -n "$a" ] && network "$a";;
         netlive) [ -n "$a" ] && netlive "$a";;
+        netdest) [ -n "$a" ] && { r=${rest#* }; netdest "${rest%% *}" "${r%% *}" "${r#* }"; };;   # <n> <x> <y> <line>
         route) [ -n "$a" ] && route "$a" "${rest%% *}" "${rest#* }";;
         follow) [ -n "$a" ] && follow "$a" "${rest%% *}" "${rest#* }";;
         board) [ -n "$a" ] && { board "$(fav $a)" "" 100 && status "ok $(date +%H:%M)" || status offline; };;

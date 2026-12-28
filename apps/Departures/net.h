@@ -18,12 +18,40 @@ static UInt16 netNBox;
 static UInt8 netNamed[NETST];   // a station is named once
 static Int32 netNum, netFit, netMx, netMy;   // the scale netNum / netFit, and the screen's middle
 #define NETV 250
-typedef struct { Int16 x, y; char line[8]; char k; } NetCar;
+typedef struct { Int16 x, y, rx, ry; char line[8]; char k, head; } NetCar;   // rx, ry: as told, x, y: on the drawn line; head: nose l r u d
 static NetCar netCar[NETV];
 static UInt16 netNV;
 static Boolean netLive;          // the trains and trams are asked for and shown
 static UInt32 netCarSum;
+// the vehicle that was tapped: kept by its line and place, followed from one answer to the next
+static Boolean netPick;
+static Int16 netPx, netPy, netAx, netAy;   // where it is now, and where it was when its destination was asked
+static char netPline[8], netDestName[44];
 
+// A vehicle as a train carriage, w by h at x y: the nose (l, r, u, d; 0: not known) is rounded and points the way it
+// goes, the other end is square with its corners off, wheels below. black: filled, else a white one with a black skin.
+static void carShape(Coord x, Coord y, Coord w, Coord h, char head, Coord grow, Boolean black) {
+  Boolean upright = head == 'u' || head == 'd';
+  Coord n = upright ? 7 : h / 2 + 1, across = upright ? w : h, half = across / 2, i;
+  x -= grow; y -= grow; w += 2 * grow; h += 2 * grow;
+  kFill(x + 1, y, w - 2, h, black); kFill(x, y + 1, w, h - 2, black);
+  if (!head) return;
+  across += 2 * grow;
+  for (i = 0; i < across; i++) {   // the nose: longest in the middle, round towards the sides
+    Int32 d = 2 * i + 1 - across, len = n - (Int32)n * d * d / ((Int32)(2 * half + 2) * (2 * half + 2));
+    if (len <= 0) continue;
+    if (head == 'r') kFill(x + w, y + i, (Coord)len, 1, black);
+    else if (head == 'l') kFill(x - (Coord)len, y + i, (Coord)len, 1, black);
+    else if (head == 'u') kFill(x + i, y - (Coord)len, 1, (Coord)len, black);
+    else kFill(x + i, y + h, 1, (Coord)len, black);
+  }
+}
+static void carriage(Coord x, Coord y, Coord w, Coord h, char head, Boolean black) {
+  carShape(x, y, w, h, head, 1, false);   // a white rim, so it stands off the lines
+  carShape(x, y, w, h, head, 0, true);
+  if (!black) carShape(x, y, w, h, head, -2, false);
+  if (head != 'd') { kFill(x + 2, y + h, 5, 3, true); kFill(x + w - 7, y + h, 5, 3, true); }
+}
 static void netPath(char *path) { StrPrintF(path, BASE "/net_%s", fav[sel].key); }
 static Int32 netInt(char **p) {
   Int32 v = StrAToI(*p);
@@ -116,6 +144,29 @@ static void netSnap(NetCar *c) {
   }
   c->x = bx; c->y = by;
 }
+// the nose: the way the drawn stretch runs that agrees with the compass step the vehicle is heading
+static void netNose(NetCar *c, char step) {
+  static const Int8 sx[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }, sy[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+  Int32 dx, dy, bestD = 0x7fffffff;
+  UInt16 i;
+  c->head = 0;
+  if (step < '0' || step > '7') return;
+  dx = sx[step - '0']; dy = sy[step - '0'];
+  for (i = 0; i < netNE; i++) {
+    const NetStop *a = &netSt[netE[i].a], *b = &netSt[netE[i].b];
+    Int32 ex = b->x - a->x, ey = b->y - a->y, len = ex * ex + ey * ey, t, px, py, d;
+    if (netE[i].k != c->k || !len) continue;
+    t = (c->x - a->x) * ex + (c->y - a->y) * ey;
+    t = t < 0 ? 0 : t > len ? len : t;
+    px = a->x + ex * (t / 16) / (len / 16 ? len / 16 : 1); py = a->y + ey * (t / 16) / (len / 16 ? len / 16 : 1);
+    d = (c->x - px) * (c->x - px) + (c->y - py) * (c->y - py);
+    if (d < bestD && d <= 16) {
+      Int32 sign = ex * sx[step - '0'] + ey * sy[step - '0'] < 0 ? -1 : 1;
+      bestD = d; dx = ex * sign; dy = ey * sign;
+    }
+  }
+  c->head = (dx < 0 ? -dx : dx) * 2 >= (dy < 0 ? -dy : dy) && dx ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u';
+}
 // "net_live": "#time<TAB>key", then "x<TAB>y<TAB>line<TAB>kind"; positions older than a minute and a half are not shown
 static void netLoadLive(void) {
   char *buf, *p, *l, *next, key[20], kind[4];
@@ -134,16 +185,39 @@ static void netLoadLive(void) {
     if (*p == '#') { l++; at = (UInt32)netInt(&l); netField(&l, key, sizeof key); continue; }
     if (netNV < NETV) {
       NetCar *c = &netCar[netNV];
-      c->x = netInt(&l); c->y = netInt(&l);
+      c->x = netInt(&l); c->y = netInt(&l); c->rx = c->x; c->ry = c->y;
       netField(&l, c->line, sizeof c->line); netField(&l, kind, sizeof kind);
       c->k = kind[0];
       netSnap(c);
+      netNose(c, kind[1]);
       netNV++;
     }
   }
   if (StrCompare(key, fav[sel].key) || now() > at + 90) netNV = 0;
   netCarSum = netNV ? sum : 0;
   MemPtrFree(buf);
+  if (netPick) {   // the tapped one, where it is now: the nearest of its line
+    Int32 best = 80L * 80L; Int16 found = -1;
+    for (i = 0; i < netNV; i++) {
+      Int32 dx = netCar[i].rx - netPx, dy = netCar[i].ry - netPy, d = dx * dx + dy * dy;
+      if (d < best && !StrCompare(netCar[i].line, netPline)) { best = d; found = i; }
+    }
+    // not there: it waits at a stop (only what moves is told), so the banner stays
+    if (found >= 0) { netPx = netCar[found].rx; netPy = netCar[found].ry; }
+  }
+}
+static void netLoadDest(void) {   // net_dest: "#time<TAB>x<TAB>y<TAB>line", then the name. The name stays for the picked vehicle
+  char buf[96], *p = buf, *nl;
+  UInt32 got;
+  if (!netPick || netDestName[0]) return;
+  got = readFile(BASE "/net_dest", buf, sizeof(buf) - 1);
+  buf[got] = 0;
+  if (*p != '#' || !(nl = StrChr(p, '\n'))) return;
+  *nl++ = 0; p++;
+  netInt(&p);
+  if (netInt(&p) != netAx || netInt(&p) != netAy || StrCompare(p, netPline)) return;
+  StrNCopy(netDestName, nl, sizeof(netDestName) - 1);
+  if ((nl = StrChr(netDestName, '\n')) != NULL) *nl = 0;
 }
 
 static void netLine(Coord x0, Coord y0, Coord x1, Coord y1, UInt16 w) {
@@ -199,9 +273,10 @@ static void netDot(UInt16 i) {
 }
 
 #define NETTOOK 80
+static RectangleType took[NETTOOK];   // where the vehicles are on the plan, for drawing and for a tap
+static UInt16 tookCar[NETTOOK], netShown;
 static void drawNet(void) {
-  static RectangleType took[NETTOOK];   // where the vehicles' numbers go
-  static UInt16 tookCar[NETTOOK], nt;
+  static UInt16 nt;
   Coord top = KTITLE + 2, bottom = H - 46;
   RectangleType clip;
   Int16 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -247,7 +322,7 @@ static void drawNet(void) {
   nt = 0;
   for (i = 0; netLvl && i < netNV && nt < NETTOOK; i++) {
     Coord x = netMx + ((Int32)netCar[i].x - netCx) * netNum / netFit, y = netMy + ((Int32)netCar[i].y - netCy) * netNum / netFit;
-    Coord w = kTextW(netCar[i].line, stdFont) + 6, h = 16;
+    Coord w = kTextW(netCar[i].line, stdFont) + 18, h = 18;
     UInt16 j;
     if (x <= 0 || x >= W || y <= top || y >= bottom) continue;
     for (j = 0; j < nt; j++)
@@ -276,9 +351,9 @@ static void drawNet(void) {
   // the trains and trams on top: each with its number where there is room for it, else a dot; on the whole network all dots
   for (i = 0; i < nt; i++) {
     const NetCar *c = &netCar[tookCar[i]];
-    kFill(took[i].topLeft.x - 1, took[i].topLeft.y - 1, took[i].extent.x + 2, took[i].extent.y + 2, false);
-    kFill(took[i].topLeft.x, took[i].topLeft.y, took[i].extent.x, took[i].extent.y, true);
-    kText(c->line, took[i].topLeft.x + 3, took[i].topLeft.y + 1, stdFont, true);
+    Coord w = kTextW(c->line, stdFont) + 6;
+    carriage(took[i].topLeft.x + took[i].extent.x / 2 - w / 2, took[i].topLeft.y + 1, w, 16, c->head, true);
+    kText(c->line, took[i].topLeft.x + took[i].extent.x / 2 - w / 2 + 3, took[i].topLeft.y + 2, stdFont, true);
   }
   for (i = 0; i < netNV; i++) {
     Coord x = netMx + ((Int32)netCar[i].x - netCx) * netNum / netFit, y = netMy + ((Int32)netCar[i].y - netCy) * netNum / netFit;
@@ -290,7 +365,14 @@ static void drawNet(void) {
     kFill(x - 4, y - 4, 9, 9, false);
     kFill(x - 3, y - 3, 7, 7, true);
   }
+  netShown = nt;
   WinResetClip();
+  if (netPick) {   // under the title: where the tapped one is going
+    char t[64];
+    StrPrintF(t, netDestName[0] ? "%s to %s" : "%s ...", netPline, netDestName);
+    kFill(4, top + 2, W - 8, 26, false); kFrame(4, top + 2, W - 8, 26, 2);
+    trunc(t, 10, top + 6, W - 20, boldFont);
+  }
   mapPanButtons(B_PAN, bottom, netLvl == 0, true);
   mapZoomButtons(B_ZIN, B_ZOUT, bottom, netLvl >= 2, netLvl == 0);
   kText("S", 240, H - 34, boldFont, false); kFill(252, H - 26, 24, 5, true);
@@ -318,6 +400,17 @@ static void netCentre(void) {   // back to the place
 static void netTap(Coord x, Coord y) {
   Int16 i, best = -1; Int32 bd = 16L * 16L;
   if (!netN || !netNum) return;
+  for (i = 0; netLive && i < (Int16)netShown; i++)   // a vehicle under the finger comes first
+    if (x >= took[i].topLeft.x - 6 && x < took[i].topLeft.x + took[i].extent.x + 6 && y >= took[i].topLeft.y - 8 && y < took[i].topLeft.y + took[i].extent.y + 8) {
+      const NetCar *c = &netCar[tookCar[i]];
+      char req[48];
+      netPick = true; netPx = netAx = c->rx; netPy = netAy = c->ry; netDestName[0] = 0; netSel = -1;
+      StrCopy(netPline, c->line);
+      StrPrintF(req, "netdest %u %d %d %s", sel + 1, c->rx, c->ry, c->line);
+      request(req);
+      return;
+    }
+  netPick = false;
   for (i = 0; i < (Int16)netN; i++) {
     Int32 dx = x - netSx[i], dy = y - netSy[i], d = dx * dx + dy * dy;
     if (d < bd) { bd = d; best = i; }

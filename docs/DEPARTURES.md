@@ -17,6 +17,8 @@ Trains and buses from where you are, on *App Shelf* ▸ Cloud. No account needed
 
 ## Lines
 
+A vehicle on the **Lines** plan and on the **Live** map is drawn as a train carriage whose rounded nose points the way it is going (no nose: not known). On the plan, tap one to see where it is going; that asks Transitous about this one trip.
+
 **Lines** on the map view shows the suburban (S), underground (U) and tram network in about 14 by 18 km around the place. `departures.sh` asks Transitous once for every vehicle moving in ten minutes of the next working day (about nine in the morning there) and `departures.lua` (mode `net`) makes stations and stretches of it, with the centre spread so it stays readable. The result is kept in `PALM/Departures/net_<place>`. **-** and **+** zoom, a tap on a station names it, a tap elsewhere moves the map. Public holidays and building work show as they are in the timetable. Where there is more than the app holds (500 stations), trams are left out. **Live** puts the trains and trams on the plan where they are now (positions from the timetable, live where the operator sends it), each on the stretch it is running; it asks again every 30 seconds and stops ten minutes after the last tap. Test: `sh tools/net_test.sh`.
 
 ## Calendar

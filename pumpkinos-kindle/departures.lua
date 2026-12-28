@@ -369,10 +369,17 @@ elseif mode == "live" then
         len = len + math.sqrt(dy * dy + dx * dx); cum[i] = len
       end
       local want, la, lo = f * len, pts[#pts][1], pts[#pts][2]
+      local head = ""
+      local function heading(a, b)
+        local dy, dx = a[1] - b[1], (b[2] - a[2]) * cos
+        if dx ~= 0 or dy ~= 0 then head = tostring(math.floor((math.atan2 or math.atan)(dy, dx) / (math.pi / 4) + 0.5) % 8) end
+      end
+      heading(pts[1], pts[#pts])
       for i = 2, #pts do
         if cum[i] >= want then
           local seg = cum[i] - cum[i - 1]
           local u = seg > 0 and (want - cum[i - 1]) / seg or 0
+          heading(pts[i - 1], pts[i])
           la = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u
           lo = pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u
           break
@@ -385,13 +392,14 @@ elseif mode == "live" then
         local kmh = arr > dep and math.floor(len * 111195 / (arr - dep) * 3.6 + 0.5) or 0   -- the length of the polyline of this stretch (t.distance is the whole trip's)
         local from, to = t.from and t.from.name or "", t.to and t.to.name or ""
         local mine = want_id and t.trips and t.trips[1] and t.trips[1].tripId == want_id
-        out[#out + 1] = { d = mine and -1 or (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", la, lo,
-          clip(palm(name), 7), kinds[t.mode] or "?", t.realTime and "L" or "-", late, kmh, dep, arr, clip(palm(from), 30), clip(palm(to), 30), mine and "\t*" or "") }
+        out[#out + 1] = { id = t.trips and t.trips[1] and t.trips[1].tripId, d = mine and -1 or (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", la, lo,
+          clip(palm(name), 7), (kinds[t.mode] or "?") .. head, t.realTime and "L" or "-", late, kmh, dep, arr, clip(palm(from), 30), clip(palm(to), 30), mine and "\t*" or "") }
       end
     end
   end
   table.sort(out, function(a, b) return a.d < b.d end)
   local cla, clo = tonumber(arg[10]), tonumber(arg[11])   -- the network plan's centre: then "x<TAB>y<TAB>line<TAB>kind" in its coordinates
+  local ids = arg[12] and io.open(arg[12], "w")   -- the plan's vehicles again with their trip: "x y line id", for netdest
   for i = 1, math.min(#out, rail and 250 or 80) do
     if not cla then io.write(out[i].s)
     else
@@ -399,9 +407,20 @@ elseif mode == "live" then
       local x, y = (tonumber(lo) - clo) * math.cos(math.rad(cla)) * 111, -(tonumber(la) - cla) * 111
       local r = math.sqrt(x * x + y * y)
       if r > 0 then local f = r ^ 0.6 / r; x, y = x * f, y * f end
-      io.write(string.format("%d\t%d\t%s\t%s\n", math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5), name, kind))
+      x, y = math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5)
+      io.write(string.format("%d\t%d\t%s\t%s\n", x, y, name, kind))
+      if ids and out[i].id then ids:write(string.format("%d\t%d\t%s\t%s\n", x, y, name, (out[i].id:gsub("[%c]", "")))) end
     end
   end
+  if ids then ids:close() end
+elseif mode == "dest" then   -- (the answer of /v1/trip) where that service ends: its headsign, else its last stop
+  local last
+  for _, leg in ipairs(j.legs or {}) do
+    local h = leg.headsign
+    if type(h) ~= "string" or h == "" then h = leg.to and leg.to.name end
+    if type(h) == "string" then last = h end
+  end
+  if last then print(clip(palm(last), 40)) end
 elseif mode == "board" then
   local ids = arg[3] and io.open(arg[3], "w")
   for _, x in ipairs(j.stopTimes or {}) do

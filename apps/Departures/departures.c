@@ -711,7 +711,7 @@ static void loadRoute(void) {
 }
 // the vehicles moving around the place now: "#fetched<TAB>lat<TAB>lon", then "lat lon line kind flag" (departures.sh: live)
 #define MAXVEH 80
-typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22], mine; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
+typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22], mine, head; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
 static Veh veh[MAXVEH];
 static UInt16 liveFrom = V_BOARD;   // the view the live map was opened from: Back goes there
 static Coord vsx[MAXVEH], vsy[MAXVEH];   // where each vehicle was drawn (kept out of veh: that is hashed to see what changed)
@@ -734,6 +734,7 @@ static Boolean liveCentre(float *la, float *lo) {
 static void liveEnter(void);
 static void netLoad(void);   // net.h
 static void netLoadLive(void);
+static void netLoadDest(void);
 static Boolean liveInPack(double la, double lo);
 static void loadLive(void) {
   UInt32 size = 0, got = 0;
@@ -768,7 +769,10 @@ static void loadLive(void) {
           MemSet(v, sizeof(Veh), 0);
           v->lat = (float)mapParseD(field(&line)); v->lon = (float)mapParseD(field(&line));
           StrNCopy(v->line, field(&line), sizeof(v->line) - 1);
-          v->kind = field(&line)[0];
+          { const char *kh = field(&line);   // kind, then the compass step it is heading (0 east, clockwise)
+            static const char nose[8] = { 'r', 'r', 'd', 'l', 'l', 'l', 'u', 'r' };
+            v->kind = kh[0];
+            v->head = kh[0] && kh[1] >= '0' && kh[1] <= '7' ? nose[kh[1] - '0'] : 0; }
           v->flag = field(&line)[0];
           v->late = (Int16)StrAToI(field(&line)); v->kmh = (Int16)StrAToI(field(&line));
           v->dep = (UInt32)StrAToI(field(&line)); v->arr = (UInt32)StrAToI(field(&line));
@@ -805,7 +809,7 @@ static void load(void) {
   }
   if (view == V_ROUTE || (view == V_LIVE && follow)) loadRoute();
   if (view == V_LIVE) loadLive();
-  if (view == V_NET) { netLoad(); netLoadLive(); }
+  if (view == V_NET) { netLoad(); netLoadLive(); netLoadDest(); }
 }
 
 // ------------------------------------------------------------------ drawing
@@ -1475,10 +1479,10 @@ static void vehMark(Coord x, Coord y, Veh *v) {   // the line in a box: black wh
   Coord w;
   vsx[v - veh] = x; vsy[v - veh] = y;
   StrCopy(s, v->line[0] ? v->line : "?");
-  w = kTextW(s, boldFont) + 8;
-  if (v->flag == 'L') { kFill(x - w / 2, y - 11, w, 22, true); kText(s, x - w / 2 + 4, y - 10, boldFont, true); }
-  else { kFill(x - w / 2, y - 11, w, 22, false); kFrame(x - w / 2, y - 11, w, 22, 2); kText(s, x - w / 2 + 4, y - 10, boldFont, false); }
-  if ((vsel >= 0 && v == &veh[vsel]) || v->mine) kFrame(x - w / 2 - 4, y - 15, w + 8, 30, 2);   // the one whose card is open
+  w = kTextW(s, boldFont) + 10;
+  if ((vsel >= 0 && v == &veh[vsel]) || v->mine) kFrame(x - w / 2 - 14, y - 19, w + 28, 40, 2);
+  carriage(x - w / 2, y - 11, w, 21, v->head, v->flag == 'L');
+  kText(s, x - w / 2 + 5, y - 11, boldFont, v->flag == 'L');   // the one whose card is open
 }
 static const char *kindName(char k) {
   switch (k) { case 'T': return "tram"; case 'U': return "underground"; case 'B': return "bus"; case 'S': return "suburban train"; case 'R': return "regional train"; case 'F': return "fast train"; case 'C': return "coach"; case 'W': return "boat"; }
@@ -1683,7 +1687,7 @@ static void refreshScreen(Boolean always) {
   h = hash(&nfav, 2, h); h = hash(favText, sizeof(favText), h); h = hash(foundText, sizeof(foundText), h);
   h = hash(statusText, StrLen(statusText), h); h = hash(hereKey, StrLen(hereKey), h);
   h = hash(&pick, sizeof(pick), h); h = hash(&pickN, sizeof(pickN), h); h = hash(goLine, StrLen(goLine), h); h = hash(editLabels, StrLen(editLabels), h); h = hash(filter, StrLen(filter), h); h = hash(sug, sizeof(sug), h);
-  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h); h = hash(&netSum, 4, h); h = hash(&netCarSum, 4, h); h = hash(&netLive, 1, h); h = hash(&netLvl, 1, h); h = hash(&netSel, 2, h); h = hash(&netCx, 4, h); h = hash(&netCy, 4, h);
+  h = hash(&plTop, 2, h); h = hash(&nvis, 2, h); h = hash(&visSel, 2, h); h = hash(&visTop, 2, h); h = hash(&boardTop, 2, h); h = hash(&flat, 4, h); h = hash(&flon, 4, h); h = hash(&fstate, 1, h); h = hash(&trip, sizeof(trip), h); h = hash(&board, sizeof(board), h); h = hash(stops, sizeof(stops), h); h = hash(&routeTop, 2, h); h = hash(veh, sizeof(veh), h); h = hash(&nveh, 2, h); h = hash(&liveLvl, 2, h); h = hash(&vsel, 2, h); h = hash(&netSum, 4, h); h = hash(&netCarSum, 4, h); h = hash(&netPick, 1, h); h = hash(netDestName, sizeof(netDestName), h); h = hash(&netLive, 1, h); h = hash(&netLvl, 1, h); h = hash(&netSel, 2, h); h = hash(&netCx, 4, h); h = hash(&netCy, 4, h);
   if (always || h != shownHash) { shownHash = h; draw(); }
 }
 
@@ -1914,11 +1918,11 @@ static void tap(Coord x, Coord y) {
         Int16 h = here(); UInt16 i;
         if (h >= 0 && fav[h].placed) sel = h;
         else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
-        netSum = 0; netN = netNE = 0; netLive = false; netNV = 0; statusText[0] = 0; show(V_NET);
+        netSum = 0; netN = netNE = 0; netLive = false; netNV = 0; netPick = false; statusText[0] = 0; show(V_NET);
       } else if (sel < nfav) { requestN("net", sel + 1); refreshScreen(true); }
       break;
     case B_NLIVE:
-      netLive = !netLive; netNV = 0; VFSFileDelete(vol, BASE "/net_live");
+      netLive = !netLive; netNV = 0; netPick = false; VFSFileDelete(vol, BASE "/net_live");
       if (netLive) ask();
       refreshScreen(true); break;
     case B_GETMAP: { float la, lo; if (liveCentre(&la, &lo)) { mapAsk(la, lo); refreshScreen(true); } } break;

@@ -36,4 +36,16 @@ out=$( { printf '['
   printf ']'; } | "$LUA" departures.lua live 0 1767600060 -90 -180 90 180 "" rail 38.5 -120.2 )
 check '^0	0	U1	U$' "a train is placed in the plan's coordinates"
 count "" 1 "and a bus is not"
+# which way it heads (0 east, clockwise), the plan's vehicles with their trips, and where a trip ends
+ids=$(mktemp)
+out=$( { printf '['
+  printf '{"mode":"SUBWAY","trips":[{"routeShortName":"U1","tripId":"x_1"}],"departure":"2026-01-05T08:00:00Z","arrival":"2026-01-05T08:02:00Z","polyline":"%s","from":{"name":"A"},"to":{"name":"B"}}' '_p~iF~ps|U?_ibE'
+  printf ']'; } | "$LUA" departures.lua live 0 1767600060 -90 -180 90 180 "" rail 38.5 -120.2 "$ids" )
+check '	U1	U0$' "a train going east is told so"
+if grep -q '	U1	x_1$' "$ids"; then echo "ok   its trip is kept for a tap"; else echo "FAIL its trip is kept for a tap"; fail=1; fi
+rm -f "$ids"
+out=$(printf '{"legs":[{"headsign":"Airport","to":{"name":"Terminal 1"}}]}' | "$LUA" departures.lua dest 0)
+check '^Airport$' "a trip's destination is its headsign"
+out=$(printf '{"legs":[{"to":{"name":"Terminal 1"}}]}' | "$LUA" departures.lua dest 0)
+check '^Terminal 1$' "else its last stop"
 exit $fail
