@@ -201,6 +201,7 @@ open_feed() {   # open_feed URL
   elif [ "$(cut -d'|' -f1 "$D/cat.search" 2>/dev/null)" != "$(origin "$1")" ]; then rm -f "$D/cat.search"; fi
   awk -F'|' '$1 == "n" { print $2; exit }' "$D/cat.new" > "$D/cat.next"
   grep '^[fb]|' "$D/cat.new" > "$D/cat"; rm -f "$D/cat.new"
+  printf '%s\n' "$1" > "$D/cat.url"   # where we are: a search result is a place Back can return to
   status "ok opds"
 }
 search_feed() {   # search_feed WORDS
@@ -228,9 +229,10 @@ EOF
   dest="$dir/${name:-book} ($id).epub"
   [ -s "$dest" ] && { status "ok get $id"; return; }
   status "busy downloading"
-  cat_get "$u" "$T/dl.epub" 40000000 240 || return
-  [ "$(head -c 2 "$T/dl.epub")" = PK ] || { rm -f "$T/dl.epub"; status "error: that was not an EPUB file"; return; }
-  mv "$T/dl.epub" "$dest" && status "ok get $id" || status "error: can't write to $dir"
+  part="$dir/.download.part"   # on the drive, not in /tmp: that is RAM, and a book may be 40 MB
+  cat_get "$u" "$part" 40000000 240 || return
+  [ "$(head -c 2 "$part")" = PK ] || { rm -f "$part"; status "error: that was not an EPUB file"; return; }
+  mv "$part" "$dest" && status "ok get $id" || status "error: can't write to $dir"
 }
 
 # ------------------------------------------------------------------ the place you read to, back into KOReader

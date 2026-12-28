@@ -1251,7 +1251,9 @@ static void poll(void) {   // what has the helper answered?
     return;
   }
   if (!StrCompare(st, "ok find")) { waiting = 0; message[0] = 0; if (!catSel) loadFound(); if (view == V_GET) draw(); return; }
-  if (!StrCompare(st, "ok opds")) { waiting = 0; message[0] = 0; getPage = 0; if (catSel) loadFeed(); if (view == V_GET) draw(); return; }
+  if (!StrCompare(st, "ok opds")) { waiting = 0; message[0] = 0; getPage = 0; if (catSel) loadFeed();
+    if (catSel && !feedAt[depth][0]) { char *nl; readFile(BASE "/cat.url", feedAt[depth], sizeof(feedAt[0])); if ((nl = StrChr(feedAt[depth], '\n')) != NULL) *nl = 0; }
+    if (view == V_GET) draw(); return; }
   if (!StrNCompare(st, "ok get ", 7)) { waiting = 0; refresh(); StrCopy(message, "Added to your books."); if (view == V_GET) draw(); return; }   // the list is asked again: the new book shows in Books
   if (!StrNCompare(st, "error: ", 7)) { waiting = 0; StrNCopy(message, st + 7, sizeof(message) - 1); if (view != V_GET) view = V_LIST; draw(); return; }
   if (!StrNCompare(st, "busy ", 5)) { if (StrNCompare(message, st + 5, sizeof(message) - 1)) { StrNCopy(message, st + 5, sizeof(message) - 1); if (view == V_LIST || view == V_GET) draw(); } return; }
