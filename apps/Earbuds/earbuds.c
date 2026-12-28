@@ -5,6 +5,7 @@
 //   PALM/Keyboard/state    "a|address|classic|name|state" per sound device (state 1: connected)
 //                          "ap|address|left|charging|right|charging|case|charging|mode|aware|ear|ear|autopause"
 //                          "xb|address|left|charging|right|charging|case|charging"      (-1: not told)
+//                          "bat|address|percent"                 (speakers and headphones, hands-free link)
 //   PALM/Keyboard/request  "aap anc 1|2|3", "aap aware 0|1", "aap auto 0|1"
 //   PALM/Audio/volume, and "volume N" in PALM/Audio/request
 #include <PalmOS.h>
