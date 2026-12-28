@@ -45,6 +45,7 @@ typedef struct {
   uint32_t since;
   int rx_len, rx_need;
   uint8_t rx[2100];
+  int napping;   // the link is in sniff mode
 } link_t;
 typedef struct {
   int used, state, incoming, cfg_in, cfg_out, media;   // state: 1 wait encryption, 2 connecting, 3 config, 4 open
@@ -589,7 +590,11 @@ static void on_avdtp(chan_t *c, const uint8_t *d, int n) {
     ask_capabilities();
   } else if (signal == 3) { uint8_t s = av.remote_seid << 2; avdtp_cmd(6, &s, 1); }
   else if (signal == 6) l2_connect(av.l, PSM_AVDTP, 1);
-  else if (signal == 7) { av.state = 4; av.last_ms = now_ms(); av.quiet_ms = 0; say("audio up"); }
+  else if (signal == 7) {
+    av.state = 4; av.last_ms = now_ms(); av.quiet_ms = 0; say("audio up");
+    // while sound flows the link stays awake: a speaker that lets it nap (sniff) gets a fraction of what it needs
+    if (av.l) { uint8_t q[4]; put16(q, av.l->handle); put16(q + 2, 0x0001); cmd(0x080d, q, 4); if (av.l->napping) cmd_handle(0x0804, av.l->handle, -1); }
+  }
   else if (signal == 9) av.state = 2;
 }
 
@@ -661,6 +666,16 @@ static void audio_tick(void) {
   }
   uint32_t now = now_ms(), passed = now - av.last_ms;
   av.last_ms = now;
+  {   // every five seconds, only when the sound did not keep up: how much of it got through
+    static uint32_t since, sent, full;
+    if (!since || now - since > 20000) { since = now; sent = av.stamp; full = 0; }
+    if (aclq_n >= 24) full++;
+    if (now - since >= 5000) {
+      int pct = (int)((uint64_t)(av.stamp - sent) * 1000 * 100 / RATE / (now - since));
+      if (pct < 90) say("sound: only %d%% of real time, queue full %u times%s", pct, full, av.l && av.l->napping ? ", link asleep" : "");
+      since = now; sent = av.stamp; full = 0;
+    }
+  }
   av.carry += passed * RATE;
   av.ready += av.carry / 1000;
   av.carry %= 1000;
@@ -1193,6 +1208,12 @@ static void on_event(const uint8_t *e, int n) {
     case 0x08:   // encryption changed
       if ((l = link_by_handle(le16(p + 1))) && l->le) { le_enc_event(p[0], p[3]); break; }
       if (!p[0] && p[3] && l) link_ready(l);
+      break;
+    case 0x14:   // mode change: awake, or asleep between slots (sniff)
+      if (p[0] || !(l = link_by_handle(le16(p + 1)))) break;
+      l->napping = p[3] == 2;
+      if (l == av.l) say("speaker: link %s, interval %u", l->napping ? "asleep (sniff)" : "awake", le16(p + 4));
+      if (l == av.l && l->napping && av.state == 4) cmd_handle(0x0804, l->handle, -1);
       break;
     case 0x17:   // link key wanted
       d = dev_find(p);
