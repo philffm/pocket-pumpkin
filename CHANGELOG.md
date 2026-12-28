@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Earbuds** works with any earbuds or headphones: volume for all, battery when they tell it, noise control for AirPods.
 - **Earbud battery** of Redmi and Xiaomi buds shows under **My devices** on the Bluetooth page: left, right and case.
 - **Backspin:** with live radio the places for your card are on the listening screen, so one tap places it. With a QR code on the screen, **Place it** is now a wide black button.
 - **Listen starts sooner.** A Nextcloud song plays first and its title and artist follow. A folder you have opened before shows at once from an index on the Kindle, which is checked against Nextcloud behind it; large folders also load faster the first time.

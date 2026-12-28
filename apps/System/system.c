@@ -1349,7 +1349,7 @@ static Boolean btRow(const char *name, const char *state, Boolean input, Boolean
   kText(state, 50, y + 26, stdFont, false);
   return true;
 }
-static Boolean podsApp(void) {   // the Earbuds app (for AirPods), when it is installed
+static Boolean podsApp(void) {   // the Earbuds app, when it is installed
   DmSearchStateType st;
   UInt16 card;
   LocalID id;
@@ -1405,7 +1405,7 @@ static void drawBTone(void) {
       if (!btRow(d->name, btState(d), !d->audio, want)) break;
       if (want) {
         b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont);   // a keyboard too, to free the one keyboard slot
-        if (d->audio && StrStr(d->name, "AirPods") && podsApp()) { b = kAdd(B_PODS, "Settings", W - 236, y + 22, 96, 30); kDrawButton(b, boldFont); }
+        if (d->audio && podsApp()) { b = kAdd(B_PODS, "Settings", W - 236, y + 22, 96, 30); kDrawButton(b, boldFont); }
       } else if (d->st == 2) {
         b = kAdd((UInt16)(1360 + i), "Cancel", W - 100, y + 22, 90, 30); kDrawButton(b, boldFont);
       } else {

@@ -1,21 +1,25 @@
-// Earbuds: what the AirPods connected to this Kindle say about themselves, and their listening mode.
-// kbt (tools/kbt/aap.h) speaks to them; this app reads its state file and writes requests, through kbt.sh.
+// Earbuds: the earbuds or headphones connected to this Kindle, whatever their make. Volume for all of them; their
+// battery when they tell it (AirPods, Redmi and Xiaomi buds); noise control for AirPods (tools/kbt/aap.h).
+// kbt speaks to them; this app reads its state file and writes requests, through kbt.sh.
 //   PALM/Keyboard/active   exists while this app is open: kbt.sh then copies the state
-//   PALM/Keyboard/state    "a|address|classic|name|connected" per speaker, and while AirPods are connected
+//   PALM/Keyboard/state    "a|address|classic|name|state" per sound device (state 1: connected)
 //                          "ap|address|left|charging|right|charging|case|charging|mode|aware|ear|ear|autopause"
-//                          (-1: not told yet; ear 0: in the ear)
+//                          "xb|address|left|charging|right|charging|case|charging"      (-1: not told)
 //   PALM/Keyboard/request  "aap anc 1|2|3", "aap aware 0|1", "aap auto 0|1"
+//   PALM/Audio/volume, and "volume N" in PALM/Audio/request
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
 
 #define BASE "/PALM/Keyboard"
-enum { B_OFF = 1, B_ANC, B_THROUGH, B_AWARE, B_AUTO, B_BT };
+enum { B_OFF = 1, B_ANC, B_THROUGH, B_AWARE, B_AUTO, B_BT, B_LESS, B_MORE };
 
 static UInt16 vol = 0xffff;
-static Boolean there, told;   // AirPods connected; their report has come
-static int v[11];             // the numbers of the ap line, in its order
+static Boolean there, pods, batt;   // something is connected for sound; it is AirPods and they reported; a battery is known
+static char name[48];
+static int v[11];                   // the numbers of the ap line, in its order (an xb line fills the first six)
+static int volume = 60;
 static UInt32 sum = 1;
 
 // ------------------------------------------------------------------ files
@@ -32,34 +36,46 @@ static char *field(char *p, char *out, UInt16 max) {   // the next |-separated f
   if (*p == '|') p++;
   return p;
 }
-static Boolean load(void) {   // true when what is shown would differ
+static char *readFile(const char *path) {
   FileRef f;
-  UInt32 size = 0, got = 0, now = 0;
-  char *data = NULL, *p;
-  Boolean wasThere = there, wasTold = told;
-  if (VFSFileOpen(vol, BASE "/state", vfsModeRead, &f) == errNone) {
-    VFSFileSize(f, &size);
-    if ((data = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, data, &got); data[got] = 0; }
-    VFSFileClose(f);
-  }
-  there = told = false;
+  UInt32 size = 0, got = 0;
+  char *data;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return NULL;
+  VFSFileSize(f, &size);
+  if ((data = MemPtrNew(size + 1)) != NULL) { VFSFileRead(f, size, data, &got); data[got] = 0; }
+  VFSFileClose(f);
+  return data;
+}
+static Boolean load(void) {   // true when what is shown would differ
+  UInt32 now = 7;
+  char *data = readFile(BASE "/state"), *p, mac[20] = "", xb[20] = "";
+  int b[6], i;
+  there = pods = batt = false; name[0] = 0;
   for (p = data; p && *p; ) {
-    char tag[4], a[20], name[48], x[8];
-    UInt16 i;
+    char tag[4], a[20], n[48], x[8];
     p = field(p, tag, sizeof(tag));
     if (!StrCompare(tag, "a")) {
-      p = field(p, a, sizeof(a)); p = field(p, x, sizeof(x)); p = field(p, name, sizeof(name)); p = field(p, x, sizeof(x));
-      if (x[0] == '1' && StrStr(name, "AirPods")) there = true;
+      p = field(p, a, sizeof(a)); p = field(p, x, sizeof(x)); p = field(p, n, sizeof(n)); p = field(p, x, sizeof(x));
+      if (x[0] == '1') { there = true; StrCopy(mac, a); StrCopy(name, n); }
     } else if (!StrCompare(tag, "ap")) {
       p = field(p, a, sizeof(a));
-      for (i = 0; i < 11; i++) { p = field(p, x, sizeof(x)); v[i] = x[0] == '-' ? -1 : (int)StrAToI(x); now = now * 31 + v[i] + 2; }
-      told = there = true;   // the channel is up, with or without sound
+      for (i = 0; i < 11; i++) { p = field(p, x, sizeof(x)); v[i] = x[0] == '-' ? -1 : (int)StrAToI(x); }
+      pods = batt = true;   // the channel is up, with or without sound
+    } else if (!StrCompare(tag, "xb")) {
+      p = field(p, xb, sizeof(xb));
+      for (i = 0; i < 6; i++) { p = field(p, x, sizeof(x)); b[i] = x[0] == '-' ? -1 : (int)StrAToI(x); }
     }
     while (*p && *p != '\n') p++;
     if (*p) p++;
   }
   if (data) MemPtrFree(data);
-  if (now == sum && there == wasThere && told == wasTold) return false;
+  if (pods) { there = true; if (!name[0]) StrCopy(name, "AirPods"); }
+  else if (there && xb[0] && !StrCompare(xb, mac)) { for (i = 0; i < 6; i++) v[i] = b[i]; batt = true; }
+  if ((data = readFile("/PALM/Audio/volume")) != NULL) { volume = (int)StrAToI(data); MemPtrFree(data); }
+  now = now * 31 + there + pods * 2 + batt * 4 + volume * 8;
+  for (i = 0; name[i]; i++) now = now * 31 + (UInt8)name[i];
+  if (batt) for (i = 0; i < (pods ? 11 : 6); i++) now = now * 31 + v[i] + 2;
+  if (now == sum) return false;
   sum = now;
   return true;
 }
@@ -74,39 +90,48 @@ static void battery(const char *what, int level, int charging, Coord y) {
   if (level > 0) kFill(264, y + 6, (Coord)((Int32)(W - 284) * level / 100), 10, true);
 }
 static void draw(void) {
-  Coord y = KTITLE + 14;
+  Coord y = KTITLE + 10;
+  KButton *b;
+  char t[64];
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
-  kTitle("Earbuds", "for AirPods");
+  kTitle("Earbuds", NULL);
   if (!there) {
-    KButton *b;
     kText("Not connected.", 16, y, boldFont, false);
     kText("Take them out of the case. If they do not", 16, y + 36, stdFont, false);
     kText("connect by themselves, open Bluetooth.", 16, y + 58, stdFont, false);
     b = kAdd(B_BT, "Bluetooth", 16, y + 100, 140, 36); kDrawButton(b, boldFont);
     return;
   }
-  if (!told) { kText("Waiting for the AirPods\x85", 16, y, boldFont, false); return; }
-  battery("Left", v[0], v[1], y); battery("Right", v[2], v[3], y + 36); battery("Case", v[4], v[5], y + 72);
-  y += 116;
-  kText(v[8] == 0 && v[9] == 0 ? "Both are in your ears." : v[8] == 0 || v[9] == 0 ? "One is in your ear." : "Not in your ears.", 16, y, stdFont, false);
-  y += 40;
+  StrNCopy(t, name, sizeof(t) - 1); t[sizeof(t) - 1] = 0;
+  kText(t, 16, y, largeBoldFont, false); y += 34;
+  if (batt) {
+    battery("Left", v[0], v[1], y); battery("Right", v[2], v[3], y + 30); battery("Case", v[4], v[5], y + 60);
+    y += 94;
+  } else {
+    kText("No battery level from these.", 16, y, stdFont, false); y += 30;
+  }
+  kText("Volume", 16, y + 10, boldFont, false);
+  b = kAdd(B_LESS, "-", W - 196, y, 56, 40); kDrawButton(b, boldFont);
+  StrPrintF(t, "%d%%", volume); kTextC(t, W - 106, y + 10, boldFont);
+  b = kAdd(B_MORE, "+", W - 72, y, 56, 40); kDrawButton(b, boldFont);
+  y += 54;
+  if (!pods) return;
   kText("NOISE CONTROL", 16, y, boldFont, false);
-  y += 30;
+  if (v[6] == 4) kText("Adaptive", W - 90, y, stdFont, false);
+  y += 26;
   {
     static const char *const names[3] = { "Off", "Noise cancel", "Transparency" };
     Coord w = (W - 32 - 16) / 3;
     UInt16 i;
     for (i = 0; i < 3; i++) {
-      KButton *b = kAdd((UInt16)(B_OFF + i), names[i], 16 + i * (w + 8), y, w, 44);
+      b = kAdd((UInt16)(B_OFF + i), names[i], 16 + i * (w + 8), y, w, 44);
       b->inv = v[6] == i + 1;
       kDrawButton(b, boldFont);
     }
   }
-  y += 52;
-  if (v[6] == 4) { kText("Adaptive, set on another device.", 16, y, stdFont, false); y += 28; }
-  y += 8;
+  y += 56;
   kCheckRow(B_AWARE, "Conversation awareness", "Quieter while you talk", y, v[7] == 1);
   kCheckRow(B_AUTO, "Pause when taken out", "Music, radio, podcasts", y + kRowH, v[10] == 1);
 }
@@ -119,6 +144,7 @@ static void openBluetooth(void) {   // Settings opens on its Bluetooth page when
   if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Ksys', true, &card, &id) == errNone && id)
     SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
+static Boolean tapped;   // a volume just set: give audio.sh a moment before its file is read again
 static void tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   if (!b) return;
@@ -126,6 +152,14 @@ static void tap(Coord x, Coord y) {
   if (b->id == B_AWARE) ask(v[7] == 1 ? "aap aware 0\n" : "aap aware 1\n");
   if (b->id == B_AUTO) ask(v[10] == 1 ? "aap auto 0\n" : "aap auto 1\n");
   if (b->id == B_BT) openBluetooth();
+  if (b->id == B_LESS || b->id == B_MORE) {
+    char t[20];
+    volume += b->id == B_MORE ? 10 : -10; volume = volume < 0 ? 0 : volume > 100 ? 100 : volume;
+    StrPrintF(t, "volume %d", volume);
+    VFSDirCreate(vol, "/PALM/Audio");
+    kWriteFile("/PALM/Audio", "/PALM/Audio/request", t, StrLen(t));
+    sum = 1; tapped = true; draw();   // shown at once; audio.sh follows
+  }
 }
 
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
@@ -150,7 +184,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
-    if (e.eType == nilEvent) { if (load()) draw(); continue; }
+    if (e.eType == nilEvent) { static UInt16 hold; if (hold) hold--; else if (load()) draw(); if (tapped) { tapped = false; hold = 2; } continue; }
     if (e.eType == penDownEvent) { tap(e.screenX, e.screenY); continue; }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;
