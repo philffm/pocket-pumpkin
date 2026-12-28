@@ -372,7 +372,7 @@ elseif mode == "live" then
       local head = ""
       local function heading(a, b)
         local dy, dx = a[1] - b[1], (b[2] - a[2]) * cos
-        if dx ~= 0 or dy ~= 0 then head = tostring(math.floor((math.atan2 or math.atan)(dy, dx) / (math.pi / 4) + 0.5) % 8) end
+        if dx ~= 0 or dy ~= 0 then head = string.char(65 + math.floor((math.atan2 or math.atan)(dy, dx) / (math.pi / 16) + 0.5) % 32) end
       end
       heading(pts[1], pts[#pts])
       for i = 2, #pts do

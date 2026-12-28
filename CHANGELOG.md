@@ -6,7 +6,7 @@
 - **About this device:** the heading "This Kindle" is now "This device".
 - **AirPods app:** battery of each bud and the case, noise control, conversation awareness, pause when a bud comes out. Reading tried on AirPods Pro 2; the settings and the pause not yet.
 - **Bluetooth:** AirPods are no longer filed as a keyboard when paired without a fresh search.
-- **Transit maps:** trains and trams are drawn as carriages with the nose in the direction of travel; on the Lines plan a tap says where one is going.
+- **Transit maps:** trains and trams are drawn as carriages with the nose in the direction of travel, turned with their number to run along the line; on the Lines plan a tap says where one is going.
 - **Reader: your own catalogues.** Free books can browse, search and download from Calibre, Calibre-Web or any OPDS server, with a user name and password.
 - **Reader tiles:** 3 or 4 across upright, 5 when the screen is turned.
 - **Mesh shows its messages again.** Chat still lists them too; the Mesh menu's "Messages in Chat on/off" leaves them to Chat alone.

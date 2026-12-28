@@ -711,8 +711,27 @@ static void loadRoute(void) {
 }
 // the vehicles moving around the place now: "#fetched<TAB>lat<TAB>lon", then "lat lon line kind flag" (departures.sh: live)
 #define MAXVEH 80
-typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22], mine, head; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
+typedef struct { float lat, lon; char line[8], kind, flag; Int16 late, kmh; UInt32 dep, arr; char from[22], to[22], mine; Int16 ux, uy; } Veh;   // late: minutes behind the timetable (negative: ahead); kmh: average of this stretch
 static Veh veh[MAXVEH];
+static void unit(Int32 dx, Int32 dy, Int16 *ux, Int16 *uy) {   // the direction, 256 long
+  Int32 q = dx * dx + dy * dy, r = q, n = (q + 1) / 2;
+  while (n < r) { r = n; n = (r + q / r) / 2; }
+  *ux = r ? (Int16)(dx * 256 / r) : 0; *uy = r ? (Int16)(dy * 256 / r) : 0;
+}
+// the helper tells the way a vehicle heads in 32 steps, 'A' east, clockwise
+static Boolean stepWay(char step, Int16 *ux, Int16 *uy) {
+  static const Int16 q[9] = { 256, 251, 237, 213, 181, 142, 98, 50, 0 };
+  Int16 k = step - 'A', a, c, s;
+  if (k < 0 || k > 31) return false;
+  a = k % 8; c = q[a]; s = q[8 - a];
+  switch (k / 8) {
+    case 0: *ux = c; *uy = s; break;
+    case 1: *ux = -s; *uy = c; break;
+    case 2: *ux = -c; *uy = -s; break;
+    default: *ux = s; *uy = -c;
+  }
+  return true;
+}
 static UInt16 liveFrom = V_BOARD;   // the view the live map was opened from: Back goes there
 static Coord vsx[MAXVEH], vsy[MAXVEH];   // where each vehicle was drawn (kept out of veh: that is hashed to see what changed)
 static Int16 vsel = -1;   // the vehicle whose card is open
@@ -769,10 +788,9 @@ static void loadLive(void) {
           MemSet(v, sizeof(Veh), 0);
           v->lat = (float)mapParseD(field(&line)); v->lon = (float)mapParseD(field(&line));
           StrNCopy(v->line, field(&line), sizeof(v->line) - 1);
-          { const char *kh = field(&line);   // kind, then the compass step it is heading (0 east, clockwise)
-            static const char nose[8] = { 'r', 'r', 'd', 'l', 'l', 'l', 'u', 'r' };
+          { const char *kh = field(&line);   // kind, then the step it is heading
             v->kind = kh[0];
-            v->head = kh[0] && kh[1] >= '0' && kh[1] <= '7' ? nose[kh[1] - '0'] : 0; }
+            if (!kh[0] || !stepWay(kh[1], &v->ux, &v->uy)) v->ux = v->uy = 0; }
           v->flag = field(&line)[0];
           v->late = (Int16)StrAToI(field(&line)); v->kmh = (Int16)StrAToI(field(&line));
           v->dep = (UInt32)StrAToI(field(&line)); v->arr = (UInt32)StrAToI(field(&line));
@@ -1480,9 +1498,8 @@ static void vehMark(Coord x, Coord y, Veh *v) {   // the line in a box: black wh
   vsx[v - veh] = x; vsy[v - veh] = y;
   StrCopy(s, v->line[0] ? v->line : "?");
   w = kTextW(s, boldFont) + 10;
-  if ((vsel >= 0 && v == &veh[vsel]) || v->mine) kFrame(x - w / 2 - 14, y - 19, w + 28, 40, 2);
-  carriage(x - w / 2, y - 11, w, 21, v->head, v->flag == 'L');
-  kText(s, x - w / 2 + 5, y - 11, boldFont, v->flag == 'L');   // the one whose card is open
+  if ((vsel >= 0 && v == &veh[vsel]) || v->mine) { Coord r = w / 2 + 16; kFrame(x - r, y - r, 2 * r, 2 * r, 2); }
+  carriage(x, y, w, 21, v->ux, v->uy, v->flag == 'L', s, boldFont);
 }
 static const char *kindName(char k) {
   switch (k) { case 'T': return "tram"; case 'U': return "underground"; case 'B': return "bus"; case 'S': return "suburban train"; case 'R': return "regional train"; case 'F': return "fast train"; case 'C': return "coach"; case 'W': return "boat"; }

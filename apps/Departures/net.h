@@ -18,7 +18,7 @@ static UInt16 netNBox;
 static UInt8 netNamed[NETST];   // a station is named once
 static Int32 netNum, netFit, netMx, netMy;   // the scale netNum / netFit, and the screen's middle
 #define NETV 250
-typedef struct { Int16 x, y, rx, ry; char line[8]; char k, head; } NetCar;   // rx, ry: as told, x, y: on the drawn line; head: nose l r u d
+typedef struct { Int16 x, y, rx, ry; char line[8]; char k; Int16 ux, uy; } NetCar;   // rx, ry: as told, x, y: on the drawn line; ux, uy: the way it goes, 256 long
 static NetCar netCar[NETV];
 static UInt16 netNV;
 static Boolean netLive;          // the trains and trams are asked for and shown
@@ -28,29 +28,63 @@ static Boolean netPick;
 static Int16 netPx, netPy, netAx, netAy;   // where it is now, and where it was when its destination was asked
 static char netPline[8], netDestName[44];
 
-// A vehicle as a train carriage, w by h at x y: the nose (l, r, u, d; 0: not known) is rounded and points the way it
-// goes, the other end is square with its corners off, wheels below. black: filled, else a white one with a black skin.
-static void carShape(Coord x, Coord y, Coord w, Coord h, char head, Coord grow, Boolean black) {
-  Boolean upright = head == 'u' || head == 'd';
-  Coord n = upright ? 7 : h / 2 + 1, across = upright ? w : h, half = across / 2, i;
-  x -= grow; y -= grow; w += 2 * grow; h += 2 * grow;
-  kFill(x + 1, y, w - 2, h, black); kFill(x, y + 1, w, h - 2, black);
-  if (!head) return;
-  across += 2 * grow;
-  for (i = 0; i < across; i++) {   // the nose: longest in the middle, round towards the sides
-    Int32 d = 2 * i + 1 - across, len = n - (Int32)n * d * d / ((Int32)(2 * half + 2) * (2 * half + 2));
-    if (len <= 0) continue;
-    if (head == 'r') kFill(x + w, y + i, (Coord)len, 1, black);
-    else if (head == 'l') kFill(x - (Coord)len, y + i, (Coord)len, 1, black);
-    else if (head == 'u') kFill(x + i, y - (Coord)len, 1, (Coord)len, black);
-    else kFill(x + i, y + h, 1, (Coord)len, black);
-  }
+// A vehicle as a train carriage lying along its line, the number on it turned the same way. ux, uy: the way it goes,
+// 256 long (both 0: not known); the nose is rounded and points there, the other end is square with its corners off.
+// black: filled with white writing, else white with a black skin. PalmOS turns no text, so it is written off screen and
+// every pixel of the carriage looks up where it falls on it.
+#define TAGW 64
+#define TAGH 32
+static Boolean carIn(Int32 u, Int32 v, Int32 nose, Int32 l, Int32 t) {
+  Int32 au = u < 0 ? -u : u, av = v < 0 ? -v : v, n = t + 1;
+  if (av > t) return false;
+  if (au <= l) return au < l || av < t;
+  return u * nose > 0 && au <= l + n - n * av * av / ((t + 1) * (t + 1));
 }
-static void carriage(Coord x, Coord y, Coord w, Coord h, char head, Boolean black) {
-  carShape(x, y, w, h, head, 1, false);   // a white rim, so it stands off the lines
-  carShape(x, y, w, h, head, 0, true);
-  if (!black) carShape(x, y, w, h, head, -2, false);
-  if (head != 'd') { kFill(x + 2, y + h, 5, 3, true); kFill(x + w - 7, y + h, 5, 3, true); }
+static void carriage(Coord cx, Coord cy, Coord len, Coord thick, Int16 ux, Int16 uy, Boolean black, const char *text, FontID font) {
+  static UInt8 ink[TAGH][TAGW];
+  Int32 tx = ux, ty = uy, nose = 1, l = len / 2, t = thick / 2, reach = l + t + 3;
+  Coord tw = kTextW(text, font), th, x, y, ex, ey;
+  WinHandle screen = WinGetDrawWindow(), off;
+  Err err;
+  if (!ux && !uy) { tx = 256; nose = 0; }
+  else if (ux < 0 || (!ux && uy > 0)) { tx = -ux; ty = -uy; nose = -1; }   // never upside down
+  { FontID old = FntSetFont(font); th = FntCharHeight(); FntSetFont(old); }
+  if (tw > TAGW) tw = TAGW;
+  if (th > TAGH) th = TAGH;
+  MemSet(ink, sizeof ink, 0);
+  off = WinCreateOffscreenWindow(TAGW, TAGH, nativeFormat, &err);
+  if (off) {
+    RectangleType r;
+    IndexedColorType paper;
+    WinSetDrawWindow(off);
+    RctSetRectangle(&r, 0, 0, TAGW, TAGH);
+    WinEraseRectangle(&r, 0);
+    paper = WinGetPixel(0, 0);
+    kText(text, 0, 0, font, false);
+    for (y = 0; y < th; y++) for (x = 0; x < tw; x++) ink[y][x] = WinGetPixel(x, y) != paper;
+    WinSetDrawWindow(screen);
+    WinDeleteWindow(off, false);
+  }
+  ex = (Coord)(((tx < 0 ? -tx : tx) * reach + (ty < 0 ? -ty : ty) * (t + 4)) >> 8) + 1;
+  ey = (Coord)(((ty < 0 ? -ty : ty) * reach + (tx < 0 ? -tx : tx) * (t + 4)) >> 8) + 1;
+  for (y = -ey; y <= ey; y++) {
+    Int16 run = -1; Coord from = 0;   // -1 nothing, 0 white, 1 black
+    for (x = -ex; x <= ex + 1; x++) {
+      Int16 c = -1;
+      if (x <= ex) {
+        Int32 u = (x * tx + y * ty + 128) >> 8, v = (y * tx - x * ty + 128) >> 8, au = u < 0 ? -u : u;
+        if (carIn(u, v, nose, l, t)) {
+          Int32 px = u + tw / 2, py = v + th / 2;
+          Boolean on = px >= 0 && px < tw && py >= 0 && py < th && ink[py][px];
+          c = black ? !on : carIn(u, v, nose, l - 2, t - 2) ? on : 1;
+        } else if (v > t && v <= t + 3 && au <= l - 2 && au >= l - 7) c = 1;   // wheels
+        else if (carIn(u, v, nose, l + 1, t + 1)) c = 0;   // a white rim, so it stands off the lines
+      }
+      if (c == run) continue;
+      if (run >= 0) kFill(cx + from, cy + y, x - from, 1, run == 1);
+      run = c; from = x;
+    }
+  }
 }
 static void netPath(char *path) { StrPrintF(path, BASE "/net_%s", fav[sel].key); }
 static Int32 netInt(char **p) {
@@ -146,12 +180,12 @@ static void netSnap(NetCar *c) {
 }
 // the nose: the way the drawn stretch runs that agrees with the compass step the vehicle is heading
 static void netNose(NetCar *c, char step) {
-  static const Int8 sx[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }, sy[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
   Int32 dx, dy, bestD = 0x7fffffff;
+  Int16 sx, sy;
   UInt16 i;
-  c->head = 0;
-  if (step < '0' || step > '7') return;
-  dx = sx[step - '0']; dy = sy[step - '0'];
+  c->ux = c->uy = 0;
+  if (!stepWay(step, &sx, &sy)) return;
+  dx = sx; dy = sy;
   for (i = 0; i < netNE; i++) {
     const NetStop *a = &netSt[netE[i].a], *b = &netSt[netE[i].b];
     Int32 ex = b->x - a->x, ey = b->y - a->y, len = ex * ex + ey * ey, t, px, py, d;
@@ -161,11 +195,11 @@ static void netNose(NetCar *c, char step) {
     px = a->x + ex * (t / 16) / (len / 16 ? len / 16 : 1); py = a->y + ey * (t / 16) / (len / 16 ? len / 16 : 1);
     d = (c->x - px) * (c->x - px) + (c->y - py) * (c->y - py);
     if (d < bestD && d <= 16) {
-      Int32 sign = ex * sx[step - '0'] + ey * sy[step - '0'] < 0 ? -1 : 1;
+      Int32 sign = ex * sx + ey * sy < 0 ? -1 : 1;
       bestD = d; dx = ex * sign; dy = ey * sign;
     }
   }
-  c->head = (dx < 0 ? -dx : dx) * 2 >= (dy < 0 ? -dy : dy) && dx ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u';
+  unit(dx, dy, &c->ux, &c->uy);
 }
 // "net_live": "#time<TAB>key", then "x<TAB>y<TAB>line<TAB>kind"; positions older than a minute and a half are not shown
 static void netLoadLive(void) {
@@ -322,7 +356,11 @@ static void drawNet(void) {
   nt = 0;
   for (i = 0; netLvl && i < netNV && nt < NETTOOK; i++) {
     Coord x = netMx + ((Int32)netCar[i].x - netCx) * netNum / netFit, y = netMy + ((Int32)netCar[i].y - netCy) * netNum / netFit;
-    Coord w = kTextW(netCar[i].line, stdFont) + 18, h = 18;
+    Int32 ax = netCar[i].ux < 0 ? -netCar[i].ux : netCar[i].ux, ay = netCar[i].uy < 0 ? -netCar[i].uy : netCar[i].uy;
+    Coord len = kTextW(netCar[i].line, stdFont) + 8;
+    Coord w, h;   // the room it takes, turned
+    if (!ax && !ay) ax = 256;
+    w = (Coord)((ax * len + ay * 16) >> 8) + 8; h = (Coord)((ay * len + ax * 16) >> 8) + 4;
     UInt16 j;
     if (x <= 0 || x >= W || y <= top || y >= bottom) continue;
     for (j = 0; j < nt; j++)
@@ -351,9 +389,7 @@ static void drawNet(void) {
   // the trains and trams on top: each with its number where there is room for it, else a dot; on the whole network all dots
   for (i = 0; i < nt; i++) {
     const NetCar *c = &netCar[tookCar[i]];
-    Coord w = kTextW(c->line, stdFont) + 6;
-    carriage(took[i].topLeft.x + took[i].extent.x / 2 - w / 2, took[i].topLeft.y + 1, w, 16, c->head, true);
-    kText(c->line, took[i].topLeft.x + took[i].extent.x / 2 - w / 2 + 3, took[i].topLeft.y + 2, stdFont, true);
+    carriage(took[i].topLeft.x + took[i].extent.x / 2, took[i].topLeft.y + took[i].extent.y / 2, kTextW(c->line, stdFont) + 8, 16, c->ux, c->uy, true, c->line, stdFont);
   }
   for (i = 0; i < netNV; i++) {
     Coord x = netMx + ((Int32)netCar[i].x - netCx) * netNum / netFit, y = netMy + ((Int32)netCar[i].y - netCy) * netNum / netFit;
