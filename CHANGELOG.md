@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Battery of more devices:** speakers and headphones that tell it over the hands-free link show it under **My devices** and in **Earbuds**; AirPods show theirs there too.
+- **Bluetooth search shows names while it searches** instead of only afterwards.
 - **NoBoredGames:** the Games app has its new name, a pixel logo and icon, a face that is bored while the table is empty and wakes up when somebody joins, and a picture for every game.
 - **Backspin is live radio only.** The editions with QR codes that played in Spotify are gone; pick the music and the players, then start.
 - **Earbuds** works with any earbuds or headphones: volume for all, battery when they tell it, noise control for AirPods.

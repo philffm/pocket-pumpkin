@@ -18,6 +18,7 @@ enum { B_OFF = 1, B_ANC, B_THROUGH, B_AWARE, B_AUTO, B_BT, B_LESS, B_MORE };
 static UInt16 vol = 0xffff;
 static Boolean there, pods, batt;   // something is connected for sound; it is AirPods and they reported; a battery is known
 static char name[48];
+static int single = -1;              // one value for the whole device: speakers and most headphones
 static int v[11];                   // the numbers of the ap line, in its order (an xb line fills the first six)
 static int volume = 60;
 static UInt32 sum = 1;
@@ -49,7 +50,8 @@ static char *readFile(const char *path) {
 static Boolean load(void) {   // true when what is shown would differ
   UInt32 now = 7;
   char *data = readFile(BASE "/state"), *p, mac[20] = "", xb[20] = "";
-  int b[6], i;
+  int b[6], i, one = -1;
+  char oneMac[20] = "";
   there = pods = batt = false; name[0] = 0;
   for (p = data; p && *p; ) {
     char tag[4], a[20], n[48], x[8];
@@ -61,6 +63,10 @@ static Boolean load(void) {   // true when what is shown would differ
       p = field(p, a, sizeof(a));
       for (i = 0; i < 11; i++) { p = field(p, x, sizeof(x)); v[i] = x[0] == '-' ? -1 : (int)StrAToI(x); }
       pods = batt = true;   // the channel is up, with or without sound
+    } else if (!StrCompare(tag, "bat")) {
+      char m[20];
+      p = field(p, m, sizeof(m)); p = field(p, x, sizeof(x));
+      if (there && !StrCompare(m, mac)) { StrCopy(oneMac, m); one = (int)StrAToI(x); }
     } else if (!StrCompare(tag, "xb")) {
       p = field(p, xb, sizeof(xb));
       for (i = 0; i < 6; i++) { p = field(p, x, sizeof(x)); b[i] = x[0] == '-' ? -1 : (int)StrAToI(x); }
@@ -71,8 +77,9 @@ static Boolean load(void) {   // true when what is shown would differ
   if (data) MemPtrFree(data);
   if (pods) { there = true; if (!name[0]) StrCopy(name, "AirPods"); }
   else if (there && xb[0] && !StrCompare(xb, mac)) { for (i = 0; i < 6; i++) v[i] = b[i]; batt = true; }
+  single = !pods && !batt && one >= 0 && !StrCompare(oneMac, mac) ? one : -1;
   if ((data = readFile("/PALM/Audio/volume")) != NULL) { volume = (int)StrAToI(data); MemPtrFree(data); }
-  now = now * 31 + there + pods * 2 + batt * 4 + volume * 8;
+  now = now * 31 + there + pods * 2 + batt * 4 + volume * 8 + (single + 1) * 4096;
   for (i = 0; name[i]; i++) now = now * 31 + (UInt8)name[i];
   if (batt) for (i = 0; i < (pods ? 11 : 6); i++) now = now * 31 + v[i] + 2;
   if (now == sum) return false;
@@ -109,6 +116,8 @@ static void draw(void) {
   if (batt) {
     battery("Left", v[0], v[1], y); battery("Right", v[2], v[3], y + 30); battery("Case", v[4], v[5], y + 60);
     y += 94;
+  } else if (single >= 0) {
+    battery("Battery", single, 0, y); y += 34;
   } else {
     kText("No battery level from these.", 16, y, stdFont, false); y += 30;
   }
