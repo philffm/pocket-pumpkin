@@ -321,7 +321,7 @@ static const char PAGE[] =
   "var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'},{id:'likely',name:'Most likely to',sub:'point at a friend, 2 to 4 players'},{id:'rather',name:'Would you rather',sub:'pick a side and guess the table, 2 to 4 players'},{id:'spy',name:'Imposter',sub:'one has a different word, 3 to 4 players'},{id:'backspin',name:'Backspin',sub:'hear a song and place it in time; the phones are the speakers'}];\n"
   "function like(g){apiOr('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}\n"
   "function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first\n"
-  "  var order=[0,1,2,3,4,5,6].sort(function(a,b){return S.likes[b]-S.likes[a]||a-b}),h='<div class=\"card\"><h2 style=\"margin-top:0\">What shall we play?</h2>';\n"
+  "  var order=[6,0,1,2,3,4,5].sort(function(a,b){return S.likes[b]-S.likes[a]}),h='<div class=\"card\"><h2 style=\"margin-top:0\">What shall we play?</h2>';\n"
   "  order.forEach(function(i){\n"
   "    var g=GAMES[i],on=S.mine&(1<<i),btns='';\n"
   "    h+='<div class=\"g\"><div class=\"n\"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class=\"heart'+(on?' on':'')+'\" aria-pressed=\"'+(on?'true':'false')+'\" aria-label=\"Heart '+g.name+(S.likes[i]?', '+S.likes[i]:'')+'\" onclick=\"like(\\''+g.id+'\\')\">&#9829;'+(S.likes[i]?' '+S.likes[i]:'')+'</button>'+btns+'</div>'\n"

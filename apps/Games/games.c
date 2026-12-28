@@ -452,7 +452,7 @@ static void face(const char *const *f, Coord cx, Coord y, Coord unit) { pixels(f
 static void drawLobby(Boolean running) {
   Boolean wide = W > H;
   Coord y = KTITLE + 10, lw = wide ? W * 2 / 5 : W, rx = wide ? lw + 14 : 16, rw = W - rx - 14, qb = wide ? H - 140 : y + (H - KTITLE) / 4;
-  Int16 ord[7] = { 0, 1, 2, 3, 4, 5, 6 }, i, j;
+  Int16 ord[7] = { 6, 0, 1, 2, 3, 4, 5 }, i, j;   // Backspin first; hearts move a game up
   Coord rh;
   char t[100];
   KButton *b;
