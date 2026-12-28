@@ -19,7 +19,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About Backspin"
-  MESSAGE "A music timeline game. Scan the code with a phone, listen, and place the song in time. Editions are text files in PALM/Backspin, one song per line: year|artist|title|link|note."
+  MESSAGE "A music timeline game from live radio. Hear a song and place it on your timeline of years."
   BUTTONS "OK"
 END
 

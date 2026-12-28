@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Backspin is live radio only.** The editions with QR codes that played in Spotify are gone; pick the music and the players, then start.
 - **Earbuds** works with any earbuds or headphones: volume for all, battery when they tell it, noise control for AirPods.
 - **Earbud battery** of Redmi and Xiaomi buds shows under **My devices** on the Bluetooth page: left, right and case.
 - **Backspin:** with live radio the places for your card are on the listening screen, so one tap places it. With a QR code on the screen, **Place it** is now a wide black button.
