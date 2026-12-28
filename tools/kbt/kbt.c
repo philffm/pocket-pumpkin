@@ -1048,9 +1048,47 @@ static void le_meta(const uint8_t *p, int n) {
     }
   }
 }
+#include "findmy.h"
+// Find My: one advertisement, paused whenever the radio scans or starts a connection (the chip has one random
+// address, and it may not change then). fm_tick() takes it up again.
+static struct { int have, on, sending; uint32_t idx; long long paired, since; uint8_t master[28], skn0[32], sk[32], key[28]; uint32_t keyed; } fm;
+static void fm_pause(void) {
+  uint8_t off = 0;
+  if (fm.sending) { cmd(0x200a, &off, 1); fm.sending = 0; dirty = 1; }
+}
+static int fm_hex(const char *s, uint8_t *out, int n) {
+  if ((int)strlen(s) != 2 * n) return 0;
+  for (int i = 0; i < n; i++) { unsigned v; if (!isxdigit((unsigned char)s[2*i]) || !isxdigit((unsigned char)s[2*i+1]) || sscanf(s + 2 * i, "%2x", &v) != 1) return 0; out[i] = v; }
+  return 1;
+}
+static void fm_load(void) {
+  char path[300], mk[80] = "", sk[80] = "";
+  fm_pause();
+  memset(&fm, 0, sizeof(fm));
+  snprintf(path, sizeof(path), "%s/findmy.seed", dir);
+  FILE *f = fopen(path, "r");
+  if (f) {
+    fm.have = fscanf(f, "%lld %79s %79s", &fm.paired, mk, sk) == 3 && fm_hex(mk, fm.master, 28) && fm_hex(sk, fm.skn0, 32);
+    fclose(f);
+    if (!fm.have) say("find my: the key file is not one");
+  }
+  memcpy(fm.sk, fm.skn0, 32);
+  snprintf(path, sizeof(path), "%s/findmy.on", dir);
+  fm.on = access(path, F_OK) == 0;
+  dirty = 1;
+}
+static void fm_switch(int on) {
+  char path[300];
+  snprintf(path, sizeof(path), "%s/findmy.on", dir);
+  if (on) { FILE *f = fopen(path, "w"); if (f) fclose(f); } else unlink(path);
+  fm.on = on;
+  if (!on) fm_pause();
+  dirty = 1;
+}
+
 static void le_scan(int on) {
   uint8_t prm[7] = { 1, 0x60, 0, 0x12, 0, 0, 0 }, en[2] = { (uint8_t)on, 0 };
-  if (on && !le_scanning) { if (bc_on) { cmd(0x2005, bc_own, 6); prm[5] = 1; } cmd(0x200b, prm, 7); cmd(0x200c, en, 2); le_scanning = 1; le_until = now_ms() + 30000; }
+  if (on && !le_scanning) { fm_pause(); if (bc_on) { cmd(0x2005, bc_own, 6); prm[5] = 1; } cmd(0x200b, prm, 7); cmd(0x200c, en, 2); le_scanning = 1; le_until = now_ms() + 30000; }
   else if (!on && le_scanning) { cmd(0x200c, en, 2); le_scanning = 0; }
   dirty = 1;
 }
@@ -1065,7 +1103,8 @@ static void on_event(const uint8_t *e, int n) {
   switch (e[0]) {
     case 0x0e:   // command complete
       cmd_busy = 0;
-      { uint16_t op = le16(p + 1); if (p[3] && (op == 0x0c6d || op == 0x200b || op == 0x200c)) say("chip: LE command %04x refused (%02x)", op, p[3]); }
+      { uint16_t op = le16(p + 1); if (p[3] && (op == 0x0c6d || op == 0x200b || op == 0x200c || op == 0x2005 || op == 0x2006 || op == 0x2008 || op == 0x200a)) say("chip: LE command %04x refused (%02x)", op, p[3]);
+        if (p[3] && op == 0x200a && fm.sending) fm.sending = 0; }
       if (le16(p + 1) == 0x1405) say("le: the chip knows this link: status %02x, signal %d dBm", p[3], p[3] ? 0 : (int8_t)p[6]);
       if (le16(p + 1) == 0x2015) say("le: channel map asked: status %02x", p[3]);
       if (le16(p + 1) == 0x2002 && !p[3] && le16(p + 4) && p[6]) { le_buf_len = le16(p + 4); le_buf_n = le_credits = p[6]; say("chip: LE buffers %d of %d bytes", le_buf_n, le_buf_len); }
@@ -1281,6 +1320,7 @@ static void state_write(void) {
   }
   aap_state_write(f);
   fprintf(f, "le|%d\n", le_scanning);
+  fprintf(f, "fm|%d|%d|%d|%lld\n", fm.have, fm.on, fm.sending, fm.since);   // key there, switched on, sending, since when
   le_state_write(f);
   for (int i = 0; i < nfound; i++) {
     dev_t_ *d = dev_find(found[i].addr);
@@ -1302,6 +1342,7 @@ static void command(char *line) {
   else if (!strcmp(line, "hangup")) call_end(NULL);
   else if (!strcmp(line, "lescan")) { le_scan(1); le_until = now_ms() + 30000; }   // the list is kept: entries not heard for a while drop out of the state
   else if (!strcmp(line, "lestop")) le_scan(0);
+  else if (!strcmp(line, "findmy") && arg) { if (!strcmp(arg, "reload")) fm_load(); else if (!strcmp(arg, "on") || !strcmp(arg, "off")) fm_switch(arg[1] == 'n'); }
   else if (!strcmp(line, "bcsend") && arg) bc_send(arg);
   else if (!strcmp(line, "bc") && arg) {
     int on = !strcmp(arg, "on");
@@ -1387,6 +1428,45 @@ static void drain_tick(void) {
   if (read(audio_fd, waste, sizeof(waste)) < 0) return;
 }
 
+static uint8_t fm_battery(void) {   // two bits of the status byte: full, medium, low, critical
+  static const char *at[] = { "/sys/class/power_supply/bd71827_bat/capacity", "/sys/class/power_supply/battery/capacity" };
+  for (int i = 0; i < 2; i++) {
+    FILE *f = fopen(at[i], "r");
+    int pc = -1;
+    if (!f) continue;
+    if (fscanf(f, "%d", &pc) != 1) pc = -1;
+    fclose(f);
+    if (pc >= 0) return pc >= 60 ? 0x00 : pc >= 30 ? 0x40 : pc >= 10 ? 0x80 : 0xc0;
+  }
+  return 0;
+}
+static void fm_tick(void) {
+  if (!fm.have || !fm.on) { fm_pause(); return; }
+  if (le_scanning || le.state == LE_CONNECTING) return;
+  long long t = time(NULL);
+  uint32_t step = t > fm.paired ? (uint32_t)((t - fm.paired) / 900) : 0;
+  if (step > 200000) return;   // five years: a clock that is far off
+  if (!fm.keyed || step != fm.idx) {
+    fm_pause();
+    if (step < fm.idx || !fm.keyed) { memcpy(fm.sk, fm.skn0, 32); fm.idx = 0; }
+    for (; fm.idx < step; fm.idx++) { uint8_t next[32]; fm_kdf(fm.sk, "update", next, 32); memcpy(fm.sk, next, 32); }
+    fm_key(fm.master, fm.sk, fm.key);
+    fm.keyed = 1;
+  }
+  if (fm.sending) return;
+  uint8_t addr[6] = { fm.key[5], fm.key[4], fm.key[3], fm.key[2], fm.key[1], (uint8_t)(fm.key[0] | 0xc0) };
+  uint8_t prm[15] = { 0x40, 0x06, 0x40, 0x06, 3, 1, 0, 0, 0, 0, 0, 0, 0, 7, 0 };   // once a second, not connectable
+  uint8_t data[32] = { 31, 30, 0xff, 0x4c, 0x00, 0x12, 0x19, 0 };
+  uint8_t on = 1;
+  data[7] = fm_battery();
+  memcpy(data + 8, fm.key + 6, 22);
+  data[30] = fm.key[0] >> 6; data[31] = 0;
+  cmd(0x2005, addr, 6); cmd(0x2006, prm, 15); cmd(0x2008, data, 32); cmd(0x200a, &on, 1);
+  fm.sending = 1;
+  if (!fm.since) fm.since = t;
+  dirty = 1;
+}
+
 // speakers: connect when there is something to play; keyboards call by themselves
 static void idle_tick(void) {
   uint32_t now = now_ms();
@@ -1395,6 +1475,7 @@ static void idle_tick(void) {
   if (bc_on && (int32_t)(now - bc_until) > 0) { bc_drop(); bc_on = 0; le_scan(0); bc_write(); say("bitchat: listening off (nobody asked for a while)"); }
   if (bc_on && !le_scanning && !bc_connecting() && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; le_scan(1); le_until = now + 10000; }
   le_tick();
+  fm_tick();
   // a reason shown goes away by itself, and "connecting" must not stay for ever
   { static uint32_t st;
     if (now - st > 1000) {
@@ -1483,6 +1564,7 @@ int main(int argc, char **argv) {
   if (!dir || !fifo_path) { fprintf(stderr, "usage: kbt -d DIR -a FIFO [-b bt_config.conf] [-k pairing_keys.json] [-n devices.conf]\n"); return 2; }
   mkdir(dir, 0700);
   keys_load();
+  fm_load();
   import_amazon(amazon);
   import_khp(khp);
   import_names(names);
@@ -1533,6 +1615,7 @@ int main(int argc, char **argv) {
     lat_report();
   }
   call_end(NULL);
+  fm_pause();
   for (int i = 0; i < 4; i++) if (links[i].used && links[i].up) cmd_handle(0x0406, links[i].handle, 0x13);
   for (int t = 0; t < 30; t++) {
     struct pollfd p = { .fd = hci_fd, .events = POLLIN };

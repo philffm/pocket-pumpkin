@@ -294,6 +294,7 @@ static void le_connect(const uint8_t *a, int atype) {
   le_keys_load();
   put16(p, 0x60); put16(p + 2, 0x30); p[4] = 0; p[5] = atype; memcpy(p + 6, a, 6); p[12] = 0;
   put16(p + 13, 0x18); put16(p + 15, 0x28); put16(p + 17, 0); put16(p + 19, 0xc8);
+  fm_pause();
   cmd(0x200d, p, 25);
   le_set(LE_CONNECTING, NULL);
 }
@@ -323,6 +324,7 @@ static void bc_connect(const uint8_t *a, int atype) {   // one phone is enough: 
   le.l->le = 1;
   put16(p, 0x60); put16(p + 2, 0x30); p[4] = 0; p[5] = atype; memcpy(p + 6, a, 6); p[12] = 1;
   put16(p + 13, 0x18); put16(p + 15, 0x28); put16(p + 17, 0); put16(p + 19, 0xc8);
+  fm_pause();
   cmd(0x2005, bc_own, 6);
   cmd(0x200d, p, 25);
   le_set(LE_CONNECTING, NULL);

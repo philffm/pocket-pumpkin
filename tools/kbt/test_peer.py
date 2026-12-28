@@ -272,7 +272,9 @@ HANDLES = {SPK: 0x21, KBD: 0x22, NEW: 0x23}
 keys_for = {SPK: KEY_SPK, KBD: KEY_KBD, NEW: KEY_NEW}
 def addr_of(b): return ':'.join('%02X' % x for x in b[::-1])
 
+fm_log = []   # what kbt tells the chip to advertise
 def on_command(op, p):
+    if op in (0x2005, 0x2006, 0x2008, 0x200a, 0x200c, 0x200d): fm_log.append((op, bytes(p)))
     if le_command(op, p): commands.append(op); return
     if op == 0x0428:     # open the voice link: agreed
         commands.append(op); status(op)
@@ -707,6 +709,61 @@ ctl('leconnect %s 1' % NODE)
 pump(8, lambda: le_line().startswith('lec|ready'))
 check('LE: the next time it needs no number', le_line().startswith('lec|ready|') and ('enc', 'bonded', True) in le['cmds'], le_line() + repr(le['cmds']))
 ctl('ledisconnect'); pump(2)
+
+# 6b. find my: off until switched on; the key and the advertisement are those of an independent calculation
+import hashlib
+P224 = 2**224 - 2**96 + 1
+ORDER = 0xffffffffffffffffffffffffffff16a2e0b8f03e13dd29455c5c2a3d
+G = (0xb70e0cbd6bb4bf7f321390b94a03c1d356c21122343280d6115c1d21, 0xbd376388b5f723fb4c22dfe6cd4375a05a07476444d5819985007e34)
+def padd(a, b):
+    if a is None: return b
+    if b is None: return a
+    if a[0] == b[0] and (a[1] + b[1]) % P224 == 0: return None
+    l = (3 * a[0] * a[0] - 3) * pow(2 * a[1], -1, P224) % P224 if a == b else (b[1] - a[1]) * pow(b[0] - a[0], -1, P224) % P224
+    x = (l * l - a[0] - b[0]) % P224
+    return (x, (l * (a[0] - x) - a[1]) % P224)
+def pmul(k, pt):
+    r = None
+    for bit in bin(k)[2:]:
+        r = padd(r, r)
+        if bit == '1': r = padd(r, pt)
+    return r
+def kdf(key, label, n):
+    return b''.join(hashlib.sha256(key + struct.pack('>I', i) + label).digest() for i in range(1, (n + 31) // 32 + 1))[:n]
+def fm_ref(master, skn, idx):
+    for _ in range(idx): skn = kdf(skn, b'update', 32)
+    at = kdf(skn, b'diversify', 72)
+    u, v = (int.from_bytes(at[i:i + 36], 'big') % (ORDER - 1) + 1 for i in (0, 36))
+    return pmul((u * int.from_bytes(master, 'big') + v) % ORDER, G)[0].to_bytes(28, 'big')
+def advertised(): return [p for op, p in fm_log if op == 0x2008]
+def enabled(): return [p[0] for op, p in fm_log if op == 0x200a]
+def fm_line(): return next((x for x in state().split('\n') if x.startswith('fm|')), '')
+
+fm_log.clear()
+ctl('findmy on'); pump(1)
+check('find my: without a key nothing is sent', not advertised() and fm_line().startswith('fm|0|1|0|'), fm_line())
+for n, idx in enumerate((0, 5, 700)):
+    master, skn = os.urandom(28), os.urandom(32)
+    open('d/findmy.seed', 'w').write('%d %s %s\n' % (time.time() - 900 * idx - 10, master.hex(), skn.hex()))
+    fm_log.clear()
+    ctl('findmy reload'); pump(20, lambda: enabled()[-1:] == [1])
+    key = fm_ref(master, skn, idx)
+    ops = [(op, p) for op, p in fm_log if op in (0x2005, 0x2006, 0x2008, 0x200a)]
+    if ops and ops[0] == (0x200a, b'\0'): ops = ops[1:]
+    check('find my: address, step %d' % idx, ops[:1] == [(0x2005, bytes([key[5], key[4], key[3], key[2], key[1], key[0] | 0xc0]))], repr(ops[:1]))
+    data = advertised()[-1] if advertised() else b''
+    check('find my: advertisement, step %d' % idx, data[:7] == bytes([31, 30, 0xff, 0x4c, 0, 0x12, 0x19]) and data[8:30] == key[6:] and data[30:] == bytes([key[0] >> 6, 0]), data.hex())
+    check('find my: not connectable, then switched on', [op for op, p in ops] == [0x2005, 0x2006, 0x2008, 0x200a] and ops[1][1][4:6] == b'\x03\x01' and ops[3][1] == b'\x01', repr([hex(o) for o, p in ops]))
+check('find my: says it is sending', fm_line().startswith('fm|1|1|1|'), fm_line())
+fm_log.clear()
+ctl('lescan'); pump(2)
+seq = [(op, p[:1]) for op, p in fm_log if op in (0x200a, 0x200c)]
+check('find my: paused before a scan', seq[:2] == [(0x200a, b'\0'), (0x200c, b'\x01')], repr(seq))
+ctl('lestop'); pump(3, lambda: enabled()[-1:] == [1])
+check('find my: back after the scan', enabled()[-1:] == [1], repr(enabled()))
+ctl('findmy off'); pump(1)
+check('find my: off', enabled()[-1:] == [0] and fm_line().startswith('fm|1|0|0|') and not os.path.exists('d/findmy.on'), fm_line())
+check('find my: the key is not in the log or the state', skn.hex() not in open('kbt.log').read() + state() and master.hex() not in open('kbt.log').read() + state())
 
 # 7. removed, and a clean stop
 ctl('remove ' + NEW)

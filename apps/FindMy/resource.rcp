@@ -1,0 +1,30 @@
+#include "resource.h"
+
+MENU MainMenu
+BEGIN
+  PULLDOWN "Find My"
+  BEGIN
+    MENUITEM "About" aboutCmd
+  END
+END
+
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenu
+BEGIN
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+  TITLE "About Find My"
+  MESSAGE "Lets Apple devices nearby report where this Kindle is, to you alone. Use it for your own devices only. Keys and the reading of locations as in the findmykindle project. Not made or endorsed by Apple."
+  BUTTONS "OK"
+END
+
+ICONFAMILYEX
+BEGIN
+  BITMAP "icon_large.bmp"    BPP 8 DENSITY 72  TRANSPARENT 0 255 0
+  BITMAP "icon_large_x2.bmp" BPP 8 DENSITY 144 TRANSPARENT 0 255 0
+END

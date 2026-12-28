@@ -54,6 +54,16 @@ state() {
 }
 yielding() { [ -s /tmp/kbt.yield ] && kill -0 "$(cat /tmp/kbt.yield)" 2>/dev/null; }
 send() { alive && [ -p "$K/ctl" ] && echo "$*" > "$K/ctl"; }
+# Find My: the key file is copied to the drive by its owner; it moves to where kbt keeps its keys, off the drive
+SEED=${KBT_SEED_DROP:-/mnt/us/findmy_seed.txt}
+findmy_import() {
+  rm -f "$D/findmy.msg"
+  if [ ! -f "$SEED" ]; then echo "No findmy_seed.txt on the drive." > "$D/findmy.msg"
+  elif ! tr -d '\r' < "$SEED" | head -n 1 | grep -Eq '^[0-9]{1,12} [0-9a-fA-F]{56} [0-9a-fA-F]{64}$'; then echo "That file is not a Find My key." > "$D/findmy.msg"
+  elif (umask 077; mkdir -p "$K" && tr -d '\r' < "$SEED" | head -n 1 > "$K/findmy.seed.new" && mv "$K/findmy.seed.new" "$K/findmy.seed"); then
+    rm -f "$SEED"; send findmy reload
+  else echo "The key could not be kept." > "$D/findmy.msg"; fi
+}
 
 mkdir -p "$D" ./bluetooth
 rm -f "$D/request" "$D/active" "$D/state"
@@ -83,6 +93,11 @@ while :; do
       off) stop; WAIT=;;
       scan) start; send scan;;
       lescan|lestop) send "$verb";;
+      findmy) case $what in
+          on|off) start; send "findmy $what";;
+          import) start; findmy_import;;
+          forget) rm -f "$K/findmy.seed" "$K/findmy.on"; send findmy reload;;
+        esac;;
       aap) case "$what $rest" in "anc "[123]|"aware "[01]|"auto "[01]) send "aap $what $rest";; esac;;
       pair|connect|disconnect|remove) [ -n "$addr" ] && { start; send "$verb $addr"; };;
     esac
