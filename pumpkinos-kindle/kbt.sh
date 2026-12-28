@@ -76,12 +76,14 @@ while :; do
     verb=; addr=; rest=
     read -r verb addr rest < "$D/request.run"
     rm -f "$D/request.run"
+    what=$addr   # for "aap <what> <value>"
     case $addr in *[!0-9A-Fa-f:]*) addr=;; esac
     case $verb in
       on) start;;
       off) stop; WAIT=;;
       scan) start; send scan;;
       lescan|lestop) send "$verb";;
+      aap) case "$what $rest" in "anc "[123]|"aware "[01]|"auto "[01]) send "aap $what $rest";; esac;;
       pair|connect|disconnect|remove) [ -n "$addr" ] && { start; send "$verb $addr"; };;
     esac
     state

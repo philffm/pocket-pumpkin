@@ -2,6 +2,13 @@
   "language": "1.2.0",
   "note": "Where each app stands against the language. size: S small, M medium, L large piece of work to bring it in line. checked: the language version it was last checked against ('' = not yet). Update this file whenever an app is changed to follow the language. toggles: where the app stands on the checkbox row of pattern 5 (a switch in 1.1.0, Palm's checkbox since 1.2.0; the key keeps its name).",
   "apps": {
+    "AirPods": {
+      "size": "S",
+      "checked": "1.2.0",
+      "deviates": "",
+      "uses": [1, 2, 5, 8],
+      "toggles": "checkbox rows"
+    },
     "System": {
       "size": "M",
       "checked": "1.0.0",

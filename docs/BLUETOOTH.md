@@ -140,6 +140,6 @@ Pictures (received only): a picture sent in a public or private bitchat chat sho
 
 ## AirPods (reading tried on AirPods Pro 2; setting and auto-pause not yet)
 
-For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory channel (L2CAP PSM 0x1001) once the link is encrypted. It reads the battery of each bud and the case, the ear detection, the listening mode and conversational awareness, and writes them to the state file as an `ap|` line. Commands: `aap anc 1|2|3` (off, noise cancelling, transparency), `aap aware 0|1`, `aap auto 0|1` (pause the Audio app when a bud comes out; on by default; Listen and Backspin are not covered). The AirPods keep mode and awareness themselves, so other devices see the change.
+For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory channel (L2CAP PSM 0x1001) once the link is encrypted. It reads the battery of each bud and the case, the ear detection, the listening mode and conversational awareness, and writes them to the state file as an `ap|` line. Commands: `aap anc 1|2|3` (off, noise cancelling, transparency), `aap aware 0|1`, `aap auto 0|1` (pause what Listen plays when a bud comes out, and go on when it is back; on by default). The AirPods keep mode and awareness themselves, so other devices see the change.
 
-The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. There is no screen for it yet.
+The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. The AirPods app shows all this; the Bluetooth page of System has a Settings button beside connected AirPods.

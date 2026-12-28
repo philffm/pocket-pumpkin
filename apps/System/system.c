@@ -40,7 +40,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PODS, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
 #define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
 #define B_WDSTY 4300   // a widget row's Style button (4300+i), and the looks on the Style page (4400+j)
 #define B_WDPICK 4400
@@ -1338,6 +1338,18 @@ static Boolean btRow(const char *name, const char *state, Boolean input, Boolean
   kText(state, 50, y + 26, stdFont, false);
   return true;
 }
+static Boolean podsApp(void) {   // the AirPods app, when it is installed
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id;
+  return DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kpod', true, &card, &id) == errNone && id;
+}
+static void openPods(void) {
+  DmSearchStateType st;
+  UInt16 card;
+  LocalID id;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Kpod', true, &card, &id) == errNone && id) SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
+}
 // with our own Bluetooth program: sound and keyboards in one list, one search, one way to pair
 static void drawBTone(void) {
   KButton *b;
@@ -1354,6 +1366,7 @@ static void drawBTone(void) {
       if (d->on != want) continue;
       if (!btRow(d->name, d->audio ? (want ? "Sound, connected" : "Sound") : (want ? "Keyboard, connected" : "Keyboard"), !d->audio, want)) break;
       if (want) { b = kAdd((UInt16)(1360 + i), "Disconnect", W - 132, y + 22, 122, 30); kDrawButton(b, boldFont); }   // a keyboard too, to free the one keyboard slot
+      if (want && d->audio && StrStr(d->name, "AirPods") && podsApp()) { b = kAdd(B_PODS, "Settings", W - 236, y + 22, 96, 30); kDrawButton(b, boldFont); }
       else {
         if (!want) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
         b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
@@ -2336,6 +2349,7 @@ static void tap(Coord x, Coord yy) {
     case B_SCCONTROL: writeText("/PALM/Screen", "/PALM/Screen/request", scControl ? "control off" : "control on"); break;
     case B_SCDISP: { Boolean dark = (scDarkSoon && TimGetTicks() - scSoonAt < 3 * SysTicksPerSecond()) || scDark(); scDarkSoon = !dark; scSoonAt = TimGetTicks(); writeText("/PALM/Screen", "/PALM/Screen/request", dark ? "display on" : "display off"); break; }
     case B_KBPOWER: kbSend(kbOn ? "off" : "on"); break;
+    case B_PODS: openPods(); break;
     case B_KBSCAN: if (kbOne && page == 1) { openPage(2); draw(); } else kbSend("scan"); break;
     case B_SCANAGAIN: audio("bt scan"); break;
     case B_BTON: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; draw(); break;
