@@ -55,6 +55,20 @@ static char *foundText;               // PALM/Reader/found: "id|title|author" li
 static char *foundAt[MAXFOUND];
 static UInt16 nfound, getPage;
 static char getQ[40];                 // the last words searched for
+// Your own OPDS catalogues beside Project Gutenberg: chosen in the title's drop-down. PALM/Reader/catalogs holds
+// "address|user|password" a line; books.sh writes the feed it was asked for into PALM/Reader/cat.
+#define MAXCAT 4
+#define DEPTH 6                       // folders you can go back through
+#define B_CAT 5300                    // the drop-down; + 1 + n: its n-th row
+static char *catText;                 // catalogs, cut in place
+static char *catUrl[MAXCAT];
+static char catName[MAXCAT + 3][28];  // Gutenberg, the hosts, then Add and Remove
+static UInt16 ncat, catSel;           // 0: Project Gutenberg
+static Boolean catUp;
+static char feedAt[DEPTH][200];       // the folders opened, the last is on screen
+static UInt16 depth;
+static char nextUrl[200];
+static Boolean canSearch;
 enum { B_BACK = 1, B_PREV, B_NEXT, B_TOC, B_LPREV, B_LNEXT, B_REFRESH, B_SIZE, B_VIEW, B_VIEW2, B_JBACK, B_BOOK = 100, B_HEAD = 500, B_PICK = 1000, B_DONE = 2000, B_LINK = 3000, B_APP = 3100, B_ANS = 3400, B_TICK = 3200 };
 // A link line (a manual's contents, index, "see also"): byte 5 and the text of the heading it goes to. A tap jumps there;
 // the places you came from are kept (HIST), and Back returns to the last one.
@@ -80,12 +94,12 @@ static Boolean oneLine(const char *p) { return *p == 18 || *p == 19 || *p == 4 |
 enum { S_ALL, S_NEW, S_READING, S_DONE, NSHOW };
 static const char *showName[NSHOW] = { "All", "New", "Reading", "Done" };
 static const UInt16 showOrder[NSHOW] = { S_ALL, S_READING, S_NEW, S_DONE };   // as the menu lists them
-// The menu at the top right: what to show, rows or tiles, tiles per page, the order. Kept in PALM/Reader/view as four
-// characters: the show digit, L or T, 4 / 6 / 9, L / T / A (a file of one character is the show only).
+// The menu at the top right: what to show, rows or tiles, how many tiles across an upright screen (a turned one has 5), the order. Kept in PALM/Reader/view as four
+// characters: the show digit, L or T, 3 / 4, L / T / A (a file of one character is the show only).
 enum { M_LIST, M_TILES };
 enum { O_LAST, O_TITLE, O_AUTHOR };
-static const UInt16 perChoice[3] = { 4, 6, 9 };
-static UInt16 show, shown[MAXB], nshown, style, tilesPer = 6, sortBy;
+static const UInt16 perChoice[2] = { 3, 4 };
+static UInt16 show, shown[MAXB], nshown, style, tilesPer = 3, sortBy;
 static Boolean menuUp;
 static char doneKeys[MAXB * 12];
 
@@ -125,6 +139,64 @@ static void loadFound(void) {
   foundText = slurp(BASE "/found", 20000);
   nfound = 0;
   for (p = foundText; p && *p && nfound < MAXFOUND; ) foundAt[nfound++] = nextField(&p, '\n');
+}
+static void hostName(const char *url, char *out) {
+  const char *h = StrStr(url, "://");
+  UInt16 n = 0;
+  h = h ? h + 3 : url;
+  while (h[n] && h[n] != '/' && n < 27) { out[n] = h[n]; n++; }
+  out[n] = 0;
+}
+static void loadCats(void) {
+  char *p;
+  if (catText) MemPtrFree(catText);
+  catText = slurp(BASE "/catalogs", 1200);
+  ncat = 0;
+  StrCopy(catName[0], "Gutenberg");
+  for (p = catText; p && *p && ncat < MAXCAT; ) {
+    char *l = nextField(&p, '\n');
+    catUrl[ncat] = nextField(&l, '|');
+    if (catUrl[ncat][0]) { hostName(catUrl[ncat], catName[ncat + 1]); ncat++; }
+  }
+  if (catSel > ncat) catSel = 0;
+}
+static Boolean fileThere(const char *path);
+static void request(const char *line);
+static void loadFeed(void) {   // the folders and books of PALM/Reader/cat: row n is its line n
+  char *p, *nl;
+  if (foundText) MemPtrFree(foundText);
+  foundText = slurp(BASE "/cat", 40000);
+  nfound = 0;
+  for (p = foundText; p && *p && nfound < MAXFOUND; ) foundAt[nfound++] = nextField(&p, '\n');
+  readFile(BASE "/cat.next", nextUrl, sizeof(nextUrl));
+  if ((nl = StrChr(nextUrl, '\n')) != NULL) *nl = 0;
+  canSearch = fileThere(BASE "/cat.search");
+}
+static void openFeed(const char *url) {
+  char req[220];
+  StrPrintF(req, "opds %s", url);
+  getPage = 0; nfound = 0;
+  request(req);
+}
+static void chooseCat(UInt16 n) {
+  catSel = n; getPage = 0; depth = 0; nfound = 0; nextUrl[0] = 0; message[0] = 0;
+  if (!n) { loadFound(); if (!nfound) request("find "); return; }
+  StrNCopy(feedAt[0], catUrl[n - 1], sizeof(feedAt[0]) - 1);
+  openFeed(feedAt[0]);
+}
+static void saveCats(const char *add, UInt16 drop) {   // the lines again, without the drop-th (1..), and add at the end
+  char *old = slurp(BASE "/catalogs", 1200), *out = MemPtrNew(1700), *p;
+  UInt16 n = 0, i = 0;
+  if (!out) { if (old) MemPtrFree(old); return; }
+  for (p = old; p && *p; ) {
+    char *l = nextField(&p, '\n');
+    if (!l[0]) continue;
+    if (++i != drop) n += StrPrintF(out + n, "%s\n", l);
+  }
+  if (add) n += StrPrintF(out + n, "%s\n", add);
+  kWriteFile(BASE, BASE "/catalogs", out, n);
+  if (old) MemPtrFree(old);
+  MemPtrFree(out);
 }
 static void loadList(void) {
   char *p;
@@ -582,13 +654,13 @@ static void segBar(Coord x, Coord y, Coord w, Coord h, UInt16 idBase, const char
 static void drawMenu(void) {
   static const char *const showN[NSHOW] = { "All", "Reading", "New", "Done" };
   static const char *const styleN[2] = { "List", "Tiles" };
-  static const char *const perN[3] = { "4", "6", "9" };
+  static const char *const perN[2] = { "3", "4" };
   static const char *const sortN[3] = { "Last read", "Title", "Author" };
   Coord bw = W - 24, bx = W - 8 - bw, by = KTITLE + 4, bh = 4 * 66 + 16, y = by + 8, lh = fontH(boldFont), i, pi = 0;
   UInt16 sel;
   KButton keep[2];
   for (i = 0; i < NSHOW; i++) if (showOrder[i] == show) pi = i;
-  for (i = 0, sel = 0; i < 3; i++) if (perChoice[i] == tilesPer) sel = i;
+  sel = tilesPer == 4;
   // only the two buttons at the top stay in reach: a tap on the books below does nothing but close the menu
   keep[0] = *kFind(B_VIEW); keep[1] = *kFind(B_VIEW2);
   kClear(); kb[0] = keep[0]; kb[1] = keep[1]; nkb = 2;
@@ -601,14 +673,14 @@ static void drawMenu(void) {
   kText("View", bx + 12, y, boldFont, false);
   segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 10, styleN, 2, style);
   y += 66;
-  kText("Tiles per page", bx + 12, y, boldFont, false);
-  segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 20, perN, 3, sel);
+  kText("Tiles across, upright", bx + 12, y, boldFont, false);
+  segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 20, perN, 2, sel);
   y += 66;
   kText("Sort", bx + 12, y, boldFont, false);
   segBar(bx + 10, y + lh + 2, bw - 20, 38, B_PICK + 30, sortN, 3, sortBy);
 }
 
-static char missing[9][16];   // the tiles on the page that have no cover yet, and none is on the way
+static char missing[20][16];   // the tiles on the page that have no cover yet, and none is on the way
 static UInt16 nmissing;
 static UInt32 coverLeft, lastTouch;   // covers books.sh still has to make; when the screen was last touched
 static Boolean coverDue;
@@ -642,7 +714,7 @@ static Coord drawCover(UInt16 i, Coord cx, Coord y) {
     return fw;
   }
   StrPrintF(path, BASE "/covers/%s.no", key);
-  if (!fileThere(path) && nmissing < 9) StrCopy(missing[nmissing++], key);
+  if (!fileThere(path) && nmissing < 20) StrCopy(missing[nmissing++], key);
   fw = TCW + 4;
   kFrame(cx - fw / 2, y, fw, fh, 2);
   fieldCopy(i, 2, title, sizeof(title));
@@ -673,23 +745,20 @@ static void drawMark(UInt16 i, Coord x, Coord y, Coord w) {   // under a cover: 
 }
 #define TGAP 6
 #define MARKH 16
-static Coord tileRowH(void) {   // a row of tiles: the cover, the mark, and with 6 or 4 a page also the title and author
-  Coord h = TCH + 4 + 4 + MARKH;
-  if (tilesPer <= 6) h += 2 * fontH(boldFont) + 4;
-  if (tilesPer == 4) h += fontH(stdFont);
-  return h + TGAP;
+static Coord tileRowH(void) {   // a row of tiles: the cover, the mark, the title in two lines
+  return TCH + 4 + 4 + MARKH + 2 * fontH(boldFont) + 4 + TGAP;
 }
 static void drawTiles(void) {
   Coord cardH = TCH + 4 + 20, y = KTITLE + 8, rowH = tileRowH(), area = H - 48;
   Int16 card = (show == S_ALL || show == S_READING) ? contBook() : -1;   // not in the grid; shown on the first page
-  UInt16 cols = tilesPer == 4 ? 2 : 3, rows = tilesPer == 9 ? 3 : 2, per1 = cols * rows, perN = cols * rows, n, first, k, pages = 1, col = 0;
-  Coord cw = (W - 28) / cols;
+  UInt16 cols = W * 4 > H * 5 ? 5 : tilesPer, rows,   // clearly wider than tall: turned (upright with the dock is about square)
+     per1, perN, n, first, k, pages = 1, col = 0;
+  Coord cw = (W - 28) / cols, fit = (area - y + TGAP) / rowH, under = (area - (y + cardH + 10) + TGAP) / rowH;
+  rows = fit > 1 ? fit : 1;
+  if (card >= 0 && under < 1) card = -1;   // a turned screen: no room for the card and a row, so the book is a tile
+  per1 = perN = cols * rows;
+  if (card >= 0) per1 = cols * under;   // the first page holds the rows that fit under the card
   nmissing = 0;
-  if (card >= 0) {   // the first page holds the rows that fit under the card
-    per1 = ((area - (KTITLE + 8 + cardH + 10) + TGAP) / rowH) * cols;
-    if (per1 < cols) per1 = cols;
-    if (per1 > perN) per1 = perN;
-  }
   // the books in the order chosen, without the one on the card
   for (nshown = 0, n = 0; n < nbooks; n++) if ((show == S_ALL || statusOf(n) == show) && (Int16)n != card) shown[nshown++] = n;
   sortShown();
@@ -723,12 +792,10 @@ static void drawTiles(void) {
     fw = drawCover(i, cx, y);
     drawMark(i, cx - fw / 2, y + TCH + 4 + 4, fw);
     ty = y + TCH + 4 + 4 + MARKH;
-    if (tilesPer <= 6) {
+    {
       Coord tw = 14 + (col + 1) * cw - (cx - fw / 2) - 2;
-      UInt16 lines;
       fieldCopy(i, 2, t, sizeof(t));
-      lines = wrapText(t, cx - fw / 2, ty + 2, tw, boldFont, 2);
-      if (tilesPer == 4) { char a[64]; fieldCopy(i, 3, a, sizeof(a)); if (a[0]) fitText(a, cx - fw / 2, ty + 4 + lines * fontH(boldFont), tw, stdFont); }
+      wrapText(t, cx - fw / 2, ty + 2, tw, boldFont, 2);
     }
     kAdd(B_BOOK + i, "", 14 + col * cw, y, cw, rowH - TGAP);
     if (++col == cols) { col = 0; y += rowH; }
@@ -1077,29 +1144,44 @@ static void drawToc(void) {
 
 static void drawGet(void) {
   Coord y = KTITLE + 4;
-  UInt16 k, per = (H - 46 - y - 44) / 44, pages;
+  UInt16 k, per = (H - 46 - y - 44 - 20) / 44, pages;
+  Boolean search = !catSel || canSearch;
   kTitle("Free books", NULL);
-  button(B_FINDBTN, "Search", 8, y, 92, false);
-  line(getQ[0] ? getQ : "Project Gutenberg: the most read", 108, y + 7, W - 118, stdFont);
+  kViewButton(B_CAT, catName[catSel]);
+  if (search) button(B_FINDBTN, "Search", 8, y, 92, false);
+  line(!catSel ? (getQ[0] ? getQ : "Project Gutenberg: the most read") : !StrNCompare(catUrl[catSel - 1], "http://", 7) ? "Not encrypted (no https)" : depth ? "Your catalogue: a folder" : "Your catalogue", search ? 108 : 10, y + 7, W - (search ? 118 : 20), stdFont);
   y += 44;
   pages = nfound ? (nfound + per - 1) / per : 1;
   if (getPage >= pages) getPage = 0;
   for (k = getPage * per; k < nfound && k < (getPage + 1) * per; k++) {
-    char rec[200], *p = rec, *title;
+    char rec[360], *p = rec, *kind, *title;
+    Boolean folder;
     StrNCopy(rec, foundAt[k], sizeof(rec) - 1); rec[sizeof(rec) - 1] = 0;
-    nextField(&p, '|'); title = nextField(&p, '|');
-    line(title, 10, y + 2, W - 20, boldFont);
-    line(p, 10, y + 21, W - 20, stdFont);
+    kind = nextField(&p, '|');
+    if (catSel) nextField(&p, '|');   // a feed line: kind, address, title, author
+    title = nextField(&p, '|');
+    folder = catSel && kind[0] == 'f';
+    line(title, 10, folder ? y + 12 : y + 2, W - (folder ? 40 : 20), boldFont);
+    if (!folder) line(p, 10, y + 21, W - 20, stdFont);
+    else { UInt16 c; for (c = 0; c < 6; c++) { kFill(W - 26 + c * 2, y + 16 + c, 3, 2, true); kFill(W - 26 + c * 2, y + 27 - c, 3, 2, true); } }
     kAdd(B_GETROW + k, "", 0, y, W, 44);
     rule(y + 42);
     y += 44;
   }
-  if (!nfound && !waiting) kTextC("Nothing found.", W / 2, 130, boldFont);
-  if (!nfound && !waiting) kTextC("Try another title or author", W / 2, 154, stdFont);
+  if (!nfound && !waiting && !message[0]) { kTextC("Nothing here.", W / 2, 130, boldFont); if (!catSel) kTextC("Try another title or author", W / 2, 154, stdFont); }
   if (message[0] || (waiting && !noHelper)) line(message[0] ? message : "looking...", 10, H - 60, W - 20, boldFont);
-  else if (nfound) line("Tap a book to download it", 10, H - 60, W - 20, stdFont);
-  button(B_BACK, "Books", 8, H - 40, 80, false);
-  if (pages > 1) { pager(B_LPREV, "<", W - 130, getPage > 0); pager(B_LNEXT, ">", W - 66, getPage + 1 < pages); }
+  else if (nfound) line(catSel ? "Tap a folder to open it, a book to download it" : "Tap a book to download it", 10, H - 60, W - 20, stdFont);
+  button(B_BACK, catSel && depth ? "Back" : "Books", 8, H - 40, 80, false);
+  if (pages > 1 || (catSel && nextUrl[0])) { pager(B_LPREV, "<", W - 130, getPage > 0); pager(B_LNEXT, ">", W - 66, getPage + 1 < pages || (catSel && nextUrl[0])); }
+  if (catUp) {   // under the title: the catalogues, then Add, and Remove for the one shown
+    const char *rows[MAXCAT + 3];
+    UInt16 n = 0, i;
+    for (i = 0; i <= ncat; i++) rows[n++] = catName[i];
+    if (ncat < MAXCAT) rows[n++] = "Add\x85";
+    if (catSel) rows[n++] = "Remove this one";
+    kClear();
+    kViewList(B_CAT + 1, rows, n, catSel, 230);
+  }
 }
 
 static void draw(void) {
@@ -1168,7 +1250,8 @@ static void poll(void) {   // what has the helper answered?
     draw();
     return;
   }
-  if (!StrCompare(st, "ok find")) { waiting = 0; message[0] = 0; loadFound(); if (view == V_GET) draw(); return; }
+  if (!StrCompare(st, "ok find")) { waiting = 0; message[0] = 0; if (!catSel) loadFound(); if (view == V_GET) draw(); return; }
+  if (!StrCompare(st, "ok opds")) { waiting = 0; message[0] = 0; getPage = 0; if (catSel) loadFeed(); if (view == V_GET) draw(); return; }
   if (!StrNCompare(st, "ok get ", 7)) { waiting = 0; refresh(); StrCopy(message, "Added to your books."); if (view == V_GET) draw(); return; }   // the list is asked again: the new book shows in Books
   if (!StrNCompare(st, "error: ", 7)) { waiting = 0; StrNCopy(message, st + 7, sizeof(message) - 1); if (view != V_GET) view = V_LIST; draw(); return; }
   if (!StrNCompare(st, "busy ", 5)) { if (StrNCompare(message, st + 5, sizeof(message) - 1)) { StrNCopy(message, st + 5, sizeof(message) - 1); if (view == V_LIST || view == V_GET) draw(); } return; }
@@ -1190,7 +1273,7 @@ static void loadView(void) {
   readFile(BASE "/view", v, sizeof(v));
   show = v[0] >= '0' && v[0] < '0' + NSHOW ? v[0] - '0' : S_ALL;
   style = v[0] && v[1] == 'T' ? M_TILES : M_LIST;
-  tilesPer = v[0] && v[1] && (v[2] == '4' || v[2] == '6' || v[2] == '9') ? v[2] - '0' : 6;
+  tilesPer = v[0] && v[1] && v[2] == '4' ? 4 : 3;
   sortBy = v[0] && v[1] && v[2] && v[3] == 'T' ? O_TITLE : v[0] && v[1] && v[2] && v[3] == 'A' ? O_AUTHOR : O_LAST;
   menuUp = false;
 }
@@ -1222,25 +1305,56 @@ static void tapped(KButton *b) {
     listPage = 0;
     saveView();
   }
-  else if (b->id == B_GETBTN) { view = V_GET; menuUp = false; getPage = 0; message[0] = 0; if (!foundText) loadFound(); if (!nfound) request("find "); }
+  else if (b->id == B_GETBTN) { view = V_GET; menuUp = false; catUp = false; message[0] = 0; loadCats(); if (!catSel) { getPage = 0; loadFound(); if (!nfound) request("find "); } else chooseCat(catSel); }
+  else if (b->id == B_CAT) catUp = true;
+  else if (b->id > B_CAT && b->id <= B_CAT + MAXCAT + 3) {
+    UInt16 n = b->id - B_CAT - 1;
+    catUp = false;
+    if (n <= ncat) chooseCat(n);
+    else if (ncat < MAXCAT && n == ncat + 1) {   // Add: the address, then who you are (empty: nobody)
+      static char url[120], user[48], pass[64], full[140], rec[260];
+      url[0] = 0; user[0] = 0; pass[0] = 0;
+      if (dialogText("Catalogue address (OPDS)", url, sizeof(url) - 1) && url[0] && !StrChr(url, '|') && !StrChr(url, ' ')) {
+        StrPrintF(full, "%s%s", StrStr(url, "://") ? "" : "https://", url);
+        if (dialogText("User name, or leave empty", user, sizeof(user) - 1) && (!user[0] || dialogText("Password", pass, sizeof(pass) - 1)) && !StrChr(user, '|')) {
+          StrPrintF(rec, "%s|%s|%s", full, user, pass);
+          saveCats(rec, 0); loadCats(); chooseCat(ncat);
+        }
+      }
+      quietUntil = TimGetTicks() + SysTicksPerSecond() / 2;
+    }
+    else if (catSel) { saveCats(NULL, catSel); catSel = 0; loadCats(); chooseCat(0); }
+  }
   else if (b->id == B_FINDBTN) {
     if (dialogText("Title or author", getQ, sizeof(getQ) - 1)) {
       char req[64];
-      StrPrintF(req, "find %s", getQ);
+      StrPrintF(req, catSel ? "opds-search %s" : "find %s", getQ);
       getPage = 0;
+      if (catSel) { if (depth + 1 < DEPTH) { depth++; feedAt[depth][0] = 0; } nfound = 0; }   // Back leaves the results
       request(req);
     }
     quietUntil = TimGetTicks() + SysTicksPerSecond() / 2;
   }
   else if (b->id >= B_GETROW && b->id < B_GETROW + MAXFOUND) {
-    char req[16];
-    StrPrintF(req, "get %u", b->id - B_GETROW + 1);
-    request(req);
-    StrCopy(message, "Downloading...");
+    UInt16 k = b->id - B_GETROW;
+    char req[20];
+    if (catSel && k < nfound && foundAt[k][0] == 'f') {   // a folder
+      char rec[360], *p = rec, *u;
+      StrNCopy(rec, foundAt[k], sizeof(rec) - 1); rec[sizeof(rec) - 1] = 0;
+      nextField(&p, '|'); u = nextField(&p, '|');
+      if (depth + 1 < DEPTH) depth++;
+      StrNCopy(feedAt[depth], u, sizeof(feedAt[0]) - 1); feedAt[depth][sizeof(feedAt[0]) - 1] = 0;
+      openFeed(feedAt[depth]);
+    } else {
+      StrPrintF(req, catSel ? "opds-get %u" : "get %u", k + 1);
+      request(req);
+      StrCopy(message, "Downloading...");
+    }
   }
   else if (b->id == B_REFRESH) { refresh(); syncReadLater(); }
   else if (b->id == B_BACK) {
     if (view == V_TOC) view = V_READ;
+    else if (view == V_GET && catSel && depth) { depth--; message[0] = 0; openFeed(feedAt[depth]); }
     else { view = V_LIST; nhist = 0; reading(false); refresh(); }   // the order and the percent have changed
   }
   else if (b->id == B_PREV) turn(-1);
@@ -1262,7 +1376,11 @@ static void tapped(KButton *b) {
   }
   else if (b->id == B_TOC) { view = V_TOC; tocPage = 0; }
   else if (b->id == B_LPREV) { if (view == V_TOC) { if (tocPage) tocPage--; } else if (view == V_GET) { if (getPage) getPage--; } else if (listPage) listPage--; }
-  else if (b->id == B_LNEXT) { if (view == V_TOC) tocPage++; else if (view == V_GET) getPage++; else listPage++; }
+  else if (b->id == B_LNEXT) { if (view == V_TOC) tocPage++; else if (view == V_GET) {
+    UInt16 per = (H - 46 - KTITLE - 4 - 44 - 20) / 44;
+    if (getPage + 1 < (nfound + per - 1) / per) getPage++;
+    else if (catSel && nextUrl[0]) { StrNCopy(feedAt[depth], nextUrl, sizeof(feedAt[0]) - 1); openFeed(feedAt[depth]); }   // the feed's next page
+  } else listPage++; }
   else if (b->id >= B_HEAD) { view = V_READ; goTo(heads[b->id - B_HEAD].at); savePos(); }
   else if (b->id >= B_BOOK) {
     char cmd[24] = "open ";
@@ -1294,6 +1412,7 @@ static Boolean handler(EventType *e) {
       if (b && b->id >= KS_ID && b->id < KS_ID + KS_N) { ksButton(b->id); draw(); return true; }
       if (b) { tapped(b); return true; }
       if (menuUp) { menuUp = false; draw(); return true; }   // a tap beside the menu closes it
+      if (catUp) { catUp = false; draw(); return true; }
       if (view != V_READ) return false;
       if (ksPen(e->screenX, e->screenY, draw)) { if (ksSwipe) { turn(ksSwipe); ksSwipe = 0; } draw(); return true; }
       // a short tap on the page turns it: right for on, the left third for back

@@ -48,7 +48,7 @@ The list has two views. **List** (the default) is the rows above. **Tiles** show
 |---|---|
 | Show | All, Reading, New, Done |
 | View | List, Tiles |
-| Tiles per page | 4 (2 × 2, with title and author under the cover), 6 (3 × 2, with the title), 9 (3 × 3, covers only) |
+| Tiles across, upright | 3 or 4, with the title under each cover. A turned screen always shows 5. As many rows as fit. |
 | Sort | Last read (the order of the list), Title, Author (a book with no author comes last) |
 
 The choices are kept in `PALM/Reader/view` (four characters: the show digit, `L` or `T`, `4` `6` `9`, `L` `T` `A`; an older file of one character is the show only, the rest stays at List, 6, Last read).
@@ -88,4 +88,14 @@ Reader reads what KOReader keeps about a book: `<book>.sdr/metadata.<ext>.lua` b
 
 ## Free books
 
-**Free books** (at the bottom of the list) opens Project Gutenberg's catalogue: public-domain books in many languages. **Search** takes a title or an author; without a search it shows the most read. Tap a book: its EPUB is downloaded over Wi-Fi (with the certificate check, `tlsget.sh`) into `/mnt/us/books`, and the next **Refresh** (it happens by itself) lists it in Reader. The helper `books.sh` answers the app's requests `find <words>` and `get <n>` (see its header); `tools/books_get_test.sh` tests both against a fake server on a computer. More sources (Standard Ebooks, others over OPDS) can follow the same way.
+**Free books** (at the bottom of the list) opens Project Gutenberg's catalogue: public-domain books in many languages. **Search** takes a title or an author; without a search it shows the most read. Tap a book: its EPUB is downloaded over Wi-Fi (with the certificate check, `tlsget.sh`) into `/mnt/us/books`, and the next **Refresh** (it happens by itself) lists it in Reader. The helper `books.sh` answers the app's requests `find <words>` and `get <n>` (see its header); `tools/books_get_test.sh` tests both against a fake server on a computer.
+
+### Your own catalogues (OPDS)
+
+The list at the top right of Free books chooses the catalogue: Gutenberg, or one of up to four of your own (Calibre's content server, Calibre-Web, any OPDS server). **Add…** asks for its address (`https://` is added when you leave it out) and, if it needs one, a user name and password. **Remove this one** deletes the catalogue shown.
+
+- Folders open with a tap, **Back** goes up, `>` goes on to the feed's next page, **Search** uses the catalogue's own search when it has one. A book is downloaded as EPUB; entries without an EPUB are not listed.
+- `https` is checked against the certificate, so a self-signed certificate is refused. Plain `http` is accepted only for an address of your home network (`192.168.…`, `10.…`, `172.16–31.…`, `localhost`, `….local`), and the screen says it is not encrypted: there, others on that network can read your password.
+- The address, user name and password are kept in `PALM/Reader/catalogs` (encrypted with the rest of the Palm data when encryption is on). The password is sent only to that catalogue's own server.
+
+The requests are `opds <address>`, `opds-search <words>` and `opds-get <n>`; `tools/books_opds_test.sh` tests them against a fake server.

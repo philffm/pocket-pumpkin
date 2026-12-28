@@ -14,6 +14,9 @@
 #   PALM/Reader/request   also "find <words>" (Project Gutenberg's catalogue; no words: the most downloaded) and "get <n>"
 #                         (the n-th line of found, as an EPUB in /mnt/us/books, where the next "list" finds it)
 #   PALM/Reader/found     "id|title|author", the answer to find; found.q: what was asked
+#   Your own OPDS catalogues: PALM/Reader/catalogs "address|user|password" (written by the app); requests
+#   "opds <address>", "opds-search <words>", "opds-get <n>" (the n-th line of cat); PALM/Reader/cat the answer
+#   (books.lua feed's lines); "ok opds". http only inside a home network, else https with the certificate checked.
 #   PALM/Reader/status    "ok list", "ok open", "ok find", "ok get <id>", "busy ...", "error: ...", written last
 PAUSE_LOCKED=1   # nobody asks this helper anything while the screen is locked
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
@@ -145,6 +148,87 @@ get_book() {   # get_book N: the N-th line of found, as an EPUB
     if tls_bad $r; then status "error: the Kindle can't check the certificate of gutenberg.org"; else status "error: the download did not work"; fi
     return
   fi
+  [ "$(head -c 2 "$T/dl.epub")" = PK ] || { rm -f "$T/dl.epub"; status "error: that was not an EPUB file"; return; }
+  mv "$T/dl.epub" "$dest" && status "ok get $id" || status "error: can't write to $dir"
+}
+
+# ------------------------------------------------------------------ your own OPDS catalogues (Calibre, Calibre-Web, ...)
+origin() { printf %s "$1" | sed -n 's#^\(https\{0,1\}://[^/?\#]*\).*#\1#p'; }
+home_host() {   # true for an address of this home network: the only place plain http is allowed
+  h=${1#*://}; h=${h%%[/?#]*}
+  case $h in *@*) return 1 ;; '[::1]'*) return 0 ;; esac
+  h=${h%:*}
+  case $h in localhost|*.local) return 0 ;; esac
+  case $h in *[!0-9.]*) return 1 ;; esac
+  case $h in 10.*|127.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;; esac
+  return 1
+}
+cat_get() {   # cat_get URL OUT MAXBYTES SECONDS: 0, or an error in the status. The password goes only to its own catalogue.
+  cu=$1; co=$2
+  case $cu in
+    https://*) ;;
+    http://*) home_host "$cu" || { status "error: this catalogue needs https"; return 1; } ;;
+    *) status "error: that is not a web address"; return 1 ;;
+  esac
+  mkdir -p "$T"; o=$(origin "$cu"); cfg=$T/curl.cfg
+  ( umask 077; : > "$cfg" )
+  if [ -f "$D/catalogs" ]; then
+    while IFS='|' read -r c_url c_user c_pass || [ -n "$c_url" ]; do
+      [ -n "$c_user" ] && [ "$(origin "$c_url")" = "$o" ] || continue
+      printf 'user = "%s"\nanyauth\n' "$(printf '%s:%s' "$c_user" "$c_pass" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$cfg"
+      break
+    done < "$D/catalogs"
+  fi
+  rm -f "$co"
+  case $cu in https://*) rp='=https' ;; *) rp='=http,https' ;; esac
+  code=$(vget "$cu" "$co" -g -K "$cfg" -L --proto '=http,https' --proto-redir "$rp" -m "$4" --max-filesize "$3" -A "$UA" -w '%{http_code}' 2>>./books.log); r=$?
+  rm -f "$cfg"
+  [ $r = 0 ] && return 0
+  rm -f "$co"
+  if tls_bad $r; then status "error: the Kindle can't check this server's certificate"
+  else case $code in 401|403) status "error: wrong user name or password" ;; 404) status "error: no catalogue at this address" ;;
+    *) if [ $r = 63 ]; then status "error: too big for the Kindle"; else status "error: the catalogue did not answer"; fi ;; esac
+  fi
+  return 1
+}
+open_feed() {   # open_feed URL
+  status "busy opening the catalogue"
+  cat_get "$1" "$T/feed" 1500000 40 || return
+  lu feed "$1" < "$T/feed" > "$D/cat.new" || { rm -f "$D/cat.new"; status "error: that is not an OPDS catalogue"; return; }
+  # how this catalogue is searched is said on its first page: kept while you browse the same server
+  s=$(awk -F'|' '$1 == "s" { print $2 "|" $3; exit }' "$D/cat.new")
+  if [ -n "$s" ]; then printf '%s|%s\n' "$(origin "$1")" "$s" > "$D/cat.search"
+  elif [ "$(cut -d'|' -f1 "$D/cat.search" 2>/dev/null)" != "$(origin "$1")" ]; then rm -f "$D/cat.search"; fi
+  awk -F'|' '$1 == "n" { print $2; exit }' "$D/cat.new" > "$D/cat.next"
+  grep '^[fb]|' "$D/cat.new" > "$D/cat"; rm -f "$D/cat.new"
+  status "ok opds"
+}
+search_feed() {   # search_feed WORDS
+  IFS='|' read -r _ t kind < "$D/cat.search" 2>/dev/null || { status "error: this catalogue has no search"; return; }
+  status "busy looking for books"
+  if [ "$kind" = osd ]; then
+    cat_get "$t" "$T/osd" 100000 30 || return
+    o=$(origin "$t"); t=$(lu osd < "$T/osd")
+    case $t in http://*|https://*) ;; /*) t=$o$t ;; *) status "error: this catalogue has no search"; return ;; esac
+  fi
+  q=$(urlenc "$1")
+  u=$(printf %s "$t" | sed "s/{searchTerms}/$q/g; s/{[^}]*?}//g; s/{startPage}/1/g; s/{startIndex}/0/g; s/{count}/50/g; s/{[^}]*}//g")
+  [ "$u" != "$t" ] || { status "error: this catalogue has no search"; return; }
+  open_feed "$u"
+}
+feed_book() {   # feed_book N: the N-th line of cat, as an EPUB
+  IFS='|' read -r kind u title auth <<EOF
+$(sed -n "${1}p" "$D/cat" 2>/dev/null)
+EOF
+  [ "$kind" = b ] || { status "error: no such book in the list"; return; }
+  name=$(printf '%s - %s' "$title" "$auth" | tr -c 'A-Za-z0-9 ._-' '_' | sed 's/__*/_/g; s/^[ _]*//; s/[ _.-]*$//; s/^\.*//' | cut -c1-80)
+  id=$(printf %s "$u" | cksum | cut -d' ' -f1)
+  dir=${RDGET:-/mnt/us/books}
+  mkdir -p "$dir" 2>/dev/null || { status "error: can't write to $dir"; return; }
+  dest="$dir/${name:-book} ($id).epub"
+  [ -s "$dest" ] && { status "ok get $id"; return; }
+  status "busy downloading"
+  cat_get "$u" "$T/dl.epub" 40000000 240 || return
   [ "$(head -c 2 "$T/dl.epub")" = PK ] || { rm -f "$T/dl.epub"; status "error: that was not an EPUB file"; return; }
   mv "$T/dl.epub" "$dest" && status "ok get $id" || status "error: can't write to $dir"
 }
@@ -476,6 +560,9 @@ while :; do
     case $verb in
       list) list 2>>./books.log ;;
       find) find_books "$n" 2>>./books.log ;;
+      opds) open_feed "$n" 2>>./books.log ;;
+      opds-search) search_feed "$n" 2>>./books.log ;;
+      opds-get) case $n in ''|*[!0-9]*) ;; *) feed_book "$n" 2>>./books.log ;; esac ;;
       get) case $n in ''|*[!0-9]*) ;; *) get_book "$n" 2>>./books.log ;; esac ;;
       open) case $n in ''|*[!0-9]*) ;; *) open "$n" 2>>./books.log; rm -f "$T"/private.* ;; esac ;;
     esac

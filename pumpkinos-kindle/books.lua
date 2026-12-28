@@ -442,6 +442,53 @@ elseif mode == "opds" then   -- a Project Gutenberg OPDS list (books.sh find): "
     local who = e:match("<content[^>]*>(.-)</content>") or ""
     if id and title then io.write(id, "|", field(entities(title)), "|", field(entities(who)), "\n") end
   end
+elseif mode == "feed" then   -- any OPDS catalogue (books.sh opds): arg2 is the feed's own address. Lines:
+  -- "f|url|title|" a folder, "b|url|title|author" an EPUB, "n|url||" the next page, "s|url|type|" how it is searched
+  local base = arg2 or ""
+  local origin = base:match("^(https?://[^/?#]+)") or ""
+  local function resolve(h)
+    h = entities(h):gsub("#.*", "")
+    if h:match("^%a[%w+.-]*:") then if not h:match("^https?://") then return nil end
+    elseif h:sub(1, 2) == "//" then h = (base:match("^(https?:)") or "") .. h
+    elseif h:sub(1, 1) == "/" then h = origin .. h
+    elseif h:sub(1, 1) == "?" then h = base:gsub("[?#].*", "") .. h
+    else local d = base:gsub("[?#].*", ""); d = d:match("^(https?://.*/)") or (d .. "/"); h = d .. h end
+    return (h:gsub("[%c |]", function(c) return string.format("%%%02X", c:byte()) end))
+  end
+  local function links(x)
+    local t = {}
+    for tag in x:gmatch("<link%s[^>]*>") do
+      local h = attrof(tag, "href")
+      if h then t[#t + 1] = { href = h, rel = attrof(tag, "rel") or "", type = attrof(tag, "type") or "" } end
+    end
+    return t
+  end
+  if not s:match("<feed[%s>]") then os.exit(1) end
+  for _, l in ipairs(links((s:gsub("<entry[%s>].-</entry>", "")))) do
+    local u = resolve(l.href)
+    if u and l.rel == "next" then io.write("n|", u, "||\n")
+    elseif u and l.rel == "search" then io.write("s|", u, "|", l.type:match("opensearchdescription") and "osd" or "url", "|\n") end
+  end
+  local n = 0
+  for e in s:gmatch("<entry[%s>](.-)</entry>") do
+    local title = field(entities(e:match("<title[^>]*>(.-)</title>") or ""))
+    local who = field(entities(e:match("<author>.-<name>(.-)</name>") or ""))
+    local book, folder
+    for _, l in ipairs(links(e)) do
+      if l.rel:match("opds%-spec%.org/acquisition") and l.type:match("^application/epub") then book = book or l.href
+      elseif l.type:match("atom%+xml") or l.type:match("profile=opds%-catalog") then folder = folder or l.href end
+    end
+    local u = resolve(book or folder or "")
+    if (book or folder) and u and title ~= "" and n < 76 then
+      n = n + 1
+      io.write(book and "b|" or "f|", u, "|", title:sub(1, 90), "|", book and who:sub(1, 60) or "", "\n")
+    end
+  end
+elseif mode == "osd" then   -- an OpenSearch description: the address that answers with a feed
+  for tag in s:gmatch("<Url%s[^>]*>") do
+    local t, ty = attrof(tag, "template"), attrof(tag, "type") or ""
+    if t and ty:match("atom") then io.write((entities(t)), "\n") break end
+  end
 elseif mode == "txt" then io.write(txt(s))
 elseif mode == "md" then io.write(md(s, arg2))
 elseif mode == "split" then split(s, arg2)
