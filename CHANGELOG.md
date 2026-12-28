@@ -2,7 +2,7 @@
 
 ## Next
 
-- **Find My app:** the Kindle can send a Find My signal, so that Apple devices passing by report where it is. Off until you switch it on; works with the Custom Key files of findmykindle. Not tried against Apple's network yet.
+- **Find My app:** the Kindle can send a Find My signal, so that Apple devices passing by report where it is. Off until you switch it on; works with the Custom Key files of findmykindle. Sending works on the Kindle; reading the locations does not work for now, because Apple refuses new sign-ins from FindMy.py (December 2026). Not in the App Shelf.
 - **Bluetooth page:** each device says what is going on: Connecting, Disconnecting, Not reachable, Refused (pair again), Could not connect.
 - **About this device:** the heading "This Kindle" is now "This device".
 - **AirPods app:** battery of each bud and the case, noise control, conversation awareness, pause when a bud comes out. Reading tried on AirPods Pro 2; the settings and the pause not yet.
