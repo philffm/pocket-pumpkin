@@ -54,7 +54,7 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
   </div>
 
   <div class="stage" id="stage">
-    <img src="case-frame.webp" alt="The e-reader in a yellow case with a teal rubber band">
+    <img src="case-frame.webp" alt="The e-reader in a cyan case">
     <div class="cv" id="cv">
       <canvas id="canvas" width="402" height="544" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
       <div id="boot"><canvas id="bootc" width="402" height="544"></canvas></div>
@@ -118,8 +118,8 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
 
   // ---- place the live screen on the picture's screen. The picture is a perspective render, so the canvas is tilted onto the
   // screen's four corners (in the picture's own pixels) with a homography; a layer on top takes the pointer and maps it back.
-  var IMG_W = 526, IMG_H = 740, EMBED = /[?&]embed/.test(location.search);
-  var QUAD = [[57, 113], [402, 86], [405, 605], [54, 619]];   // top left, top right, bottom right, bottom left
+  var IMG_W = 700, IMG_H = 931, EMBED = /[?&]embed/.test(location.search);
+  var QUAD = [[64, 142], [536, 95], [541, 782], [56, 806]];   // top left, top right, bottom right, bottom left
   var CW = 402, CH = 544, stage = document.getElementById("stage"), cv = document.getElementById("cv"), screen3d, back;
   var canvasEl = document.getElementById("canvas"), hit = document.getElementById("hit");
   // the system scales the pointer by the canvas's size on the page: tell it the untilted one, or taps land elsewhere
