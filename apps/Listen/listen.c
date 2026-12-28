@@ -15,6 +15,7 @@
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
+#include "../kqr.h"
 #include "../tz.h"
 
 #define LBASE "/PALM/Listen"
@@ -42,6 +43,8 @@ static UInt8 fmode;   // Nextcloud's music folders: 0 not shown, 1 the list of t
 static char saving[48], space[24];   // audio.sh: what is being kept offline ("Blue Room 3/12"), "MB-used MB-free kept"
 static Boolean nFav;   // what plays is a favorite (the heart)
 static const char *curSrc(void) { return fmode == 1 ? "folders" : fmode == 2 ? "pick" : libSrc[lib]; }   // the list's "#src"
+static Boolean party;   // the Party page is shown (not saved: audio.sh holds the party itself)
+static UInt32 partySeen;
 static Boolean popup, libPlay, radPlay;   // the player, opened from the library (a song, a folder's Play) or from Radio
 static char curPod[12], podTitle[64], path[256], lStatus[80], aStatus[80];
 static char nState[8], nTitle[64], nArtist[48], nSrc[8];
@@ -626,13 +629,46 @@ static void libCrumbs(void) {
   }
 }
 static void drawPlayer(Coord y);
+// the party jukebox: the code guests scan, and the way to end it (audio.sh "party on"; games/juke.h serves the phones)
+static void drawParty(Coord y) {
+  char *t = readAll("/PALM/Games/state"), *p = t, on[8], url[64], ssid[48], l[96];
+  KButton *k;
+  UInt16 len, i;
+  char *f[3] = { on, url, ssid };
+  UInt16 cap[3] = { sizeof(on), sizeof(url), sizeof(ssid) };
+  for (i = 0; i < 3; i++) {
+    f[i][0] = 0;
+    if (!p || !*p) continue;
+    copyField(&p, f[i], cap[i], '\n');
+    if (*p == '\n') p++;
+    len = StrLen(f[i]); if (len && f[i][len - 1] == '\r') f[i][len - 1] = 0;
+  }
+  if (t) MemPtrFree(t);
+  nC = 0; crumb("Library", 0); crumb("Party", 0);
+  y = crumbLine(y, false);
+  pages = 1;
+  if (!StrCompare(on, "on") && url[0]) {
+    Coord side = W - 80, h, end = (nTitle[0] ? miniY() : H - KBAR) - 60;   // the address and the Wi-Fi name stay above the line of what plays
+    if (side > end - y) side = end - y;
+    wrapText("Guests on your Wi-Fi scan this and add songs from your music.", 14, y + 4, W - 28);
+    y += 28;
+    StrPrintF(l, "%sjukebox", url);
+    h = kQr(l, W / 2, y, side, exists("/PALM/dark"));
+    y += h + 2;
+    kText(l, (W - kTextW(l, boldFont)) / 2, y, boldFont, false);
+    if (ssid[0]) { StrPrintF(l, "Wi-Fi: %s", ssid); kText(l, (W - kTextW(l, stdFont)) / 2, y + 22, stdFont, false); }
+  } else emptyNote(y, url[0] ? url : "Opening the table\x85 (Wi-Fi is needed)");
+  k = kAdd(B_A1, "End party", 12, H - KBAR + 8, kTextW("End party", boldFont) + KBTNPAD, 40); kDrawButton(k, boldFont);
+  kFill(0, H - KBAR, W, 2, true);
+}
 static void drawLib(Coord y) {
   UInt16 i;
   Boolean canPlay = nrows && lib != L_QUEUE && !fmode;
   KButton k, *b;
+  if (party) { drawParty(y); return; }
   libCrumbs();
   if (libPlay) { crumb("Playing", 0); y = crumbLine(y, false); drawPlayer(y); return; }
-  fitRows(y + CRUMBH + 4 + (savingShown() ? 22 : 0), fmode != 0);   // room for the saving line, always (no jumps)
+  fitRows(y + CRUMBH + 4 + (savingShown() ? 22 : 0), true);   // room for the saving line, always (no jumps)
   y = crumbLine(y, canPlay);
   if (!nrows) emptyNote(y, busyOr(aStatus, fmode == 1 ? "No music folders yet: Add folder\x85" :
                                          fmode ? "No folders in here: Use this folder, or go up in the line at the top." :
@@ -658,7 +694,7 @@ static void drawLib(Coord y) {
   // with pages, the pager needs the room: Done and Cancel are also in the top line (Nextcloud, Music folders)
   if (fmode == 1) bottom("Add folder\x85", pages > 1 ? NULL : "Done");
   else if (fmode) bottom("Use this folder", pages > 1 ? NULL : "Cancel");
-  else bottom(NULL, NULL);
+  else bottom("Party\x85", NULL);
   if (fmode && (b = kFind(B_A1)) != NULL) { b->off = fmode == 2 && !path[0]; b->inv = !b->off; kDrawButton(b, boldFont); }   // the main one (not the Files root)
 }
 
@@ -1087,7 +1123,7 @@ static void drawChrome(void) {
 
 // ------------------------------------------------------------------ taps
 static void openView(UInt8 v) {
-  view = v; page = 0; pgDepth = 0; popup = false; libPlay = false; radPlay = false; pend = false; fmode = 0;
+  view = v; page = 0; pgDepth = 0; popup = false; libPlay = false; radPlay = false; pend = false; fmode = 0; party = false;
   if (v == V_SPK) { mActive(true); mLoad(); } else mActive(false);
   if (v == V_LIB) areq(libReq[lib]);
   if (v == V_POD && (psub == P_EPS || psub == P_FOUND)) psub = P_LIST;
@@ -1221,7 +1257,7 @@ static void tap(Coord x, Coord y) {
   if (popup) {
     popup = false;
     if (b && b->id == B_TV) { tvNext(); popup = true; kClear(); drawPopup(); return; }   // the popup stays: tap again for the next
-    if (b && b->id >= B_ITEM && b->id < B_ITEM + L_N && view == V_LIB) { lib = (UInt8)(b->id - B_ITEM); fmode = 0; page = 0; pgDepth = 0; libPlay = false; pend = false; areq(libReq[lib]); nrows = 0; awaitList(); }
+    if (b && b->id >= B_ITEM && b->id < B_ITEM + L_N && view == V_LIB) { lib = (UInt8)(b->id - B_ITEM); party = false; fmode = 0; page = 0; pgDepth = 0; libPlay = false; pend = false; areq(libReq[lib]); nrows = 0; awaitList(); }
     else if (b && b->id == B_FOLDERS && view == V_LIB) openFolders();
     else if (b && b->id == B_SOUND) { eqLoad(); eqOpen = true; }   // the sound window (where the sound goes is in it)
     loadAll(); draw();
@@ -1289,7 +1325,9 @@ static void tap(Coord x, Coord y) {
       }
       break;
     case B_A1:
-      if (view == V_LIB && fmode == 1) { fmode = 2; page = 0; pgDepth = 0; nrows = 0; areq("pick"); askFolder("", false); }   // Add folder…
+      if (view == V_LIB && party) { areq("party off"); party = false; }
+      else if (view == V_LIB && !fmode && !libPlay) { areq("party on"); party = true; partySeen = 0; }
+      else if (view == V_LIB && fmode == 1) { fmode = 2; page = 0; pgDepth = 0; nrows = 0; areq("pick"); askFolder("", false); }   // Add folder…
       else if (view == V_LIB && fmode) { if (path[0]) { fmode = 1; page = 0; pgDepth = 0; pend = false; nrows = 0; areq("use"); awaitList(); } }   // Use this folder
       else if ((view == V_LIB && libPlay) || (view == V_RADIO && radPlay)) { areq("stop"); StrCopy(nState, "stop"); }
       else if (view == V_POD && psub == P_LIST) { lreq("refresh"); StrCopy(lStatus, "busy refreshing"); }
@@ -1321,7 +1359,8 @@ static void tap(Coord x, Coord y) {
         lreq(m[b->id - B_SLEEP]);
       } else if (b->id >= B_CRUMB && b->id < B_CRUMB + MAXC) {   // a place of the trail: up to there
         UInt16 k = b->id - B_CRUMB;
-        if (view == V_LIB && cEnd[k] == C_NC) closeFolders();   // from the music folders: back to Nextcloud
+        if (view == V_LIB && party) party = false;
+        else if (view == V_LIB && cEnd[k] == C_NC) closeFolders();   // from the music folders: back to Nextcloud
         else if (view == V_LIB && cEnd[k] == C_FOLDERS) { if (fmode == 2) { fmode = 1; page = 0; pgDepth = 0; pend = false; nrows = 0; areq("folders"); awaitList(); } }
         else if (view == V_LIB) {
           UInt16 ups = nC - 1 - k - (libPlay ? 1 : 0), u;
@@ -1388,6 +1427,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       else {
         UInt8 ch = loadAll();
         Boolean pic = picShown();
+        if (party && view == V_LIB) {   // the code appears once games.sh answers
+          UInt32 h = hashOf("/PALM/Games/state", 0);
+          if (h != partySeen) { partySeen = h; draw(); }
+          continue;
+        }
         if (ch == 2) draw();
         else if (ch == 1) drawChrome();
         else if (!StrCompare(nState, "play") && playerShown() && !pic && TimGetSeconds() - drawnAt >= 10) {

@@ -508,6 +508,61 @@ playall() {  # Play all: every song in this folder and the folders inside it, fo
   elif [ "$COUNT" -gt 0 ]; then IDX=0; status ok; start 0; else status "error: no songs in here"; fi
 }
 
+# ------------------------------------------------------------------ the party jukebox
+# Guests queue songs from their phones (games/juke.h). While $D/party exists: $D/.catalog has "src|path" per song
+# (the line number is its id), $D/catalog "id<TAB>title<TAB>artist" for the guests, who send back only the id.
+catalog() {  # every song kept on the Kindle and in the music folders (at most 1500, 200 folders)
+  ncload
+  : > /tmp/audio-cat
+  ( cd "$MUSIC" 2>/dev/null && find . -type f 2>/dev/null ) | sed 's#^\./##' | grep -iE '\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav)$' | grep -v '|' | sort | sed 's#^#local|#' >> /tmp/audio-cat
+  if [ -n "$NC_URL" ]; then
+    folders > /tmp/audio-cdirs; n=0
+    while [ -s /tmp/audio-cdirs ] && [ $n -lt 200 ] && [ -f "$D/party" ]; do
+      dir=$(head -n 1 /tmp/audio-cdirs); sed -i '1d' /tmp/audio-cdirs; n=$((n + 1))
+      ncfolder "$dir" > /tmp/audio-cls || continue
+      while IFS='|' read -r t nm; do
+        case $t$nm in *'|'*) ;; f*) printf 'nc|%s\n' "$dir/$nm" >> /tmp/audio-cat;; d*) printf '%s\n' "$dir/$nm" >> /tmp/audio-cdirs;; esac
+      done < /tmp/audio-cls
+      case $n in 1|*0) catwrite;; esac   # guests need not wait for the last folder
+    done
+    rm -f /tmp/audio-cdirs /tmp/audio-cls
+  fi
+  catwrite
+  rm -f /tmp/audio-cat
+}
+catwrite() {  # ids only ever grow while the list is collected: new songs go to the end
+  awk -F'|' '!seen[$2]++' /tmp/audio-cat | head -n 1500 > "$D/.catalog.new"
+  awk -v tf="$D/tags" 'BEGIN { while ((getline l < tf) > 0) { split(l, a, "\t"); ti[a[1]] = a[2]; ar[a[1]] = a[3] } }
+    { p = substr($0, index($0, "|") + 1); t = ti[p]; by = ar[p]
+      if (t == "") { t = p; sub(/.*\//, "", t); sub(/\.[^.]*$/, "", t) }
+      if (by == "") { by = p; if (sub(/\/[^\/]*$/, "", by)) sub(/.*\//, "", by); else by = "" }
+      gsub(/[|\t\r]/, " ", t); gsub(/[|\t\r]/, " ", by); printf "%d\t%s\t%s\n", NR, t, by }' "$D/.catalog.new" > "$D/catalog.new"
+  mv "$D/.catalog.new" "$D/.catalog"; mv "$D/catalog.new" "$D/catalog"
+}
+party() {  # party on|off
+  G=./vfs/app_card/PALM/Games
+  case $1 in
+    on) touch "$D/party"
+        # what was still to come makes way for the guests; the song in play goes on
+        if [ "$STATE" = stop ]; then : > "$D/.queue"; IDX=0; else head -n $((IDX + 1)) "$D/.queue" > "$D/.queue.new"; mv "$D/.queue.new" "$D/.queue"; fi
+        COUNT=$(grep -c . "$D/.queue"); now
+        [ "$(head -n 1 "$G/state" 2>/dev/null)" = on ] || { mkdir -p "$G"; echo on > "$G/request"; touch "$D/.partytable"; }
+        ( catalog ) & ;;
+    off) rm -f "$D/party" "$D/catalog" "$D/.catalog"
+         [ -f "$D/.partytable" ] && { rm -f "$D/.partytable"; echo off > "$G/request"; } ;;
+  esac
+}
+enqueue() {  # enqueue ID: a guest's song, after what is waiting; it starts at once when nothing (or a stream) plays
+  [ -f "$D/party" ] || return
+  l=$(sed -n "${1}p" "$D/.catalog" 2>/dev/null); [ -n "$l" ] || return
+  meta=$(awk -F'\t' -v i="$1" '$1 == i { print $2 "|" $3; exit }' "$D/catalog" | latin)
+  printf '%s|%s\n' "$l" "$meta" >> "$D/.queue"; COUNT=$(grep -c . "$D/.queue")
+  case $STATE:$SRC in
+    stop:*|*:radio|*:podcast|*:clip) IDX=$((COUNT - 1)); start 0;;
+    *) now; case $(cat "$D/.where" 2>/dev/null) in queue*) queuelist;; esac;;
+  esac
+}
+
 # keeping music offline: $D/kept lists what you kept ("path/" a folder, "path" a song or a playlist); Sync
 # fetches what is new in them (a song added to a kept playlist or folder) and runs after each start too
 saver() {  # in the background: download what $D/.keepqueue and $D/.savequeue list, one at a time
@@ -778,7 +833,7 @@ bt() {
 
 # ------------------------------------------------------------------ the loop
 [ -s "$D/stations" ] || printf 'https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3|Deutschlandfunk|Germany \267 news, talk\nhttps://ice1.somafm.com/groovesalad-128-mp3|SomaFM Groove Salad|USA \267 ambient, downtempo\n' > "$D/stations"
-rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin "$D/.keepqueue" "$D/.keepqueue.run"
+rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin "$D/.keepqueue" "$D/.keepqueue.run" "$D/party" "$D/.partytable"
 [ -d "$MUSIC" ] && find "$MUSIC" -type f -name '*.part' -exec rm -f {} \; 2>/dev/null   # half downloads of a stop
 if [ -x $CACHE/btmusic ]; then touch "$D/ownstack"; else rm -f "$D/ownstack"; fi   # System offers the choice
 status ok; now
@@ -810,6 +865,8 @@ while :; do
         sync) sync;;
         play) case $a in *[!0-9]*|'') ;; *) playat "$a";; esac;;
         playall) playall;;
+        party) case $a in on|off) party "$a";; esac;;
+        add) case $a in *[!0-9]*|'') ;; *) enqueue "$a";; esac;;
         playdir) case $a in nc|local) openlist "$a" "$b"; playall;; esac;;   # the play button of a folder row: open it, then play all
         save) case $a in *[!0-9]*|'') ;; *) save "$a";; esac;;
         unsave) case $a in *[!0-9]*|'') ;; *) unsave "$a";; esac;;

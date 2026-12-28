@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Party jukebox:** **Party…** in Listen’s library shows a code. Guests on the same Wi-Fi scan it, search your music and add songs, which play on the Kindle after what is waiting. They see titles and artists only, up to three of their songs wait at a time, and **End party** closes it.
 - **Transit:** the Map button opens two tabs, Lines (first) and Map, with one Live switch in the same place on both.
 - **Backspin on the phones:** the song starts by itself after the first tap anywhere (switching it off is remembered); a speaker button and the record itself play it.
 - **Page turners:** pair a Bluetooth mouse (left button on, right button back) or a Switch controller under System > Bluetooth; their buttons act as the page keys in every app that pages. In Reader, a keyboard's space and left/right arrows turn pages too. One input device at a time. Not yet tried with real mice or controllers.

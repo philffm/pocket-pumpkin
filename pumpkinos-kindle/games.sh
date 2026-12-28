@@ -38,7 +38,7 @@ start() {
   [ -s vfs/app_card/PALM/Dict/eng-deu/info ] && W="$W en=vfs/app_card/PALM/Dict/eng-deu"
   [ -s vfs/app_card/PALM/Dict/deu-eng/info ] && W="$W de=vfs/app_card/PALM/Dict/deu-eng"
   rm -f "$D/table"
-  ./bin/pumpkin-games $PORT $W out="$D/table" radio=vfs/app_card/PALM > "$D/log" 2>&1 &
+  ./bin/pumpkin-games $PORT $W out="$D/table" radio=vfs/app_card/PALM audio=vfs/app_card/PALM/Audio > "$D/log" 2>&1 &
   PID=$!
   STARTED=$(date +%s)
   door open

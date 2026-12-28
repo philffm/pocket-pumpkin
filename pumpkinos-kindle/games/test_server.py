@@ -237,5 +237,40 @@ except Exception as e:
     check('no exception in backspin', False, repr(e))
 shutil.rmtree(d, ignore_errors=True)
 p.terminate(); err += p.communicate()[1].decode()
+# the party jukebox: a guest sends a number and nothing else
+jd = tempfile.mkdtemp()
+def put(n, t): open(jd + '/' + n, 'w', encoding='latin-1' if n in ('.queue', 'now') else 'utf-8').write(t)
+put('catalog', ''.join('%d\tSong %d\tBand %d\n' % (i, i, i % 2) for i in range(1, 61)) + '61\tCaf\u00e9 "Sol"\tAna\n')
+put('.catalog', ''.join('local|a/%d.mp3\n' % i for i in range(1, 62)))
+put('.queue', 'local|a/1.mp3|Caf\xe9 one|Ana\nlocal|a/2.mp3|Two|Bo\n'); put('now', 'state: play\nindex: 0\n')
+p = subprocess.Popen([exe, str(P), wl, 'audio=' + jd], stderr=subprocess.PIPE); time.sleep(1.2)
+def get(path): return json.loads(urllib.request.urlopen(B + path, timeout=6).read().decode('utf-8'))
+def requests(): 
+    try: return open(jd + '/request').read().split('\n')[:-1]
+    except FileNotFoundError: return []
+try:
+    check('jukebox: off until a party', get('/api/juke?q=') == {'on': 0} and raw('/api/juke/add', id='3', dev='d1')['error'])
+    put('party', '')
+    r = get('/api/juke?q=')
+    check('jukebox: now, next, 40 of 61 songs', r['now'] == {'t': 'Caf\u00e9 one', 'a': 'Ana'} and r['next'] == [{'t': 'Two', 'a': 'Bo'}] and len(r['songs']) == 40 and r['total'] == 61, str(r)[:200])
+    check('jukebox: no paths sent', 'mp3' not in json.dumps(r) and 'local' not in json.dumps(r))
+    r = get('/api/juke?q=' + urllib.parse.quote('sol ana'))
+    check('jukebox: search by words', [x['id'] for x in r['songs']] == [61] and r['songs'][0]['t'] == 'Caf\u00e9 "Sol"', str(r))
+    for bad_id in ['', '0', '-1', '62', '3;reboot', '1 2', 'x', '99999999999']:
+        check('jukebox: id %r refused' % bad_id, 'error' in raw('/api/juke/add', id=bad_id, dev='d1'))
+    check('jukebox: nothing written for those', requests() == [])
+    check('jukebox: a song in play is refused', 'error' in raw('/api/juke/add', id='1', dev='d1'))
+    for i in (3, 4, 5): check('jukebox: add %d' % i, raw('/api/juke/add', id=str(i), dev='d1') == {'ok': 1})
+    check('jukebox: a fourth from one phone waits', 'error' in raw('/api/juke/add', id='6', dev='d1'))
+    check('jukebox: the same song twice is refused', 'error' in raw('/api/juke/add', id='3', dev='d2'))
+    check('jukebox: another phone may add', raw('/api/juke/add', id='6', dev='d2') == {'ok': 1})
+    check('jukebox: only numbers reach the player', requests() == ['add 3', 'add 4', 'add 5', 'add 6'], str(requests()))
+    check('jukebox: page', b'Jukebox' in urllib.request.urlopen(B + '/jukebox', timeout=6).read())
+    put('now', 'state: stop\nindex: 1\n')
+    check('jukebox: nothing playing', get('/api/juke?q=')['now'] is None)
+except Exception as e:
+    check('no exception in jukebox', False, repr(e))
+shutil.rmtree(jd, ignore_errors=True)
+p.terminate(); err += p.communicate()[1].decode()
 check('no sanitizer report', 'ERROR: AddressSanitizer' not in err and 'runtime error' not in err, err[-400:])
 print('FAILED: %s' % bad if bad else 'ALL RIGHT'); sys.exit(1 if bad else 0)

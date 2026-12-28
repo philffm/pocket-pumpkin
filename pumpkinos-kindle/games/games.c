@@ -786,6 +786,10 @@ static void wake(void) {   // the game changed: everybody waiting gets the new s
   for (i = 0; i < nwait; i++) { if (waiting[i].v != ver) { answer_state(waiting[i].fd, waiting[i].id); close(waiting[i].fd); waiting[i--] = waiting[--nwait]; } }
 }
 
+#if __has_include("juke.h")   // the Kindle's jukebox; the web copy of this server does without
+#define _JUKE 1
+#include "juke.h"
+#endif
 static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one whole request (read by the main loop)
   char *body, *path, *q, id[24], t1[64], t2[1024];
   int post;
@@ -797,6 +801,9 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
   body = strstr(path + strlen(path) + 1, "\r\n\r\n"); body = body ? body + 4 : buf + n;
   q = strchr(path, '?'); if (q) *q++ = 0; else q = path + strlen(path);
   if (!strcmp(path, "/") || !strcmp(path, "/index.html")) { reply(fd, "200 OK", "text/html; charset=utf-8", PAGE, sizeof PAGE - 1); close(fd); return; }
+#ifdef _JUKE
+  if (juke(fd, path, q, body, post)) return;
+#endif
   if (!post && !strcmp(path, "/api/time")) { jlen = 0; J("{\"t\":%lld}", now_ms()); reply_json(fd, "200 OK"); close(fd); return; }
   if (!strcmp(path, "/api/state")) {
     unsigned v = param(q, "v", t1, sizeof t1) ? (unsigned)strtoul(t1, NULL, 10) : 0;
@@ -1035,6 +1042,9 @@ int main(int argc, char **argv) {
       else if (!strncmp(argv[a], "de=", 3)) load_pack(1, argv[a] + 3);
       else if (!strncmp(argv[a], "out=", 4)) snap_path = argv[a] + 4;
       else if (!strncmp(argv[a], "radio=", 6)) bk_dir = argv[a] + 6;
+#ifdef _JUKE
+      else if (!strncmp(argv[a], "audio=", 6)) jk_dir = argv[a] + 6;
+#endif
       else if (!strncmp(argv[a], "clip=", 5)) bk_clip = argv[a] + 5;
       else if (strcmp(argv[a], "-")) load_words(argv[a]);
   } }
