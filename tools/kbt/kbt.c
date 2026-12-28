@@ -33,7 +33,7 @@
 
 #define RATE 44100
 #define BITPOOL 53
-enum { PSM_SDP = 0x01, PSM_RFCOMM = 0x03, PSM_AVCTP = 0x17, PSM_AVDTP = 0x19, PSM_HIDC = 0x11, PSM_HIDI = 0x13 };
+enum { PSM_SDP = 0x01, PSM_RFCOMM = 0x03, PSM_AVCTP = 0x17, PSM_AVDTP = 0x19, PSM_HIDC = 0x11, PSM_HIDI = 0x13, PSM_AAP = 0x1001 };
 #define OUR_MTU 1017
 
 typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away; } dev_t_;   // kind: k keyboard, a audio
@@ -840,6 +840,8 @@ static void on_hid(chan_t *c, const uint8_t *d, int n) {
   else if (n == 9) { kbd_keys(d + 1); lat_note(); }               // a plain boot report
 }
 
+#include "aap.h"
+
 // ---- what a channel is for ----
 static void call_sdp_ask(chan_t *c);
 static void call_chan_open(chan_t *c);
@@ -853,9 +855,11 @@ static void chan_open(chan_t *c) {
     l2_send(l, c->dcid, &boot, 1);
     if (!c->incoming && !chan_of(l, PSM_HIDI, 0)) l2_connect(l, PSM_HIDI, 0);
   } else if (c->psm == PSM_HIDI) kbd_open(l);
+  else if (c->psm == PSM_AAP) aap_open(c);
 }
 static void chan_closed(chan_t *c) {
   if (c->psm == PSM_HIDI && c->l == kbd_link) kbd_close();
+  if (c->psm == PSM_AAP) aap_closed(c);
   if (c->psm == PSM_AVDTP && c->l == av.l) { av.state = 0; dirty = 1; abs_reset(); }
 }
 
@@ -891,6 +895,8 @@ static void link_ready(link_t *l) {   // authenticated and encrypted
   for (int i = 0; i < 20; i++) if (chans[i].used && chans[i].l == l && chans[i].state == 1) { chans[i].state = 3; conn_rsp(&chans[i], 0); send_config(&chans[i]); }
   if (!d) return;
   if (is_pairing && !memcmp(l->addr, pairing, 6)) { is_pairing = 0; pin_shown[0] = 0; note("Paired"); keys_save(); }
+  // AirPods call us themselves as often as we call them
+  if (d->kind == 'a' && strstr(d->name, "AirPods") && !chan_of(l, PSM_AAP, 0)) l2_connect(l, PSM_AAP, 0);
   if (!l->outgoing) return;
   if (d->kind == 'k' && !chan_of(l, PSM_HIDC, 0)) l2_connect(l, PSM_HIDC, 0);
   else if (d->kind == 'a' && !chan_of(l, PSM_AVDTP, 0)) av_begin(l);
@@ -1203,6 +1209,7 @@ static void on_acl(const uint8_t *p, int n) {
   else if (c->psm == PSM_RFCOMM) rfc_data(d, dn);
   else if (c->psm == PSM_AVDTP && !c->media) on_avdtp(c, d, dn);
   else if (c->psm == PSM_AVCTP) on_avctp(c, d, dn);
+  else if (c->psm == PSM_AAP) on_aap(c, d, dn);
   else if (c->psm == PSM_HIDC || c->psm == PSM_HIDI) on_hid(c, d, dn);
 }
 
@@ -1254,6 +1261,7 @@ static void state_write(void) {
     addr_str(x->addr, a);
     fprintf(f, "l|%s|%d|%s|%u|%d|%u|%d|%d\n", a, x->rssi, x->name, x->company, x->nus, (now_ms() - x->at) / 1000, x->connectable, x->atype);
   }
+  aap_state_write(f);
   fprintf(f, "le|%d\n", le_scanning);
   le_state_write(f);
   for (int i = 0; i < nfound; i++) {
@@ -1272,6 +1280,7 @@ static void command(char *line) {
   if (arg) *arg++ = 0;
   note("");
   if (!strcmp(line, "quit")) stop = 1;
+  else if (!strcmp(line, "aap") && arg) aap_command(arg);
   else if (!strcmp(line, "hangup")) call_end(NULL);
   else if (!strcmp(line, "lescan")) { le_scan(1); le_until = now_ms() + 30000; }   // the list is kept: entries not heard for a while drop out of the state
   else if (!strcmp(line, "lestop")) le_scan(0);

@@ -13,7 +13,7 @@ os.chdir(work)
 SPK, KBD, NEW = 'AA:00:00:00:00:01', 'BB:00:00:00:00:02', 'CC:00:00:00:00:03'
 def raw(a): return bytes.fromhex(a.replace(':', ''))[::-1]
 KEY_SPK, KEY_KBD, KEY_NEW = bytes(range(16)), bytes(range(16, 32)), bytes(range(32, 48))
-open('bt.conf', 'w').write('[Adapter]\nAddress = 11:22:33:44:55:66\n\n[%s]\nName = Test Speaker\nLinkKey = %s\nLinkKeyType = 4\nService = 0000110b-0000-1000-8000-00805f9b34fb\n'
+open('bt.conf', 'w').write('[Adapter]\nAddress = 11:22:33:44:55:66\n\n[%s]\nName = Test AirPods\nLinkKey = %s\nLinkKeyType = 4\nService = 0000110b-0000-1000-8000-00805f9b34fb\n'
                            % (SPK.lower(), KEY_SPK[::-1].hex()))
 open('devices.conf', 'w').write('%s classic Apple Wireless Keyboard\n' % KBD)
 open('khp.json', 'w').write('{"%s/P": {"link_key": {"authenticated": false, "value": "%s"}, "link_key_type": 4}}' % (KBD, KEY_KBD.hex()))
@@ -243,6 +243,11 @@ def on_frame(l, cid, d):
             l.send(ch['remote'], bytes([d[0] | 2]) + d[1:3] + bytes([0x09]) + d[4:])
     elif psm == 0x03:
         headset(l, ch, d)
+    elif psm == 0x1001:   # the AirPods' own channel
+        pods['got'].append(d)
+        if d[:6] == bytes([0, 0, 4, 0, 1, 0]):
+            pods['chan'] = ch['remote']
+            l.send(ch['remote'], bytes([1, 0, 4, 0, 0, 0, 1, 0, 0, 0]))
     elif psm == 0x01:
         if d[0] == 0x06 and b'\x19\x11\x1e' in d:      # which channel is your hands-free on: 3
             attrs = bytes([0x35, 17, 0x35, 15, 0x09, 0x00, 0x04, 0x35, 0x0c, 0x35, 3, 0x19, 0x01, 0x00, 0x35, 5, 0x19, 0x00, 0x03, 0x08, 3])
@@ -252,6 +257,7 @@ def on_frame(l, cid, d):
         else:
             sdp_answers.append(d)
 
+pods = {'got': [], 'chan': None}
 commands = []
 unreachable = []
 def connect_complete(addr, handle):
@@ -403,7 +409,7 @@ open('sent.raw', 'wb').write(pcm)
 
 # 3. quiet: the stream pauses, the link stays
 pump(6, lambda: counts['suspend'] >= 1)
-check('stream paused when quiet', counts['suspend'] == 1 and ('a|%s|classic|Test Speaker|1' % SPK) in state())
+check('stream paused when quiet', counts['suspend'] == 1 and ('a|%s|classic|Test AirPods|1' % SPK) in state())
 
 # 3b. the speaker's own volume is set, on a channel kbt opens when the speaker does not
 open('gain', 'w').write('10\n')
@@ -419,7 +425,7 @@ check("the speaker's volume is set", volumes[:1] == [127] and volumes[-1:] == [1
 check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').read())
 
 # 3c. a call over the same link: nothing disconnected, the keyboard still types
-ctl_before = 'a|%s|classic|Test Speaker|1' % SPK
+ctl_before = 'a|%s|classic|Test AirPods|1' % SPK
 for n in ('mic', 'spk'): os.mkfifo(n)
 mic = os.open('mic', os.O_RDONLY | os.O_NONBLOCK)
 spk = os.open('spk', os.O_RDWR | os.O_NONBLOCK)
@@ -576,11 +582,46 @@ check('mute', open('volume.want').read().strip() == '0')
 # 6e. connect and disconnect from the Bluetooth page
 unreachable.clear()
 ctl('connect ' + SPK)
-pump(5, lambda: ('a|%s|classic|Test Speaker|1' % SPK) in state())
-check('speaker connects when asked', ('a|%s|classic|Test Speaker|1' % SPK) in state(), repr(state()))
+pump(5, lambda: ('a|%s|classic|Test AirPods|1' % SPK) in state())
+check('speaker connects when asked', ('a|%s|classic|Test AirPods|1' % SPK) in state(), repr(state()))
+
+# 6e2. it is an AirPod: its own channel is opened and spoken to
+pump(4, lambda: len(pods['got']) >= 2)
+check('AirPods: greeted, then asked for notifications', pods['got'][:2] == [bytes([0, 0, 4, 0, 1, 0, 2] + [0] * 9), bytes([4, 0, 4, 0, 0x0f, 0, 0xff, 0xff, 0xfe, 0xff])], repr(pods['got']))
+def told(*b):
+    s_ = by_addr[SPK]
+    s_.send(pods['chan'], bytes([4, 0, 4, 0] + list(b))); pump(0.4)
+def ap(): return next((x for x in state().split('\n') if x.startswith('ap|')), '')
+def buttons():
+    try: return open('buttons').read().split()
+    except OSError: return []
+def playing(what):
+    open('now', 'w').write('state: %s\ntitle: x\n' % what)
+told(4, 0, 3, 4, 1, 100, 2, 1, 2, 1, 90, 1, 1, 8, 1, 55, 2, 1)
+told(9, 0, 0x0d, 2, 0, 0, 0); told(9, 0, 0x28, 2, 0, 0, 0)
+playing('play')
+if os.path.exists('buttons'): os.remove('buttons')
+told(6, 0, 0, 0)
+check('AirPods: battery, mode, awareness and ears are shown', ap() == 'ap|%s|100|0|90|1|55|0|2|0|0|0|1' % SPK, ap())
+told(6, 0, 1, 0)
+check('AirPods: a bud taken out pauses the music', buttons() == ['pause'], repr(buttons()))
+playing('pause'); told(6, 0, 1, 1); told(6, 0, 0, 0)
+check('AirPods: both back in resumes it', buttons() == ['pause', 'resume'], repr(buttons()))
+playing('play'); told(6, 0, 1, 0); playing('stop'); told(6, 0, 0, 0)
+check('AirPods: stopped meanwhile stays stopped', buttons() == ['pause', 'resume', 'pause'], repr(buttons()))
+del pods['got'][:]
+ctl('aap anc 3'); pump(0.5); ctl('aap aware 1'); pump(0.5); ctl('aap anc 9'); ctl('aap anc 0'); pump(0.5)
+check('AirPods: mode and awareness are set, nonsense is not sent', pods['got'] == [bytes([4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]), bytes([4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0])], repr(pods['got']))
+ctl('aap auto 0'); pump(0.4); os.remove('buttons'); playing('play'); told(6, 0, 1, 0)
+check('AirPods: auto-pause can be switched off', buttons() == [] and ap().endswith('|0'), ap() + repr(buttons()))
+told(6, 0, 0, 0); ctl('aap auto 1'); pump(0.3)
+told(4, 0, 1, 4, 1, 40, 4, 1)
+check('AirPods: a part that is away is unknown', ap().split('|')[2:4] == ['-1', '-1'], ap())
 ctl('disconnect ' + SPK)
-pump(3, lambda: ('a|%s|classic|Test Speaker|0' % SPK) in state())
-check('and disconnects', ('a|%s|classic|Test Speaker|0' % SPK) in state(), repr(state()))
+pump(3, lambda: ('a|%s|classic|Test AirPods|0' % SPK) in state())
+check('and disconnects', ('a|%s|classic|Test AirPods|0' % SPK) in state(), repr(state()))
+pump(1)
+check('AirPods: nothing is shown once they are gone', not ap(), ap())
 
 # 6f. Bluetooth LE: what is on the air (a MeshCore node, a beacon)
 le_cmds = []
