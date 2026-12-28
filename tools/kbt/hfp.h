@@ -8,9 +8,11 @@
 // What is written to the music pipe during a call (dial and ringing tones) is mixed into the call.
 // Included once, by kbt.c.
 
-enum { C_OFF, C_SDP, C_MUX, C_PN, C_DLC, C_AT, C_SCO, C_UP };
+enum { C_OFF, C_SDP, C_MUX, C_PN, C_DLC, C_AT, C_SCO, C_UP, C_BATT };
+// The same link without a call: headsets and speakers tell their battery over it, in one of two ways (the hands-free
+// profile's indicator 2, 0 to 100, or Apple's extension, 0 to 9). It is opened once after connecting and left open.
 static struct {
-  int state, channel, dlci, credits, given, sco_try, ciev, level_peak;
+  int state, channel, dlci, credits, given, sco_try, ciev, level_peak, batt_only;
   uint16_t sco;
   link_t *l;
   uint32_t until, level_at;
@@ -20,6 +22,24 @@ static struct {
   int atn, spk_pipe;
   char heard[128];
 } call = { .mic_fd = -1, .spk_fd = -1, .voice_fd = -1 };
+
+static struct { uint8_t addr[6]; int level; } bat[4];   // what was told last, for the devices connected now
+static void bat_set(const uint8_t *addr, int level) {
+  int free_at = -1;
+  if (level < 0 || level > 100) return;
+  for (int i = 0; i < 4; i++) {
+    if (bat[i].level && !memcmp(bat[i].addr, addr, 6)) { free_at = i; break; }
+    if (!bat[i].level && free_at < 0) free_at = i;
+  }
+  if (free_at < 0) return;
+  memcpy(bat[free_at].addr, addr, 6); bat[free_at].level = level + 1; dirty = 1;   // 0 = empty slot
+  say("battery: %d percent", level);
+}
+static void bat_forget(const uint8_t *addr) { for (int i = 0; i < 4; i++) if (!memcmp(bat[i].addr, addr, 6)) { bat[i].level = 0; dirty = 1; } }
+static void bat_state_write(FILE *f) {   // bat|address|percent
+  char a[18];
+  for (int i = 0; i < 4; i++) if (bat[i].level) { addr_str(bat[i].addr, a); fprintf(f, "bat|%s|%d\n", a, bat[i].level - 1); }
+}
 
 static void call_status(const char *s) {
   char path[256];
@@ -117,13 +137,29 @@ static void sco_setup(void) {
 // ---- what the headset says ----
 static void at_line(const char *s) {
   say("call: heard %.*s", (int)strcspn(s, "=?"), s);   // the command's name only: never a number
-  if (!strncmp(s, "AT+BRSF=", 8)) at_send("+BRSF: 0\r\n\r\nOK");
+  if (!strncmp(s, "AT+BRSF=", 8)) at_send(call.batt_only ? "+BRSF: 1024\r\n\r\nOK" : "+BRSF: 0\r\n\r\nOK");   // 1024: we take indicators
+  else if (!strncmp(s, "AT+BIND=?", 9)) at_send("+BIND: (2)\r\n\r\nOK");
+  else if (!strncmp(s, "AT+BIND?", 8)) at_send("+BIND: 2,1\r\n\r\nOK");
+  else if (!strncmp(s, "AT+BIEV=2,", 10)) { bat_set(call.l->addr, atoi(s + 10)); at_send("OK"); }
+  else if (!strncmp(s, "AT+XAPL=", 8)) at_send("+XAPL=iPhone,2\r\n\r\nOK");
+  else if (!strncmp(s, "AT+IPHONEACCEV=", 15)) {   // count, then pairs of key and value; key 1 is the battery
+    const char *q = strchr(s + 15, ',');
+    for (int k = atoi(s + 15); q && k > 0; k--) {
+      int key = atoi(q + 1);
+      if (!(q = strchr(q + 1, ','))) break;
+      if (key == 1) bat_set(call.l->addr, (atoi(q + 1) + 1) * 10);
+      q = strchr(q + 1, ',');
+    }
+    at_send("OK");
+  }
   else if (!strncmp(s, "AT+CIND=?", 9)) {
     at_send("+CIND: (\"service\",(0,1)),(\"call\",(0,1)),(\"callsetup\",(0-3))\r\n\r\nOK");
   } else if (!strncmp(s, "AT+CIND?", 8)) at_send("+CIND: 1,0,0\r\n\r\nOK");
   else if (!strncmp(s, "AT+CMER=", 8)) {
     at_send("OK");
-    if (call.state == C_AT) { at_send("+CIEV: 2,1"); sco_setup(); }   // the link is ready: a call is on, open the voice
+    if (call.state != C_AT) return;
+    if (call.batt_only) call.state = C_BATT;   // that is all: no call, no voice link
+    else { at_send("+CIEV: 2,1"); sco_setup(); }   // the link is ready: a call is on, open the voice
   } else if (!strncmp(s, "AT+CHUP", 7)) { at_send("OK"); call_end("the headset hung up"); }
   else at_send("OK");
 }
@@ -188,8 +224,10 @@ static void call_sdp_answer(chan_t *c, const uint8_t *d, int n) {
   l2_connect(call.l, PSM_RFCOMM, 0);
 }
 
+static void call_close(void);
 static void call_start(const char *mic, const char *spk, const char *heard) {
-  if (call.state != C_OFF) return;
+  if (call.state != C_OFF && !call.batt_only) return;
+  if (call.state != C_OFF) { call_close(); call.batt_only = 0; }   // the battery's link gives way to the call
   if (!av.l || !av.l->used || !av.l->encrypted) { call_status("failed: no speaker or headset is connected"); return; }
   const char *test = getenv("KBT_SCO");
   if (test) {
@@ -241,8 +279,29 @@ static void call_end(const char *why) {
   char s[96];
   if (call.state == C_OFF) return;
   snprintf(s, sizeof(s), "%s%s", why ? "failed: " : "off", why ? why : "");
+  int quiet = call.batt_only;
   call_close();
-  call_status(s);
+  call.batt_only = 0;
+  if (quiet) say("battery: %s", why ? why : "closed");
+  else call_status(s);
+}
+
+// a few seconds after a speaker or headset is there, once per connection: ask it to tell us its battery
+static int xm_is_buds(const char *name);
+static void batt_tick(void) {
+  static link_t *seen, *tried;
+  static uint32_t at;
+  uint32_t now = now_ms();
+  link_t *l = av.l && av.l->used && av.l->encrypted && av.state >= 2 ? av.l : NULL;
+  if (l != seen) { seen = l; at = now + 3000; tried = NULL; }
+  if (!l || tried == l || call.state != C_OFF || (int32_t)(now - at) < 0) return;
+  dev_t_ *d = dev_find(l->addr);
+  tried = l;
+  if (!d || xm_is_buds(d->name) || (aap.c && aap.c->l == l && (aap.level[0] >= 0 || aap.level[1] >= 0))) return;   // those tell it their own way
+  call.batt_only = 1; call.l = l; call.sco = 0; call.credits = call.given = call.atn = 0;
+  call.state = C_SDP; call.until = now + 8000;
+  say("battery: asking over hands-free");
+  l2_connect(l, PSM_SDP, 0);
 }
 
 // the chip's answer about the voice link
@@ -299,7 +358,7 @@ static void call_voice(void) {
 
 static void call_tick(void) {
   if (call.state == C_OFF) return;
-  if (call.state != C_UP && (int32_t)(now_ms() - call.until) > 0) { call_end(call.state == C_AT ? "the headset did not finish the hands-free link" : "no answer from the headset"); return; }
+  if (call.state != C_UP && call.state != C_BATT && (int32_t)(now_ms() - call.until) > 0) { call_end(call.state == C_AT ? "the headset did not finish the hands-free link" : "no answer from the headset"); return; }
   if (call.state != C_UP) return;
   if ((int32_t)(now_ms() - call.level_at) >= 0) {   // 0..10, for the level meter of the Phone app
     int level = call.level_peak ? (int)((20 * log10f(call.level_peak / 32768.0f) + 40) / 3.6f + 0.5f) : 0;

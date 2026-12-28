@@ -66,6 +66,7 @@ def headset(l, ch, d):   # the hands-free side of a speaker, channel 3
     def out(*a, **kw): l.send(ch['remote'], rfc_frame(*a, **kw))
     def say(text): out(6, 0xef, text)
     if control == 0x3f:
+        if dlci == 0: rf['n'], rf['batt'], rf['told'] = 0, False, False   # a new session starts from the beginning
         out(dlci, 0x73)
         return
     if control == 0x53:
@@ -83,8 +84,14 @@ def headset(l, ch, d):   # the hands-free side of a speaker, channel 3
         while b'\r\n' in rf['at'].lstrip(b'\r\n'):
             line, rf['at'] = rf['at'].lstrip(b'\r\n').split(b'\r\n', 1)
             rf['sent'].append(line.decode())
+            if line.startswith(b'+BRSF: 1024'): rf['batt'] = True
+            if line.startswith(b'+XAPL') and not rf.get('told'):
+                rf['told'] = True; say(b'AT+IPHONEACCEV=2,2,0,1,7\r')
+            if line == b'OK': rf['n'] = rf.get('n', 0) + 1
+            if line == b'OK' and rf.get('batt') and rf.get('n') == 3:
+                say(b'AT+XAPL=05AC-12AB-0100,2\r'); say(b'AT+BIEV=2,63\r')
             if line == b'OK':
-                nxt = {1: b'AT+CIND=?\r', 2: b'AT+CIND?\r', 3: b'AT+CMER=3,0,0,1\r'}.get(rf['sent'].count('OK'))
+                nxt = {1: b'AT+CIND=?\r', 2: b'AT+CIND?\r', 3: b'AT+CMER=3,0,0,1\r'}.get(rf['n'])
                 if nxt: say(nxt)
 sdp_answers = []
 
@@ -485,6 +492,11 @@ for f in ('buttons', 'volume.want'): os.remove(f)
 open('gain', 'w').write('10\n'); os.write(fifo, pcm[:17640]); pump(0.5)
 check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').read())
 
+# the battery: asked for over hands-free a few seconds after connecting, no call and no voice link
+pump(12, lambda: ('bat|%s|63' % SPK) in state())
+check('the speaker tells its battery without a call', ('bat|%s|' % SPK) in state() and '+XAPL=iPhone,2' in rf['sent'] and '+CIEV: 2,1' not in rf['sent'], repr(state()) + str(rf['sent']))
+pump(1)
+check('and no call is shown for it', not os.path.exists('d/call'))
 # 3c. a call over the same link: nothing disconnected, the keyboard still types
 ctl_before = 'a|%s|classic|Test AirPods|1' % SPK
 for n in ('mic', 'spk'): os.mkfifo(n)

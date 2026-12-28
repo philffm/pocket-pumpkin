@@ -985,7 +985,7 @@ static void call_chan_open(chan_t *c) {
   if (c->psm == PSM_SDP) call_sdp_ask(c);
   else if (call.state == C_MUX && c->l == call.l) rfc_send(0, 0x3f, 0, NULL, 0);
 }
-static void call_link_gone(link_t *l) { if (call.l == l && call.state != C_OFF) { call.sco = 0; call_end("the headset went away"); } }
+static void call_link_gone(link_t *l) { bat_forget(l->addr); if (call.l == l && call.state != C_OFF) { call.sco = 0; call_end("the headset went away"); } }
 
 // ---- events from the chip ----
 static void name_next(void) {
@@ -1399,6 +1399,7 @@ static void state_write(void) {
   }
   aap_state_write(f);
   xm_state_write(f);
+  bat_state_write(f);
   fprintf(f, "le|%d\n", le_scanning);
   fprintf(f, "fm|%d|%d|%d|%lld\n", fm.have, fm.on, fm.sending, fm.since);   // key there, switched on, sending, since when
   le_state_write(f);
@@ -1671,7 +1672,7 @@ int main(int argc, char **argv) {
   uint32_t idle_at = 0;
   while (!stop) {
     struct pollfd p[5] = { { .fd = hci_fd, .events = POLLIN }, { .fd = ctl_fd, .events = POLLIN }, { .fd = call.state == C_UP ? call.voice_fd : -1, .events = POLLIN }, { .fd = mesh_listen, .events = POLLIN }, { .fd = mesh_cl, .events = POLLIN } };
-    poll(p, 5, av.state == 4 || call.state ? 5 : 100);
+    poll(p, 5, av.state == 4 || (call.state && call.state != C_BATT) ? 5 : 100);
     uint32_t loop_from = now_ms();
     if (p[0].revents) hci_read();
     if (p[1].revents) ctl_read();
@@ -1679,8 +1680,9 @@ int main(int argc, char **argv) {
     if (p[3].revents) bridge_accept();
     if (p[4].revents) bridge_in();
     call_tick();
-    xm_tick(call.state != C_OFF);
-    call_busy = call.state != C_OFF;
+    batt_tick();
+    xm_tick(call.state != C_OFF && call.state != C_BATT);
+    call_busy = call.state != C_OFF && !call.batt_only;
     cmd_pump();
     audio_tick();
     acl_pump();
