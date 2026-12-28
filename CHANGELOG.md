@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Page turners:** pair a Bluetooth mouse (left button on, right button back) or a Switch controller under System > Bluetooth; their buttons act as the page keys in every app that pages. In Reader, a keyboard's space and left/right arrows turn pages too. One input device at a time. Not yet tried with real mice or controllers.
 - **Icons:** the apps of this repository and of the store now have their icon in all of Home's styles (Line, Tile, Two-tone). Atlas Quiz, Cards, Elements, Mental Math, Type and Accounts get their own picture instead of the mail envelope.
 - **Battery of more devices:** speakers and headphones that tell it over the hands-free link show it under **My devices** and in **Earbuds**; AirPods show theirs there too.
 - **Bluetooth search shows names while it searches** instead of only afterwards.

@@ -1369,14 +1369,14 @@ static void openPods(void) {
 }
 static const char *btState(const Kbd *d) {   // the line under a device's name
   switch (d->st) {
-    case 1: return d->audio ? "Sound, connected" : "Keyboard, connected";
+    case 1: return d->audio ? "Sound, connected" : "Input, connected";
     case 2: return d->audio ? "Connecting\x85" : "Connecting: press a key";
     case 3: return "Not reachable";
     case 4: return "Refused: pair again";
     case 5: return "Could not connect";
     case 6: return "Disconnecting\x85";
   }
-  return d->audio ? "Sound" : "Keyboard";
+  return d->audio ? "Sound" : "Input";
 }
 // left, right and case as small batteries with their percentage, in a line of their own under a connected device
 static void battLine(Coord x, Coord ty) {
@@ -1458,7 +1458,7 @@ static void drawAddOne(void) {
     StrPrintF(t, "%lu s", sec); kText(t, 14, y + 28, boldFont, false);
     if (kbOther) { StrPrintF(t, "%u other %s nearby", kbOther, kbOther == 1 ? "device" : "devices"); kText(t, 80, y + 28, stdFont, false); }
     y += 56;
-    if (!nkbFound) kbText("Put the headphones, speaker or keyboard into pairing mode now: on AirPods, open the case and hold the button until the light blinks white.");
+    if (!nkbFound) kbText("Put the headphones, speaker, keyboard, mouse or Switch controller into pairing mode now.");
   } else if (!nkbFound) {
     char t[64];
     kText("Nothing new found.", 14, y + 8, boldFont, false); y += 34;
@@ -1499,7 +1499,7 @@ static void drawBT(void) {
     }
     for (i = 0; i < nkbPaired; i++) {
       if (kbPaired[i].on != want) continue;
-      if (!btRow(kbPaired[i].name, want ? "Keyboard, connected" : "Keyboard", true, want)) break;
+      if (!btRow(kbPaired[i].name, want ? "Input, connected" : "Input", true, want)) break;
       if (!want) { b = kAdd((UInt16)(1340 + i), "Connect", W - 184, y + 22, 92, 30); kDrawButton(b, boldFont); }
       b = kAdd((UInt16)(1320 + i), "Forget", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
       y += ROW; rows++;

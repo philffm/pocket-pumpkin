@@ -761,6 +761,7 @@ static const uint8_t boot_keyboard[] = {
   0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xff, 0x00, 0x05, 0x07, 0x19, 0x00, 0x29, 0xff,
   0x81, 0x00, 0xc0 };
 static link_t *kbd_link;
+static int pager_was;   // a mouse or a controller: forward held (1), back held (2)
 
 static void uhid_write(struct uhid_event *e) {
   if (uhid_fd >= 0 && write(uhid_fd, e, sizeof(*e)) != sizeof(*e)) say("keyboard: the kernel did not take it");
@@ -846,6 +847,7 @@ static void kbd_close(void) {
   static struct uhid_event e;
   if (!kbd_link) return;
   kbd_link = NULL;
+  pager_was = 0;
   if (uhid_fd >= 0) {
     kbd_keys(none);
     memset(&e, 0, sizeof(e));
@@ -876,9 +878,28 @@ static void lat_report(void) {
   if (lat_n) say("keys: %d reports in %us, %d came in a clump, kbt held one for %ums at most, loop busy %ums at most", lat_n, (now - lat_since) / 1000, lat_burst, lat_hold, busy_max);
   lat_since = now; lat_n = lat_burst = 0; lat_hold = busy_max = 0;
 }
+// A mouse and a Switch controller turn pages: their buttons become the page keys of the same virtual keyboard, so
+// every app that knows the Palm's up and down buttons knows them too.
+static void pager(int now) {
+  int hit = now & ~pager_was;
+  pager_was = now;
+  if (!hit) return;   // only the press itself: mice report while moving, controllers repeat their state
+  uint8_t r[8] = { 0 };
+  r[2] = hit & 1 ? 0x4e : 0x4b;   // Page Down, Page Up
+  kbd_keys(r);
+  r[2] = 0;
+  kbd_keys(r);   // let go at once, or the key would repeat
+}
 static void on_hid(chan_t *c, const uint8_t *d, int n) {
   if (c->psm != PSM_HIDI || c->l != kbd_link || n < 2 || d[0] != 0xa1 || !c->l->encrypted) return;
-  if (n >= 10 && d[1] == 0x01) { kbd_keys(d + 2); lat_note(); }   // report 1: the keys
+  if (n >= 5 && n <= 7 && d[1] == 0x02) pager(d[2] & 3);   // a mouse (boot report): left button on, right button back
+  else if (n >= 5 && d[1] == 0x3f) {   // Switch controller, simple report: two bytes of buttons, then the d-pad
+    int hat = d[4];
+    int on = (d[2] & 0x23) || (d[3] & 0xc0) || hat == 2 || hat == 4;      // bottom and right face button, SR, L/R, ZL/ZR
+    int back = (d[2] & 0x1c) || (d[3] & 0x01) || hat == 0 || hat == 6;    // top and left face button, SL, minus
+    pager((on ? 1 : 0) | (back ? 2 : 0));
+  }
+  else if (n >= 10 && d[1] == 0x01) { kbd_keys(d + 2); lat_note(); }   // report 1: the keys
   else if (n == 9) { kbd_keys(d + 1); lat_note(); }               // a plain boot report
 }
 
@@ -997,11 +1018,12 @@ static void name_next(void) {
   }
   naming = -1; scanning = 0; dirty = 1;
 }
+static int pairing_keyless;
 static uint8_t others[32][6];   // heard while searching, and not something we could pair: only counted
 static int nothers;
 static void on_found(const uint8_t *a, const uint8_t *cod) {
   int major = cod[1] & 0x1f;
-  if (!(major == 4 || (major == 5 && (cod[0] & 0x40)))) {   // neither audio nor a keyboard
+  if (!(major == 4 || (major == 5 && (cod[0] & 0xcc)))) {   // neither audio nor keyboard, mouse or controller
     for (int i = 0; i < nothers; i++) if (!memcmp(others[i], a, 6)) return;
     if (nothers < 32) { memcpy(others[nothers++], a, 6); dirty = 1; }
     return;
@@ -1265,7 +1287,7 @@ static void on_event(const uint8_t *e, int n) {
     case 0x16:   // old style pairing: a PIN
       if (!is_pairing || memcmp(p, pairing, 6)) { cmd_addr(0x040e, p); break; }
       d = dev_add(p);
-      if (d->kind == 'k') {
+      if (d->kind == 'k' && !pairing_keyless) {
         unsigned v = 0;
         FILE *f = fopen("/dev/urandom", "r");
         if (f) { if (fread(&v, sizeof(v), 1, f) != 1) v = now_ms(); fclose(f); }
@@ -1273,14 +1295,14 @@ static void on_event(const uint8_t *e, int n) {
       } else strcpy(pin_shown, "0000");
       memset(r, 0, 23); memcpy(r, p, 6); r[6] = 4; memcpy(r + 7, pin_shown, 4);
       cmd(0x040d, r, 23);
-      if (d->kind != 'k') pin_shown[0] = 0;
+      if (d->kind != 'k' || pairing_keyless) pin_shown[0] = 0;
       dirty = 1;
       break;
     case 0x31:   // which kind of pairing: only when we asked for it
       memcpy(r, p, 6);
       if (!is_pairing || memcmp(p, pairing, 6)) { r[6] = 0x18; cmd(0x0434, r, 7); break; }
       d = dev_find(p);
-      r[6] = 1; r[7] = 0; r[8] = d && d->kind == 'k' ? 0x05 : 0x04;
+      r[6] = 1; r[7] = 0; r[8] = d && d->kind == 'k' && !pairing_keyless ? 0x05 : 0x04;
       cmd(0x042b, r, 9);
       break;
     case 0x33:   // "is this the same number?": yes, for the device the owner chose
@@ -1458,6 +1480,8 @@ static void command(char *line) {
         snprintf(d->name, sizeof(d->name), "%s", found[i].name);
       }
       if (d->kind == '?') d->kind = 'k';
+      pairing_keyless = 0;   // a mouse or a controller: nothing to type a number on
+      for (int i = 0; i < nfound; i++) if (!memcmp(found[i].addr, a, 6)) pairing_keyless = (found[i].cod[1] & 0x1f) == 5 && !(found[i].cod[0] & 0x40);
       kind_by_name(d);
       memcpy(pairing, a, 6); is_pairing = 1; pairing_until = now_ms() + 90000;
       link_t *l = link_by_addr(a);

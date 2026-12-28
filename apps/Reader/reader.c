@@ -1472,8 +1472,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (k.id) tapped(&k);
         continue;
       }
-      if (e.eType == keyDownEvent && view == V_READ && (e.data.keyDown.chr == vchrPageUp || e.data.keyDown.chr == vchrPageDown)) {
-        turn(e.data.keyDown.chr == vchrPageUp ? -1 : 1);
+      if (e.eType == keyDownEvent && view == V_READ && (e.data.keyDown.chr == vchrPageUp || e.data.keyDown.chr == vchrPageDown ||
+          e.data.keyDown.chr == ' ' || e.data.keyDown.chr == 0x1C || e.data.keyDown.chr == 0x1D)) {   // also space, left, right
+        turn(e.data.keyDown.chr == vchrPageUp || e.data.keyDown.chr == 0x1C ? -1 : 1);
         draw();
         continue;
       }

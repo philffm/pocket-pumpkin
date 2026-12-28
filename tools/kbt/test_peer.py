@@ -363,6 +363,8 @@ def on_command(op, p):
         event(0x22, b'\x01' + raw('DD:00:00:00:00:04') + b'\x01\0' + bytes([0x0c, 0x02, 0x5a]) + b'\0\0\xc0')   # a phone: not shown
         eir = bytes([7, 0x09]) + b'Sofort'
         event(0x2f, b'\x01' + raw('EE:00:00:00:00:05') + b'\x01\0' + bytes([0x14, 0x04, 0x24]) + b'\0\0\xc0' + eir.ljust(240, b'\0'))
+        event(0x02, b'\x01' + raw('FF:00:00:00:00:06') + b'\x01\0\0' + bytes([0x80, 0x25, 0x00]) + b'\0\0')   # a mouse
+        event(0x02, b'\x01' + raw('FF:00:00:00:00:07') + b'\x01\0\0' + bytes([0x08, 0x25, 0x00]) + b'\0\0')   # a game controller
         event(0x01, b'\0')
     elif op == 0x0419:
         status(op); event(0x07, b'\0' + p[:6] + ('REDMI Buds 8 Lite' if addr_of(p[:6]) == BUDS else 'Testtastatur \u00fc').encode().ljust(248, b'\0'))
@@ -439,6 +441,18 @@ check('key report reaches the kernel', key_reports()[-1:] == [report[2:]])
 create = open('uhid.bin', 'rb').read()[:4380]
 check('an Apple keyboard is told to the system as one', struct.unpack('<I', create[4 + 128 + 64 + 64 + 4:][:4])[0] == 0x05ac)
 check('imported pairings kept, file private', os.stat('d/keys').st_mode & 0o777 == 0o600 and open('d/keys').read().count('\n') == 2)
+
+# 1b. a mouse's and a Switch controller's buttons arrive as page keys, once per press, and are let go at once
+def pages(*reports):
+    before = len(key_reports())
+    for r in reports: k.send(k.chans[k.by_psm(0x13)]['remote'], bytes(r))
+    pump(1)
+    return [x[2] for x in key_reports()[before:]]
+check('mouse: left click turns on, right click back', pages([0xa1, 2, 1, 0, 0], [0xa1, 2, 1, 3, 0], [0xa1, 2, 0, 0, 0], [0xa1, 2, 2, 0, 0], [0xa1, 2, 0, 0, 0]) == [0x4e, 0, 0x4b, 0])
+check('mouse: moving alone does nothing', pages([0xa1, 2, 0, 5, 9]) == [])
+pad = lambda b1=0, b2=0, hat=8: [0xa1, 0x3f, b1, b2, hat] + [0, 0x80] * 4
+check('controller: A turns on, X back, once per press', pages(pad(2), pad(2), pad(), pad(8), pad()) == [0x4e, 0, 0x4b, 0])
+check('controller: d-pad and shoulder buttons', pages(pad(hat=2), pad(), pad(hat=6), pad(), pad(b2=0x80), pad()) == [0x4e, 0, 0x4b, 0, 0x4e, 0])
 
 # 2. sound: the speaker is called when something is written; keys keep coming
 import math
@@ -592,6 +606,7 @@ ctl('scan')
 pump(4, lambda: ('f|%s|classic|Testtastatur' % NEW) in state())
 check('search counts what it cannot pair', 'other|1\n' in state(), repr(state()))
 check('search finds the keyboard, not the phone', ('f|%s|classic|Testtastatur \xfc' % NEW) in state() and 'DD:00' not in state(), repr(state()))
+check('and lists a mouse and a game controller', 'f|FF:00:00:00:00:06|classic|' in state() and 'f|FF:00:00:00:00:07|classic|' in state(), repr(state()))
 check('a name in the search answer is there without asking for it', 'f|EE:00:00:00:00:05|classic|Sofort|a' in state(), repr(state()))
 ctl('pair ' + NEW)
 seen_pin = []

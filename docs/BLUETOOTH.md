@@ -13,7 +13,9 @@ Tried on one device: **Kindle 11th generation basic, firmware 5.17.1.0.3, kernel
 | Calls and voice input through a headset (`hfp.h`) | works against a simulated headset; **not yet checked with a real call both ways** |
 | Low Energy scan (Monitor app, Sensors, Bluetooth) | works |
 | A MeshCore node over Bluetooth Low Energy (Mesh app, [MESH.md](MESH.md)) | works with a T-Echo: pairing with the number on its screen, then messages |
-| Low Energy keyboards, other Low Energy devices | not spoken |
+| A mouse as a page turner: left button next page, right button back | tested only against a fake peer; the wheel does nothing |
+| A Nintendo Switch controller as a page turner: A/B, shoulder buttons and d-pad right/down turn on, X/Y and d-pad left/up go back | built from the [public notes](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering), tested only against a fake peer |
+| Low Energy keyboards, mice and remotes, other Low Energy devices | not spoken |
 | Music while the old, BTstack microphone is in use | no: that is why `kbt` does both |
 
 ## kbt
