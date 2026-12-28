@@ -603,10 +603,32 @@ static void av_begin(link_t *l) {
   av.l = l; av.state = 1;
   l2_connect(l, PSM_AVDTP, 0);
 }
+// A volume just asked for on a screen: audio.sh takes it up only when it next looks, a second or more later. It is
+// read here as it is written (PALM/Audio/volume.want from the dock, "volume N" in PALM/Audio/request from the apps),
+// and written to the gain file, which audio.sh then writes again itself.
+static void volume_asked(void) {
+  static int last = -1;
+  char path[512], line[64];
+  const char *slash = keys_path ? strrchr(keys_path, '/') : NULL;
+  int v = -1, n;
+  FILE *f;
+  if (!slash) return;
+  if ((f = fopen(keys_path, "r"))) {
+    while (fgets(line, sizeof(line), f)) if (sscanf(line, "volume %d", &n) == 1) v = n;
+    fclose(f);
+  }
+  snprintf(path, sizeof(path), "%.*s/volume.want", (int)(slash - keys_path), keys_path);
+  if ((f = fopen(path, "r"))) { if (fscanf(f, "%d", &n) == 1) v = n; fclose(f); }
+  if (v < 0 || v > 100) { last = -1; return; }
+  if (v == last) return;
+  last = percent = v;
+  if ((f = fopen(gain_path, "w"))) { fprintf(f, "%d\n", v); fclose(f); }
+}
 static void audio_volume(void) {
   static uint32_t next;
   if (!gain_path || (int32_t)(now_ms() - next) < 0) return;
   next = now_ms() + 100;
+  volume_asked();
   FILE *f = fopen(gain_path, "r");
   int v;
   if (!f) return;

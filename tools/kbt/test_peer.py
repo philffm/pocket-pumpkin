@@ -469,6 +469,18 @@ while sent < 44100 * 4 and time.time() - began < 8:
     pump(0.01)
 pump(1)
 check("the speaker's volume is set", volumes[:1] == [127] and volumes[-1:] == [12], str(volumes))
+# a volume asked for on a screen is applied at once, before audio.sh has written the gain file
+def asked(path, text, want):
+    open(path, 'w').write(text)
+    t = time.time()
+    while time.time() - t < 1.0 and volumes[-1:] != [want]:
+        os.write(fifo, pcm[:17640]); pump(0.05)
+    return volumes[-1:] == [want]
+check('volume asked by an app: applied at once', asked('buttons', 'volume 40\n', 50), str(volumes))
+check('volume asked by the dock: applied at once', asked('volume.want', '80\n', 101), str(volumes))
+check('and kept in the gain file', open('gain').read().strip() == '80', open('gain').read())
+for f in ('buttons', 'volume.want'): os.remove(f)
+open('gain', 'w').write('10\n'); os.write(fifo, pcm[:17640]); pump(0.5)
 check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').read())
 
 # 3c. a call over the same link: nothing disconnected, the keyboard still types
