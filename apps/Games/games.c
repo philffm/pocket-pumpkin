@@ -8,6 +8,7 @@
 #include "resource.h"
 #include "../kui.h"
 #include "qrcodegen.h"
+#include "pixelart.h"
 #include "language.h"   // the Unicode plug-in: the German questions of Tell me more and names with umlauts are UTF-8
 
 #define BASE "/PALM/Games"
@@ -439,6 +440,15 @@ static void drawKinds(void) {   // Backspin: what the radio plays; years, genres
   }
   b = kAdd(B_LBACK, changing ? "Back to the game" : "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
 }
+static void pixels(const char *const *rows, Int16 n, Coord x, Coord y, Coord unit) {   // pixel art, one square per mark
+  Int16 i, j, k;
+  for (j = 0; j < n; j++)
+    for (i = 0; rows[j][i]; i = k) {   // a run of marks in one go
+      for (k = i + 1; rows[j][i] != '.' && rows[j][k] && rows[j][k] != '.'; k++) ;
+      if (rows[j][i] != '.') kFill(x + i * unit, y + j * unit, (k - i) * unit, unit, true);
+    }
+}
+static void face(const char *const *f, Coord cx, Coord y, Coord unit) { pixels(f, sizeof FACE_AWAKE / sizeof *FACE_AWAKE, cx - StrLen(f[0]) * unit / 2, y, unit); }
 static void drawLobby(Boolean running) {
   Boolean wide = W > H;
   Coord y = KTITLE + 10, lw = wide ? W * 2 / 5 : W, rx = wide ? lw + 14 : 16, rw = W - rx - 14, qb = wide ? H - 140 : y + (H - KTITLE) / 4;
@@ -450,18 +460,19 @@ static void drawLobby(Boolean running) {
   drawQRIn(url, 0, lw, y + 28, qb);
   kTextC(!StrNCompare(url, "http://", 7) ? url + 7 : url, lw / 2, qb + 4, stdFont);   // without http://: it has to fit under the code
   if (wide) { Coord d; for (d = KTITLE + 8; d < H - 80; d += 8) kFill(lw, d, 1, 4, true); y = KTITLE + 10; } else y = qb + 34;
-  kText("At the table", rx, y, boldFont, false);
+  face(npers ? FACE_AWAKE : FACE_BORED, rx + 21, y + 4, 3);
+  kText("At the table", rx + 52, y, boldFont, false);
   y += 26;
   if (npers) {
     StrCopy(t, "");
     for (i = 0; i < npers; i++) {
       char c[100];
       StrPrintF(c, "%s%s%s", t, i ? ", " : "", pers[i].name);
-      if (kTextW(c, largeFont) > rw) { StrPrintF(c, "%s +%d", t, (Int16)(npers - i)); StrCopy(t, c); break; }
+      if (kTextW(c, largeFont) > rw - 52) { StrPrintF(c, "%s +%d", t, (Int16)(npers - i)); StrCopy(t, c); break; }
       StrCopy(t, c);
     }
-    kText(t, rx, y, largeFont, false);
-  } else kText("Nobody yet: scan the code, type a name.", rx, y, stdFont, false);
+    kText(t, rx + 52, y, largeFont, false);
+  } else kText("Nobody yet. Scan the code.", rx + 52, y, stdFont, false);
   y += 36;
   if (running) {
     kText("A game is running.", rx, y, stdFont, false);
@@ -474,14 +485,15 @@ static void drawLobby(Boolean running) {
   rh = (H - 68 - y) / 7; if (rh > 40) rh = 40;
   for (i = 0; i < 7; i++) {
     Int16 g = ord[i];
-    Coord bwid = 84;
+    Coord bwid = 84, tx = rx + 30;
+    pixels(GICON[g], 11, rx, y + (rh - 2 - 22) / 2, 2);
     if (rh >= 40) {
-      fitText(GNAME[g], rx, y, rw - bwid - 92, boldFont);
+      fitText(GNAME[g], tx, y, rw - bwid - 38, boldFont);
       StrPrintF(t, "%s, %d vote%s", GSUB[g], likes[g], likes[g] == 1 ? "" : "s");
-      fitText(t, rx, y + 19, rw - bwid - 8, stdFont);
+      fitText(t, tx, y + 19, rw - bwid - 38, stdFont);
     } else {   // one line each when the list is long: the name, and the votes when there are some
       if (likes[g]) StrPrintF(t, "%s (%d)", GNAME[g], likes[g]); else StrCopy(t, GNAME[g]);
-      fitText(t, rx, y + (rh - 24) / 2, rw - bwid - 8, boldFont);
+      fitText(t, tx, y + (rh - 24) / 2, rw - bwid - 38, boldFont);
     }
     b = kAdd(B_GAME + g, "Start", rx + rw - bwid, y + 1, bwid, rh - 6);
     b->on = i == 0; b->off = npers < minPlayers(g);
@@ -589,7 +601,7 @@ static void draw(void) {
     if (!StrCompare(game, "talk")) drawTalk(); else drawBoard();
     return;
   }
-  kTitle("Games", tableOn ? "table is on" : "");
+  kTitle("NoBoredGames", tableOn ? "table is on" : "");
   y = KTITLE + 10;
   if (wifiPage && wifi[0] && wpass[0]) {   // the Wi-Fi code: a phone camera offers to join the network
     char s[200], a[80], p[160];
@@ -604,6 +616,7 @@ static void draw(void) {
     return;
   }
   if (startedAt && !tableOn) {   // asked, games.sh has not answered yet: say so at once, the answer follows in a moment
+    face(FACE_SLEEP, W / 2, y + 12, 5);
     kTextC("Starting the table ...", W / 2, y + 90, boldFont);
     kTextC("The code appears in a moment.", W / 2, y + 126, stdFont);
     return;
@@ -611,12 +624,17 @@ static void draw(void) {
   if (tableOn) {
     if (pickGame >= 0 && !playing()) (pickGame == 6 ? drawKinds() : drawLanguage()); else drawLobby(playing() && codeView);
   } else {
-    kTextC("Play with other people", W / 2, y + 10, boldFont);
-    kTextC("This Kindle is the table. Phones on", W / 2, y + 52, stdFont);
-    kTextC("the same Wi-Fi join with a code and", W / 2, y + 76, stdFont);
-    kTextC("play on a web page: Four in a Row,", W / 2, y + 100, stdFont);
-    kTextC("Tilewords and Tell me more.", W / 2, y + 124, stdFont);
-    if (note[0]) kTextC(note, W / 2, y + 170, boldFont);
+    Coord u = W / 70 > 4 ? W / 70 : 4, gap = H > 500 ? 24 : 8;
+    if (H < 420) u = 3;
+    pixels(WORD1, 7, W / 2 - StrLen(WORD1[0]) * u / 2, y + gap, u);
+    pixels(WORD2, 7, W / 2 - StrLen(WORD2[0]) * u / 2, y + gap + 9 * u, u);
+    y += gap + 16 * u + gap;
+    face(FACE_BORED, W / 2, y, u);
+    y += 14 * u + gap;
+    kTextC("Play with other people", W / 2, y, boldFont);
+    kTextC("This Kindle is the table. Phones on", W / 2, y + 28, stdFont);
+    kTextC("the same Wi-Fi scan a code and play.", W / 2, y + 50, stdFont);
+    if (note[0]) kTextC(note, W / 2, y + 80, boldFont);
   }
   if (tableOn && pickGame >= 0 && !playing()) return;   // the language question has its own back button
   if (tableOn) {   // two buttons in a row: the Wi-Fi code and Stop

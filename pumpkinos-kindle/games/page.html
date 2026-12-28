@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Pocket Pumpkin games</title>
+<title>NoBoredGames</title>
 <style>
 /* Palm black and white: ink on paper, grays for surfaces, dotted rules, and one accent (the pumpkin) for what is yours to do now.
    Players are told apart by shape and hatching, never by hue (design/LANGUAGE.md). */
-:root{--paper:#fff;--ink:#000;--surface:#e6e6e6;--dim:#aaa;--mute:#555;--acc:#c2562f;--hatch:repeating-linear-gradient(45deg,#fff 0 3px,#000 3px 5px)}
+:root{--paper:#fff;--ink:#000;--surface:#e6e6e6;--dim:#aaa;--mute:#555;--acc:#b4461c;--hatch:repeating-linear-gradient(45deg,#fff 0 3px,#000 3px 5px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.35 system-ui,-apple-system,sans-serif;min-height:100vh}
 main{max-width:520px;margin:0 auto;padding:14px 14px 40px}
@@ -138,7 +138,7 @@ function start(g,l){apiOr('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en'
 var TITLES={fourrow:'Four in a Row',tilewords:'Tilewords',talk:'Tell me more',likely:'Most likely to',rather:'Would you rather',spy:'Imposter',backspin:'Backspin'};
 function title(){   // the game on the table names the page
   var right=S&&S.game=='backspin'&&S.no?'Round '+S.no:'',how=S&&RULES[S.game]&&S.me>=0&&ME;
-  return '<h1><b>'+((S&&TITLES[S.game])||'Games')+'</b><span>'+right+(how?'<button class="how" onclick="HOW=S.game;draw()">How to play</button>':'')+'</span></h1>'
+  return '<h1><b>'+((S&&TITLES[S.game])||'NoBoredGames')+'</b><span>'+right+(how?'<button class="how" onclick="HOW=S.game;draw()">How to play</button>':'')+'</span></h1>'
 }
 // How to play: opens by itself the first time this phone sees a game, then from the title
 var RULES={fourrow:'Take turns dropping a disc into a column. Four of yours in a row wins: across, up and down, or diagonal. Everybody after the first two watches.',
