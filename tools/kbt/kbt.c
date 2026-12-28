@@ -1013,6 +1013,21 @@ static void on_found(const uint8_t *a, const uint8_t *cod) {
   memcpy(f->addr, a, 6); memcpy(f->cod, cod, 3);
   dirty = 1;
 }
+// Most devices put their name into the answer to a search (extended inquiry response): no need to wait for the search to
+// end and ask each one. A shortened name is shown too, and the whole one is still asked for afterwards.
+static void on_eir(const uint8_t *a, const uint8_t *eir, int n) {
+  for (int k = 0; k + 1 < n && eir[k]; k += eir[k] + 1) {
+    int len = eir[k] - 1, type = eir[k + 1];
+    if ((type != 0x08 && type != 0x09) || len <= 0 || k + 2 + len > n) continue;
+    for (int i = 0; i < nfound; i++) if (!memcmp(found[i].addr, a, 6) && !found[i].named) {
+      char raw[249] = { 0 };
+      memcpy(raw, eir + k + 2, len < 248 ? len : 248);
+      set_name_utf8(found[i].name, raw);
+      found[i].named = type == 0x09;
+      dirty = 1;
+    }
+  }
+}
 static void pair_fail(const char *why) {
   dev_t_ *d = dev_find(pairing);
   if (d && d->type < 0) d->used = 0;
@@ -1276,6 +1291,7 @@ static void on_event(const uint8_t *e, int n) {
       break;
     case 0x02: case 0x22: case 0x2f:   // inquiry results
       if (p[0] == 1) on_found(p + 1, p + (e[0] == 0x02 ? 10 : 9));
+      if (e[0] == 0x2f && p[0] == 1 && e[1] > 15) on_eir(p + 1, p + 15, e[1] - 15);
       break;
     case 0x2c: call_sco_complete(p); break;
     case 0x3e:
@@ -1598,7 +1614,7 @@ static void hci_open(void) {
 
 static void setup_chip(void) {
   static const uint8_t mask[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f };
-  static const uint8_t cod[3] = { 0x0c, 0x01, 0x1a }, one = 1, page_scan = 2;
+  static const uint8_t cod[3] = { 0x0c, 0x01, 0x1a }, one = 1, page_scan = 2, with_names = 2;
   static const uint8_t mtk1[] = { 0x07, 0x80, 0x00, 0x06, 0x05, 0x07, 0x00, 0x01 }, mtk2[] = { 0xff, 0xff, 0xff }, mtk3[] = { 0x03, 0x04, 0, 0, 0, 0, 0 };
   static uint8_t name[248] = "Kindle";
   uint8_t policy[2] = { 0x05, 0x00 };
@@ -1610,6 +1626,7 @@ static void setup_chip(void) {
   cmd(0x1005, NULL, 0);
   cmd(0x0c01, mask, 8);
   cmd(0x0c56, &one, 1);
+  cmd(0x0c45, &with_names, 1);   // search answers come with the signal strength and the name
   cmd(0x0c24, cod, 3);
   cmd(0x0c26, "\x60\x00", 2);   // voice: 16 bit linear in, CVSD on air
   cmd(0x0c13, name, 248);

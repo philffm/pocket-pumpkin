@@ -354,6 +354,8 @@ def on_command(op, p):
         status(op)
         event(0x02, b'\x01' + raw(NEW) + b'\x01\0\0' + bytes([0x40, 0x05, 0x00]) + b'\0\0')
         event(0x22, b'\x01' + raw('DD:00:00:00:00:04') + b'\x01\0' + bytes([0x0c, 0x02, 0x5a]) + b'\0\0\xc0')   # a phone: not shown
+        eir = bytes([7, 0x09]) + b'Sofort'
+        event(0x2f, b'\x01' + raw('EE:00:00:00:00:05') + b'\x01\0' + bytes([0x14, 0x04, 0x24]) + b'\0\0\xc0' + eir.ljust(240, b'\0'))
         event(0x01, b'\0')
     elif op == 0x0419:
         status(op); event(0x07, b'\0' + p[:6] + ('REDMI Buds 8 Lite' if addr_of(p[:6]) == BUDS else 'Testtastatur \u00fc').encode().ljust(248, b'\0'))
@@ -578,6 +580,7 @@ ctl('scan')
 pump(4, lambda: ('f|%s|classic|Testtastatur' % NEW) in state())
 check('search counts what it cannot pair', 'other|1\n' in state(), repr(state()))
 check('search finds the keyboard, not the phone', ('f|%s|classic|Testtastatur \xfc' % NEW) in state() and 'DD:00' not in state(), repr(state()))
+check('a name in the search answer is there without asking for it', 'f|EE:00:00:00:00:05|classic|Sofort|a' in state(), repr(state()))
 ctl('pair ' + NEW)
 seen_pin = []
 def paired():
