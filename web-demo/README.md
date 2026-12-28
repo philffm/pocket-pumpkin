@@ -7,10 +7,10 @@ Clock, Calculator, Monitor, Search, Shelf, Sudoku, Crates, System and Preference
 On a first visit these store apps are installed too: Reader (two made-up books), Note Pad, Graffiti, Emergency,
 Expense, Travel, Knowledge, Wiki, Highlights, Body, 2048, FreeCell, MineHunt and Nonogram.
 Shelf installs and removes the other store apps (not Puzzles, Vexed, the Unicode plug-in, Mesh, Bluesky, Listen,
-Offgrid, Create or the community apps: they need a node, a server, an AI or a runtime the browser build lacks).
+Offgrid, Create, Games or the community apps: they need a node, a server, an AI or a runtime the browser build lacks).
 Which apps are installed is remembered in the browser; nothing else is stored.
 
-- `docs/demo/` the finished page (about 8.2 MB, served by GitHub Pages from `docs/`). `index.html` registers `coi-serviceworker.js`, which gives the page the
+- `docs/demo/` the finished page (about 10 MB, served by GitHub Pages from `docs/`). `index.html` registers `coi-serviceworker.js`, which gives the page the
   isolation WebAssembly threads need, so plain static hosting works (https or localhost).
 - The page answers in place of the device's helper scripts: Shelf (`shelf.sh`), Reader (`books.sh`: the books come
   converted in `vfs/app_card/PALM/Reader/demo/<key>/`, made with `books.lua split`) and Read later (no account).
