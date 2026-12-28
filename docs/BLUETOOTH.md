@@ -152,4 +152,5 @@ The protocol is as described by [LibrePods](https://github.com/librepods-org/lib
 - **When it sends:** once a second while Palm OS runs and Bluetooth is on, pausing while kbt scans or connects. It does not wake a sleeping Kindle, so with power saving on it stops while the Kindle sleeps. A new address every 15 minutes, from the clock.
 - **Only Apple.** Google's Find Hub is not supported.
 - **Use it for your own devices only.** It has no anti-tracking features beyond the changing address: who has the key file can follow the Kindle.
-- **Tested:** against a stand-in chip, and the key maths against OpenSSL. Not yet against Apple's network or findmykindle's program.
+- **Where is it:** `tools/findmy_where.py` (needs [FindMy.py](https://github.com/malmeloo/FindMy.py), Python 3.10 to 3.14) reads `accessory.json`, signs in to your Apple Account on your computer and prints the last place seen.
+- **Tested:** against a stand-in chip; the keys agree with FindMy.py and the curve maths with OpenSSL. Not yet against Apple's network.
