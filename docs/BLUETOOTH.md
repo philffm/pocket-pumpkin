@@ -144,7 +144,7 @@ For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory
 
 The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. The Earbuds app (`apps/Earbuds`) shows all this; the Bluetooth page of System has a Settings button beside connected AirPods.
 
-## Xiaomi and Redmi buds (not yet tried on a real pair)
+## Xiaomi and Redmi buds (battery of each bud read on REDMI Buds 8 Lite; the case value is unchecked)
 
 For an audio device named "REDMI Buds", "Redmi Buds" or "Xiaomi Buds", `kbt` opens the buds' own channel (RFCOMM, service 0xFD2D) a few seconds after connecting and every five minutes, signs in, asks for the battery and closes it. A call closes it first. The result is the `xb|` line in the state: address, then level and charging for left, right and case. Nothing is written to the buds' settings. The frame layout and the sign-in (`tools/kbt/xiaomi_auth.h`, a port, licence kept in the file) come from [redmi-buds-linux](https://github.com/creeperkafasi/redmi-buds-linux) (MIT), the battery question from [Komimi](https://github.com/muirbil/Komimi) (MIT).
 
