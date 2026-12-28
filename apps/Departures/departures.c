@@ -1632,7 +1632,7 @@ static void drawLive(void) {
     trunc("No map here yet: a few hundred KB.", 10, by + 4, W - 104, stdFont);
     if (follow) trunc("The stops work without it.", 10, by + 24, W - 104, stdFont);
   }
-  if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", tabbed ? 144 : 106, H - 40, tabbed ? 66 : W - 220, 34);   // no pack covers the place: fetch it, once, and keep it
+  if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", tabbed ? 146 : 106, H - 40, W - 112 - (tabbed ? 146 : 106), 34);   // no pack covers the place: fetch it, once, and keep it
 }
 
 static void drawPlace(void) {
