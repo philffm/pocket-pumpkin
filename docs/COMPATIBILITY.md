@@ -1,6 +1,6 @@
 # Which e-readers work?
 
-**Two devices have been tested: the basic Kindle 11th gen, 2022 release (1072×1448), and the Kindle Paperwhite 12th gen, 2024 (1272×1696, firmware 5.17.0).** The screen library names the first `Basic 4 (Cava)`; `pumpkin/pumpkin.log` shows the name for your Kindle. Every other line below is a reading of public specifications and of this code, not a test. "Might run" is not a promise.
+**Two devices have been tested: the basic Kindle 11th gen, 2022 release (1072×1448), and the Kindle Paperwhite 12th gen, 2024 (1272×1696, firmware 5.17.0).** The screen library names the first `Basic 4 (Cava)`; `pumpkin/pumpkin.log` shows the name for your Kindle. One more, the Paperwhite 10th gen, is reported by a user and not checked by us. Every other line below is a reading of public specifications and of this code, not a test. "Might run" is not a promise.
 
 Researched on 2026-12-14. Jailbreaks and firmware change quickly: check [kindlemodding.org](https://kindlemodding.org) before you do anything, and read the [disclaimer](../README.md#disclaimer).
 
@@ -11,7 +11,7 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 | Model | Screen | Jailbreak | Status | What to expect |
 |---|---|---|---|---|
 | **Basic 11th gen (2022)** | 1072×1448 | yes | ✅ **Tested** | The device this is developed on |
-| Paperwhite 4 (2018) | 1072×1448 | yes | ❔ Untested, might run | Same screen size. Needs firmware 5.16.3 or later |
+| Paperwhite 10th gen (PW4, 2018) | 1072×1448 | yes | 🟡 Reported by one user (December 2026) | Palm OS runs; the screen size was not recognised and a config file had to be edited. Mesh and Bluetooth not tried; our Bluetooth program is not expected to work (other Bluetooth chip). Needs firmware 5.16.3 or later |
 | Basic 11th gen, 2024 release | 1072×1448 | yes | ❔ Untested, might run | Same screen size. A different device from the 2022 one, although both are called 11th gen |
 | Paperwhite 5 (2021) | 1236×1648 | yes | ❔ Untested | The start screens may be misplaced |
 | **Paperwhite 12th gen (2024)** | 1272×1696 | yes (SpiderCat, then Jobman) | ✅ **Tested** | Runs, with the Sharp pixel style (632×776). Without KUAL: [INSTALL-PAPERWHITE-2024.md](INSTALL-PAPERWHITE-2024.md). The warm light and Bluetooth have a device profile |
