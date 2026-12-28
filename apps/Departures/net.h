@@ -315,12 +315,11 @@ static void drawNet(void) {
   RectangleType clip;
   Int16 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
   UInt16 i, k;
-  kTitle("Lines", NULL);
+  { Coord tw = tabs(false); if (sel < nfav) trunc(name(&fav[sel]), tw + 8, 9, W - tw - 16, boldFont); }
   if (sel >= nfav) return;
-  trunc(name(&fav[sel]), 90, 9, W - 98, boldFont);
   button(B_BACK, "Back", 8, H - 40, 60, 34);
-  button(B_NET, "Reload", 74, H - 40, 82, 34);
-  { KButton *b = kAdd(B_NLIVE, "Live", 162, H - 40, 66, 34); b->inv = netLive; kDrawButton(b, boldFont); }
+  { KButton *b = kAdd(B_NLIVE, "Live", 74, H - 40, 66, 34); b->inv = netLive; kDrawButton(b, boldFont); }
+  button(B_NET, "Reload", 146, H - 40, 82, 34);
   if (!netN || !netFrame(&x0, &y0, &x1, &y1)) {
     kTextC(busy() ? "Loading the network ..." : !StrNCompare(statusText, "offline", 7) ? "No connection" :
            !StrNCompare(statusText, "error", 5) ? kStatusText(statusText) : "No network yet: tap Reload", W / 2, H / 2 - 10, boldFont);

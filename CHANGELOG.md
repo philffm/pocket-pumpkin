@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Transit:** the Map button opens two tabs, Lines (first) and Map, with one Live switch in the same place on both.
 - **Backspin on the phones:** the song starts by itself after the first tap anywhere (switching it off is remembered); a speaker button and the record itself play it.
 - **Page turners:** pair a Bluetooth mouse (left button on, right button back) or a Switch controller under System > Bluetooth; their buttons act as the page keys in every app that pages. In Reader, a keyboard's space and left/right arrows turn pages too. One input device at a time. Not yet tried with real mice or controllers.
 - **Icons:** the apps of this repository and of the store now have their icon in all of Home's styles (Line, Tile, Two-tone). Atlas Quiz, Cards, Elements, Mental Math, Type and Accounts get their own picture instead of the mail envelope.

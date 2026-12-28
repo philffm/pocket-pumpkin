@@ -77,7 +77,7 @@ static UInt32 shownHash;
 enum { V_MAIN, V_BOARD, V_PLACES, V_PLACE, V_LABELS, V_FOUND, V_HERE, V_MAP, V_LEGS, V_ROUTE, V_LIVE, V_VIS, V_NET };
 enum { B_VISITED = 600, B_VADD, B_VFAV, B_VDEL, B_VPREV, B_VNEXT, B_VROW = 620 };
 enum { B_PLACES = 1, B_REFRESH, B_OFFLINE, B_MAP, B_HERE, B_BACK, B_ADD, B_DEPS, B_FROMHERE, B_IAMHERE, B_MAIN, B_NICK,
-  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_NET, B_NLIVE, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
+  B_REMOVE, B_AUTO, B_OTHER, B_KEEP, B_LABELS, B_NEW, B_SAVE, B_LIVE, B_ZIN, B_ZOUT, B_GETMAP, B_STOPS, B_NET, B_NLIVE, B_TLINES, B_TMAP, B_SUG = 30, B_CHIP = 40, B_LABEL = 100, B_FILTER = 130, B_ROW = 160,
   B_PAN = 80, B_PLPREV = 90,   // B_PAN + 0..4: the map arrows
    B_PLNEXT, B_EARLIER = 260, B_LATER, B_CAL, B_CONN = 270 };
 static const char *calMsg;   // what became of "Add to calendar" for the connection shown
@@ -872,14 +872,27 @@ static void ring(Coord x, Coord y) {   // you are here
   { RectangleType r; RctSetRectangle(&r, x - 4, y - 4, 8, 8); WinEraseRectangle(&r, 4); }
   kBar(x - 2, y - 2, 4, 4);
 }
-static void hereTitle(const char *t) {   // the title, with where you are on the right: tap to change it
+// the two faces of the map, as tabs in the title bar: the plan of the lines (first) and the map. Gives their width.
+static Coord tabs(Boolean map) {
+  Coord a = kTextW("Lines", largeBoldFont) + 2 * KPAD, b = kTextW("Map", largeBoldFont) + 2 * KPAD;
+  kFill(0, 0, W, KTITLE, false);
+  kFill(map ? a : 0, 0, map ? b : a, KTITLE - KRULE, true);
+  kFrame(map ? 0 : a, 0, map ? a : b, KTITLE - KRULE + 1, 1);
+  kText("Lines", KPAD, KRULE, largeBoldFont, !map);
+  kText("Map", a + KPAD, KRULE, largeBoldFont, map);
+  kFill(0, KTITLE - KRULE, W, KRULE, true);
+  kAdd(B_TLINES, "", 0, 0, a, KTITLE);
+  kAdd(B_TMAP, "", a, 0, b, KTITLE);
+  return a + b;
+}
+static void hereTitle(const char *t) {   // t NULL: the Map tab of the two, instead of a title   // the title, with where you are on the right: tap to change it
   static char cut[64];
   Int16 h = here();
-  Coord room = W - kTextW(t, largeBoldFont) - 2 * KPAD - 96;   // beside the tab: the ring and the button
+  Coord room = W - (t ? kTextW(t, largeBoldFont) + 2 * KPAD : 140) - (t ? 96 : 56);   // beside the tab: the ring and the button
   UInt16 len;
   StrNCopy(cut, h < 0 ? "where?" : name(&fav[h]), sizeof(cut) - 3);
   cut[sizeof(cut) - 3] = 0;
-  kTitle(t, NULL);
+  if (t) kTitle(t, NULL); else tabs(true);
   len = StrLen(cut);
   if (kTextW(cut, boldFont) > room) {
     do {
@@ -1388,7 +1401,7 @@ static void drawMap(void) {
   float a = 180, b = -180, c = 90, d = -90, lonSpan, latSpan, shrink, k;
   Coord y = KTITLE + 6, w = W - 16, wh = (Coord)(w * 136L / 360), zh;
   UInt16 i, n = 0;
-  hereTitle("Map");
+  hereTitle(NULL);
   for (i = 0; i < nfav; i++) if (fav[i].placed) {
     if (fav[i].lon < a) a = fav[i].lon; if (fav[i].lon > b) b = fav[i].lon;
     if (fav[i].lat < c) c = fav[i].lat; if (fav[i].lat > d) d = fav[i].lat;
@@ -1433,11 +1446,8 @@ static void drawMap(void) {
     kFrame(74, fy + 1, 14, 14, 3); kText("in your calendar", 94, fy, stdFont, false);
     { RGBColorType gray = { 0, 0x80, 0x80, 0x80 }, old; WinSetForeColorRGB(&gray, &old); kBar(234, fy + 4, 9, 9); WinSetForeColorRGB(&old, NULL); }
     kText("visited", 248, fy, stdFont, false); }
-  button(B_BACK, "Back", 8, H - 40, 92, 34);
-  if (n) {   // what moves around the place you are at, and the lines there
-    button(B_LIVE, "Live", 106, H - 40, 74, 34);
-    button(B_NET, "Lines", 188, H - 40, 74, 34);
-  }
+  button(B_BACK, "Back", 8, H - 40, 60, 34);
+  if (n) button(B_LIVE, "Live", 74, H - 40, 66, 34);   // what moves around the place you are at
   button(B_PLACES, "Places", W - 100, H - 40, 92, 34);
 }
 
@@ -1553,8 +1563,12 @@ static void drawLive(void) {
   float la = 0, lo = 0;
   Boolean have = liveCentre(&la, &lo), found = false;
   for (i = 0; i < nveh; i++) if (veh[i].mine) found = true;
-  kTitle(follow ? routeLine : "Live", NULL);
-  trunc(follow ? "" : name(f), 80, 9, W - 88, boldFont);
+  Boolean tabbed = liveFrom == V_MAP && !follow;
+  if (tabbed) { Coord tw = tabs(true); trunc(name(f), tw + 8, 9, W - tw - 16, boldFont); }
+  else {
+    kTitle(follow ? routeLine : "Live", NULL);
+    trunc(follow ? "" : name(f), 80, 9, W - 88, boldFont);
+  }
   if (follow) for (i = 0; i < board.n; i++) if (board.d[i].leaves == routeLeaves && !StrCompare(board.d[i].line, routeLine)) { trunc(board.d[i].to, 80, 9, W - 88, boldFont); break; }
   mL = 0; mT = top; mR = W; mB = bottom;
   WinGetClip(&old);
@@ -1605,7 +1619,8 @@ static void drawLive(void) {
   if (vsel >= 0) drawVehCard();
   if (have && mapHave && vsel < 0) scaleBar(H - 68);
   WinSetClip(&old);
-  button(B_BACK, "Back", 8, H - 40, 92, 34);
+  button(B_BACK, "Back", 8, H - 40, tabbed ? 60 : 92, 34);
+  if (tabbed) { KButton *b = kAdd(B_LIVE, "Live", 74, H - 40, 66, 34); b->inv = true; kDrawButton(b, boldFont); }
   { Coord zb = vsel >= 0 ? mB - 112 : mB - 44;   // zoom: stacked at the map's bottom right, above the card when one is open
     mapPanButtons(B_PAN, have && !mapHave && !mapWait && vsel < 0 ? mB - (follow ? 50 : 30) : zb, !have, true);   // above the map offer
     mapZoomButtons(B_ZIN, B_ZOUT, zb, liveLvl == 0, liveLvl == 2);
@@ -1617,7 +1632,7 @@ static void drawLive(void) {
     trunc("No map here yet: a few hundred KB.", 10, by + 4, W - 104, stdFont);
     if (follow) trunc("The stops work without it.", 10, by + 24, W - 104, stdFont);
   }
-  if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", 112, H - 40, 192, 34);   // no pack covers the place: fetch it, once, and keep it
+  if (have && !mapHave && !mapWait) button(B_GETMAP, "Get map", tabbed ? 144 : 106, H - 40, tabbed ? 66 : W - 220, 34);   // no pack covers the place: fetch it, once, and keep it
 }
 
 static void drawPlace(void) {
@@ -1758,6 +1773,18 @@ static void livePan(Coord dx, Coord dy) {   // screen pixels to metres at the le
   float m = mapHave ? (float)mapT[liveLvl] / 256.0f : 1000.0f * km[liveLvl] / (W / 2);
   liveOx += dx * m; liveOy += dy * m;
 }
+// the place the map is about: the one you are at, else the last one looked at, else the first with a position
+static Boolean mapPlace(void) {
+  Int16 h = here(); UInt16 i;
+  if (h >= 0 && fav[h].placed) sel = h;
+  else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
+  return sel < nfav && fav[sel].placed;
+}
+static void mapTab(void) { netLive = false; visSources(); open(V_MAP); }
+static void linesTab(void) {   // without a place that has a position there are no lines: the map says so
+  if (!mapPlace()) { mapTab(); return; }
+  netSum = 0; netN = netNE = 0; netLive = false; netNV = 0; netPick = false; statusText[0] = 0; show(V_NET);
+}
 static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char text[64], line[96];
@@ -1885,7 +1912,9 @@ static void tap(Coord x, Coord y) {
       break;
     case B_KEEP: request("keep"); scanned = 0; refreshScreen(true); break;
     case B_PLACES: open(V_PLACES); break;
-    case B_MAP: visSources(); open(V_MAP); break;
+    case B_MAP: if (view == V_MAP) mapTab(); else linesTab(); break;
+    case B_TLINES: if (view != V_NET) linesTab(); break;
+    case B_TMAP: if (view == V_NET) mapTab(); break;
     case B_REFRESH: ask(); refreshScreen(true); break;
     case B_OFFLINE: request("offline"); refreshScreen(true); break;
     case B_PLPREV: plTop = plTop >= plPer ? plTop - plPer : 0; refreshScreen(true); break;
@@ -1915,29 +1944,19 @@ static void tap(Coord x, Coord y) {
       else if (view == V_VIS) open(V_PLACES);
       else if (view == V_BOARD) open(V_PLACE);
       else if (view == V_ROUTE) open(V_BOARD);
-      else if (view == V_LIVE) open(liveFrom);
-      else if (view == V_NET) open(V_MAP);
+      else if (view == V_LIVE) { if (liveFrom == V_MAP && !follow) show(V_MAIN); else open(liveFrom); }
+      else if (view == V_NET) show(V_MAIN);
       else show(V_MAIN);
       break;
     case B_FROMHERE: if ((Int16)sel != here()) { pick = P_FAV; pickN = sel; show(V_MAIN); } break;
     case B_DEPS: MemSet(&board, sizeof(board), 0); show(V_BOARD); break;
     case B_LIVE:
-      if (view == V_MAP) {   // from the map: the place you are at, else the last one looked at, else the first with a position
-        Int16 h = here(); UInt16 i;
-        if (h >= 0 && fav[h].placed) sel = h;
-        else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
-        liveFrom = V_MAP;
-      } else liveFrom = V_BOARD;
+      if (view == V_LIVE) { mapTab(); break; }   // the switch on the Map tab: off again
+      if (view == V_MAP) { mapPlace(); liveFrom = V_MAP; }
+      else liveFrom = V_BOARD;
       follow = false;
       MemSet(veh, sizeof(veh), 0); nveh = 0; liveFetched = 0; mapMsg[0] = 0; vsel = -1; VFSFileDelete(vol, BASE "/live"); liveEnter(); show(V_LIVE); break;
-    case B_NET:
-      if (view == V_MAP) {   // the network around the place you are at, else the last one looked at, else the first with a position
-        Int16 h = here(); UInt16 i;
-        if (h >= 0 && fav[h].placed) sel = h;
-        else if (sel >= nfav || !fav[sel].placed) for (i = 0; i < nfav; i++) if (fav[i].placed) { sel = i; break; }
-        netSum = 0; netN = netNE = 0; netLive = false; netNV = 0; netPick = false; statusText[0] = 0; show(V_NET);
-      } else if (sel < nfav) { requestN("net", sel + 1); refreshScreen(true); }
-      break;
+    case B_NET: if (sel < nfav) { requestN("net", sel + 1); refreshScreen(true); } break;
     case B_NLIVE:
       netLive = !netLive; netNV = 0; netPick = false; VFSFileDelete(vol, BASE "/net_live");
       if (netLive) ask();
