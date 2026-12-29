@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Mental Math:** the next task appears at once, no tap to go on. New: Falling sums, where you shoot each sum with its answer before it lands on a house.
 - **Games:** Chess for two, on their own phones: castling, en passant, promotion, check, mate and stalemate (repetition is not counted; no computer opponent), legal moves marked, the board on the Kindle. The list of games on the Kindle is paged when it does not fit, and the player labels on the phones are flatter.
 - System: Settings regrouped into Display, Home and lock screen, Typing and sound, Battery and sleep, Privacy and security, Connections, Storage and offline, and About. A few rows are also shortcuts from a second group.
 - **Mesh:** the page no longer repaints every second on a busy network; it repaints when something you can see changes (signal and battery at most every half minute).

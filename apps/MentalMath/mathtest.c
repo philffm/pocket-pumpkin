@@ -52,6 +52,10 @@ int main(void) {
     printf("%s", buf);
     if (r.level != 6 || r.streak != 14 || r.last != 5000 || r.manual != 4999 || r.tday != 5000 || r.tcount != 4 || r.nh != 14 || r.hday[0] != 4983 || mmHistGet(&r, 4996) != 16 % 11) { puts("state FAIL"); bad++; }
     mmLoad(&r, "garbage\nlevel x\nlevel 99\n"); if (r.level != 10) { puts("clamp FAIL"); bad++; } }
+  { int ans[3] = { 1, 12, -4 }; char al[3] = { 1, 1, 1 };
+    if (mmShot(ans, al, 3, "1", 0) != -1 || mmShot(ans, al, 3, "1", 1) != 0 || mmShot(ans, al, 3, "12", 0) != 1 || mmShot(ans, al, 3, "-4", 0) != 2
+        || mmShot(ans, al, 3, "-", 1) != -1 || mmShot(ans, al, 3, "", 1) != -1 || mmShot(ans, al, 3, "7", 1) != -1) { puts("shot FAIL"); bad++; }
+    al[1] = 0; if (mmShot(ans, al, 3, "1", 0) != 0) { puts("shot alone FAIL"); bad++; } }
   puts(bad ? "FAILED" : "ALL OK");
   return bad != 0;
 }

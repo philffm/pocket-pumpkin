@@ -104,6 +104,27 @@ static int mmParse(const char *s, int *ok) {
 }
 static int mmCheck(const MMTask *t, const char *typed) { int ok, v = mmParse(typed, &ok); return ok && v == t->answer; }
 
+// Falling sums: which of the sums on screen does the typed text hit? Without Enter it fires only when no other sum's
+// answer could still be meant ("1" waits while a 12 is falling). -1: none (yet).
+static int mmShot(const int *answer, const char *alive, int n, const char *typed, int enter) {
+  int i, ok, v, hit = -1, longer = 0, len = 0;
+  while (typed[len]) len++;
+  v = mmParse(typed, &ok);
+  if (!len) return -1;
+  for (i = 0; i < n; i++) {
+    char a[12];
+    int k = 0, m = 0, x = answer[i], d[10], nd = 0;
+    if (!alive[i]) continue;
+    if (ok && x == v) { if (hit < 0) hit = i; continue; }
+    if (x < 0) { a[k++] = '-'; x = -x; }
+    do { d[nd++] = x % 10; x /= 10; } while (x);
+    while (nd) a[k++] = (char)('0' + d[--nd]);
+    while (m < len && m < k && a[m] == typed[m]) m++;
+    if (m == len && k > len) longer = 1;
+  }
+  return longer && !enter ? -1 : hit;
+}
+
 // median of n values (tenths of seconds); sorts a copy
 static int mmMedian(const int *v, int n) {
   int c[64], i, j, x;
