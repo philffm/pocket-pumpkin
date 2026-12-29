@@ -104,10 +104,39 @@ static void layout(void) {
   if (H >= MH) panY = 0;
 }
 
+// while the Mac gets going, before full screen takes over: a little computer of our own
+static Boolean splash = true;
+static void box(Coord x, Coord y, Coord bw, Coord bh, UInt16 corner) {
+  RectangleType r;
+  RctSetRectangle(&r, x, y, bw, bh);
+  WinDrawRectangle(&r, corner);
+}
+static void paper(Coord x, Coord y, Coord bw, Coord bh, UInt16 corner) {
+  RectangleType r;
+  RctSetRectangle(&r, x, y, bw, bh);
+  WinEraseRectangle(&r, corner);
+}
+static void startScreen(void) {
+  Coord x = W / 2, y = H / 2 - 90, i;
+  box(x - 50, y, 100, 96, 10); paper(x - 46, y + 4, 92, 88, 7);      // the case
+  box(x - 36, y + 12, 72, 52, 5); paper(x - 33, y + 15, 66, 46, 3);  // the screen
+  for (i = 0; i < 3; i++) box(x - 16 + i * 13, y + 35, 6, 6, 0);     // ... waiting
+  box(x + 8, y + 76, 28, 4, 0);                                      // the disk slot
+  box(x - 40, y + 96, 80, 10, 3);                                    // the foot
+  kTextC("Mac", x, y + 122, largeBoldFont);
+  kTextC("is starting up", x, y + 148, stdFont);
+}
+
 static void draw(void) {
   view(false);
   layout();
   WinEraseWindow();
+  if (splash && !missing && !ended) {
+    startScreen();
+    dirtyTop = MH;
+    dirtyBottom = 0;
+    return;
+  }
   if (oy >= KTITLE) kTitle("Mac", "");
   fullButton();
   if (missing) {
@@ -230,7 +259,7 @@ static void poll(void) {
   receive();
   if (pending && t >= pressAt) { say("d\n"); pending = false; }
   if (releaseAt && !pending && t >= releaseAt) { say("u\n"); releaseAt = 0; }
-  if (dirtyBottom > dirtyTop && t - drawnAt >= sec / 10 && !kMenuOpen()) {
+  if (dirtyBottom > dirtyTop && t - drawnAt >= sec / 10 && !kMenuOpen() && !splash) {
     setFast(true);
     drawRows(dirtyTop, dirtyBottom);
     dirtyTop = MH;
@@ -242,6 +271,7 @@ static void poll(void) {
 
 // ------------------------------------------------------------------ the pen
 static void pen(const EventType *e) {
+  if (splash && !ended) return;
   UInt32 t = TimGetTicks(), sec = SysTicksPerSecond();
   Coord x = e->screenX - ox + panX, y = e->screenY - oy + panY;
   if (e->eType == penDownEvent) {
@@ -364,8 +394,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (turnAt && TimGetTicks() >= turnAt) { turnAt = 0; turnOn(); fullAt = TimGetTicks() + SysTicksPerSecond(); }   // turned and drawn first
     if (fullAt && TimGetTicks() >= fullAt && !kMenuOpen()) {
       readFile(BASE "/state", s, sizeof(s));
-      if (!running) fullAt = 0;   // no Mac
-      else if (wr >= 0 && !StrNCompare(s, "running", 7)) { fullAt = 0; full(); }   // once the helper has it going
+      if (!running) { fullAt = 0; splash = false; draw(); }   // no Mac
+      else if (wr >= 0 && !StrNCompare(s, "running", 7)) { fullAt = 0; full(); splash = false; }   // once the helper has it going
     }
     WinGetDisplayExtent(&w, &h);
     if ((w != w0 || h != h0) && FrmGetActiveForm()) { w0 = w; h0 = h; if (!kMenuOpen()) draw(); }
