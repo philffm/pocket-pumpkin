@@ -103,7 +103,8 @@ static int openTouch(int *xmin, int *xmax, int *ymin, int *ymax) {
 }
 
 // the power button, not grabbed: Palm OS gets the same press when it goes on, and locks
-static int openPower(void) {
+static int hasKey(const unsigned long *bits, int k) { return (bits[k / (8 * sizeof(long))] >> (k % (8 * sizeof(long)))) & 1; }
+static int openPower(void) {   // the Kindle's button: a power key and no letters (a keyboard may claim a power key too)
   char dev[32];
   unsigned long bits[KEY_MAX / (8 * sizeof(long)) + 1];
   int i, fd;
@@ -111,7 +112,7 @@ static int openPower(void) {
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
     if ((fd = open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
     memset(bits, 0, sizeof(bits));
-    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) > 0 && (bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) return fd;
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) > 0 && hasKey(bits, KEY_POWER) && !hasKey(bits, KEY_A)) return fd;
     close(fd);
   }
   return -1;
@@ -145,8 +146,11 @@ static void holdKeyboards(void) {
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
     if ((fd = open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
     memset(bits, 0, sizeof(bits));
-    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) > 0 && (bits[KEY_A / (8 * sizeof(long))] >> (KEY_A % (8 * sizeof(long)))) & 1 &&
-        !((bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) && ioctl(fd, EVIOCGRAB, 1) == 0) { kbd[s] = fd; if (s == nkbd) nkbd++; continue; }
+    // a keyboard as Palm OS knows one (kbdhid.h): letters, space and Return; a headset's buttons claim them all, not it
+    char name[64] = "";
+    ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) > 0 && hasKey(bits, KEY_A) && hasKey(bits, KEY_Z) && hasKey(bits, KEY_SPACE) &&
+        hasKey(bits, KEY_ENTER) && !strstr(name, "Media Remote") && ioctl(fd, EVIOCGRAB, 1) == 0) { kbd[s] = fd; if (s == nkbd) nkbd++; continue; }
     close(fd);   // closed, and so let go, at the end
   }
 }
