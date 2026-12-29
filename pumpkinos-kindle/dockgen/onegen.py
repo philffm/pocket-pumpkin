@@ -1,4 +1,4 @@
-# The one-row dock (System > Settings > Dock: One row): one_img.h (320x40, what dia.c draws) and one_hi.h / one_hi2.h
+# The one-row dock (System > Settings > Dock: One row): one_img.h (320x40, what dia.c draws) and one_hi.h, one_hi2.h, one_hi3.h
 # (the panel's own pixels, libkindle). Left to right: Home, Menu, Find, Page up, Page down, the four apps (one key),
 # Settings, keyboard. Same pictures and looks as gen.py. Needs PIL only.  Run: python3 onegen.py
 import os
@@ -73,6 +73,7 @@ def write(path, pre, hw, hh, low):
 write(f'{OUT}/one_img.h', 'one', 1072, 107, True)
 write(f'{OUT}/one_hi.h', 'one_hi', 1072, 107, False)
 write(f'{OUT}/one_hi2.h', 'one_hi2', 1264, 80, False)   # Paperwhite 2024: one strip row is 2 panel rows
+write(f'{OUT}/one_hi3.h', 'one_hi3', 1072, 80, False)   # the first panel with Resolution Sharp: 2 panel rows too
 if os.environ.get('PREVIEW'):
     both = Image.new('L', (1072, 224), 128)
     both.paste(bar(1072, 107, 0, 0), (0, 0)); both.paste(bar(1072, 107, 1, 0), (0, 117))
