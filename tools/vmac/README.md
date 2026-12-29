@@ -33,3 +33,12 @@ On the Kindle: the programs in `pumpkin/bin/`, and a folder `pumpkin/mac/` with
   Changes are written to it.
 
 Then open **Mac** on Home. Menu > **Shut down the Mac** ends it properly; closing Palm OS does that too.
+
+## Full screen
+
+`viewer.c` is the Mac app's full screen. `mac.sh` freezes Palm OS (SIGSTOP), runs it on the emulator that is already
+running, and lets Palm OS go on when it ends: Back below the picture, a right click or the power button. The Bluetooth
+program keeps running, so keyboard and mouse stay connected (the Mac takes no typing yet). It links FBInk (GPL-3.0):
+
+    zig cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -s -I FBInk viewer.c fbink.o -o pumpkin-vmac
+

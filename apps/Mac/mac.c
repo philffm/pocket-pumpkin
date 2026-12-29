@@ -27,6 +27,7 @@ static UInt32 drawnAt, changedAt, pressAt, releaseAt, upAt, stateAt;
 static Boolean held, pending, fast, running, missing, ended;
 static Coord lastX = -100, lastY = -100;
 static Boolean viewSaid;
+static Boolean away;   // full screen: the viewer has the pipes, outside Palm OS (mac.sh freezes it meanwhile)
 
 static void readFile(const char *path, char *out, UInt16 max) {
   FileRef f;
@@ -85,6 +86,14 @@ static void drawRows(Int16 top, Int16 bottom) {
   BmpDelete(bmp);
 }
 
+static void fullButton(void) {
+  KButton *b;
+  kClear();
+  if (missing || ended || oy < KTITLE) return;
+  b = kAdd(1, "Full screen", W - 124, 2, 120, KTITLE - 6);
+  kDrawButton(b, boldFont);
+}
+
 // where the picture goes: under the title, or over everything when the screen is too low for both; on a screen
 // smaller than the Mac it is moved by pressing at its edge
 static void layout(void) {
@@ -100,6 +109,7 @@ static void draw(void) {
   layout();
   WinEraseWindow();
   if (oy >= KTITLE) kTitle("Mac", "");
+  fullButton();
   if (missing) {
     kTextC("No Mac yet", W / 2, H / 3, largeBoldFont);
     kTextC("Copy over USB into pumpkin/mac/:", W / 2, H / 3 + 40, stdFont);
@@ -166,6 +176,17 @@ static void setFast(Boolean on) {   // e-ink's quick black and white while the p
   if (on) writeFile("/PALM/fast", "1"); else VFSFileDelete(vol, "/PALM/fast");
 }
 
+static void full(void) {
+  if (!running || away) return;
+  view(false);
+  setFast(false);
+  keep(true);   // the viewer starts from this picture; nothing more is read here until it is back
+  away = true;
+  stateAt = TimGetTicks();
+  writeFile(BASE "/state", "full\n");   // before the request: whatever the helper says next means it is over
+  writeFile(BASE "/request", "full\n");
+}
+
 static void start(void) {
   MemSet(pic, sizeof(pic), 0);
   have = 0;
@@ -177,6 +198,18 @@ static void start(void) {
 
 static void poll(void) {
   UInt32 t = TimGetTicks(), sec = SysTicksPerSecond();
+  if (away) {
+    char s[16];
+    if (t - stateAt <= sec / 5) return;
+    stateAt = t;
+    readFile(BASE "/state", s, sizeof(s));
+    if (!s[0] || !StrNCompare(s, "full", 4)) return;
+    away = false;
+    keep(false);
+    stateAt = 0;   // ended or running: looked at just below
+    pending = held = false; releaseAt = 0;
+    draw();
+  }
   if (running && t - stateAt > sec / 2) {
     char s[16];
     stateAt = t;
@@ -192,7 +225,7 @@ static void poll(void) {
       draw();
     }
   }
-  view(running && !kMenuOpen());
+  view(running && !away && !kMenuOpen());
   if (!running) return;
   receive();
   if (pending && t >= pressAt) { say("d\n"); pending = false; }
@@ -254,11 +287,15 @@ static Boolean handler(EventType *e) {
     case frmUpdateEvent: draw(); return true;
     case winDisplayChangedEvent: draw(); return true;
     case menuEvent:
-      if (e->data.menu.itemID == quitCmd) writeFile(BASE "/request", "quit\n");
+      if (e->data.menu.itemID == fullCmd) full();
+      else if (e->data.menu.itemID == quitCmd) writeFile(BASE "/request", "quit\n");
       else if (e->data.menu.itemID == aboutCmd) { view(false); kAlert(AboutAlert); draw(); }
       return true;
     case penDownEvent: case penMoveEvent: case penUpEvent:
-      if (e->eType == penDownEvent && e->screenY < KTITLE && oy >= KTITLE) return false;   // the title opens the menu
+      if (e->eType == penDownEvent && e->screenY < KTITLE && oy >= KTITLE) {
+        if (kHit(e->screenX, e->screenY)) { full(); return true; }
+        return false;
+      }   // the title opens the menu
       pen(e);
       return true;
     default: return false;
@@ -307,7 +344,10 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   } while (e.eType != appStopEvent);
   view(false);
   setFast(false);
-  if (running) { keep(true); writeFile(BASE "/request", "pause\n"); }
+  if (running) {   // also with a "full" not yet taken: it must not start over another app
+    if (!away) keep(true);
+    writeFile(BASE "/request", "pause\n");
+  }
   shut();
   if (!turnAt) turnBack();
   FrmCloseAllForms();

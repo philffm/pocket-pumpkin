@@ -1179,7 +1179,9 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   }
   if (!c && !f->pend_key && f->pfd >= 0 && read(f->pfd, &c, 1) != 1) c = 0;
   // auto standby (System > Settings, "Lock after"): as if the power button were pressed
-  if (!c && !f->locked && !f->fast && !f->down && !headless && f->autolock > 0 && mono_ms() - f->used_at >= f->autolock * 60000LL) {
+  // the repaint marker: Palm OS was frozen for the Mac full screen and turn_poll has not looked yet, so no idle lock now
+  if (!c && !f->locked && !f->fast && !f->down && !headless && f->autolock > 0 && mono_ms() - f->used_at >= f->autolock * 60000LL &&
+      access("/tmp/pumpkin-repaint", F_OK) != 0) {
     struct stat st;
     f->used_at = mono_ms();   // once per period, whatever powerd makes of it
     if (stat("vfs/app_card/PALM/Alarm/ringing", &st) != 0) {

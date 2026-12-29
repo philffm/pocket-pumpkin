@@ -59,6 +59,14 @@ static int turn_poll(kfb_t *f) {
   struct stat st;
   int changed;
   if (!f->hw || f->bpp != 8) return 0;
+  // another program had the panel while Palm OS was frozen (the Mac full screen, mac.sh): all of it goes out again
+  if (access("/tmp/pumpkin-repaint", F_OK) == 0) {
+    unlink("/tmp/pumpkin-repaint");
+    if (f->shadow) { xfree(f->shadow); f->shadow = NULL; }
+    mark_dirty(f, 0, 0, f->sw, f->sh);
+    f->first = 1;
+    f->used_at = mono_ms();   // the time away was not idle time
+  }
   // a setting just written is read at once: the turn must be here before Palm OS's first drawing in the new width
   // arrives, or that drawing is wiped and nobody sends it again (a dock or a title left white)
   changed = stat("vfs/app_card/PALM/rotate", &st) == 0 && st.st_size > 0 && (st.st_mtim.tv_sec != seen || st.st_mtim.tv_nsec != seen_ns);

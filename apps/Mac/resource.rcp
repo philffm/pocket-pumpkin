@@ -4,6 +4,7 @@ MENU MainMenu
 BEGIN
   PULLDOWN "Mac"
   BEGIN
+    MENUITEM "Full screen" fullCmd
     MENUITEM "Shut down the Mac" quitCmd
     MENUITEM "About" aboutCmd
   END

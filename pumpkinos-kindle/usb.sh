@@ -60,6 +60,8 @@ data_host() {
 
 ask() {
   [ -x "$BOOTUI" ] || { log "no usbask"; return; }
+  # the Mac full screen holds the touch screen and has Palm OS frozen: end it first, or the question cannot be answered
+  pkill -x pumpkin-vmac 2>/dev/null && sleep 2
   app=$(pidof pumpkin 2>/dev/null)
   [ -n "$app" ] && kill -STOP $app
   "$BOOTUI" $([ -e $D/dark ] && echo -d) -m 2>>"$LOG"

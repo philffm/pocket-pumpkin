@@ -1,7 +1,7 @@
 #!/bin/sh
 # The Mac app's helper: it runs the emulator (bin/pumpkin-mac*, a program of its own) on two pipes, /tmp/mac.out (its
 # screen) and /tmp/mac.in (the pointer), and stops it in its tracks while the app is not in front. Requests in
-# PALM/Mac/request: start, pause, resume, quit. How it is in PALM/Mac/state: running, ended, missing.
+# PALM/Mac/request: start, pause, resume, quit, full. How it is in PALM/Mac/state: running, ended, missing (and full, which the app writes while the viewer has the screen).
 # Your own files go in pumpkin/mac/: disk1.dsk (a disk it can start from) and the ROM of your own machine,
 # vMac.ROM (128 KB: a Mac Plus) or Mac128K.ROM (64 KB: a Mac 512K).
 cd "$(dirname "$0")" || exit 1
@@ -10,6 +10,8 @@ M=${MAC_FILES:-${PUMPKIN_HOME:-$PWD}/mac}   # on the drive, also when Palm OS ru
 BIN=${MAC_BIN:-$PWD/bin}
 P=${MAC_PIPES:-/tmp}
 PID=
+PP=
+VP=
 LOCKED=
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
 
@@ -42,6 +44,25 @@ quit() {
   exec 3>&- 4>&-
   rm -f $P/mac.in $P/mac.out $P/mac.keep
 }
+# Full screen: Palm OS is frozen where it is (nothing closes; keyboard and mouse stay connected) and the viewer shows
+# the running Mac on the whole panel. Back there, Palm OS goes on and draws its screen again.
+thaw() { [ -n "$PP" ] && kill -CONT $PP 2>/dev/null; PP=; }
+full() {
+  alive || { say ended; return; }
+  [ -x "$BIN/pumpkin-vmac" ] || { say running; return; }
+  kill -CONT $PID
+  rm -f "$D/../fast"
+  r=$(cat "$D/../rotate" 2>/dev/null)
+  PP=$(pidof pumpkin)
+  [ -n "$PP" ] && kill -STOP $PP
+  "$BIN/pumpkin-vmac" "$P" "${r:-90}" $PID >>"$D/log" 2>&1 &
+  VP=$!
+  wait $VP
+  VP=
+  : > "${MAC_REPAINT:-/tmp/pumpkin-repaint}"
+  if alive; then say running; else quit; say ended; fi   # said before Palm OS goes on and looks
+  thaw
+}
 # the app turned the screen and did not get to turn it back
 unturn() {
   [ -f "$D/rotate.was" ] || return 0
@@ -54,7 +75,7 @@ unturn() {
 mkdir -p "$D"
 rm -f "$D/request" "$D/state" "$D/log" "$D/view"
 unturn
-trap 'quit; unturn; exit 0' TERM INT HUP
+trap '[ -n "$VP" ] && { kill $VP 2>/dev/null; wait $VP; }; thaw; quit; say ended; unturn; exit 0' TERM INT HUP
 while :; do
   if [ -s "$D/request" ]; then   # not one still being written
     mv "$D/request" "$D/request.run"
@@ -64,6 +85,7 @@ while :; do
       start|resume) start ;;
       pause) alive && kill -STOP $PID ;;
       quit) quit; say ended ;;
+      full) full ;;
     esac
   fi
   # the lock screen runs on top of the app, which gets no word of it: PALM/asleep (Lock keeps it) stops the Mac

@@ -125,7 +125,8 @@ command -v lipc-wait-event >/dev/null || echo "$(date '+%F %T') lipc-wait-event 
 ( lipc-wait-event -m com.lab126.powerd goingToScreenSaver,outOfScreenSaver 2>>power.log | while read ev rest; do
     echo "$(date '+%F %T') $ev $rest" >> power.log
     case "$ev" in
-      goingToScreenSaver) echo L > "$FIFO"; [ -f vault.enc ] && [ -s /tmp/palmvault/key ] && (. ./vault.sh; vault_seal) ;;
+      goingToScreenSaver) pkill -x pumpkin-vmac 2>/dev/null   # the Mac full screen has Palm OS frozen: give it back to lock
+        echo L > "$FIFO"; [ -f vault.enc ] && [ -s /tmp/palmvault/key ] && (. ./vault.sh; vault_seal) ;;
       outOfScreenSaver)   echo U > "$FIFO" ;;
     esac
   done ) &
