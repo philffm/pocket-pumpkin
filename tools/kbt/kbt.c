@@ -747,12 +747,39 @@ static void audio_tick(void) {
 }
 
 // ---- the speaker's buttons: AVCTP / AV/C pass through ----
+// the other direction: a speaker that takes our volume also tells when it is changed on the speaker itself (AVRCP
+// RegisterNotification, event 0x0d). One telling per registration.
+static void volume_watch(chan_t *c) {
+  static int label;
+  label = (label + 1) & 15;
+  uint8_t p[18] = { label << 4, 0x11, 0x0e, 0x03, 0x48, 0x00, 0x00, 0x19, 0x58, 0x31, 0x00, 0x00, 0x05, 0x0d, 0, 0, 0, 0 };
+  l2_send(c->l, c->dcid, p, sizeof(p));
+}
+// taken up like a volume asked for on a screen: audio.sh keeps it, and Palm OS shows it (libkindle/osd.h)
+static void volume_heard(int v) {
+  char path[512], t[16];
+  const char *slash = keys_path ? strrchr(keys_path, '/') : NULL;
+  if (v == percent || !slash) return;
+  percent = abso.sent = v;   // it has it already: not sent back
+  snprintf(t, sizeof(t), "%d\n", v);
+  snprintf(path, sizeof(path), "%.*s/volume.want", (int)(slash - keys_path), keys_path);
+  FILE *f = fopen(path, "w");
+  if (f) { fputs(t, f); fclose(f); }
+  if (gain_path && (f = fopen(gain_path, "w"))) { fputs(t, f); fclose(f); }
+  apply_volume();
+}
+static void media_key(int usage);
 static void on_avctp(chan_t *c, const uint8_t *d, int n) {
   uint8_t r[32];
   if (n >= 14 && (d[0] & 2) && d[5] == 0x00 && d[9] == 0x50 && d[0] >> 4 == abso.label) {   // the answer about the volume
     int was = abso.state;
     abso.state = d[3] == 0x09 ? 2 : -1;
     if (was != abso.state) say(abso.state == 2 ? "speaker: takes the volume" : "speaker: keeps its own volume");
+    if (was != abso.state && abso.state == 2) volume_watch(c);
+    return;
+  }
+  if (n >= 15 && (d[0] & 2) && d[5] == 0x00 && d[9] == 0x31 && d[13] == 0x0d) {   // 0x0f: the volume now, 0x0d: it was changed
+    if (d[3] == 0x0d) { volume_heard(((d[14] & 0x7f) * 100 + 63) / 127); volume_watch(c); }
     return;
   }
   if (n < 6 || (d[0] & 2) || n > 32) return;   // only commands
@@ -766,6 +793,8 @@ static void on_avctp(chan_t *c, const uint8_t *d, int n) {
       case 0x46: line = "pause"; break;
       case 0x4b: line = "next"; break;
       case 0x4c: line = "prev"; break;
+      case 0x41: media_key(0x45); break;   // louder, quieter: speakers that do not take our volume send these
+      case 0x42: media_key(0x44); break;
     }
     FILE *f = line && keys_path ? fopen(keys_path, "a") : NULL;
     if (f) { fprintf(f, "%s\n", line); fclose(f); }

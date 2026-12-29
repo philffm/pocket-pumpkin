@@ -45,6 +45,7 @@ media = []          # sbc frames received
 counts = {'keycalls': 0, 'suspend': 0, 'start': 0, 'buttons_rsp': 0}
 pairing_log = []
 volumes = []        # what kbt set the speaker's own volume to
+watching = []       # link, channel and label of kbt's wish to hear about volume changes made on the speaker
 rf = {'mute': 1, 'wait_credits': True, 'frames': [], 'at': b'', 'sent': [], 'closed': 0, 'sco': None}
 
 def rfc_fcs(p):
@@ -329,6 +330,8 @@ def on_frame(l, cid, d):
         elif not d[0] & 2 and len(d) == 14 and d[6:10] == bytes([0x00, 0x19, 0x58, 0x50]):
             volumes.append(d[13])
             l.send(ch['remote'], bytes([d[0] | 2]) + d[1:3] + bytes([0x09]) + d[4:])
+        elif not d[0] & 2 and len(d) == 18 and d[9] == 0x31 and d[13] == 0x0d:   # tell me when the volume is changed here
+            watching[:] = [l, ch, d[0] >> 4]
     elif psm == 0x03 and l.addr == BUDS:
         buds_rfcomm(l, ch, d)
     elif psm == 0x03:
@@ -586,6 +589,27 @@ check('and kept in the gain file', open('gain').read().strip() == '80', open('ga
 for f in ('buttons', 'volume.want'): os.remove(f)
 open('gain', 'w').write('10\n'); os.write(fifo, pcm[:17640]); pump(0.5)
 check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').read())
+# turned up on the speaker itself: the screens get it, and it is not sent back
+def turned(value):
+    l, ch, label = watching
+    del watching[:]
+    l.send(ch['remote'], bytes([label << 4 | 2, 0x11, 0x0e, 0x0d, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 2, 0x0d, value]))
+    pump(1, lambda: watching)
+check('asked to hear about volume changes', bool(watching))
+before = list(volumes)
+if watching: turned(64)
+check('a volume changed on the speaker is taken up', os.path.exists('volume.want') and open('volume.want').read().strip() == '50' and open('gain').read().strip() == '50')
+check('and asked for the next change, without sending it back', bool(watching) and volumes == before, str(volumes[len(before):]))
+if os.path.exists('volume.want'): os.remove('volume.want')
+# a speaker without that sends volume keys
+l, ch = watching[0], watching[1]
+open('volume', 'w').write('60\n')
+l.send(ch['remote'], bytes([0x70, 0x11, 0x0e, 0x00, 0x48, 0x7c, 0x41, 0x00]))
+pump(1, lambda: os.path.exists('volume.want'))
+check('a volume-up key on the speaker', os.path.exists('volume.want') and open('volume.want').read().strip() == '70')
+for f in ('volume.want', 'volume'):
+    if os.path.exists(f): os.remove(f)
+open('gain', 'w').write('10\n'); os.write(fifo, pcm[:17640]); pump(0.5)
 
 # the battery: asked for over hands-free a few seconds after connecting, no call and no voice link; a silent headset is asked again
 pump(45, lambda: ('bat|%s|' % SPK) in state())
