@@ -152,6 +152,13 @@ static void at_line(const char *s) {
     }
     at_send("OK");
   }
+  else if (!strncmp(s, "AT+XEVENT=BATTERY,", 18)) {   // Plantronics and others, as Android reads it: level,levels; the level counts from 0
+    int v = atoi(s + 18), of = 0;
+    const char *q = strchr(s + 18, ',');
+    if (q) of = atoi(q + 1);
+    if (of > 1 && v >= 0 && v < of) bat_set(call.l->addr, v * 100 / (of - 1));
+    at_send("OK");
+  }
   else if (!strncmp(s, "AT+CIND=?", 9)) {
     at_send("+CIND: (\"service\",(0,1)),(\"call\",(0,1)),(\"callsetup\",(0-3))\r\n\r\nOK");
   } else if (!strncmp(s, "AT+CIND?", 8)) at_send("+CIND: 1,0,0\r\n\r\nOK");
@@ -176,6 +183,7 @@ static void rfc_data(const uint8_t *d, int n) {
     } else if (dlci == call.dlci && call.state == C_DLC) {
       uint8_t msc[2] = { call.dlci << 2 | 3, 0x8d };
       rfc_mux(0xe3, msc, 2);
+      rfc_send(call.dlci, 0xff, 24, NULL, 0);   // more credits right away, as phones do: some headsets say nothing until then
       call.state = C_AT; call.until = now_ms() + 8000;
     }
     return;
@@ -304,7 +312,7 @@ static void batt_tick(void) {
   if (!d || xm_is_buds(d->name) || (aap.c && aap.c->l == l && (aap.level[0] >= 0 || aap.level[1] >= 0))) return;   // those tell it their own way
   call.batt_only = 1; call.l = l; call.sco = 0; call.credits = call.given = call.atn = 0;
   call.state = C_SDP; call.until = now + 8000;
-  say("battery: asking over hands-free");
+  say("battery: asking %s over hands-free", d->name);
   l2_connect(l, PSM_SDP, 0);
 }
 

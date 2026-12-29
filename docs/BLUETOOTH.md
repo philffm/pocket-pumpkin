@@ -147,6 +147,21 @@ For a paired device whose name contains "AirPods", `kbt` opens Apple's accessory
 
 The protocol is as described by [LibrePods](https://github.com/librepods-org/librepods) (GPL-3.0), mostly from AirPods Pro 2; the code is our own. The Earbuds app (`apps/Earbuds`) shows all this; the Bluetooth page of System has a Settings button beside connected AirPods.
 
+## Battery of headsets and speakers
+
+`kbt` asks a few seconds after connecting. Which way answers depends on the device; all but the last two are published.
+
+| Way | Where it is described | Notes |
+|---|---|---|
+| Hands-free indicator `AT+BIEV=2,n` | Hands-Free Profile 1.7, HF indicators (Bluetooth SIG) | 0 to 100. Optional for the device. |
+| `AT+IPHONEACCEV` | Apple's Accessory Design Guidelines | 0 to 9, after `AT+XAPL`. |
+| `AT+XEVENT=BATTERY,level,levels` | As Android reads it (Plantronics and others) | The level counts from 0. Tested against our fake only. |
+| Google Fast Pair Message Stream | [messagestream](https://developers.google.com/nearby/fast-pair/specifications/extensions/messagestream), [deviceinformation](https://developers.google.com/nearby/fast-pair/specifications/extensions/deviceinformation) | RFCOMM service `df21fe2c-...`; group 3 code 3, sent by the device on its own. Asked only when hands-free told nothing. Tested against our fake only. |
+| Low Energy Battery Service (0x180F) | Bluetooth SIG | Mice. |
+| AirPods, Xiaomi/Redmi buds | Reverse engineered, see the sections here | Their own channels. |
+
+The log says which way was tried for which device, and what a device asks us for (`sdp: asked for ...`).
+
 ## Xiaomi and Redmi buds (battery of each bud read on REDMI Buds 8 Lite; the case value is unchecked)
 
 For an audio device named "REDMI Buds", "Redmi Buds" or "Xiaomi Buds", `kbt` opens the buds' own channel (RFCOMM, service 0xFD2D) a few seconds after connecting and every five minutes, signs in, asks for the battery and closes it. A call closes it first. The result is the `xb|` line in the state: address, then level and charging for left, right and case. Nothing is written to the buds' settings. The frame layout and the sign-in (`tools/kbt/xiaomi_auth.h`, a port, licence kept in the file) come from [redmi-buds-linux](https://github.com/creeperkafasi/redmi-buds-linux) (MIT), the battery question from [Komimi](https://github.com/muirbil/Komimi) (MIT).

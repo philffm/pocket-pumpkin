@@ -45,7 +45,7 @@ media = []          # sbc frames received
 counts = {'keycalls': 0, 'suspend': 0, 'start': 0, 'buttons_rsp': 0}
 pairing_log = []
 volumes = []        # what kbt set the speaker's own volume to
-rf = {'mute': 1, 'frames': [], 'at': b'', 'sent': [], 'closed': 0, 'sco': None}
+rf = {'mute': 1, 'wait_credits': True, 'frames': [], 'at': b'', 'sent': [], 'closed': 0, 'sco': None}
 
 def rfc_fcs(p):
     crc = 0xff
@@ -78,8 +78,12 @@ def headset(l, ch, d):   # the hands-free side of a speaker, channel 3
             out(0, 0xef, bytes([0xe1]) + data[1:])
             out(0, 0xef, data)          # and its own modem status
             if rf.get('mute'): rf['mute'] -= 1
+            elif rf.get('wait_credits'): rf['wait_credits'] = 'waiting'
             else: say(b'AT+BRSF=895\r')
         return
+    if dlci == 6 and control == 0xff and rf.get('wait_credits') == 'waiting':   # says nothing before this
+        rf['wait_credits'] = 'got'
+        say(b'AT+BRSF=895\r')
     if dlci == 6 and data:
         rf['at'] += data
         while b'\r\n' in rf['at'].lstrip(b'\r\n'):
@@ -586,6 +590,7 @@ check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').rea
 # the battery: asked for over hands-free a few seconds after connecting, no call and no voice link; a silent headset is asked again
 pump(45, lambda: ('bat|%s|' % SPK) in state())
 check('a headset that stayed silent the first time was asked again', rf['mute'] == 0 and ('bat|%s|' % SPK) in state(), repr(state()))
+check('a headset that waits for credits gets them', rf['wait_credits'] == 'got', str(rf['wait_credits']))
 check('the speaker tells its battery without a call', ('bat|%s|' % SPK) in state() and '+XAPL=iPhone,2' in rf['sent'] and '+CIEV: 2,1' not in rf['sent'], repr(state()) + str(rf['sent']))
 pump(1)
 check('and no call is shown for it', not os.path.exists('d/call'))

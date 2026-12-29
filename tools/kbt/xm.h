@@ -2,12 +2,16 @@
 // opened by us, read once and closed again (again every five minutes). Frames: FE DC BA, flags, opcode, length, data,
 // EF. The layout and the sign-in are those documented by github.com/creeperkafasi/redmi-buds-linux (MIT), the battery
 // question as in github.com/muirbil/Komimi (MIT). Nothing is written to the buds' settings.
-// Included once, by kbt.c, after hfp.h (it uses rfc_fcs).
+// The same code asks other headsets and speakers over Google Fast Pair's Message Stream (RFCOMM, service
+// df21fe2c-2515-4fdb-8886-f12c4d67927c), when hands-free told no battery: after opening, the device sends
+// group, code, length (2 bytes), data by itself; group 3 code 3 is the battery, 1 or 3 values (left, right, case),
+// bit 7 charging, 127 unknown. developers.google.com/nearby/fast-pair/specifications/extensions/messagestream
+// Included once, by kbt.c, after hfp.h (it uses rfc_fcs and bat_set).
 #include "xiaomi_auth.h"
 
-enum { X_OFF, X_SDP, X_MUX, X_PN, X_DLC, X_AUTH, X_AUTH2, X_BATT };
+enum { X_OFF, X_SDP, X_MUX, X_PN, X_DLC, X_AUTH, X_AUTH2, X_BATT, X_FP };
 static struct {
-  int state, dlci, given, long_uuid, sn, app, fails, n;
+  int state, dlci, given, long_uuid, sn, app, fails, n, fp;   // fp: this session is Fast Pair, not the buds' own
   link_t *l;
   uint32_t until, next;
   uint8_t challenge[16], in[600];
@@ -51,7 +55,7 @@ static void xm_close(void) {   // everything but what was read
   xm.state = X_OFF;
 }
 static void xm_end(const char *why) {
-  if (why) { say("buds: %s", why); xm.fails++; }
+  if (why) { say("%s: %s", xm.fp ? "fast pair" : "buds", why); xm.fails++; }
   xm_close();
   xm.next = now_ms() + (xm.fails > 2 ? 3600000 : xm.fails ? 60000 : 300000);
 }
@@ -136,6 +140,30 @@ static void xm_stream(const uint8_t *d, int n) {   // a frame may come in pieces
   memmove(xm.in, xm.in + at, xm.n - at);
   xm.n -= at;
 }
+static void fp_stream(const uint8_t *d, int n) {   // Fast Pair messages, whole, split or several at once
+  if (xm.n + n > (int)sizeof(xm.in)) { xm.n = 0; if (n > (int)sizeof(xm.in)) return; }
+  memcpy(xm.in + xm.n, d, n);
+  xm.n += n;
+  int at = 0;
+  while (xm.state == X_FP && xm.n - at >= 4) {
+    const uint8_t *p = xm.in + at;
+    int len = p[2] << 8 | p[3], level = -1;
+    if (len > (int)sizeof(xm.in) - 4) { at = xm.n; break; }   // nothing we know is this long
+    if (xm.n - at < len + 4) break;
+    at += len + 4;
+    if (p[0] != 3 || p[1] != 3) { say("fast pair: message %d/%d, %d bytes", p[0], p[1], len); continue; }
+    for (int k = 0; k < len && k < (len >= 3 ? 2 : 1); k++) {   // the headset, or the lower of the two buds; never the case
+      int v = p[4 + k] & 0x7f;
+      if (v <= 100 && (level < 0 || v < level)) level = v;
+    }
+    if (level < 0) { say("fast pair: battery unknown"); continue; }
+    bat_set(xm.l->addr, level);
+    xm.fails = 0;
+    xm_end(NULL);
+  }
+  memmove(xm.in, xm.in + at, xm.n - at);
+  xm.n -= at;
+}
 static void xm_rfc_data(const uint8_t *d, int n) {
   if (n < 4) return;
   int dlci = d[0] >> 2, control = d[1], len = d[2] >> 1, k = 3;
@@ -147,7 +175,8 @@ static void xm_rfc_data(const uint8_t *d, int n) {
     } else if (dlci == xm.dlci && xm.state == X_DLC) {
       uint8_t msc[4] = { 0xe3, 2 << 1 | 1, xm.dlci << 2 | 3, 0x8d };
       xm_rfc(0, 0xef, 0, msc, 4);
-      xm_sign_in();
+      if (xm.fp) { xm_rfc(xm.dlci, 0xff, 24, NULL, 0); xm.state = X_FP; xm.until = now_ms() + 8000; }
+      else xm_sign_in();
     }
     return;
   }
@@ -166,22 +195,25 @@ static void xm_rfc_data(const uint8_t *d, int n) {
   }
   if (dlci != xm.dlci || !len) return;
   if (++xm.given >= 3) { xm_rfc(xm.dlci, 0xff, xm.given, NULL, 0); xm.given = 0; }
-  xm_stream(p, len);
+  if (xm.fp) fp_stream(p, len); else xm_stream(p, len);
 }
 static void xm_sdp_ask(chan_t *c) {   // where does service 0xFD2D listen? asked short first, then as the whole UUID
   static const uint8_t brief[] = { 0x06, 0x00, 0x02, 0x00, 0x0d, 0x35, 0x03, 0x19, 0xfd, 0x2d, 0x03, 0xf0, 0x35, 0x03, 0x09, 0x00, 0x04, 0x00 };
   static const uint8_t whole[] = { 0x06, 0x00, 0x03, 0x00, 0x1b, 0x35, 0x11, 0x1c, 0x00, 0x00, 0xfd, 0x2d, 0x00, 0x00, 0x10, 0x00,
     0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb, 0x03, 0xf0, 0x35, 0x03, 0x09, 0x00, 0x04, 0x00 };
-  l2_send(c->l, c->dcid, xm.long_uuid ? whole : brief, xm.long_uuid ? sizeof(whole) : sizeof(brief));
+  static const uint8_t pair[] = { 0x06, 0x00, 0x04, 0x00, 0x1b, 0x35, 0x11, 0x1c, 0xdf, 0x21, 0xfe, 0x2c, 0x25, 0x15, 0x4f, 0xdb,
+    0x88, 0x86, 0xf1, 0x2c, 0x4d, 0x67, 0x92, 0x7c, 0x03, 0xf0, 0x35, 0x03, 0x09, 0x00, 0x04, 0x00 };
+  if (xm.fp) l2_send(c->l, c->dcid, pair, sizeof(pair));
+  else l2_send(c->l, c->dcid, xm.long_uuid ? whole : brief, xm.long_uuid ? sizeof(whole) : sizeof(brief));
 }
 static void xm_sdp_answer(chan_t *c, const uint8_t *d, int n) {
   int channel = 0;
   if (xm.state != X_SDP || n < 8 || d[0] != 0x07) return;
   for (int i = 5; i + 4 < n; i++) if (d[i] == 0x19 && d[i + 1] == 0x00 && d[i + 2] == 0x03 && d[i + 3] == 0x08) { channel = d[i + 4]; break; }
-  if (!channel && !xm.long_uuid) { xm.long_uuid = 1; xm_sdp_ask(c); return; }
+  if (!channel && !xm.fp && !xm.long_uuid) { xm.long_uuid = 1; xm_sdp_ask(c); return; }
   xm_drop(c);
-  if (!channel) { xm_end("they do not name the channel"); return; }
-  say("buds: service on channel %d", channel);
+  if (!channel) { xm_end(xm.fp ? "not offered" : "they do not name the channel"); if (xm.fp) { xm.fails = 3; xm.next = now_ms() + 3600000; } return; }
+  say("%s: service on channel %d", xm.fp ? "fast pair" : "buds", channel);
   xm.dlci = channel << 1;
   xm.state = X_MUX; xm.until = now_ms() + 6000;
   xm_connect(PSM_RFCOMM);
@@ -197,8 +229,12 @@ static void xm_data(chan_t *c, const uint8_t *d, int n) {
 static void xm_closed(chan_t *c) { if (xm.state != X_OFF && c->psm == PSM_RFCOMM && c->l == xm.l) xm_end("they closed the channel"); }
 static void xm_link_gone(link_t *l) {
   if (xm.l != l) return;
-  xm.state = X_OFF; xm.l = NULL; xm.known = 0; xm.fails = 0; xm.app = 0; xm.long_uuid = 0;
+  xm.state = X_OFF; xm.l = NULL; xm.known = 0; xm.fails = 0; xm.app = 0; xm.long_uuid = 0; xm.fp = 0;
   dirty = 1;
+}
+static uint32_t fp_after_ms(void) {   // how long hands-free has the first word (shorter in the test)
+  const char *e = getenv("KBT_FP_AFTER");
+  return e ? (uint32_t)atoi(e) : 20000;
 }
 static void xm_tick(int busy) {   // busy: a call has the headset
   uint32_t now = now_ms();
@@ -213,11 +249,20 @@ static void xm_tick(int busy) {   // busy: a call has the headset
     link_t *l = &links[i];
     if (!l->used || !l->up || l->le || !l->encrypted || now - l->since < 4000) continue;
     dev_t_ *d = dev_find(l->addr);
-    if (!d || d->kind != 'a' || !xm_is_buds(d->name)) continue;
-    if (xm.l != l) { xm.l = l; xm.next = now; }
+    if (!d || d->kind != 'a') continue;
+    int fp = !xm_is_buds(d->name);
+    if (fp) {
+      // only when hands-free told nothing: its link is given up first, one RFCOMM session at a time
+      if (strstr(d->name, "AirPods") || now - l->since < fp_after_ms()) continue;
+      if (bat_known(l->addr) && !(xm.l == l && xm.fp)) continue;
+      if (xm.l == l && xm.fp && (int32_t)(now - xm.next) < 0) continue;   // asked not long ago
+      if (call.state == C_BATT && call.l == l) { call_end("no level told, trying Fast Pair"); return; }
+      if (call.state != C_OFF || chan_of(l, PSM_RFCOMM, 0)) return;
+    }
+    if (xm.l != l || xm.fp != fp) { xm.l = l; xm.next = now; xm.fails = 0; xm.fp = fp; }
     if ((int32_t)(now - xm.next) < 0) return;
     xm.state = X_SDP; xm.until = now + 6000; xm.sn = xm.given = xm.n = 0;
-    say("buds: asking");
+    say("%s: asking %s", fp ? "fast pair" : "buds", d->name);
     xm_connect(PSM_SDP);
     return;
   }

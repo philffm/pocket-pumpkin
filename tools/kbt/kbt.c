@@ -459,6 +459,7 @@ static void on_sdp(chan_t *c, const uint8_t *d, int n) {
   static uint8_t list[160], out[256];
   if (n < 5) return;
   uint8_t id = d[0];
+  if (id == 0x02 || id == 0x06) for (int i = 5; i + 2 < n; i++) if (d[i] == 0x19) { say("sdp: asked for %02x%02x", d[i + 1], d[i + 2]); break; }
   int want_source = has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0a", 3) || has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0d", 3);
   int want_target = has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0c", 3) || has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0e", 3);
   if (has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x01\x00", 3) || has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x10\x02", 3)) want_source = want_target = 1;
@@ -1809,7 +1810,7 @@ int main(int argc, char **argv) {
     if (p[3].revents) bridge_accept();
     if (p[4].revents) bridge_in();
     call_tick();
-    batt_tick();
+    if (xm.state == X_OFF) batt_tick();   // one RFCOMM session at a time
     xm_tick(call.state != C_OFF && call.state != C_BATT);
     call_busy = call.state != C_OFF && !call.batt_only;
     cmd_pump();
