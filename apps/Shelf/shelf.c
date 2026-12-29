@@ -814,10 +814,14 @@ static void drawHome(Coord top) {
   inst = wide ? bottom - top - 48 - 2 * catH - 2 * gap : 76;
   hero = wide ? room * 56 / 100 : room - inst - 2 * catH - 98;   // 98: a small tile with a line of text
   pair = wide ? room - hero : room - inst - 2 * catH - hero;
+  if (!wide && hero < 100) {   // a short screen: no big tile, only two small ones; without room for those, none
+    hero = 0; pair = room - inst - 2 * catH + gap;
+    if (pair < 80) n = 0; else if (n > 2) n = 2;
+  }
   if (n) {
     section("Highlights", x, y); y += 24;
-    appTile(pick[0], x, y, w, hero, true); y += hero + gap;
-    for (i = 1; i < n; i++) appTile(pick[i], x + (i - 1) * ((w - gap) / 2 + gap), y, (w - gap) / 2, pair, false);
+    if (hero) { appTile(pick[0], x, y, w, hero, true); y += hero + gap; }
+    for (i = hero ? 1 : 0; i < n; i++) appTile(pick[i], x + (i - (hero ? 1 : 0)) * ((w - gap) / 2 + gap), y, (w - gap) / 2, pair, false);
     y += pair + gap;
   }
   if (wide) y = top;

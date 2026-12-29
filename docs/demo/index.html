@@ -287,7 +287,7 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
 
   var Module = {
     onRuntimeInitialized: function () { try { shelfStart(); } catch (e) {} },
-    locateFile: function (f) { return f + "?v=1.6.1"; },   // script, program and data must be of one build: change with each
+    locateFile: function (f) { return f + "?v=1.7"; },   // script, program and data must be of one build: change with each
     canvas: document.getElementById("canvas"),
     print: function (t) {
       if (t.indexOf("starting \"Home\"") >= 0 || t.indexOf("starting \"Launcher\"") >= 0) { started = true; setTimeout(finishBoot, 2200); }
@@ -302,6 +302,6 @@ a:focus-visible{outline:3px solid #141519;outline-offset:2px}
   setTimeout(function () { if (!bootDone) finishBoot(); }, 40000);
   </script>
   <script src="coi-serviceworker.js"></script>
-  <script src="pumpkin.js?v=1.6.1"></script>
+  <script src="pumpkin.js?v=1.7"></script>
 </body>
 </html>

@@ -25,7 +25,8 @@ def put(path, text):
     open(f, 'w', encoding='latin-1').write(text)
 put('battery', '76 0\n')
 put('net', 'state online\nsignal 78\nssid Kiez WLAN\nip 192.0.2.23\nping 18\nrx 1048576\ntx 204800\nanswer \nradio 1\n')
-put('dockfull', '')   # the wide dock
+put('dockrow', '')   # the one-row dock, the default
+put('dockrow.default', '')
 put('Wifi/state', 'now|Kiez WLAN|192.0.2.23|4\nn|1|1|Kiez WLAN\nn|2|0|Cafe Testkiez\n')
 put('Audio/bt', 'enabled 1\nconnected Kiez Buds\np|00:00:5E:00:53:01|Kiez Buds\np|00:00:5E:00:53:02|Kitchen Speaker\n')
 put('Keyboard/state', 'tool|1\non|1\nstack|kbt\n'
