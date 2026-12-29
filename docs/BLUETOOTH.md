@@ -162,7 +162,7 @@ The protocol is as described by [LibrePods](https://github.com/librepods-org/lib
 
 The log says which way was tried for which device, and what a device asks us for (`sdp: asked for ...`).
 
-Some headsets first read our own record as the phone's side of hands-free (`sdp: asked for 111f`, the Audio Gateway) and say nothing on the link without it, so `kbt` answers with one (seen with a Marshall MAJOR V).
+A headset may read our own record as the phone's side of hands-free (`sdp: asked for 111f`, the Audio Gateway), so `kbt` answers with one. A Marshall MAJOR V asks for it and, without one, said nothing on the link; whether the record is enough is not confirmed.
 
 ## Xiaomi and Redmi buds (battery of each bud read on REDMI Buds 8 Lite; the case value is unchecked)
 

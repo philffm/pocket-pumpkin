@@ -386,6 +386,7 @@ static void on_signal_pdu(link_t *l, uint8_t code, uint8_t id, const uint8_t *d,
     int known = psm == PSM_SDP || (dv && dv->type >= 0);
     int ok = psm == PSM_SDP || psm == PSM_AVDTP || psm == PSM_AVCTP || psm == PSM_HIDC || psm == PSM_HIDI;
     if (!ok || !known || !(c = chan_new(l, psm, 1))) {
+      say("refused a channel a device asked for: %u", psm);
       put16(p, 0); put16(p + 2, dcid); put16(p + 4, ok ? 3 : 2); put16(p + 6, 0);
       sig(l, 3, id, p, 8);
       return;
@@ -451,8 +452,8 @@ static const uint8_t rec_target[] = { 0x35, 0x35,
   0x09, 0x00, 0x09, 0x35, 0x08, 0x35, 0x06, 0x19, 0x11, 0x0e, 0x09, 0x01, 0x04,
   0x09, 0x03, 0x11, 0x09, 0x00, 0x01 };
 
-// that we are the phone's side of hands-free ("audio gateway"). We open that link ourselves, but some headsets (seen: a MAJOR V)
-// read this record first and say nothing on the link without it
+// that we are the phone's side of hands-free ("audio gateway"). We open that link ourselves, but a headset may read this record
+// (a MAJOR V asks for it and then says nothing; whether the record is what it misses is not confirmed)
 static const uint8_t rec_gateway[] = { 0x35, 0x3c,
   0x09, 0x00, 0x00, 0x0a, 0x00, 0x01, 0x00, 0x03,
   0x09, 0x00, 0x01, 0x35, 0x06, 0x19, 0x11, 0x1f, 0x19, 0x12, 0x03,
