@@ -451,6 +451,7 @@ def pages(*reports):
 check('mouse: left click turns on, right click back', pages([0xa1, 2, 1, 0, 0], [0xa1, 2, 1, 3, 0], [0xa1, 2, 0, 0, 0], [0xa1, 2, 2, 0, 0], [0xa1, 2, 0, 0, 0]) == [0x4e, 0, 0x4b, 0])
 check('mouse: moving alone does nothing', pages([0xa1, 2, 0, 5, 9]) == [])
 pad = lambda b1=0, b2=0, hat=8: [0xa1, 0x3f, b1, b2, hat] + [0, 0x80] * 4
+check('mouse: every notch of the wheel is a page, down on, up back', pages([0xa1, 2, 0, 0, 0, 0xff], [0xa1, 2, 0, 0, 0, 0xff], [0xa1, 2, 0, 0, 0, 1], [0xa1, 2, 0, 0, 0, 0]) == [0x4e, 0, 0x4e, 0, 0x4b, 0])
 check('controller: A turns on, X back, once per press', pages(pad(2), pad(2), pad(), pad(8), pad()) == [0x4e, 0, 0x4b, 0])
 check('controller: d-pad and shoulder buttons', pages(pad(hat=2), pad(), pad(hat=6), pad(), pad(b2=0x80), pad()) == [0x4e, 0, 0x4b, 0, 0x4e, 0])
 

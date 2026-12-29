@@ -228,6 +228,7 @@ cleanup() {
     koreader) (cd "$(ko_dir)" && nohup ./koreader.sh >/dev/null 2>&1 &) ;;                     # chosen in Home
     kual) lipc-set-prop com.lab126.appmgrd start app://com.mobileread.ixtab.kindlelauncher 2>/dev/null ;;
     home) lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null ;;
+    gameboy) lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null; gameboy & ;;
     *)
       if [ -n "$KO" ] && [ -x "$KODIR/koreader.sh" ]; then
         (cd "$KODIR" && nohup ./koreader.sh >/dev/null 2>&1 &)   # back to KOReader
@@ -255,6 +256,11 @@ usb_handover() {
 # KOReader: where it ran before Palm OS, else the usual place
 ko_dir() { if [ -n "$KODIR" ] && [ -x "$KODIR/koreader.sh" ]; then echo "$KODIR"; else echo /mnt/us/koreader; fi; }
 # KUAL: the launcher of /mnt/us/extensions, a Kindlet in documents/
+GB=/mnt/us/extensions/gambatte-k2/gambatte-k2-armhf   # gambatte-k2, if you installed it (docs/GAMEBOY.md)
+gameboy() {   # it needs the Kindle's window system: wait until that is back
+  i=0; while [ $i -lt 90 ] && ! pidof awesome >/dev/null; do sleep 1; i=$((i + 1)); done
+  sleep 8; cd "${GB%/*}" && exec "$GB" >/dev/null 2>&1
+}
 kual_installed() { ls /mnt/us/documents/KUAL*.azw2 /mnt/us/documents/kual*.azw2 >/dev/null 2>&1; }
 trap cleanup EXIT INT TERM
 
@@ -392,6 +398,7 @@ DEVEOF
   {
     [ -x "$(ko_dir)/koreader.sh" ] && echo "KOReader|koreader"
     kual_installed && echo "KUAL|kual"
+    [ -x "$GB" ] && echo "Game Boy|gameboy"
     [ -x bin/pumpkin-vmac ] && [ -d mac ] && echo "Mac|mac"
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs

@@ -892,7 +892,11 @@ static void pager(int now) {
 }
 static void on_hid(chan_t *c, const uint8_t *d, int n) {
   if (c->psm != PSM_HIDI || c->l != kbd_link || n < 2 || d[0] != 0xa1 || !c->l->encrypted) return;
-  if (n >= 5 && n <= 7 && d[1] == 0x02) pager(d[2] & 3);   // a mouse (boot report): left button on, right button back
+  if (n >= 5 && n <= 7 && d[1] == 0x02) {   // a mouse (boot report): left button on, right button back
+    pager(d[2] & 3);
+    int8_t wheel = n >= 6 ? (int8_t)d[5] : 0;   // many mice add it: towards you turns on
+    if (wheel) { pager((wheel < 0 ? 1 : 2) | pager_was); pager_was &= d[2] & 3; }   // every notch is a press of its own
+  }
   else if (n >= 5 && d[1] == 0x3f) {   // Switch controller, simple report: two bytes of buttons, then the d-pad
     int hat = d[4];
     int on = (d[2] & 0x23) || (d[3] & 0xc0) || hat == 2 || hat == 4;      // bottom and right face button, SR, L/R, ZL/ZR
