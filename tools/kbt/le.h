@@ -316,8 +316,24 @@ static void le_enc_event(link_t *l, uint8_t status, uint8_t on) {
   ls->l->encrypted = 1;
   att_mtu();
 }
+static uint32_t node_again;   // when to try the node once more, after the mouse made way
+static int node_retried;
+static void le_drop(void);
+static void node_failed(const char *why) {
+  les_t *m = &sess[S_MOUSE];
+  uint8_t a[6], atype = ls->atype, bc = ls->bc;
+  memcpy(a, ls->addr, 6);
+  le_fail(why);
+  if (node_retried || !m->l || !m->l->up) return;
+  say("le: perhaps no room beside the mouse: it makes way");
+  ls = m; le_drop(); le_set(LE_OFF, NULL); hog.retry = now_ms() + 20000;
+  ls = &sess[S_NODE];
+  memcpy(ls->addr, a, 6); ls->atype = atype; ls->bc = bc;
+  node_retried = 1; node_again = (now_ms() + 700) | 1;
+}
 static void le_connect(const uint8_t *a, int atype) {
   uint8_t p[25] = { 0 };
+  node_again = 0;
   hog_unwait();
   ls = &sess[S_MOUSE];
   if (ls->state == LE_CONNECTING) hog_fail("The mesh connected at the same time");
@@ -339,13 +355,15 @@ static void le_connected(const uint8_t *p, int enhanced) {   // LE Connection Co
   link_t *l = link_by_addr(p + 5);
   les_t *x = session_of(l);
   if (p[0] == 0x02) { le_cancelling = 0; return; }   // a connect we cancelled
+  if (p[0])   // an error's other fields may be empty: it belongs to the connect being made
+    for (int i = 0; i < N_SESS; i++) if (sess[i].state == LE_CONNECTING && sess[i].l && !sess[i].l->up) { x = &sess[i]; l = x->l; }
   if (!x) {   // it came through just as we gave up: nobody would ever close it
     l = link_by_handle(le16(p + 1) & 0x0fff);
     if (!p[0] && !l) cmd_handle(0x0406, le16(p + 1) & 0x0fff, 0x13);
     return;
   }
   ls = x;
-  if (p[0]) { l->used = 0; ls->l = NULL; if (ls->hid) hog.waiting = 0; le_fail("Could not connect"); return; }
+  if (p[0]) { l->used = 0; ls->l = NULL; if (ls->hid) { hog.waiting = 0; le_fail("Could not connect"); } else node_failed("Could not connect"); return; }
   if (l->up && l->handle == (le16(p + 1) & 0x0fff)) return;   // the chip tells twice: connection complete and enhanced
   l->up = 1; l->handle = le16(p + 1) & 0x0fff;
   (void)enhanced;
@@ -406,6 +424,13 @@ static void le_gone(link_t *l) {
 }
 static void session_tick(void);
 static void le_tick(void) {
+  les_t *n = &sess[S_NODE];
+  if (node_again && (int32_t)(now_ms() - node_again) > 0) {
+    uint8_t a[6], atype = n->atype;
+    memcpy(a, n->addr, 6); node_again = 0;
+    if (n->bc) { bc_tried = 0; n->state = LE_OFF; bc_connect(a, atype); } else le_connect(a, atype);
+  }
+  if (n->state == LE_READY) node_retried = 0;
   if (le_cancelling && (int32_t)(now_ms() - le_cancelling) > 1000) le_cancelling = 0;
   for (int i = 0; i < N_SESS; i++) { ls = &sess[i]; if (!(ls->hid && hog.waiting)) session_tick(); }
 }

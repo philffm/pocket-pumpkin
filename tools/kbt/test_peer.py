@@ -212,7 +212,12 @@ def mouse_wake():
     if mouse['pending'] is not None: mouse_on()
 le_links = {}
 later, two_pending = [], []
+chip = {'limit': 0, 'fail': 0, 'hold': 0}
 def le_command(op, p):
+    if op == 0x200d and addr_of(p[6:12]) != MOUSE and chip['limit'] and 0x32 in links:
+        status(op, 0x09); return True
+    if op == 0x200d and addr_of(p[6:12]) != MOUSE and chip['fail']:
+        chip['fail'] -= 1; status(op); event(0x3e, b'\x01\x3e' + bytes(17)); return True   # an error with nothing in it
     if op == 0x200d and mouse['pending'] is not None:   # one connect at a time, as a real chip has it
         two_pending.append(addr_of(p[6:12])); status(op, 0x0c); return True
     if op == 0x200d and addr_of(p[6:12]) == MOUSE:
@@ -475,7 +480,7 @@ def pump(seconds, until=None):
                 l = links.get(hf & 0xfff)
                 if l and getattr(l, 'le', False) and (hf >> 12) & 3 != 0 and (hf >> 12) & 3 != 1:
                     le['flushable'] = le.get('flushable', 0) + 1; continue   # a real chip holds these back on an LE link
-                event(0x13, b'\x01' + struct.pack('<HH', hf & 0xfff, 1))
+                if not (chip['hold'] and hf & 0xfff == 0x31): event(0x13, b'\x01' + struct.pack('<HH', hf & 0xfff, 1))
                 if not l: continue
                 if (hf >> 12) & 3 != 1: l.buf, l.need = b'', struct.unpack('<H', part[:2])[0] + 4
                 l.buf += part
@@ -1006,6 +1011,26 @@ mouse_wake()
 pump(8, both)
 check('LE: moved, the mouse joins the mesh', both() and clicks((1, 0), (0, 0)) == [0x4e, 0], repr((le_line(), line(MOUSE))))
 ctl('ledisconnect'); pump(2)
+ctl('leconnect %s 1' % NODE); pump(8, both)
+chip['hold'] = 1   # the chip never says these were sent: hanging up has to give the buffers back
+for i in range(3): mesh_frame(b'held%d' % i)
+ctl('ledisconnect'); pump(2); chip['hold'] = 0
+ctl('leconnect %s 1' % NODE); pump(8, both)
+check('LE: buffers of a hung up link come back', mesh_frame(b'after') and clicks((1, 0), (0, 0)) == [0x4e, 0])
+ctl('ledisconnect'); pump(2)
+chip['fail'] = 1
+ctl('leconnect %s 1' % NODE); pump(8, lambda: le_line().startswith('lec|failed|') or le_line().startswith('lec|ready|'))
+pump(5, both)
+check('LE: an error without an address is heard, and the mouse makes way for one more try', le_line().startswith('lec|ready|'), repr(le_line()))
+ctl('ledisconnect'); pump(2); pump(30, lambda: line(MOUSE).endswith('|1') or mouse['pending'] is not None)
+mouse_wake(); pump(25, lambda: line(MOUSE).endswith('|1'))
+chip['limit'] = 1
+ctl('leconnect %s 1' % NODE); pump(10, lambda: le_line().startswith('lec|ready|'))
+check('LE: a chip with room for one only gives the node the link', le_line().startswith('lec|ready|') and 0x32 not in links, repr((le_line(), line(MOUSE))))
+chip['limit'] = 0
+ctl('ledisconnect'); pump(2); pump(30, lambda: mouse['pending'] is not None)
+mouse_wake(); pump(10, lambda: line(MOUSE).endswith('|1'))
+check('LE: and afterwards the mouse comes back', line(MOUSE).endswith('|1'), repr(line(MOUSE)))
 ctl('disconnect ' + MOUSE)
 pump(4)
 check('LE mouse: disconnected by hand, it is not looked for', mouse['pending'] is None and line(MOUSE).endswith('|0'), repr(line(MOUSE)))

@@ -63,7 +63,8 @@ static uint32_t le_until;
 static dev_t_ devs[12];
 static found_t found[16];
 static int nfound, scanning, naming = -1;
-static link_t links[6];   // speaker, keyboard, the Low Energy ones and one being hung up
+#define LINKS 6
+static link_t links[LINKS];   // speaker, keyboard, the Low Energy ones and one being hung up
 static uint32_t le_cancelling;
 static chan_t chans[20];
 
@@ -287,12 +288,12 @@ static void acl_pump(void) {
     uint8_t *p = aclq[aclq_head];
     uint16_t h = le16(p + 1) & 0x0fff;
     int isle = 0;
-    for (int i = 0; i < 6; i++) if (links[i].used && links[i].handle == h && links[i].le) isle = 1;
+    for (int i = 0; i < LINKS; i++) if (links[i].used && links[i].handle == h && links[i].le) isle = 1;
     int *pool = isle && le_buf_n ? &le_credits : &credits;
     if (*pool <= 0) break;
     if (isle && le_logging()) say("le: sending handle %04x, %d bytes, channel %u, first byte %02x", le16(p + 1), aclq_len[aclq_head], le16(p + 7), p[9]);
     hci_write(p, aclq_len[aclq_head]);
-    for (int i = 0; i < 6; i++) if (links[i].used && links[i].handle == h) links[i].inflight++;
+    for (int i = 0; i < LINKS; i++) if (links[i].used && links[i].handle == h) links[i].inflight++;
     aclq_head = (aclq_head + 1) % 64; aclq_n--; (*pool)--;
   }
 }
@@ -952,15 +953,15 @@ static void chan_closed(chan_t *c) {
 
 // ---- links ----
 static link_t *link_by_handle(uint16_t h) {
-  for (int i = 0; i < 6; i++) if (links[i].used && links[i].up && links[i].handle == h) return &links[i];
+  for (int i = 0; i < LINKS; i++) if (links[i].used && links[i].up && links[i].handle == h) return &links[i];
   return NULL;
 }
 static link_t *link_by_addr(const uint8_t *a) {
-  for (int i = 0; i < 6; i++) if (links[i].used && !links[i].closing && !memcmp(links[i].addr, a, 6)) return &links[i];
+  for (int i = 0; i < LINKS; i++) if (links[i].used && !links[i].closing && !memcmp(links[i].addr, a, 6)) return &links[i];
   return NULL;
 }
 static link_t *link_new(const uint8_t *a, int outgoing) {
-  for (int i = 0; i < 6; i++) if (!links[i].used) {
+  for (int i = 0; i < LINKS; i++) if (!links[i].used) {
     memset(&links[i], 0, sizeof(links[i]));
     links[i].used = 1; links[i].outgoing = outgoing; links[i].since = now_ms();
     memcpy(links[i].addr, a, 6);
@@ -1211,7 +1212,8 @@ static void le_refused(int why) {   // the chip would not even try to connect
     say("le: connect refused (%02x)", why);
     ls->l->used = 0; ls->l = NULL;
     if (ls->hid && hog.waiting) { hog.waiting = 0; ls->state = LE_OFF; hog.retry = now_ms() + 10000; }
-    else le_fail("Could not connect");
+    else if (ls->hid) le_fail("Could not connect");
+    else node_failed("Could not connect");
   }
 }
 static void on_event(const uint8_t *e, int n) {
@@ -1232,6 +1234,7 @@ static void on_event(const uint8_t *e, int n) {
         } }
       if (le16(p + 1) == 0x1405) say("le: the chip knows this link: status %02x, signal %d dBm", p[3], p[3] ? 0 : (int8_t)p[6]);
       if (le16(p + 1) == 0x2015) say("le: channel map asked: status %02x", p[3]);
+      if (le16(p + 1) == 0x201c && !p[3]) say("chip: LE states %02x %02x %02x %02x %02x %02x %02x %02x", p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
       if (le16(p + 1) == 0x2002 && !p[3] && le16(p + 4) && p[6]) { le_buf_len = le16(p + 4); le_buf_n = le_credits = p[6]; say("chip: LE buffers %d of %d bytes", le_buf_n, le_buf_len); }
       if (le16(p + 1) == 0x1009 && !p[3]) memcpy(own_addr, p + 4, 6);
       if (le16(p + 1) == 0x1005 && !p[3]) { acl_max = le16(p + 4); credits = le16(p + 7); if (acl_max < 27) acl_max = 27; }
@@ -1241,7 +1244,7 @@ static void on_event(const uint8_t *e, int n) {
       if (p[0] && le16(p + 2) == 0x0428 && call.state == C_SCO) call_sco_failed(p[0]);
       if (p[0] && le16(p + 2) == 0x200d) le_refused(p[0]);
       if (p[0] && le16(p + 2) == 0x0405) {
-        for (int i = 0; i < 6; i++) if (links[i].used && !links[i].up && links[i].outgoing && !links[i].le) links[i].used = 0;
+        for (int i = 0; i < LINKS; i++) if (links[i].used && !links[i].up && links[i].outgoing && !links[i].le) links[i].used = 0;
         if (is_pairing) pair_fail("Pairing failed");
       }
       break;
@@ -1581,7 +1584,7 @@ static void ctl_read(void) {
 static void drain_tick(void) {
   static uint8_t waste[17640];   // a tenth of a second
   if (av.state || call_busy || !audio_waiting()) return;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < LINKS; i++) {
     dev_t_ *d = links[i].used ? dev_find(links[i].addr) : NULL;
     if (d && d->kind == 'a') return;   // one is on its way
   }
@@ -1646,10 +1649,10 @@ static void idle_tick(void) {
     if (now - st > 1000) {
       st = now;
       for (int i = 0; i < 12; i++) if (devs[i].fail && now - devs[i].fail_at > 20000) { devs[i].fail = 0; dirty = 1; }
-      for (int i = 0; i < 6; i++) if (links[i].used && !links[i].le && now - links[i].since < 25000) dirty = 1;
+      for (int i = 0; i < LINKS; i++) if (links[i].used && !links[i].le && now - links[i].since < 25000) dirty = 1;
     } }
   { static uint32_t lt; if (le_scanning && now - lt > 1000) { lt = now; dirty = 1; } }
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < LINKS; i++) {
     link_t *l = &links[i];
     if (!l->used) continue;
     if (!l->up && !l->le && now - l->since > 20000) l->used = 0;
@@ -1715,6 +1718,7 @@ static void setup_chip(void) {
   cmd(0x0c13, name, 248);
   cmd(0x1009, NULL, 0);   // our own address, for the LE pairing
   cmd(0x2002, NULL, 0);   // the chip's LE buffers
+  cmd(0x201c, NULL, 0);   // which LE states it can be in at once
   cmd(0x0c6d, "\x01\x01", 2);   // LE supported by this host
   cmd(0x080f, policy, 2);
   cmd(0x0c1a, &page_scan, 1);
@@ -1785,7 +1789,7 @@ int main(int argc, char **argv) {
   call_end(NULL);
   fm_pause();
   for (int i = 0; i < N_SESS; i++) { ls = &sess[i]; le_drop(); }   // and the connect left waiting for the mouse
-  for (int i = 0; i < 6; i++) if (links[i].used && links[i].up) cmd_handle(0x0406, links[i].handle, 0x13);
+  for (int i = 0; i < LINKS; i++) if (links[i].used && links[i].up) cmd_handle(0x0406, links[i].handle, 0x13);
   for (int t = 0; t < 30; t++) {
     struct pollfd p = { .fd = hci_fd, .events = POLLIN };
     if (poll(&p, 1, 20) > 0) hci_read();

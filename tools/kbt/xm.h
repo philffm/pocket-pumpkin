@@ -209,7 +209,7 @@ static void xm_tick(int busy) {   // busy: a call has the headset
     return;
   }
   if (busy) return;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < LINKS; i++) {
     link_t *l = &links[i];
     if (!l->used || !l->up || l->le || !l->encrypted || now - l->since < 4000) continue;
     dev_t_ *d = dev_find(l->addr);
