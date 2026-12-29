@@ -11,7 +11,10 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 tar xzf "$1" -C "$T" 2>/dev/null
 cd "$T/minivmac"
 ${HOSTCC:-cc} -w -o setup_t setup/tool.c
-./setup_t -t larm -m Plus -depth 0 -sound 0 > setup.sh
+# MODEL="-m 128K -mem 512K": a Mac 512K, for the 64 KB ROM; empty: a Mac Plus
+# -t lx86 is the plain 32 bit C configuration: the ARM one (larm) is written for GCC and crashes when built with clang
+MODEL=${MODEL:--m Plus}
+./setup_t -t lx86 $MODEL -depth 0 -sound 0 > setup.sh
 bash setup.sh >/dev/null
 # no X11, no new-disk or name calls: the platform file has none of them
 sed -i.bak '/#include <X11/d' cfg/CNFGRAPI.h
