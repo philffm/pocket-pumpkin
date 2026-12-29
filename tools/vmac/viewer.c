@@ -131,19 +131,38 @@ static int alive(int pid) {
 static volatile sig_atomic_t stop;
 static void stopped(int sig) { (void)sig; stop = 1; }
 
-// Keyboards are held while the Mac has the screen (it cannot take keys yet): what is typed must not arrive in Palm OS later
+// The keyboards are held while the Mac has the screen, so that nothing typed arrives in Palm OS later; their keys go to
+// the Mac, each at its place on the keyboard (a US Mac keyboard; on a German one Y and Z are swapped back).
+static int kbd[8], nkbd, qwertz;
 static void holdKeyboards(void) {
   char dev[32];
   unsigned long bits[KEY_MAX / (8 * sizeof(long)) + 1];
   int i, fd;
-  for (i = 0; i < 16; i++) {
+  for (i = 0; i < 16 && nkbd < 8; i++) {
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
     if ((fd = open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
     memset(bits, 0, sizeof(bits));
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) > 0 && (bits[KEY_A / (8 * sizeof(long))] >> (KEY_A % (8 * sizeof(long)))) & 1 &&
-        !((bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) && ioctl(fd, EVIOCGRAB, 1) == 0) continue;   // closed, and so let go, at the end
-    close(fd);
+        !((bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) && ioctl(fd, EVIOCGRAB, 1) == 0) { kbd[nkbd++] = fd; continue; }
+    close(fd);   // closed, and so let go, at the end
   }
+}
+static int macCode(int key) {
+  static const struct { short from, to; } map[] = {
+    { KEY_A, 0 }, { KEY_S, 1 }, { KEY_D, 2 }, { KEY_F, 3 }, { KEY_H, 4 }, { KEY_G, 5 }, { KEY_Z, 6 }, { KEY_X, 7 }, { KEY_C, 8 }, { KEY_V, 9 },
+    { KEY_B, 11 }, { KEY_Q, 12 }, { KEY_W, 13 }, { KEY_E, 14 }, { KEY_R, 15 }, { KEY_Y, 16 }, { KEY_T, 17 }, { KEY_1, 18 }, { KEY_2, 19 },
+    { KEY_3, 20 }, { KEY_4, 21 }, { KEY_6, 22 }, { KEY_5, 23 }, { KEY_EQUAL, 24 }, { KEY_9, 25 }, { KEY_7, 26 }, { KEY_MINUS, 27 }, { KEY_8, 28 },
+    { KEY_0, 29 }, { KEY_RIGHTBRACE, 30 }, { KEY_O, 31 }, { KEY_U, 32 }, { KEY_LEFTBRACE, 33 }, { KEY_I, 34 }, { KEY_P, 35 }, { KEY_ENTER, 36 },
+    { KEY_L, 37 }, { KEY_J, 38 }, { KEY_APOSTROPHE, 39 }, { KEY_K, 40 }, { KEY_SEMICOLON, 41 }, { KEY_BACKSLASH, 42 }, { KEY_COMMA, 43 },
+    { KEY_SLASH, 44 }, { KEY_N, 45 }, { KEY_M, 46 }, { KEY_DOT, 47 }, { KEY_TAB, 48 }, { KEY_SPACE, 49 }, { KEY_GRAVE, 50 }, { KEY_BACKSPACE, 51 },
+    { KEY_ESC, 53 }, { KEY_LEFTMETA, 55 }, { KEY_RIGHTMETA, 55 }, { KEY_LEFTCTRL, 55 }, { KEY_RIGHTCTRL, 55 }, { KEY_LEFTSHIFT, 56 },
+    { KEY_RIGHTSHIFT, 56 }, { KEY_CAPSLOCK, 57 }, { KEY_LEFTALT, 58 }, { KEY_RIGHTALT, 58 }, { KEY_LEFT, 123 }, { KEY_RIGHT, 124 },
+    { KEY_DOWN, 125 }, { KEY_UP, 126 },
+  };
+  size_t i;
+  if (qwertz && (key == KEY_Y || key == KEY_Z)) key = key == KEY_Y ? KEY_Z : KEY_Y;
+  for (i = 0; i < sizeof(map) / sizeof(map[0]); i++) if (map[i].from == key) return map[i].to;
+  return -1;
 }
 
 int main(int argc, char **argv) {
@@ -158,7 +177,8 @@ int main(int argc, char **argv) {
   char path[512], inPath[512], keepPath[512], saved[128];
 
   int mouse, mx = MW / 2, my = MH / 2, button = 0;
-  if (argc != 4) { fprintf(stderr, "usage: pumpkin-vmac PIPEDIR 90|270 EMULATOR_PID\n"); return 2; }
+  if (argc != 4 && argc != 5) { fprintf(stderr, "usage: pumpkin-vmac PIPEDIR 90|270 EMULATOR_PID [qwertz]\n"); return 2; }
+  qwertz = argc == 5 && !strcmp(argv[4], "qwertz");
   if (atoi(argv[2]) == 270) turn = 270;
   emu = atoi(argv[3]);
   snprintf(path, sizeof(path), "%s/mac.out", argv[1]);
@@ -202,11 +222,21 @@ int main(int argc, char **argv) {
   refresh(0, 0, 0, 0, 1);
 
   for (;;) {
-    struct pollfd p[4] = { { out, POLLIN, 0 }, { touch, POLLIN, 0 }, { mouse, POLLIN, 0 }, { power, POLLIN, 0 } };
+    struct pollfd p[12] = { { out, POLLIN, 0 }, { touch, POLLIN, 0 }, { mouse, POLLIN, 0 }, { power, POLLIN, 0 } };
     struct input_event ev;
     int64_t now;
     int n, quit = 0;
-    poll(p, 4, 20);
+    { int k; for (k = 0; k < 8; k++) p[4 + k] = (struct pollfd){ k < nkbd ? kbd[k] : -1, POLLIN, 0 }; }
+    poll(p, 12, 20);
+    {   // the keys
+      int k, code;
+      for (k = 0; k < nkbd; k++) {
+        ssize_t got;
+        while ((got = read(kbd[k], &ev, sizeof(ev))) == sizeof(ev))
+          if (ev.type == EV_KEY && ev.value != 2 && (code = macCode(ev.code)) >= 0) fprintf(to, "k %d %d\n", code, ev.value);
+        if (got < 0 && errno == ENODEV) { close(kbd[k]); kbd[k] = -1; }   // the keyboard went
+      }
+    }
     // the picture: take everything that is there, draw at most every 100 ms
     while ((n = read(out, in + have, have < 5 ? 5 - have : 5 + (size_t)(((in[3] << 8 | in[4]) - (in[1] << 8 | in[2])) * (MW / 8)) - have)) > 0) {
       int top, bottom;
@@ -280,6 +310,7 @@ int main(int argc, char **argv) {
     }
   }
   if (held || button) fputs("u\n", to);
+  fputs("k 55 0\nk 56 0\nk 58 0\n", to);   // no modifier stays down on the Mac
   fclose(to);   // the pipe stays open in mac.sh: the Mac goes on
   close(out);
   {

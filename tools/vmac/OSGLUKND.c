@@ -6,7 +6,8 @@
 	License as published by the Free Software Foundation. It is distributed in the hope that it will
 	be useful, but WITHOUT ANY WARRANTY; see the license for more details (COPYING.txt).
 
-	No window, no sound, no keyboard yet. Changed rows go to stdout, the mouse comes in on stdin:
+	No window, no sound. Changed rows go to stdout; the mouse and the keys come in on stdin ("k CODE 1|0": a Mac key code
+	down or up):
 	  out: 'F', top, bottom (16 bit, big endian), then (bottom - top) * 64 bytes, 1 = black
 	  in:  "m x y\n" move, "d\n" button down, "u\n" button up, "q\n" or end of file: stop
 	vMac.ROM and disk1.dsk ... disk9.dsk are read from the working directory.
@@ -199,6 +200,12 @@ static void ReadInput(void)
 			if (sscanf(line + 1, "%d %d", &x, &y) == 2) {
 				MyMousePositionSet(x < 0 ? 0 : x >= vMacScreenWidth ? vMacScreenWidth - 1 : x,
 					y < 0 ? 0 : y >= vMacScreenHeight ? vMacScreenHeight - 1 : y);
+			}
+		} else if (line[0] == 'k') {
+			int key, down;
+
+			if (sscanf(line + 1, "%d %d", &key, &down) == 2 && key >= 0 && key < 128) {
+				Keyboard_UpdateKeyMap2((ui3r)key, down != 0);
 			}
 		} else if (line[0] == 'd' || line[0] == 'u') {
 			MyMouseButtonSet(line[0] == 'd');

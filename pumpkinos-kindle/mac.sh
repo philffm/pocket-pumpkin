@@ -55,7 +55,8 @@ full() {
   r=$(cat "$D/../rotate" 2>/dev/null)
   PP=$(pidof pumpkin)
   [ -n "$PP" ] && kill -STOP $PP
-  "$BIN/pumpkin-vmac" "$P" "${r:-90}" $PID >>"$D/log" 2>&1 &
+  l=$(cat "$D/../keyboard" 2>/dev/null); case $l in ''|0*) l=qwertz ;; *) l=us ;; esac   # System's first layout is the German one
+  "$BIN/pumpkin-vmac" "$P" "${r:-90}" $PID $l >>"$D/log" 2>&1 &
   VP=$!
   wait $VP
   VP=

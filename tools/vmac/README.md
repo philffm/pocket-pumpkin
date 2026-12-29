@@ -2,7 +2,7 @@
 
 A Mac Plus, or a Mac 512K, (512 x 342, black and white) with [Mini vMac](https://www.gryphel.com/c/minivmac/) 36.04,
 as a Palm OS app (`apps/Mac`). The app shows the picture sideways; a finger or a Bluetooth mouse is the Mac's mouse. The
-Mac waits while you are in another app. No keyboard and no sound yet. Experimental: the 512K build boots System 1.1 in
+Mac waits while you are in another app. A Bluetooth keyboard types on the Mac (a US Mac keyboard). No sound yet. Experimental: the 512K build boots System 1.1 in
 the simulator (the Kindle's own program, emulated); not yet tried on a Kindle, and the Plus build not with a ROM.
 
 Three parts, the emulator a program of its own because its licence differs:
@@ -38,7 +38,7 @@ Then open **Mac** on Home. Menu > **Shut down the Mac** ends it properly; closin
 
 `viewer.c` is the Mac app's full screen. `mac.sh` freezes Palm OS (SIGSTOP), runs it on the emulator that is already
 running, and lets Palm OS go on when it ends: Back below the picture, a right click or the power button. The Bluetooth
-program keeps running, so keyboard and mouse stay connected (the Mac takes no typing yet). It links FBInk (GPL-3.0):
+program keeps running, so keyboard and mouse stay connected and both work on the Mac. It links FBInk (GPL-3.0):
 
     zig cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -s -I FBInk viewer.c fbink.o -o pumpkin-vmac
 

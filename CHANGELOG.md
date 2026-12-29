@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Dock in one row, screen on its side:** drawn sharp and true to shape; it was the low-resolution picture stretched.
+- **Mac:** a Bluetooth keyboard types on the Mac, in the window and in full screen.
 - **Dock in one row** (Dock buttons > Width: One row): Home, Menu, Find, two wide page keys, the four apps behind one key, Settings and the keyboard. About a third lower, so apps get more room. The left-hand option does not apply to it.
 - **Mental Math:** the next task appears at once, no tap to go on. New: Falling sums, where you shoot each sum with its answer before it lands on a house.
 - **Games:** Chess for two, on their own phones: castling, en passant, promotion, check, mate and stalemate (repetition is not counted; no computer opponent), legal moves marked, the board on the Kindle. The list of games on the Kindle is paged when it does not fit, and the player labels on the phones are flatter.

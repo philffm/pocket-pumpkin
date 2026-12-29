@@ -281,6 +281,43 @@ static void turnBack(void) {
   VFSFileDelete(vol, BASE "/rotate.was");
 }
 
+// ------------------------------------------------------------------ the keys
+// Palm gives characters; the Mac wants the keys of its (US) keyboard: the key that types the character, with Shift.
+static void sayKey(UInt16 code, Boolean down) {
+  char s[24];
+  StrPrintF(s, "k %d %d\n", code, down ? 1 : 0);
+  say(s);
+}
+static Boolean macKey(const EventType *e) {
+  static const char plain[] = "abcdefghijklmnopqrstuvwxyz1234567890-=[]\\;',./` ";
+  static const char shifted[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()_+{}|:\"<>?~";
+  static const UInt8 codes[] = { 0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6,
+                                 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 33, 30, 42, 41, 39, 43, 47, 44, 50, 49 };
+  UInt16 c = e->data.keyDown.chr, i, code = 0xFFFF;
+  Boolean shift = false, cmd = (e->data.keyDown.modifiers & commandKeyMask) != 0;
+  if (!running || away || wr < 0 || c >= 256) return false;   // Palm's own keys (Menu, the dock) stay Palm's
+  if (c == '\n' || c == '\r') code = 36;
+  else if (c == 8) code = 51;
+  else if (c == 9) code = 48;
+  else if (c == 27) code = 53;
+  else if (c == 0x1C) code = 123;
+  else if (c == 0x1D) code = 124;
+  else if (c == 0x1F || c == vchrPageDown) code = 125;
+  else if (c == 0x1E || c == vchrPageUp) code = 126;
+  else {
+    for (i = 0; plain[i]; i++) if ((UInt8)plain[i] == c) code = codes[i];
+    for (i = 0; shifted[i]; i++) if ((UInt8)shifted[i] == c) { code = codes[i]; shift = true; }
+  }
+  if (code == 0xFFFF) return false;
+  if (cmd) sayKey(55, true);
+  if (shift) sayKey(56, true);
+  sayKey(code, true);
+  sayKey(code, false);
+  if (shift) sayKey(56, false);
+  if (cmd) sayKey(55, false);
+  return true;
+}
+
 static Boolean handler(EventType *e) {
   switch (e->eType) {
     case frmOpenEvent: FrmDrawForm(FrmGetActiveForm()); draw(); return true;
@@ -332,6 +369,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     else {
       if (SysHandleEvent(&e)) continue;
       if (e.eType == menuEvent) { handler(&e); continue; }
+      if (e.eType == keyDownEvent && macKey(&e)) continue;
       if (MenuHandleEvent(NULL, &e, &err)) continue;
     }
     if (e.eType == frmLoadEvent) {

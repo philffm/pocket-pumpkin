@@ -15,6 +15,7 @@ def icon(name): return Image.open(f'{HERE}/icons/{name}.png').convert('L')
 def bar(hw, hh, on, pad):
     s, ks = hw / 1072, hh / 107            # across, and the size of the pictures
     K = 4
+    wide = s > ks * 1.1
     im = Image.new('L', (hw * K, hh * K), BG)
     d = ImageDraw.Draw(im)
     d.rectangle([0, 0, hw * K, round(4 * ks) * K - 1], fill=0)
@@ -24,7 +25,7 @@ def bar(hw, hh, on, pad):
     for i, c in enumerate(CX):
         cx = c * s * K
         if i in (3, 4):    # page keys: stadiums with a black rim, a heavier one while held
-            w, h = 168 * s, 78 * ks
+            w, h = 168 * (ks if wide else s), 78 * ks   # wider than high (on its side): the keys keep their shape
             box(c * s - w / 2 * 1.0, cy / K - h / 2, c * s + w / 2, cy / K + h / 2, h / 2, (11 if on else 5) * ks, 255)
             aw, ah = 19 * ks * K, 12 * ks * K
             up = i == 3
@@ -46,6 +47,9 @@ def bar(hw, hh, on, pad):
             im.paste(ic, at, mask)
         if on:             # open or pressed: a ring round the key, as on the two-row dock
             x0, x1 = EDGE[i] * hw / W + 6 * s, EDGE[i + 1] * hw / W - 6 * s
+            if wide:
+                half = 96 * ks if i in (3, 4) else 57 * ks
+                x0, x1 = c * s - half, c * s + half
             box(x0, 10 * ks, x1, hh - 6 * ks, 10 * ks, 6 * ks)
     return im.resize((hw, hh), Image.BOX)
 
@@ -75,7 +79,7 @@ write(f'{OUT}/one_img.h', 'one', 1072, 104, True)
 write(f'{OUT}/one_hi.h', 'one_hi', 1072, 139, False)   # the first panel, Retro
 write(f'{OUT}/one_hi2.h', 'one_hi2', 1264, 104, False)   # Paperwhite 2024, Sharp
 write(f'{OUT}/one_hi3.h', 'one_hi3', 1072, 104, False)   # the first panel, Sharp (the default)
-write(f'{OUT}/one_hi4.h', 'one_hi4', 1448, 104, False)   # the first panel on its side, Sharp
+write(f'{OUT}/one_hi4.h', 'one_hi4', 1448, 77, False)   # the first panel on its side, Sharp: the whole picture is at 1.48 there, not 2
 if os.environ.get('PREVIEW'):
     both = Image.new('L', (1072, 224), 128)
     both.paste(bar(1072, 104, 0, 0), (0, 0)); both.paste(bar(1072, 104, 1, 0), (0, 117))
