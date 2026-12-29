@@ -577,7 +577,7 @@ static void draw(void) {
   if (!shown[0] || !answersMe(shown)) {
     if (onSens) sensHead(); else kTitle("Monitor", NULL);
     kTextC(noHelper ? "The Kindle helper did not answer." : "Measuring...", W / 2, H / 2 - 10, boldFont);
-    if (noHelper) kTextC("System > About this device > Reboot OS", W / 2, H / 2 + 16, stdFont);
+    if (noHelper) kTextC("System > About > Reboot OS", W / 2, H / 2 + 16, stdFont);
     return;
   }
   if (onSens) drawSens(); else if (onProcs) drawProcs(); else drawOverview();

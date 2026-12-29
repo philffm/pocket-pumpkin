@@ -10,7 +10,7 @@ Palm OS has run on **two devices: the basic Kindle 11th gen, 2022 release ("KT5"
 
 | Key | Meaning | KT5 |
 |---|---|---|
-| `name` | shown in System > About this device | Kindle 11th gen basic (2022) |
+| `name` | shown in System > About | Kindle 11th gen basic (2022) |
 | `serial_prefix` | start of the serial number in `/proc/usid`; may come more than once | not known |
 | `fbink_name` | what the screen library (FBInk) calls the device in its log | `Basic 4 (Cava)` |
 | `match_battery`, `match_panel` | the fingerprint: this power supply exists and the panel has this size | `bd71827_bat`, `1072x1448` |

@@ -117,9 +117,9 @@ static void searchApps(void) {
   finishGroup(at);
 }
 
-static const char *setNames[] = { "Look", "Dark mode", "Bold text", "Icon style", "Home screen", "Battery and sleep", "Power saving", "Quiet hour",
-  "Night stand", "Privacy", "PIN", "Encryption", "Connections", "Wi-Fi", "Bluetooth", "Sound and typing", "Sounds", "Keyboard", "Light", "Volume",
-  "Updates", "Storage", "About this device", "Quick settings", "Weather", "Lock screen" };
+static const char *setNames[] = { "Display", "Dark mode", "Bold text", "Icon style", "Home and lock screen", "Home screen", "Battery and sleep", "Power saving", "Quiet hour",
+  "Night stand", "Privacy and security", "PIN", "Encryption", "Connections", "Wi-Fi", "Bluetooth", "Typing and sound", "Sounds", "Keyboard", "Light", "Volume",
+  "Updates", "Storage and offline", "Offline maps", "Reset OS", "About", "Quick settings", "Weather", "Lock screen" };
 static void searchSettings(void) {
   UInt16 i, at = nrows;
   Row *h = addHead(G_SET);

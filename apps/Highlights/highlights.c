@@ -324,7 +324,7 @@ static void draw(void) {
   if (noHelper && !nbooks && !nwords) {   // highlights made and words kept in Palm OS show without the helper
     kTitle("Highlights", NULL);
     kTextC("The Kindle helper did not answer.", W / 2, H / 2 - 20, boldFont);
-    kTextC("System > About this device > Reboot OS", W / 2, H / 2 + 4, stdFont);
+    kTextC("System > About > Reboot OS", W / 2, H / 2 + 4, stdFont);
     return;
   }
   if (waiting) {

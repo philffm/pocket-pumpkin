@@ -49,8 +49,11 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_KBCLOSED 4603   // Accessibility: Keyboard closed at start (on unless the file PALM/kbopen exists; libpumpkin reads it when Palm OS starts)
 #define B_HAND 4605   // Dock: Hand (PALM/lefthand: the icon row mirrored; libpumpkin and libkindle read it on every redraw)
 #define B_SHARPKBD 4604   // Accessibility: Sharp keyboard (PALM/sharpkbd; libpumpkin makes the sharp pictures when the keyboard is next opened)
-#define B_RESET 4610   // About > Reset OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
+#define B_RESET 4610   // Privacy and security > Reset OS (design boards Reset 1 to 3): pages 30 (what goes), 31 (type RESET)
 #define B_RNEXT 4611
+#define B_G7 4621   // Settings: Home and lock screen (page 15)
+#define B_G8 4622   // Settings: Storage and offline (page 25)
+#define B_MORE 4623
 #define B_RESTART 4720   // About > Reboot OS: two taps
 #define B_RKEEP 4612
 #define B_RDEL 4613
@@ -59,14 +62,14 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_RDONE 4616   // the last page of a Reset (page 32): Set up now / Exit to Kindle
 #define B_REXIT 4617
 #define B_WDLK 4500    // its looks (4500+j)
-#define B_MAPS 4701   // Connections > Maps (page 23): the offline map packs of every app
+#define B_MAPS 4701   // Storage and offline > Offline maps (page 23): the offline map packs of every app
 #define B_MPGET 4710   // + i: Get or Update that pack of the list
 #define B_MPDEL 4730   // + i: Remove it (asks once more)
 #define B_MPREF 4750
 #define B_MPSTOP 4751
 #define B_MPMORE 4752
 #define B_MPHERE 4753   // a map around the last known position
-#define B_STORAGE 4702   // About > Storage (page 24): what takes the room
+#define B_STORAGE 4702   // Storage and offline > Storage (page 24): what takes the room
 #define B_STDEL 4760   // + i: Remove that map or dictionary (asks once more)
 #define B_STMORE 4790
 #define B_DD 3000   // the entries of an open list
@@ -267,7 +270,7 @@ static void drawPage(void) {
   if (page == 3) { drawSounds(); return; }
   if (page == 4) { drawSettings(); return; }
   if (page == 16) { drawQuick(); return; }
-  if (page >= 10 && page <= 15) { drawGroup(); return; }
+  if ((page >= 10 && page <= 15) || page == 25) { drawGroup(); return; }
   if (page == 5) { drawDock(); return; }
   if (page == 6) { drawPick(); return; }
   if (page == 7) { drawWifi(); return; }
@@ -329,18 +332,13 @@ static void drawPage(void) {
     row("What's new  >", "");
   }
   head("THIS DEVICE");
-  StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
   if (model[0]) row("Device", model);
-  kAdd(B_STORAGE, "", 0, y, W, 36);   // what takes the room
-  row("Storage  >", storage[0] ? v : "...");
   if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
   row("Battery", v);
   kAdd(B_SETUP, "", 0, y, W, 36);
   row("Set up, step by step  >", "");
   kAdd(B_RESTART, "", 0, y, W, 36);
   row(restartSure ? "Reboot OS: tap again" : "Reboot OS", "");
-  kAdd(B_RESET, "", 0, y, W, 36);
-  row("Reset OS  >", "");
   bar(true, "Back");
 }
 
@@ -488,13 +486,15 @@ static void itemMenu(UInt16 id, const char *label, const char *value) {   // lik
   y += kRowH;
 }
 // a group of the top page: the name in bold, under it a line of what is set
-static void groupRow(UInt16 id, const char *name, const char *what) {
-  kAdd(id, "", 0, y, W, kRowH);
-  kText(name, 12, y + 4 + (kRowH - 48) / 2, boldFont, false);
-  kText(what, 12, y + 24 + (kRowH - 48) / 2, stdFont, false);
-  chevron(W - 26, y + 22 + (kRowH - 48) / 2);
-  rule48(y + kRowH - 2);
-  y += kRowH;
+static void groupRow(UInt16 id, const char *name, const char *what, Int16 gh) {
+  char t[64];
+  kAdd(id, "", 0, y, W, gh);
+  kText(name, 12, y + 4 + (gh - 48) / 2, boldFont, false);
+  fitInto(what, stdFont, W - 46, t);
+  kText(t, 12, y + 24 + (gh - 48) / 2, stdFont, false);
+  chevron(W - 26, y + 22 + (gh - 48) / 2);
+  rule48(y + gh - 2);
+  y += gh;
 }
 // Home's start screen: one word in PALM/launcher (apps/Home/launchers.h)
 static const char *iconWord[] = { "classic", "line", "tile", "two" };   // PALM/iconset: Home's icon style
@@ -521,7 +521,8 @@ static void bar(Boolean exit_, const char *label) {   // the bottom bar: Back or
   if (exit_) { b = kAdd(B_EXIT, "Exit to Kindle", W - 162, H - 42, 156, 34); kDrawButton(b, boldFont); }
   if (exit_ && page == 4) { b = kAdd(B_QUICK, "Quick", 96, H - 42, 90, 34); kDrawButton(b, boldFont); }
 }
-static void drawSettings(void) {   // the top: six groups, each with a line of what is set; a group opens its own short page
+static UInt8 grpFrom;   // the group page a shortcut was tapped on: Back goes there, not to the top
+static void drawSettings(void) {   // the top: eight groups, each with a line of what is set; a group opens its own short page
   char v[60], k[8];
   Boolean avail = !StrNCompare(state, "available ", 10), ready = !StrNCompare(state, "ready ", 6), loading = !StrNCompare(state, "downloading ", 12);
   kTitle("Settings", NULL);
@@ -538,24 +539,36 @@ static void drawSettings(void) {   // the top: six groups, each with a line of w
     kDrawButton(ub, boldFont);
     y += 60;
   }
+  { Int16 gh = (H - 44 - y) / 8;   // eight groups: a little tighter where they would not fit, then in two parts
+    if (gh < 40 || kRowH > KT_ROW) gh = kRowH; else if (gh > kRowH) gh = kRowH;
+    lookFit = (H - 44 - y) / gh; if (lookFit < 8) lookFit--; else lookFit = 8;
+    lookN = 0; if (lookFrom >= 8) lookFrom = 0;
   StrCopy(v, fileThere("/PALM/dark") ? "Dark" : "Light"); if (fileThere("/PALM/boldtext")) StrCat(v, ", bold");
   StrCat(v, " \x95 "); StrCat(v, iconName[iconStyle()]); StrCat(v, " icons");
-  groupRow(B_G1, "Look", v);
+  LOOK(groupRow(B_G1, "Display", v, gh));
+  StrCopy(v, startName[startScreen()]); StrCat(v, " \x95 widgets, dock");
+  LOOK(groupRow(B_G7, "Home and lock screen", v, gh));
+  firstLine("/PALM/keyboard", k, sizeof(k));
+  StrCopy(v, kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
+  LOOK(groupRow(B_G5, "Typing and sound", v, gh));
   firstLine("/PALM/autolock", k, sizeof(k));
   StrCopy(v, pmOpt[pmNow()]);
   if (k[0]) { StrCat(v, " \x95 locks after "); StrCat(v, k); StrCat(v, " min"); } else StrCat(v, " \x95 never locks");
-  groupRow(B_G2, "Battery and sleep", v);
+  LOOK(groupRow(B_G2, "Battery and sleep", v, gh));
   StrCopy(v, fileThere("/PALM/Security/encrypted") ? "Encryption on" : "Encryption off");
   if (fileThere("/PALM/Security/sealfail")) StrCat(v, " \x95 last save failed");   // vault.sh writes this when sealing fails
-  groupRow(B_G3, "Privacy", v);
+  LOOK(groupRow(B_G3, "Privacy and security", v, gh));
   StrCopy(v, !StrCompare(wifi, "CONNECTED") ? "Wi-Fi connected" : "Wi-Fi not connected");
   if (!noBT) StrCat(v, btOn == 0 ? " \x95 Bluetooth off" : btConn[0] ? " \x95 Bluetooth connected" : " \x95 Bluetooth on");
-  groupRow(B_G4, "Connections", v);
-  firstLine("/PALM/keyboard", k, sizeof(k));
-  StrPrintF(v, "Keyboard: %s", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  groupRow(B_G5, "Accessibility and typing", v);
-  StrPrintF(v, "OS %s \x95 %s GB free", version[0] ? version : "...", storage[0] ? storage : "?");
-  groupRow(B_G6, "About this device", v);
+  LOOK(groupRow(B_G4, "Connections", v, gh));
+  StrPrintF(v, "%s GB free \x95 maps", storage[0] ? storage : "?");
+  LOOK(groupRow(B_G8, "Storage and offline", v, gh));
+  StrPrintF(v, "OS %s", version[0] ? version : "...");
+  if (model[0]) { StrCat(v, " \x95 "); StrNCat(v, model, sizeof(v) - 1 - StrLen(v)); }
+  LOOK(groupRow(B_G6, "About", v, gh));
+  if (lookN > lookFit) {   // the bottom bar is full here: the second part has a row of its own
+    groupRow(B_MORE, lookFrom ? "Back to the first" : "More", lookFrom ? "Display, typing, battery" : "The other groups", gh); }
+  }
   bar(true, "Done");
 }
 // Reset OS (design boards Reset 1 to 3): for before the Kindle is given away. Page 30 says what goes and what stays and asks about the
@@ -651,89 +664,100 @@ static void drawResetDone(void) {
   b = kAdd(B_REXIT, "Exit to Kindle", 6, H - 42, 160, 34); kDrawButton(b, boldFont);
   b = kAdd(B_RDONE, "Set up now", W - 166, H - 42, 160, 34); kDrawButton(b, boldFont);
 }
+// Every group page lists its rows through LOOK, so what does not fit above the bottom bar goes on a second part (< and >).
+// A setting lives in one group. A shortcut row in another group shows its value and opens the page where it lives.
+static void quietText(char *v) {
+  UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL;   // Quiet hour: Wi-Fi off until then (quiet.sh)
+  if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
+  else StrCopy(v, "Off");
+}
+static void batteryText(char *v) {
+  if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
+}
+static void note(const char *text) {   // a line of help under the rows, only where it fits
+  if (!lookFrom && y + 28 <= H - 44) kText(text, 12, y + 8, stdFont, false);
+  y += 20;
+}
 static void drawGroup(void) {
-  char v[40], k[8];
-  static const char *const gname[6] = { "Look", "Battery and sleep", "Privacy", "Connections", "Accessibility and typing", "About this device" };
-  kTitle(gname[page - 10], NULL);
+  char v[48], k[8];
+  kTitle(page == 10 ? "Display" : page == 11 ? "Battery and sleep" : page == 12 ? "Privacy and security" : page == 13 ? "Connections" :
+         page == 14 ? "Typing and sound" : page == 15 ? "Home and lock screen" : "Storage and offline", NULL);
   y = KTITLE + 4;
-  if (page == 10) {   // Look
-  lookN = 0; lookFit = (H - 44 - y) / kRowH;   // rows above the bottom bar (8 in Retro, all in Sharp)
-  LOOK(itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark")));
-  LOOK({ UInt16 s = pxStyle(); StrCopy(v, pxName[s]); if ((s == 1) != (H > 480)) StrCat(v, ", next start"); itemMenu(B_PIXEL, "Resolution", v); });
-  LOOK(itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]));
-  LOOK(itemMenu(B_START, "Home screen", startName[startScreen()]));
-  LOOK(item(B_WIDGETS, "Widgets", ">"));
-  LOOK(item(B_DOCK, "Dock buttons", ">"));
-  LOOK(itemToggle(B_DEP, "Next train on Home", !fileThere("/PALM/Departures/quiet")));
-  LOOK(itemToggle(B_BEDQ, "Bedtime question when charging", !fileThere("/PALM/bedtime_off")));
-  LOOK({ firstLine("/PALM/Weather/place", v, 20);
-         if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
-         item(B_WEATHER, "Weather", v); });
-  LOOK({ firstLine("/PALM/lockart", k, sizeof(k));
-         itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off"); });
+  lookN = 0; lookFit = (H - 44 - y) / kRowH;
+  if (page == 10) {   // Display
+    LOOK(itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark")));
+    LOOK(itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext")));   // the system reads it when an app starts
+    LOOK({ UInt16 s = pxStyle(); StrCopy(v, pxName[s]); if ((s == 1) != (H > 480)) StrCat(v, ", next start"); itemMenu(B_PIXEL, "Resolution", v); });
+    LOOK(itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]));
+    LOOK(itemMenu(B_TOUCH, "Touch size", touchName[fileThere("/PALM/touchsize") ? 1 : 0]));
+    note("Touch size Large: rows 56 high instead of 48.");
+  } else if (page == 11) {   // Battery and sleep
+    LOOK(itemMenu(B_PMODE, "Power mode", pmOpt[pmNow()]));
+    LOOK(itemToggle(B_SAVE, "Power saving", fileThere("/PALM/powersave")));
+    LOOK(itemToggle(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake")));
+    LOOK({ firstLine("/PALM/autolock", k, sizeof(k));
+           if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
+           itemMenu(B_IDLE, "Lock after", v); });
+    LOOK({ quietText(v); itemMenu(B_QHOUR, "Quiet hour, Wi-Fi off", v); });
+    LOOK({ firstLine("/PALM/nightstand", k, sizeof(k));
+           itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off"); });
+    LOOK({ batteryText(v); StrCat(v, "  >"); item(B_G6, "Battery level", v); });   // shortcut: About
+    note("Power mode sets Lock after and Power saving too.");
+  } else if (page == 12) {   // Privacy and security
+    LOOK(item(B_PIN, "PIN lock", ">"));
+    LOOK(item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? (fileThere("/PALM/Security/sealfail") ? "On, save failed  >" : "On  >") : "Off  >"));
+    if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
+      LOOK({
+        if (ssh[0] && StrCompare(ssh, "...")) {
+          Boolean sshOn = !StrNCompare(ssh, "on ", 3);
+          char sub[40], pt[8]; const char *port = ssh + 3, *addr = port; UInt16 n = 0;   // "on PORT ADDRESS": the line under it is what to type on the computer
+          sub[0] = 0;
+          while (sshOn && *addr && *addr != ' ') addr++;
+          if (sshOn && *addr == ' ' && addr[1] && addr[1] != '?') {
+            while (port + n < addr && n < sizeof(pt) - 1) { pt[n] = port[n]; n++; }
+            pt[n] = 0;
+            StrPrintF(sub, "root@%s  port %s", addr + 1, pt);
+          }
+          kToggleRow(B_SSH, "SSH server", sub[0] ? sub : NULL, y, sshOn); y += kRowH;
+        }
+        else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
+      });
+    }
+    LOOK(item(B_RESET, "Reset OS", ">"));
+  } else if (page == 13) {   // Connections
+    LOOK(item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >"));
+    if (!noBT) LOOK(item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >"));
+    scLoad();
+    LOOK(item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >"));
+    if (StrCompare(ssh, "none")) LOOK(item(B_G3, "SSH server", !StrNCompare(ssh, "on ", 3) ? "On  >" : !StrNCompare(ssh, "off", 3) ? "Off  >" : "\x85  >"));   // shortcut: Privacy
+    LOOK({ quietText(v); StrCat(v, "  >"); item(B_G2, "Quiet hour, Wi-Fi off", v); });   // shortcut: Battery and sleep
+  } else if (page == 14) {   // Typing and sound
+    LOOK({ firstLine("/PALM/keyboard", k, sizeof(k));
+           itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]); });
+    LOOK(itemToggle(B_KBCLOSED, "Keyboard closed at start", !fileThere("/PALM/kbopen")));   // On: no open keyboard at the start that closes a moment later (one refresh less); takes effect at the next start
+    LOOK(itemToggle(B_SHARPKBD, "Sharp keyboard", fileThere("/PALM/sharpkbd")));   // On: the keys are drawn at the screen's own resolution (round corners, letters keep their width)
+    LOOK(itemMenu(B_KEYFX, "Key press", keyName[keyNow()]));   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
+    LOOK(itemMenu(B_HOLD, "Long press", holdName[holdNow()]));
+    LOOK(item(B_SOUNDS, "Sounds", ">"));
+    if (!noBT) LOOK(item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >"));   // shortcut: keyboards and speakers
+    note("Long press: how long a key is held for its variants.");
+  } else if (page == 15) {   // Home and lock screen
+    LOOK(itemMenu(B_START, "Home screen", startName[startScreen()]));
+    LOOK(item(B_WIDGETS, "Widgets", ">"));
+    LOOK(item(B_DOCK, "Dock buttons", ">"));
+    LOOK(itemToggle(B_DEP, "Next train on Home", !fileThere("/PALM/Departures/quiet")));
+    LOOK({ firstLine("/PALM/Weather/place", v, 20);
+           if (v[0]) StrCat(v, "  >"); else StrCopy(v, "Off  >");
+           item(B_WEATHER, "Weather", v); });
+    LOOK(itemToggle(B_BEDQ, "Bedtime question when charging", !fileThere("/PALM/bedtime_off")));
+    LOOK({ firstLine("/PALM/lockart", k, sizeof(k));
+           itemMenu(B_ART, "Lock picture", artNo(k[0]) ? artNames[artNo(k[0]) - 1] : k[0] == 'd' ? "Daily" : "Off"); });
+  } else {   // Storage and offline
+    LOOK({ StrPrintF(v, "%s GB free", storage[0] ? storage : "?"); StrCat(v, "  >"); item(B_STORAGE, "Storage", storage[0] ? v : "..."); });
+    LOOK(item(B_MAPS, "Offline maps", ">"));
+  }
   if (lookFrom) { KButton *b = kAdd(B_PREV, "<", W - 110, H - 42, 48, 34); kDrawButton(b, boldFont); }
   if (lookFrom + lookFit < lookN) { KButton *b = kAdd(B_NEXT, ">", W - 56, H - 42, 48, 34); kDrawButton(b, boldFont); }
-  } else if (page == 11) {   // Battery and sleep
-  itemMenu(B_PMODE, "Power mode", pmOpt[pmNow()]);
-  itemToggle(B_SAVE, "Power saving", fileThere("/PALM/powersave"));
-  itemToggle(B_SWIPE, "Wake by swipe", fileThere("/PALM/touchwake"));
-  firstLine("/PALM/autolock", k, sizeof(k));
-  if (k[0]) { StrCopy(v, k); StrCat(v, " min"); } else StrCopy(v, "Off");
-  itemMenu(B_IDLE, "Lock after", v);
-  { UInt32 end = quietEnd(), now = TimGetSeconds() - 2082844800UL;   // Quiet hour: Wi-Fi off until then (quiet.sh)
-    if (end > now) { DateTimeType d; char hm[timeStringLength + 4]; TimSecondsToDateTime(end + 2082844800UL, &d); TimeToAscii(d.hour, d.minute, PrefGetPreference(prefTimeFormat), hm); StrPrintF(v, "until %s", hm); }
-    else StrCopy(v, "Off");
-    itemMenu(B_QHOUR, "Quiet hour, Wi-Fi off", v); }
-  firstLine("/PALM/nightstand", k, sizeof(k));
-  itemMenu(B_STAND, "Night stand, lying", k[0] == '1' ? "Turned left" : k[0] == '2' ? "Turned right" : "Off");
-  kText("Power mode sets Lock after and Power saving too.", 12, y + 8, stdFont, false);
-  } else if (page == 12) {   // Privacy
-  item(B_PIN, "PIN lock", ">");
-  item(B_ENC, "Encryption", fileThere("/PALM/Security/encrypted") ? (fileThere("/PALM/Security/sealfail") ? "On, save failed  >" : "On  >") : "Off  >");
-  } else if (page == 13) {   // Connections
-  item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >");
-  if (!noBT) item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >");
-  scLoad();
-  item(B_MAPS, "Maps", "offline  >");
-  item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >");
-  if (StrCompare(ssh, "none")) {   // KOReader's SSH server, when KOReader has one
-    if (ssh[0] && StrCompare(ssh, "...")) {
-      Boolean sshOn = !StrNCompare(ssh, "on ", 3);
-      char sub[40], pt[8]; const char *port = ssh + 3, *addr = port; UInt16 n = 0;   // "on PORT ADDRESS": the line under it is what to type on the computer
-      sub[0] = 0;
-      while (sshOn && *addr && *addr != ' ') addr++;
-      if (sshOn && *addr == ' ' && addr[1] && addr[1] != '?') {
-        while (port + n < addr && n < sizeof(pt) - 1) { pt[n] = port[n]; n++; }
-        pt[n] = 0;
-        StrPrintF(sub, "root@%s  port %s", addr + 1, pt);
-      }
-      kToggleRow(B_SSH, "SSH server", sub[0] ? sub : NULL, y, sshOn); y += kRowH;
-    }
-    else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
-  }
-  } else if (page == 14) {   // Sound and typing
-  itemToggle(B_BOLD, "Bold text", fileThere("/PALM/boldtext"));   // the system reads it when an app starts
-  itemMenu(B_TOUCH, "Touch size", touchName[fileThere("/PALM/touchsize") ? 1 : 0]);
-  itemMenu(B_KEYFX, "Key press", keyName[keyNow()]);   // On: no key highlight, no refresh for the key, the letter comes sooner (libpumpkin reads the file)
-  itemMenu(B_HOLD, "Long press", holdName[holdNow()]);
-  itemToggle(B_KBCLOSED, "Keyboard closed at start", !fileThere("/PALM/kbopen"));   // On: no open keyboard at the start that closes a moment later (one refresh less); takes effect at the next start
-  itemToggle(B_SHARPKBD, "Sharp keyboard", fileThere("/PALM/sharpkbd"));   // On: the keys are drawn at the screen's own resolution (round corners, letters keep their width)
-  item(B_SOUNDS, "Sounds", ">");
-  firstLine("/PALM/keyboard", k, sizeof(k));
-  itemMenu(B_KBD, "Keyboard", kbdName[k[0] >= '0' && k[0] <= '4' ? k[0] - '0' : 0]);
-  kText("Touch size Large: rows 56 high instead of 48.", 12, y + 8, stdFont, false);
-  kText("Long press: how long a key is held for its variants.", 12, y + 28, stdFont, false);
-  } else {   // About this Kindle
-  item(B_SYS, "Palm OS for Kindle", version[0] ? version : "...");
-  if (model[0]) item(B_SYS, "Device", model);
-  StrPrintF(v, "%s GB free", storage[0] ? storage : "?");
-  StrCat(v, "  >");
-  item(B_STORAGE, "Storage", storage[0] ? v : "...");
-  if (battery >= 0) StrPrintF(v, "%d %%%s", battery, charging ? ", charging" : ""); else StrCopy(v, "?");
-  item(B_SYS, "Battery", v);
-  item(B_SETUP, "Set up, step by step", ">");
-  item(B_RESTART, restartSure ? "Reboot OS: tap again" : "Reboot OS", "");
-  }
   bar(false, "Back");
 }
 // the quick center: the things you reach for often, on one screen of their own (light, volume, six switches)
@@ -1956,6 +1980,7 @@ static void drawCast(void) {
 
 static void openPage(UInt8 p) {
   restartSure = false;
+  if (p != page) lookFrom = 0;   // a page opens at its first part
   page = p;
   PINSetInputAreaState(p == 31 ? pinInputAreaOpen : pinInputAreaClosed);   // Reset: the word is typed
   if (p == 7) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Wifi"); VFSFileCreate(vol, "/PALM/Wifi/active"); wtop = 0; wpick[0] = 0; }
@@ -2298,12 +2323,15 @@ static void goBack(void) {   // Done, the Esc key, a swipe to the right and a ta
   if (page == 24) { openPage(stFrom); load(); draw(); return; }
   if (page == 2) { audio("bt done"); openPage(1); }
   else if (page == 17) openPage(1);
-  else if (page == 18 || (page == 23 && !callerCr)) openPage(13);
+  else if (page == 18) openPage(13);
+  else if (page == 23 && !callerCr) openPage(25);
+  else if (page == 30) openPage(12);
   else if (page == 19) openPage(18);
-  else if (page == 20) openPage(10);
+  else if (page == 20) openPage(15);
   else if (page == 21 || page == 22) openPage(20);
+  else if (grpFrom && (page == 0 || (page >= 10 && page <= 15))) { UInt8 p = grpFrom; grpFrom = 0; lookFrom = 0; openPage(p); }
   else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); return; }
-  else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 10 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
+  else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 15 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
   load(); draw(); return;
 }
 static void tap(Coord x, Coord yy) {
@@ -2351,7 +2379,7 @@ static void tap(Coord x, Coord yy) {
   restartSure = false;   // any other tap
   if (b->id == B_RESET) { rAll = false; openPage(30); draw(); return; }
   if (b->id == B_RKEEP || b->id == B_RDEL) { rAll = b->id == B_RDEL; draw(); return; }
-  if (b->id == B_RCANCEL) { openPage(0); draw(); return; }
+  if (b->id == B_RCANCEL) { openPage(12); draw(); return; }
   if (b->id == B_RDONE) { VFSFileDelete(vol, "/PALM/Reset/done"); { EventType stop; MemSet(&stop, sizeof(stop), 0); stop.eType = appStopEvent; EvtAddEventToQueue(&stop); } return; }   // back to Home, which goes on with the wizard
   if (b->id == B_REXIT) { VFSFileDelete(vol, "/PALM/Reset/done"); closePalm(false); return; }
   if (b->id == B_RNEXT) { rN = 0; rWord[0] = 0; openPage(31); draw(); return; }
@@ -2390,7 +2418,8 @@ static void tap(Coord x, Coord yy) {
     if (b->id - B_CASTTO < ncast) { char line[32]; StrPrintF(line, "cast show %s", castAddr[b->id - B_CASTTO]); scSend(line); }
     return;
   }
-  if (page == 10 && (b->id == B_PREV || b->id == B_NEXT)) {   // Look's two parts
+  if (b->id == B_MORE) { lookFrom = lookFrom ? 0 : (UInt8)lookFit; draw(); return; }
+  if (((page >= 10 && page <= 15) || page == 25) && (b->id == B_PREV || b->id == B_NEXT)) {   // a group's two parts
     lookFrom = b->id == B_NEXT ? lookFrom + lookFit : 0; draw(); return; }
   if (page == 7 && (b->id == B_PREV || b->id == B_NEXT)) {
     wtop = b->id == B_NEXT ? wtop + wrows : wtop > wrows ? wtop - wrows : 0; draw(); return; }
@@ -2400,9 +2429,11 @@ static void tap(Coord x, Coord yy) {
     case B_SOUNDS: ret = page >= 10 ? page : 4; openPage(3); draw(); break;
     case B_SET: openPage(4); draw(); break;
     case B_NEWS: openPage(9); draw(); break;
-    case B_G1: case B_G2: case B_G3: lookFrom = 0; openPage(10 + b->id - B_G1); draw(); break;
-    case B_G4: case B_G5: openPage(13 + b->id - B_G4); draw(); break;
-    case B_G6: openPage(0); draw(); break;
+    case B_G1: case B_G2: case B_G3: case B_G4: case B_G5: case B_G6: case B_G7: case B_G8:
+      grpFrom = page >= 10 && page != 16 ? page : 0;   // from a group page it is a shortcut
+      lookFrom = 0;
+      openPage(b->id == B_G1 ? 10 : b->id == B_G2 ? 11 : b->id == B_G3 ? 12 : b->id == B_G4 ? 13 : b->id == B_G5 ? 14 : b->id == B_G6 ? 0 : b->id == B_G7 ? 15 : 25);
+      draw(); break;
     case B_QUICK: openPage(16); draw(); break;
     case B_SYS: openPage(0); draw(); break;
     case B_BACK:
@@ -2414,7 +2445,7 @@ static void tap(Coord x, Coord yy) {
     case B_KBPAGE: openPage(17); draw(); break;
     case B_SCREEN: openPage(18); draw(); break;
     case B_WIDGETS: wdLoad(); openPage(20); draw(); break;
-    case B_MAPS: ret = 13; openPage(23); mpEnter(); draw(); break;
+    case B_MAPS: ret = 25; openPage(23); mpEnter(); draw(); break;
     case B_STORAGE: stFrom = page; openPage(24); stScan(); draw(); break;
     case B_WDEVERY: wdEvery = wdEvery == 0 ? 5 : wdEvery == 5 ? 15 : wdEvery == 15 ? 60 : 0; wdSave(); draw(); break;
     case B_CAST: scSend("cast find"); openPage(19); draw(); break;

@@ -802,7 +802,7 @@ static void drawTiles(void) {
   }
   if (noHelper) {
     kTextC("The Kindle helper did not answer.", W / 2, 130, boldFont);
-    kTextC("System > About this device > Reboot OS", W / 2, 154, stdFont);
+    kTextC("System > About > Reboot OS", W / 2, 154, stdFont);
   } else if (!nbooks && !waiting) {
     kTextC("No books found.", W / 2, 130, boldFont);
     kTextC("TXT, HTML or EPUB in documents", W / 2, 154, stdFont);
@@ -859,7 +859,7 @@ static void drawList(void) {
   }
   if (noHelper) {
     kTextC("The Kindle helper did not answer.", W / 2, 130, boldFont);
-    kTextC("System > About this device > Reboot OS", W / 2, 154, stdFont);
+    kTextC("System > About > Reboot OS", W / 2, 154, stdFont);
   } else if (!nbooks && !waiting) {
     kTextC("No books found.", W / 2, 130, boldFont);
     kTextC("TXT, HTML or EPUB in documents", W / 2, 154, stdFont);
