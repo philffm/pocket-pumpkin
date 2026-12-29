@@ -347,6 +347,12 @@ while :; do
   if encrypted; then export PALM_PACKS="$P/packs"; else unset PALM_PACKS; fi
   mkdir -p vfs/app_card/PALM/Security
   if encrypted; then touch vfs/app_card/PALM/Security/encrypted; else rm -f vfs/app_card/PALM/Security/encrypted; fi
+  # the dock in one row is the default: set once, unless the full screen dock or the left hand was chosen (one row has
+  # no left-handed form). After that System > Dock buttons > Width decides.
+  if [ ! -e vfs/app_card/PALM/dockrow.default ]; then
+    [ -e vfs/app_card/PALM/dockfull ] || [ -e vfs/app_card/PALM/lefthand ] || : > vfs/app_card/PALM/dockrow
+    : > vfs/app_card/PALM/dockrow.default
+  fi
   # the radio off (the Kindle's flight mode) though you did not choose flight mode: Palm OS or the Kindle ended while
   # the power mode or a quiet hour had it off. Switched on before the helpers start (power.sh heal; see docs/POWER.md).
   sh ./power.sh heal start

@@ -36,7 +36,8 @@ Four cells (Home, Keys, Pad, fold away) in the ratio 1:2:2:1. Needs PIL only.  R
 ```text
 Builds the dock (icon row and the five buttons under it) from the pictures in icons/: dock_img.h (320x76, what
 dia.c draws) and dock_hi.h (the Kindle's own pixels, which libkindle shows where the dock is unchanged).
-Two widths: compact (853 px, centred; the default) and full (1072 px, the file PALM/dockfull). The 320 columns of
+Two widths: compact (853 px, centred) and full (1072 px, the file PALM/dockfull); the default is the one-row dock
+(PALM/dockrow, onegen.py; run.sh sets it once). The 320 columns of
 the strip are stretched to that width, so each small picture is its big one scaled down in both directions on
 its own. Needs PIL only.  Run: python3 gen.py
 ```

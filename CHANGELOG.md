@@ -2,6 +2,7 @@
 
 ## Next
 
+- **The one-row dock is now the default** (not where the full screen dock or the left hand was chosen). Dock buttons > Width brings back the two rows.
 - **Dock in one row, screen on its side:** drawn sharp and true to shape; it was the low-resolution picture stretched.
 - **Mac:** a Bluetooth keyboard types on the Mac, in the window and in full screen.
 - **Dock in one row** (Dock buttons > Width: One row): Home, Menu, Find, two wide page keys, the four apps behind one key, Settings and the keyboard. About a third lower, so apps get more room. The left-hand option does not apply to it.
