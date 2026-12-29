@@ -162,6 +162,8 @@ The protocol is as described by [LibrePods](https://github.com/librepods-org/lib
 
 The log says which way was tried for which device, and what a device asks us for (`sdp: asked for ...`).
 
+Some headsets first read our own record as the phone's side of hands-free (`sdp: asked for 111f`, the Audio Gateway) and say nothing on the link without it, so `kbt` answers with one (seen with a Marshall MAJOR V).
+
 ## Xiaomi and Redmi buds (battery of each bud read on REDMI Buds 8 Lite; the case value is unchecked)
 
 For an audio device named "REDMI Buds", "Redmi Buds" or "Xiaomi Buds", `kbt` opens the buds' own channel (RFCOMM, service 0xFD2D) a few seconds after connecting and every five minutes, signs in, asks for the battery and closes it. A call closes it first. The result is the `xb|` line in the state: address, then level and charging for left, right and case. Nothing is written to the buds' settings. The frame layout and the sign-in (`tools/kbt/xiaomi_auth.h`, a port, licence kept in the file) come from [redmi-buds-linux](https://github.com/creeperkafasi/redmi-buds-linux) (MIT), the battery question from [Komimi](https://github.com/muirbil/Komimi) (MIT).

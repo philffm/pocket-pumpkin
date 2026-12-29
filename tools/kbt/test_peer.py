@@ -678,6 +678,14 @@ pump(2, lambda: counts['buttons_rsp'] and sdp_answers)
 check('button press written', os.path.exists('buttons') and open('buttons').read() == 'next\n')
 a = sdp_answers[0] if sdp_answers else b''
 check('service answer lists the A2DP source', len(a) > 7 and a[0] == 7 and b'\x19\x11\x0a' in a, a.hex())
+# a headset may first read that we are the phone's side of hands-free
+body = bytes([0x35, 3, 0x19, 0x11, 0x1f, 0xff, 0xff, 0x35, 5, 0x0a, 0, 0, 0xff, 0xff, 0])
+s.send(s.chans[sdp]['remote'], struct.pack('>BHH', 6, 2, len(body)) + body)
+pump(2, lambda: len(sdp_answers) > 1)
+a = sdp_answers[1] if len(sdp_answers) > 1 else b''
+rec = a[7:7 + (a[5] << 8 | a[6])] if len(a) > 7 else b''
+check('the hands-free gateway record is there', len(rec) > 4 and rec[:2] == bytes([0x35, len(rec) - 2]) and rec[2:4] == bytes([0x35, len(rec) - 4])
+      and b'\x19\x11\x1f' in rec and b'\x19\x00\x03\x08' in rec and b'\x19\x11\x0a' not in rec, a.hex())
 
 # 5. a stranger is turned away
 event(0x04, raw('EE:00:00:00:00:05') + bytes([0x40, 0x05, 0x00]) + b'\x01')

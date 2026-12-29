@@ -451,6 +451,16 @@ static const uint8_t rec_target[] = { 0x35, 0x35,
   0x09, 0x00, 0x09, 0x35, 0x08, 0x35, 0x06, 0x19, 0x11, 0x0e, 0x09, 0x01, 0x04,
   0x09, 0x03, 0x11, 0x09, 0x00, 0x01 };
 
+// that we are the phone's side of hands-free ("audio gateway"). We open that link ourselves, but some headsets (seen: a MAJOR V)
+// read this record first and say nothing on the link without it
+static const uint8_t rec_gateway[] = { 0x35, 0x3c,
+  0x09, 0x00, 0x00, 0x0a, 0x00, 0x01, 0x00, 0x03,
+  0x09, 0x00, 0x01, 0x35, 0x06, 0x19, 0x11, 0x1f, 0x19, 0x12, 0x03,
+  0x09, 0x00, 0x04, 0x35, 0x0c, 0x35, 0x03, 0x19, 0x01, 0x00, 0x35, 0x05, 0x19, 0x00, 0x03, 0x08, 0x0d,
+  0x09, 0x00, 0x09, 0x35, 0x08, 0x35, 0x06, 0x19, 0x11, 0x1e, 0x09, 0x01, 0x07,
+  0x09, 0x03, 0x01, 0x08, 0x00,
+  0x09, 0x03, 0x11, 0x09, 0x00, 0x00 };
+
 static int has_bytes(const uint8_t *p, int n, const uint8_t *s, int m) {
   for (int i = 0; i + m <= n; i++) if (!memcmp(p + i, s, m)) return 1;
   return 0;
@@ -463,17 +473,20 @@ static void on_sdp(chan_t *c, const uint8_t *d, int n) {
   int want_source = has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0a", 3) || has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0d", 3);
   int want_target = has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0c", 3) || has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x0e", 3);
   if (has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x01\x00", 3) || has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x10\x02", 3)) want_source = want_target = 1;
+  int want_gateway = has_bytes(d + 5, n - 5, (const uint8_t *)"\x19\x11\x1f", 3);
   int len = 0;
   if (want_source) { memcpy(list + len, rec_source, sizeof(rec_source)); len += sizeof(rec_source); }
   if (want_target) { memcpy(list + len, rec_target, sizeof(rec_target)); len += sizeof(rec_target); }
+  if (want_gateway && len + sizeof(rec_gateway) <= sizeof(list)) { memcpy(list + len, rec_gateway, sizeof(rec_gateway)); len += sizeof(rec_gateway); }
   int plen;
   out[1] = d[1]; out[2] = d[2];
   if (id == 0x02) {   // service search: handles
-    int count = want_source + want_target, k = 9;
+    int count = want_source + want_target + want_gateway, k = 9;
     out[0] = 3;
     out[5] = 0; out[6] = count; out[7] = 0; out[8] = count;
     if (want_source) { memcpy(out + k, "\x00\x01\x00\x01", 4); k += 4; }
     if (want_target) { memcpy(out + k, "\x00\x01\x00\x02", 4); k += 4; }
+    if (want_gateway) { memcpy(out + k, "\x00\x01\x00\x03", 4); k += 4; }
     out[k++] = 0;
     plen = k - 5;
   } else if (id == 0x06 || id == 0x04) {
@@ -481,7 +494,7 @@ static void on_sdp(chan_t *c, const uint8_t *d, int n) {
     int total;
     if (id == 0x06) { all[0] = 0x35; all[1] = len; memcpy(all + 2, list, len); total = len + 2; }
     else {   // one record, asked for by handle
-      const uint8_t *r = n >= 9 && d[8] == 2 ? rec_target : rec_source;
+      const uint8_t *r = n >= 9 && d[8] == 3 ? rec_gateway : n >= 9 && d[8] == 2 ? rec_target : rec_source;
       total = r[1] + 2; memcpy(all, r, total);
     }
     int offset = 0, max = 100;
