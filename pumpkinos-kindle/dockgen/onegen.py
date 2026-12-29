@@ -5,7 +5,7 @@ import os
 from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get('OUT', HERE)
-W, H = 320, 40
+W, H = 320, 52
 EDGE = [0, 34, 68, 102, 161, 221, 257, 287, 320]   # the eight keys' columns, strip units (dia.c takes them from the header)
 CX = [58, 170, 282, 442, 634, 808, 912, 1014]      # their middles on a 1072 px panel
 BG = 0xEE
@@ -70,11 +70,12 @@ def write(path, pre, hw, hh, low):
     out.append(f'static const unsigned char *const {pre}_tab[2][2] = {{{{{pre}_00, {pre}_01}}, {{{pre}_10, {pre}_11}}}};')
     open(path, 'w').write('\n'.join(out) + '\n')
 
-write(f'{OUT}/one_img.h', 'one', 1072, 107, True)
-write(f'{OUT}/one_hi.h', 'one_hi', 1072, 107, False)
-write(f'{OUT}/one_hi2.h', 'one_hi2', 1264, 80, False)   # Paperwhite 2024: one strip row is 2 panel rows
-write(f'{OUT}/one_hi3.h', 'one_hi3', 1072, 80, False)   # the first panel with Resolution Sharp: 2 panel rows too
+# 52 strip rows: 104 px with Resolution Sharp (2 panel rows each), 139 px with Retro (2.67)
+write(f'{OUT}/one_img.h', 'one', 1072, 104, True)
+write(f'{OUT}/one_hi.h', 'one_hi', 1072, 139, False)   # the first panel, Retro
+write(f'{OUT}/one_hi2.h', 'one_hi2', 1264, 104, False)   # Paperwhite 2024, Sharp
+write(f'{OUT}/one_hi3.h', 'one_hi3', 1072, 104, False)   # the first panel, Sharp (the default)
 if os.environ.get('PREVIEW'):
     both = Image.new('L', (1072, 224), 128)
-    both.paste(bar(1072, 107, 0, 0), (0, 0)); both.paste(bar(1072, 107, 1, 0), (0, 117))
+    both.paste(bar(1072, 104, 0, 0), (0, 0)); both.paste(bar(1072, 104, 1, 0), (0, 117))
     both.save(os.environ['PREVIEW'])

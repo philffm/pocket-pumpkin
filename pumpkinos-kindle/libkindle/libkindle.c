@@ -268,8 +268,8 @@ static int kbd_alpha(void) { return kb_wide > 402 ? 188 * kb_wide / 402 * KBD_PC
 #define DOCK_TEX_H_LEAN 158   // a book is open: the flat area 130 + the reading bar 28 (only the bar shows)
 #define DOCK_TEX_H_GRIP 140   // the reading bar folded into its grip of 10
 #define DOCK_TEX_H_AWAY KBD_BAR_H   // a real keyboard: the input area is open but only the bar shows (alpha 0)
-#define ONE_ROWS 40   // the dock in one row (dia.c ONE_H): the flat area 130 + 40
-#define DOCK_TEX_H_ONE 170
+#define ONE_ROWS 52   // the dock in one row (dia.c ONE_H): the flat area 130 + 52
+#define DOCK_TEX_H_ONE 182
 #define SLIM(h) ((h) == DOCK_TEX_H_KBD || (h) == DOCK_TEX_H_LEAN || (h) == DOCK_TEX_H_GRIP || (h) == DOCK_TEX_H_AWAY || (h) == DOCK_TEX_H_ONE)   // strips without the two-row dock
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {

@@ -2,7 +2,7 @@
 
 ## Next
 
-- **Dock in one row** (Dock buttons > Width: One row): Home, Menu, Find, two wide page keys, the four apps behind one key, Settings and the keyboard. About half as high, so apps get two more list rows. Upright only; the left-hand option does not apply to it.
+- **Dock in one row** (Dock buttons > Width: One row): Home, Menu, Find, two wide page keys, the four apps behind one key, Settings and the keyboard. About a third lower, so apps get more room. Upright only; the left-hand option does not apply to it.
 - **Mental Math:** the next task appears at once, no tap to go on. New: Falling sums, where you shoot each sum with its answer before it lands on a house.
 - **Games:** Chess for two, on their own phones: castling, en passant, promotion, check, mate and stalemate (repetition is not counted; no computer opponent), legal moves marked, the board on the Kindle. The list of games on the Kindle is paged when it does not fit, and the player labels on the phones are flatter.
 - System: Settings regrouped into Display, Home and lock screen, Typing and sound, Battery and sleep, Privacy and security, Connections, Storage and offline, and About. A few rows are also shortcuts from a second group.
