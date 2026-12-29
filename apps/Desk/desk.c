@@ -13,12 +13,16 @@
 #define BASE "/PALM/Desk"
 #define STALE 180        // seconds without news: say so
 #define ROWS 8
+#define MAXDEV 4
 
 static UInt16 vol, tab;
 static char text[3000];
 static UInt32 heard, lastHash;   // when the status file was written (Palm time), 0: never
 static Boolean held;             // the screen lock is off because of us
 static UInt32 ownMinute;         // the calendar and the player are looked at once a minute
+static char devs[MAXDEV][21];    // the devices that have sent something: a folder each in PALM/Desk/devices
+static UInt16 ndev, cur;
+static Boolean overview, anyHeard;
 
 static UInt32 readAll(const char *path, char *buf, UInt32 max, UInt32 *when) {
   FileRef f;
@@ -36,12 +40,44 @@ static void writeText(const char *path, const char *s) {
   VFSDirCreate(vol, BASE);
   kWriteFile(NULL, path, s, StrLen(s));
 }
-static void reply(const char *line) {   // added to what the Mac has not fetched yet
+static char pathBuf[80];
+static const char *devPath(UInt16 i, const char *file) {
+  StrPrintF(pathBuf, BASE "/devices/%s/%s", devs[i], file);
+  return pathBuf;
+}
+static void scan(void) {
+  FileRef dir, f;
+  UInt32 it = vfsIteratorStart;
+  FileInfoType info;
+  char name[64];
+  UInt16 n = 0, i, j;
+  char was[21];
+  StrCopy(was, ndev ? devs[cur] : "");
+  if (VFSFileOpen(vol, BASE "/devices", vfsModeRead, &dir) == errNone) {
+    info.nameP = name; info.nameBufLen = sizeof(name);
+    while (it != vfsIteratorStop && n < MAXDEV && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
+      if (!(info.attributes & vfsFileAttrDirectory) || name[0] == '.' || StrLen(name) > 20) continue;
+      StrPrintF(pathBuf, BASE "/devices/%s/status", name);
+      if (VFSFileOpen(vol, pathBuf, vfsModeRead, &f) != errNone) continue;
+      VFSFileClose(f);
+      for (i = 0; i < n && StrCompare(devs[i], name) < 0; i++);
+      for (j = n; j > i; j--) StrCopy(devs[j], devs[j - 1]);
+      StrCopy(devs[i], name);
+      n++;
+    }
+    VFSFileClose(dir);
+  }
+  ndev = n;
+  if (cur >= n) cur = 0;
+  for (i = 0; i < n; i++) if (!StrCompare(devs[i], was)) cur = i;
+}
+static void reply(const char *line) {   // added to what the device has not fetched yet
   char all[600];
-  readAll(BASE "/reply", all, sizeof(all) - 80, NULL);
+  if (!ndev) return;
+  readAll(devPath(cur, "reply"), all, sizeof(all) - 80, NULL);
   StrNCat(all, line, sizeof(all) - StrLen(all) - 2);
   StrCat(all, "\n");
-  writeText(BASE "/reply", all);
+  writeText(devPath(cur, "reply"), all);
 }
 
 // the n-th line starting "key|" into f[0..max-1]; returns how many fields it has, 0: no such line
@@ -84,8 +120,21 @@ static Boolean load(void) {   // true: something on screen changes
   UInt32 h = 5381, when = 0;
   const char *p;
   Boolean wasStale = stale();
-  readAll(BASE "/status", text, sizeof(text), &when);
+  UInt16 i;
+  scan();
+  if (ndev < 2) overview = false;
+  anyHeard = false;
+  for (i = 0; i < ndev; i++) {
+    when = 0;
+    readAll(devPath(i, "status"), text, sizeof(text), &when);
+    if (when && TimGetSeconds() - when <= STALE) anyHeard = true;
+    for (p = text; *p; p++) h = h * 33 + (UInt8)*p;
+    h = h * 33 + (when && TimGetSeconds() - when <= STALE);
+  }
+  text[0] = 0; when = 0;
+  if (ndev) readAll(devPath(cur, "status"), text, sizeof(text), &when);
   heard = text[0] ? when : 0;
+  h = h * 33 + cur + 8 * overview;
   for (p = text; *p; p++) h = h * 33 + (UInt8)*p;
   h = h * 33 + stale();
   { char b[100] = ""; nowLine(b, 100); for (p = b; *p; p++) h = h * 33 + (UInt8)*p; }
@@ -101,7 +150,7 @@ static void hold(void) {
   char b[16], v[8];
   Boolean want;
   readAll("/PALM/battery", b, sizeof(b), NULL);
-  want = StrChr(b, ' ') && StrChr(b, ' ')[1] == '1' && !stale();
+  want = StrChr(b, ' ') && StrChr(b, ' ')[1] == '1' && anyHeard;
   if (want && !held) {
     if (!readAll("/PALM/autolock.sign", v, sizeof(v), NULL)) {
       readAll("/PALM/autolock", v, sizeof(v), NULL);
@@ -198,7 +247,7 @@ static void drawWait(Coord y, Coord bottom) {
   if (!count("w")) kText("Nothing waits. Enjoy the quiet.", 16, y, stdFont, false);
   char done[600], key[24];
   UInt16 shown = 0;
-  readAll(BASE "/reply", done, sizeof(done), NULL);
+  readAll(devPath(cur, "reply"), done, sizeof(done), NULL);
   for (i = 0; i < ROWS && y + 58 <= bottom && item("w", i, f, 4); i++) {
     StrPrintF(key, "seen %s", f[0]);
     if (StrStr(done, key)) continue;
@@ -216,6 +265,37 @@ static void drawWait(Coord y, Coord bottom) {
   if (y + 24 <= bottom) kText("Merging and sending stay on the Mac.", 16, y + 4, stdFont, false);
 }
 
+// every device on one page: its name, what it is for, how it is, and what waits there
+static void drawAll(void) {
+  Coord y = KTITLE + 10;
+  UInt16 i;
+  kTitle("Desk", "all devices");
+  for (i = 0; i < ndev; i++) {
+    char *f[4], line[60];
+    UInt32 when = 0;
+    UInt16 waits;
+    text[0] = 0;
+    readAll(devPath(i, "status"), text, sizeof(text), &when);
+    waits = count("w");
+    kFrame(12, y, W - 24, 78, 2);
+    kAdd(200 + i, "", 12, y, W - 24, 78);
+    if (!item("mac", 0, f, 3)) { f[0] = devs[i]; f[1] = ""; f[2] = ""; }
+    fitText(f[0][0] ? f[0] : devs[i], 24, y + 8, W - 150, largeBoldFont);
+    if (f[2][0]) kText(f[2], W - 24 - kTextW(f[2], stdFont), y + 12, stdFont, false);
+    if (!when || TimGetSeconds() - when > STALE) { StrCopy(line, "silent since "); hhmm(when, line + StrLen(line)); }
+    else { StrNCopy(line, f[1], sizeof(line) - 1); line[sizeof(line) - 1] = 0; }
+    fitText(line, 24, y + 46, W - 170, stdFont);
+    if (waits) {
+      StrPrintF(line, "%d waiting", waits);
+      Coord w = kTextW(line, boldFont) + 16;
+      kFill(W - 24 - w, y + 44, w, 24, true);
+      kText(line, W - 16 - w, y + 46, boldFont, true);
+    }
+    y += 90;
+  }
+  drawOwn(y + 8 > H - 60 ? H - 60 : y + 8);
+}
+
 static void draw(void) {
   static char w[24];   // the buttons keep pointers to their labels
   char right[60], *f[3];
@@ -224,6 +304,8 @@ static void draw(void) {
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
+  if (overview) { drawAll(); return; }
+  if (ndev) { UInt32 when = 0; text[0] = 0; readAll(devPath(cur, "status"), text, sizeof(text), &when); heard = text[0] ? when : 0; }
   waiting = count("w");
   if (!heard) StrCopy(right, "not heard yet");
   else if (stale()) { StrCopy(right, "silent since "); hhmm(heard, right + StrLen(right)); }
@@ -242,14 +324,15 @@ static void draw(void) {
     else drawWait(y, by - 4);
   }
   StrPrintF(w, "Waiting (%d)", waiting);
-  { Coord bw = (W - 32) / 4;
-    kDrawButton(kAdd(1, "Now", 8, by, bw, 32), boldFont);
-    kDrawButton(kAdd(2, "Queue", 8 + bw + 5, by, bw, 32), boldFont);
-    kDrawButton(kAdd(3, w, 8 + 2 * (bw + 5), by, bw, 32), boldFont);
+  { Coord x0 = ndev > 1 ? 44 : 8, bw = (W - x0 - 24) / 4;
+    if (ndev > 1) kDrawButton(kAdd(5, "<", 6, by, 33, 32), boldFont);
+    kDrawButton(kAdd(1, "Now", x0, by, bw, 32), boldFont);
+    kDrawButton(kAdd(2, "Queue", x0 + bw + 5, by, bw, 32), boldFont);
+    kDrawButton(kAdd(3, w, x0 + 2 * (bw + 5), by, bw, 32), boldFont);
     char sent[8];
-    Boolean waits = readAll(BASE "/reply", sent, sizeof(sent), NULL) && (StrStr(sent, "pause") || StrStr(sent, "resume")) && !stale();
-    kDrawButton(kAdd(4, waits ? "Sent" : item("pause", 0, f, 1) && f[0][0] ? "Resume" : "Pause 1 h", 8 + 3 * (bw + 5), by, bw, 32), boldFont);
-    kFill(8 + tab * (bw + 5) + 10, by + 34, bw - 20, 4, true);   // the page in view
+    Boolean waits = ndev && readAll(devPath(cur, "reply"), sent, sizeof(sent), NULL) && (StrStr(sent, "pause") || StrStr(sent, "resume")) && !stale();
+    kDrawButton(kAdd(4, waits ? "Sent" : item("pause", 0, f, 1) && f[0][0] ? "Resume" : "Pause 1 h", x0 + 3 * (bw + 5), by, bw, 32), boldFont);
+    kFill(x0 + tab * (bw + 5) + 10, by + 34, bw - 20, 4, true);   // the page in view
   }
 }
 
@@ -257,7 +340,9 @@ static void tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   char *f[4], line[60];
   if (!b) return;
-  if (b->id >= 1 && b->id <= 3) tab = b->id - 1;
+  if (b->id >= 200) { cur = b->id - 200; overview = false; tab = 0; load(); }
+  else if (b->id == 5) { overview = true; load(); }
+  else if (b->id >= 1 && b->id <= 3) tab = b->id - 1;
   else if (b->id == 4) reply(item("pause", 0, f, 1) && f[0][0] ? "resume" : "pause 60");
   else if (b->id >= 100 && item("w", b->id - 100, f, 4)) { StrPrintF(line, "seen %s", f[0]); reply(line); }
   draw();
@@ -271,6 +356,14 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, BASE);
   writeText(BASE "/open", "1\n");   // the Mac sends often while this is here
+  { char id[24];   // Home leaves the name of the one that asked; with several and no name, the list comes first
+    UInt16 i;
+    readAll(BASE "/show", id, sizeof(id), NULL);
+    VFSFileDelete(vol, BASE "/show");
+    scan();
+    overview = ndev > 1;
+    for (i = 0; i < ndev; i++) if (!StrCompare(devs[i], id)) { cur = i; overview = false; }
+  }
   load();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

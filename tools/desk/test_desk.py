@@ -54,17 +54,28 @@ class Desk(unittest.TestCase):
 
     def test_receiver(self):
         card = self.t + "/root/vfs/app_card/PALM"
-        os.makedirs(card + "/Desk")
+        os.makedirs(card + "/Desk/devices/mac")
         env = dict(os.environ, DESK_ROOT=self.t + "/root", DESK_RUN=self.t + "/none", DESK_TEST="1")
         sh = ["sh", HERE + "/../../pumpkinos-kindle/desk.sh"]
-        with open(card + "/Desk/reply", "w") as f:
+        with open(card + "/Desk/devices/mac/reply", "w") as f:
             f.write("pause 60\n")
         p = subprocess.run(sh, input="mac|A|quiet\n", env=env, capture_output=True, text=True)
         self.assertEqual(p.stdout, "idle\npause 60\n")
-        self.assertEqual(open(card + "/Desk/status").read(), "mac|A|quiet\n")
+        self.assertEqual(open(card + "/Desk/devices/mac/status").read(), "mac|A|quiet\n")
         p = subprocess.run(sh, input="", env=env, capture_output=True, text=True)
         self.assertEqual(p.stdout, "idle\n")
-        self.assertEqual(open(card + "/Desk/status").read(), "mac|A|quiet\n")
+        self.assertEqual(open(card + "/Desk/devices/mac/status").read(), "mac|A|quiet\n")
+
+        # the name comes from the key's line, and cannot climb out
+        for arg, folder in (("mini", "mini"), ("../../x", "x"), ("", "mac")):
+            subprocess.run(sh + [arg], input="mac|M|quiet\n", env=env, capture_output=True, text=True)
+            self.assertEqual(open(card + "/Desk/devices/" + folder + "/status").read(), "mac|M|quiet\n")
+        self.assertEqual(sorted(os.listdir(card + "/Desk/devices")), ["mac", "mini", "x"])
+
+    def test_role(self):
+        self.assertEqual(self.lines()[0][3], "terminal")
+        self.cfg["role"] = "server"
+        self.assertEqual(self.lines()[0][3], "server")
 
 
 if __name__ == "__main__":

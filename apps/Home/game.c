@@ -1243,27 +1243,48 @@ static void openWanted(void) {
   draw();
 }
 
-// Desk: the Mac says when someone has sat down at it ("near|<when>" in PALM/Desk/status). Asked once per visit,
-// and not again that day after "Not today" (PALM/Desk/asked: the visit, or "day <day of the month>").
-static void askDesk(void) {
+// Desk: a Mac says when someone has sat down at it ("near|<when>" in PALM/Desk/devices/<name>/status). Asked once per
+// visit, and not again that day after "Not today" (PALM/Desk/asked: the visit, or "day <day of the month>").
+// The newest visit among the Macs heard lately; false: none is heard.
+static Boolean deskHeard(UInt16 vol, char *line, UInt16 max, char *who) {
   static char s[2900];
-  char asked[16], line[16];
-  const char *p;
-  UInt16 vol = pinVol(), n = 0, c;
-  UInt32 got = 0, when = 0;
+  char name[64], path[80], near[16];
+  FileInfoType info;
+  FileRef dir, f;
+  UInt32 it = vfsIteratorStart, got, when;
+  Boolean any = false;
+  line[0] = who[0] = 0;
+  if (VFSFileOpen(vol, "/PALM/Desk/devices", vfsModeRead, &dir) != errNone) return false;
+  info.nameP = name; info.nameBufLen = sizeof(name);
+  while (it != vfsIteratorStop && VFSDirEntryEnumerate(dir, &it, &info) == errNone) {
+    const char *p;
+    UInt16 n = 0;
+    if (!(info.attributes & vfsFileAttrDirectory) || name[0] == '.' || StrLen(name) > 20) continue;
+    StrPrintF(path, "/PALM/Desk/devices/%s/status", name);
+    if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) continue;
+    got = 0; when = 0;
+    VFSFileGetDate(f, vfsFileDateModified, &when);
+    VFSFileRead(f, sizeof(s) - 1, s, &got);
+    VFSFileClose(f);
+    s[got] = 0;
+    if (TimGetSeconds() - when > 180) continue;   // old news
+    any = true;
+    if (!who[0]) StrCopy(who, name);
+    if ((p = StrStr(s, "near|"))) for (p += 5; *p >= '0' && *p <= '9' && n < sizeof(near) - 1; p++) near[n++] = *p;
+    near[n] = 0;
+    if (n && n < max && (n > StrLen(line) || (n == StrLen(line) && StrCompare(near, line) > 0))) { StrCopy(line, near); StrCopy(who, name); }
+  }
+  VFSFileClose(dir);
+  return any;
+}
+static void askDesk(void) {
+  char asked[16], line[16], who[24];
+  UInt16 vol = pinVol(), n, c;
   DateTimeType dt;
-  FileRef f;
   Int16 i;
   if (vol == 0xffff || FrmGetActiveFormID() != MainForm || (i = findCreator('KDsk')) < 0) return;
-  if (VFSFileOpen(vol, "/PALM/Desk/status", vfsModeRead, &f) != errNone) return;
-  VFSFileGetDate(f, vfsFileDateModified, &when);
-  VFSFileRead(f, sizeof(s) - 1, s, &got);
-  VFSFileClose(f);
-  s[got] = 0;
-  if (TimGetSeconds() - when > 180) return;   // old news
-  line[0] = 0;
-  if ((p = StrStr(s, "near|"))) for (p += 5; *p >= '0' && *p <= '9' && n < sizeof(line) - 1; p++) line[n++] = *p;
-  line[n] = 0;
+  if (!deskHeard(vol, line, sizeof(line), who)) return;
+  n = StrLen(line);
   // being plugged in while the Mac is heard counts too (a Mac without keyboard has no other sign of you)
   { char bat[16], was[4];
     const char *c2;
@@ -1283,7 +1304,7 @@ static void askDesk(void) {
   writeLine("/PALM/Desk", "/PALM/Desk/asked", line);   // first: a crash must not ask again and again
   c = FrmAlert(DeskAlert);
   if (c == 2) { StrPrintF(line, "day %d", dt.day); writeLine("/PALM/Desk", "/PALM/Desk/asked", line); }
-  if (c == 0) launch(i); else draw();
+  if (c == 0) { writeLine("/PALM/Desk", "/PALM/Desk/show", who); launch(i); } else draw();
 }
 
 // the very first start: the intro, then the checklist (once; /PALM/setup_done remembers)

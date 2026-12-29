@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Desk:** up to four Macs. Each has its own SSH key and name; with two or more, Desk starts with a list (name, server or terminal, how it is, what waits). Simulator only so far.
 - **Transit:** live vehicles keep moving between answers. One answer is enough to work out where each will be for the next minute and a half, so the server is asked once a minute instead of every 15 seconds (every 75 s on the line plan).
 - **Resolution:** the setting "Pixel style" in System > Settings > Look is now called "Resolution", with the choices **More space** (was Sharp) and **Larger** (was Retro).
 - Today: a desk sign. "Desk sign" shows FREE or BUSY in large letters from today's appointments (repeating ones too), until when, and the next one. Titles stay hidden unless asked for, "Busy now" sets it by hand, and the idle lock pauses while the sign is shown.

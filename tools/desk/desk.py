@@ -5,6 +5,7 @@ import argparse, json, os, re, shutil, subprocess, sys, time, urllib.request
 HOME = os.path.expanduser("~")
 DEFAULTS = {
     "name": "Mac",                 # shown on the Kindle's title tab
+    "role": "terminal",           # "terminal": you type on it; "server": it works on its own
     "kindle": "",                  # address of the Kindle
     "port": 2222,
     "key": "~/.ssh/desk_kindle",   # a key of its own, see README.md
@@ -141,7 +142,7 @@ def status(cfg, st, now):
     paused = st.d["pause_until"] > now
     idle = idle_seconds()
     head = "batch paused" if paused else "you are at it" if idle is not None and idle < 120 else "quiet"
-    lines = [["mac", clean(cfg["name"], 20), head]]
+    lines = [["mac", clean(cfg["name"], 20), head, "server" if cfg["role"] == "server" else "terminal"]]
     if paused:
         lines.append(["pause", time.strftime("%H:%M", time.localtime(st.d["pause_until"]))])
     if st.d["arrived"] and now - st.d["arrived"] < 900:
