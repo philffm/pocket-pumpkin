@@ -1,7 +1,7 @@
 # Mac on the Kindle
 
 A Mac Plus, or a Mac 512K, (512 x 342, black and white) with [Mini vMac](https://www.gryphel.com/c/minivmac/) 36.04,
-shown at twice the size. Experimental. No keyboard and no sound yet. The 512K build has started System 1.1 on a
+shown sideways (turn the Kindle) as large as fits. A finger or a Bluetooth mouse is the Mac's mouse. Experimental. No keyboard and no sound yet. The 512K build has started System 1.1 on a
 Kindle without the screen; the viewer and the Plus build have not been tried with a ROM.
 
 It is two programs, on purpose, because their licences differ:

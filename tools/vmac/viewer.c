@@ -1,6 +1,7 @@
-// viewer.c: the Kindle side of the Mac: starts the emulator (OSGLUKND.c), draws its rows at twice the size,
-// turns the finger into the mouse, and offers Quit below the picture. GPL-3.0 (links FBInk).
-//   pumpkin-vmac EMULATOR DIRECTORY      (vMac.ROM and disk1.dsk are in DIRECTORY)
+// viewer.c: the Kindle side of the Mac: starts the emulator (OSGLUKND.c), draws its rows sideways (the Kindle turned
+// onto its long edge) as large as they fit, turns the finger and a Bluetooth mouse into the Mac's mouse, and offers
+// Quit below the picture. GPL-3.0 (links FBInk).
+//   pumpkin-vmac EMULATOR DIRECTORY [90|270]   (vMac.ROM and disk1.dsk are in DIRECTORY; which way it is turned)
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -12,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -20,24 +23,27 @@
 #define MW 512
 #define MH 342
 static unsigned char mac[MH * MW / 8];   // 1 = black
-static int fb, sw, sh, stride, ox, oy, scale;
+// sw, sh: the panel, upright. Everything is laid out on the turned screen, sh wide and sw high.
+static int fb, sw, sh, stride, ox, oy, dw, dh, turn = 90;
 static uint8_t *fbp;
 static FBInkConfig cfg;
 
 static int64_t ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
 
+// a point of the turned screen in the panel's memory (as libkindle/turn.h has it)
+static uint8_t *at(int x, int y) { return turn == 90 ? fbp + (size_t)x * stride + (sw - 1 - y) : fbp + (size_t)(sh - 1 - x) * stride + y; }
+
 static void fill(int x, int y, int w, int h, int c) {
-  int i;
-  for (i = y; i < y + h; i++) if (i >= 0 && i < sh) memset(fbp + (size_t)i * stride + x, c, w);
+  int i, j;
+  for (i = y; i < y + h; i++) if (i >= 0 && i < sw) for (j = x; j < x + w; j++) if (j >= 0 && j < sh) *at(j, i) = c;
 }
 
-// the rows top..bottom of the Mac screen, scaled by a whole number so the dither patterns stay even
+// the rows top..bottom of the Mac screen
 static void paint(int top, int bottom) {
-  int x, y, k;
-  for (y = top; y < bottom; y++) {
-    uint8_t *line = fbp + (size_t)(oy + y * scale) * stride + ox;
-    for (x = 0; x < MW; x++) memset(line + x * scale, (mac[y * (MW / 8) + x / 8] >> (7 - x % 8)) & 1 ? 0 : 255, scale);
-    for (k = 1; k < scale; k++) memcpy(line + (size_t)k * stride, line, MW * scale);
+  int x, y;
+  for (y = top * dh / MH; y < (bottom * dh + MH - 1) / MH && y < dh; y++) {
+    const unsigned char *row = mac + y * MH / dh * (MW / 8);
+    for (x = 0; x < dw; x++) { int m = x * MW / dw; *at(ox + x, oy + y) = (row[m / 8] >> (7 - m % 8)) & 1 ? 0 : 255; }
   }
 }
 
@@ -45,18 +51,37 @@ static int qx, qy, qw, qh;   // the Quit button
 static void quitButton(void) {
   static const unsigned char g[4][7] = { { 14, 17, 17, 17, 21, 18, 13 }, { 17, 17, 17, 17, 17, 17, 14 },
     { 14, 4, 4, 4, 4, 4, 14 }, { 31, 4, 4, 4, 4, 4, 4 } };   // QUIT
-  int u = 8, i, r, c, x;
-  qw = 260; qh = 110; qx = (sw - qw) / 2; qy = sh - qh - 40;
-  fill(qx, qy, qw, qh, 0); fill(qx + 6, qy + 6, qw - 12, qh - 12, 255);
+  int u = 6, i, r, c, x;
+  qw = 260; qh = 84; qx = (sh - qw) / 2; qy = sw - qh - 14;
+  fill(qx, qy, qw, qh, 0); fill(qx + 5, qy + 5, qw - 10, qh - 10, 255);
   x = qx + (qw - 23 * u) / 2;
   for (i = 0; i < 4; i++, x += 6 * u)
     for (r = 0; r < 7; r++) for (c = 0; c < 5; c++) if (g[i][r] & (16 >> c)) fill(x + c * u, qy + (qh - 7 * u) / 2 + r * u, u, u, 0);
 }
 
+// a part of the turned screen to the panel; w 0: all of it
 static void refresh(int y, int h, int x, int w, int full) {
   cfg.wfm_mode = full ? WFM_GC16 : WFM_DU;
   cfg.is_flashing = full;
-  fbink_refresh(fb, y, x, w, h, &cfg);
+  if (!w) fbink_refresh(fb, 0, 0, 0, 0, &cfg);
+  else if (turn == 90) fbink_refresh(fb, x, sw - y - h, h, w, &cfg);
+  else fbink_refresh(fb, sh - x - w, y, h, w, &cfg);
+}
+
+// what our Bluetooth program hears from a mouse ("dx dy buttons wheel"), at the place Palm OS listens on when it runs
+static const char *mousePath(void) { return getenv("PUMPKIN_MOUSE") ? getenv("PUMPKIN_MOUSE") : "/tmp/pumpkin-mouse"; }
+static int openMouse(void) {
+  struct sockaddr_un a;
+  int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+  if (fd < 0) return -1;
+  memset(&a, 0, sizeof(a));
+  a.sun_family = AF_UNIX;
+  snprintf(a.sun_path, sizeof(a.sun_path), "%s", mousePath());
+  unlink(a.sun_path);
+  if (bind(fd, (struct sockaddr *)&a, sizeof(a)) < 0) { close(fd); return -1; }
+  fcntl(fd, F_SETFL, O_NONBLOCK);
+  fcntl(fd, F_SETFD, FD_CLOEXEC);
+  return fd;
 }
 
 static int openTouch(int *xmin, int *xmax, int *ymin, int *ymax) {
@@ -86,18 +111,23 @@ int main(int argc, char **argv) {
   int64_t pressAt = 0, releaseAt = 0, lastUp = 0, lastDraw = 0, lastClean = 0;
   int dirtyTop = MH, dirtyBottom = 0, changes = 0;
 
-  if (argc != 3) { fprintf(stderr, "usage: pumpkin-vmac EMULATOR DIRECTORY\n"); return 2; }
+  int mouse, mx = MW / 2, my = MH / 2, button = 0;
+  if (argc != 3 && argc != 4) { fprintf(stderr, "usage: pumpkin-vmac EMULATOR DIRECTORY [90|270]\n"); return 2; }
+  if (argc == 4 && atoi(argv[3]) == 270) turn = 270;
   cfg.is_quiet = true;
   if ((fb = fbink_open()) < 0 || fbink_init(fb, &cfg) < 0) { fprintf(stderr, "FBInk init failed\n"); return 1; }
   fbink_get_state(&cfg, &st);
   { size_t len; fbp = fbink_get_fb_pointer(fb, &len); }
   sw = st.screen_width; sh = st.screen_height; stride = st.scanline_stride;
   if (!fbp || st.bpp != 8) { fprintf(stderr, "needs an 8 bit frame buffer\n"); return 1; }
-  scale = sw / MW < 1 ? 1 : sw / MW;
-  if (MW * scale > sw || MH * scale + 200 > sh) { fprintf(stderr, "screen too small\n"); return 1; }
-  ox = (sw - MW * scale) / 2; oy = (sh - MH * scale) / 3;
-  fill(0, 0, sw, sh, 255);
-  fill(ox - 4, oy - 4, MW * scale + 8, MH * scale + 8, 0);
+  // as large as fits above the Quit button, in the Mac's own shape
+  if (sh < MW || sw < MH + 120) { fprintf(stderr, "screen too small\n"); return 1; }
+  dw = sh - 16;
+  dh = dw * MH / MW;
+  if (dh > sw - 120) { dh = sw - 120; dw = dh * MW / MH; }
+  ox = (sh - dw) / 2; oy = 8;
+  fill(0, 0, sh, sw, 255);
+  fill(ox - 4, oy - 4, dw + 8, dh + 8, 0);
   paint(0, MH);
   quitButton();
   refresh(0, 0, 0, 0, 1);
@@ -114,15 +144,16 @@ int main(int argc, char **argv) {
   close(down[0]); close(up[1]);
   to = fdopen(down[1], "w");
   fcntl(up[0], F_SETFL, O_NONBLOCK);
+  mouse = openMouse();
   touch = openTouch(&xmin, &xmax, &ymin, &ymax);
   if (touch < 0) { fprintf(stderr, "no touch screen: leaving, there would be no way out\n"); fclose(to); waitpid(pid, NULL, 0); return 1; }
 
   for (;;) {
-    struct pollfd p[2] = { { up[0], POLLIN, 0 }, { touch, POLLIN, 0 } };
+    struct pollfd p[3] = { { up[0], POLLIN, 0 }, { touch, POLLIN, 0 }, { mouse, POLLIN, 0 } };
     struct input_event ev;
     int64_t now;
     int n, quit = 0;
-    poll(p, 2, 20);
+    poll(p, 3, 20);
     // the picture: take everything that is there, draw at most every 100 ms
     while ((n = read(up[0], in + have, have < 5 ? 5 - have : 5 + (size_t)(((in[3] << 8 | in[4]) - (in[1] << 8 | in[2])) * (MW / 8)) - have)) > 0) {
       int top, bottom;
@@ -144,10 +175,11 @@ int main(int argc, char **argv) {
       else if (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID) finger = ev.value >= 0;
       else if (ev.type == EV_KEY && ev.code == BTN_TOUCH) finger = ev.value != 0;
       else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
-        int px = (int)((int64_t)(rx - xmin) * sw / (xmax - xmin + 1)), py = (int)((int64_t)(ry - ymin) * sh / (ymax - ymin + 1));
+        int ux = (int)((int64_t)(rx - xmin) * sw / (xmax - xmin + 1)), uy = (int)((int64_t)(ry - ymin) * sh / (ymax - ymin + 1));
+        int px = turn == 90 ? uy : sh - 1 - uy, py = turn == 90 ? sw - 1 - ux : ux;   // on the turned screen
         if (finger && !held && px >= qx && px < qx + qw && py >= qy && py < qy + qh) quit = 1;
         else if (finger) {
-          int mx = (px - ox) / scale, my = (py - oy) / scale;
+          mx = (px - ox) * MW / dw; my = (py - oy) * MH / dh;
           // a second tap close by and soon after lands on the first, so that it counts as a double click
           if (!held && now - lastUp < 700 && abs(mx - lastx) < 8 && abs(my - lasty) < 8) { mx = lastx; my = lasty; }
           if (!held) { held = 1; lastx = mx; lasty = my; pressAt = now + 60; pending = 1; releaseAt = 0; }
@@ -155,6 +187,23 @@ int main(int argc, char **argv) {
         } else if (held) {
           held = 0; lastUp = now;
           releaseAt = pending ? pressAt + 80 : now;
+        }
+      }
+    }
+    {   // the mouse: its movements move the Mac's pointer, the left button is its button
+      char m[48];
+      int len, dx, dy, buttons, wheel;
+      while (mouse >= 0 && (len = recv(mouse, m, sizeof(m) - 1, 0)) > 0) {
+        m[len] = 0;
+        if (sscanf(m, "%d %d %d %d", &dx, &dy, &buttons, &wheel) != 4) continue;
+        mx += dx; my += dy;
+        mx = mx < 0 ? 0 : mx >= MW ? MW - 1 : mx;
+        my = my < 0 ? 0 : my >= MH ? MH - 1 : my;
+        if (dx || dy) fprintf(to, "m %d %d\n", mx, my);
+        if ((buttons & 1) != button) {
+          button = buttons & 1;
+          if (button) { fputs("d\n", to); fflush(to); usleep(40000); }   // the Mac looks once a tick: a quick click stays visible to it
+          else fputs("u\n", to);
         }
       }
     }
@@ -166,8 +215,11 @@ int main(int argc, char **argv) {
       paint(dirtyTop, dirtyBottom);
       changes += dirtyBottom - dirtyTop;
       // a clean redraw now and then, against ghosting
-      if (changes > 6 * MH && now - lastClean > 20000) { refresh(oy, MH * scale, ox, MW * scale, 1); changes = 0; lastClean = now; }
-      else refresh(oy + dirtyTop * scale, (dirtyBottom - dirtyTop) * scale, ox, MW * scale, 0);
+      if (changes > 6 * MH && now - lastClean > 20000) { refresh(oy, dh, ox, dw, 1); changes = 0; lastClean = now; }
+      else {
+        int y0 = dirtyTop * dh / MH, y1 = (dirtyBottom * dh + MH - 1) / MH;
+        refresh(oy + y0, (y1 > dh ? dh : y1) - y0, ox, dw, 0);
+      }
       dirtyTop = MH; dirtyBottom = 0; lastDraw = now;
     }
   }
@@ -175,7 +227,8 @@ int main(int argc, char **argv) {
   { int i; for (i = 0; i < 40 && waitpid(pid, NULL, WNOHANG) == 0; i++) usleep(100000);
     if (i == 40) { kill(pid, SIGKILL); waitpid(pid, NULL, 0); } }
   if (touch >= 0) ioctl(touch, EVIOCGRAB, 0);
-  fill(0, 0, sw, sh, 255);
+  if (mouse >= 0) { close(mouse); unlink(mousePath()); }
+  fill(0, 0, sh, sw, 255);
   refresh(0, 0, 0, 0, 1);
   return 0;
 }

@@ -8,7 +8,12 @@ M=${PUMPKIN_HOME:-$PWD}/mac
 E=
 if [ -f "$M/vMac.ROM" ]; then E=pumpkin-macplus; elif [ -f "$M/Mac128K.ROM" ]; then E=pumpkin-mac512k; fi
 if [ -n "$E" ] && [ -f "$M/disk1.dsk" ]; then
-  ./bin/pumpkin-vmac "$PWD/bin/$E" "$M" >> mac.log 2>&1
+  # our Bluetooth program, for the mouse: Palm OS had stopped it on closing
+  BT=
+  if [ -x ./bluetooth/kbt ] && sh ./kbt.sh can; then KBD_DIR=/tmp/mac-keyboard sh ./kbt.sh >/dev/null 2>&1 & BT=$!; fi
+  R=$(cat "${PUMPKIN_ROTLAST:-rotate.last}" 2>/dev/null)
+  ./bin/pumpkin-vmac "$PWD/bin/$E" "$M" "${R:-90}" >> mac.log 2>&1
+  [ -n "$BT" ] && { kill $BT 2>/dev/null; wait $BT 2>/dev/null; }
 else   # say what is missing, instead of going back without a word
   eips -c >/dev/null 2>&1
   eips 2 10 "Mac: copy two files over USB into pumpkin/mac/" >/dev/null 2>&1
