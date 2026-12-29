@@ -49,12 +49,12 @@ static void paint(int top, int bottom) {
 }
 
 static int qx, qy, qw, qh;   // the Quit button
-static void backButton(void) {
+static void backButton(void) {   // small, in the bottom left corner, over whatever is there
   static const unsigned char g[4][7] = { { 30, 17, 17, 30, 17, 17, 30 }, { 14, 17, 17, 31, 17, 17, 17 },
     { 14, 17, 16, 16, 16, 17, 14 }, { 17, 18, 20, 24, 20, 18, 17 } };   // BACK
-  int u = 6, i, r, c, x;
-  qw = 260; qh = sw - oy - dh - 16; if (qh > 84) qh = 84; qx = (sh - qw) / 2; qy = sw - qh - 8;
-  fill(qx, qy, qw, qh, 0); fill(qx + 5, qy + 5, qw - 10, qh - 10, 255);
+  int u = 3, i, r, c, x;
+  qw = 96; qh = 45; qx = 8; qy = sw - qh - 8;
+  fill(qx, qy, qw, qh, 0); fill(qx + 3, qy + 3, qw - 6, qh - 6, 255);
   x = qx + (qw - 23 * u) / 2;
   for (i = 0; i < 4; i++, x += 6 * u)
     for (r = 0; r < 7; r++) for (c = 0; c < 5; c++) if (g[i][r] & (16 >> c)) fill(x + c * u, qy + (qh - 7 * u) / 2 + r * u, u, u, 0);
@@ -138,12 +138,15 @@ static void holdKeyboards(void) {
   char dev[32];
   unsigned long bits[KEY_MAX / (8 * sizeof(long)) + 1];
   int i, fd;
-  for (i = 0; i < 16 && nkbd < 8; i++) {
+  for (i = 0; i < 16; i++) {   // one we hold already refuses a second grab and is closed again
+    int s;
+    for (s = 0; s < nkbd && kbd[s] >= 0; s++);
+    if (s == 8) break;
     snprintf(dev, sizeof(dev), "/dev/input/event%d", i);
     if ((fd = open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
     memset(bits, 0, sizeof(bits));
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) > 0 && (bits[KEY_A / (8 * sizeof(long))] >> (KEY_A % (8 * sizeof(long)))) & 1 &&
-        !((bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) && ioctl(fd, EVIOCGRAB, 1) == 0) { kbd[nkbd++] = fd; continue; }
+        !((bits[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long)))) & 1) && ioctl(fd, EVIOCGRAB, 1) == 0) { kbd[s] = fd; if (s == nkbd) nkbd++; continue; }
     close(fd);   // closed, and so let go, at the end
   }
 }
@@ -230,6 +233,8 @@ int main(int argc, char **argv) {
     poll(p, 12, 20);
     {   // the keys
       int k, code;
+      static int64_t looked;
+      if (ms() - looked > 2000) { looked = ms(); holdKeyboards(); }
       for (k = 0; k < nkbd; k++) {
         ssize_t got;
         while ((got = read(kbd[k], &ev, sizeof(ev))) == sizeof(ev))
@@ -262,7 +267,7 @@ int main(int argc, char **argv) {
       else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
         int ux = (int)((int64_t)(rx - xmin) * sw / (xmax - xmin + 1)), uy = (int)((int64_t)(ry - ymin) * sh / (ymax - ymin + 1));
         int px = turn == 90 ? uy : sh - 1 - uy, py = turn == 90 ? sw - 1 - ux : ux;   // on the turned screen
-        if (finger && !held && px >= qx && px < qx + qw && py >= qy && py < qy + qh) quit = 1;
+        if (finger && !held && px < qx + qw + 40 && py >= qy - 30) quit = 1;
         else if (finger) {
           mx = (px - ox) * MW / dw; my = (py - oy) * MH / dh;
           // a second tap close by and soon after lands on the first, so that it counts as a double click
