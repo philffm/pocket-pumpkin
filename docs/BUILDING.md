@@ -41,7 +41,7 @@ Copy each app folder from `apps/` into PumpkinOS `src/`, all the headers (`apps/
 
 **Lock**, **Emergency** and **System** also compile the QR code library: copy `qrcodegen.c` and `qrcodegen.h` from `apps/NCSync` into all three folders, and `apps/emergency.h` next to them in `src/`.
 
-**Nextcloud**, **Lock**, **Today**, **Home** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
+**Nextcloud**, **Lock**, **Today**, **Desk**, **Home** and **Departures** compile Date Book's own database code, and Nextcloud also Address Book's. Copy these files into their folders:
 
 - From `src/DateBook`: `DateDB.c`, `Date*.h`, `Datebook.h`, `DatebookRsc.h`, `sections.h`, `ToDo.h`
 - From `src/AddressBook` (Nextcloud only): `AddressDB.c`, `Addr*.h`, `Address*.h`, `sec.h`, `SysDebug.h`
