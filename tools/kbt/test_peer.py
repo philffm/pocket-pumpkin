@@ -211,7 +211,10 @@ def mouse_wake():
     mouse['awake'] = True
     if mouse['pending'] is not None: mouse_on()
 le_links = {}
+later, two_pending = [], []
 def le_command(op, p):
+    if op == 0x200d and mouse['pending'] is not None:   # one connect at a time, as a real chip has it
+        two_pending.append(addr_of(p[6:12])); status(op, 0x0c); return True
     if op == 0x200d and addr_of(p[6:12]) == MOUSE:
         status(op); mouse['pending'] = struct.unpack('<HH', p[:4])
         if mouse['awake']: mouse_on()
@@ -220,7 +223,7 @@ def le_command(op, p):
         complete(op)
         if mouse['pending'] is not None:
             mouse['pending'] = None
-            event(0x3e, b'\x01\x02' + bytes(17))
+            later.append((time.time() + 0.15, lambda: event(0x3e, b'\x01\x02' + bytes(17))))   # its end comes afterwards
         return True
     if op == 0x2019 and struct.unpack('<H', p[:2])[0] == 0x32:
         status(op); rnd, ediv, ltk = p[2:10], p[10:12], p[12:28]
@@ -447,6 +450,8 @@ def pump(seconds, until=None):
     global rx
     end = time.time() + seconds
     while time.time() < end:
+        for job in [j for j in later if time.time() >= j[0]]:
+            later.remove(job); job[1]()
         if until and until():
             return True
         r, _, _ = select.select([c], [], [], 0.02)
@@ -974,12 +979,33 @@ mouse_wake()
 pump(8, lambda: line(MOUSE).endswith('|1'))
 check('LE mouse: moved, it is back with the stored key', line(MOUSE).endswith('|1') and mouse['enc'][-1] == ('bonded', True) and mouse['pairings'] == 1, repr((line(MOUSE), mouse['enc'])))
 check('LE mouse: and turns pages again', clicks((1, 0), (0, 0)) == [0x4e, 0])
+def both(): return le_line().startswith('lec|ready|') and line(MOUSE).endswith('|1')
 ctl('leconnect %s 1' % NODE)
-pump(8, lambda: le_line() != '' and not le_line().startswith('lec|connecting'))
-check('LE mouse: the mesh takes the link', 0x32 not in links and line(MOUSE).endswith('|0') and NODE in le_line(), repr((le_line(), line(MOUSE))))
-ctl('ledisconnect')
-pump(8, lambda: line(MOUSE).endswith('|1'))
-check('LE mouse: and it is back when the mesh lets go', line(MOUSE).endswith('|1'), repr((le_line(), line(MOUSE))))
+pump(8, both)
+check('LE: the mesh and the mouse are connected at once', both() and 0x31 in links and 0x32 in links, repr((le_line(), line(MOUSE))))
+check('LE: and the mouse still turns pages', clicks((1, 0), (0, 0)) == [0x4e, 0])
+def mesh_frame(text):
+    m = _s.socket(_s.AF_UNIX); m.connect('d/mesh.sock'); before = len(le['writes']); pump(0.3)
+    m.sendall(b'<' + struct.pack('<H', len(text)) + text); pump(2, lambda: len(le['writes']) > before); m.close()
+    return le['writes'][-1:] == [text]
+check('LE: and frames still go to the node', mesh_frame(b'hello'))
+for i in range(5):   # dropped and connected again: no send buffer is lost on the way
+    ctl('ledisconnect'); pump(1); ctl('leconnect %s 1' % NODE); pump(8, both)
+check('LE: after five drops of the node both still work', both() and mesh_frame(b'again') and clicks((2, 0), (0, 0)) == [0x4b, 0], repr((le_line(), line(MOUSE))))
+ctl('ledisconnect'); pump(2)
+check('LE: the node leaves, the mouse stays', line(MOUSE).endswith('|1') and 0x32 in links and clicks((1, 0), (0, 0)) == [0x4e, 0], repr((le_line(), line(MOUSE))))
+# the mouse asleep, its connect pending, and then the mesh connects
+mouse['awake'] = False
+event(0x05, b'\0' + struct.pack('<H', 0x32) + b'\x08'); links.pop(0x32)
+pump(8, lambda: mouse['pending'] is not None)
+ctl('leconnect %s 1' % NODE)
+pump(8, lambda: le_line().startswith('lec|ready|'))
+pump(3, lambda: mouse['pending'] is not None)
+check('LE: a waiting mouse makes way for the mesh and waits again', le_line().startswith('lec|ready|') and mouse['pending'] is not None and not two_pending, repr((le_line(), two_pending)))
+mouse_wake()
+pump(8, both)
+check('LE: moved, the mouse joins the mesh', both() and clicks((1, 0), (0, 0)) == [0x4e, 0], repr((le_line(), line(MOUSE))))
+ctl('ledisconnect'); pump(2)
 ctl('disconnect ' + MOUSE)
 pump(4)
 check('LE mouse: disconnected by hand, it is not looked for', mouse['pending'] is None and line(MOUSE).endswith('|0'), repr(line(MOUSE)))

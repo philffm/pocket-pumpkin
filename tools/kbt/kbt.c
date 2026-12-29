@@ -39,7 +39,7 @@ enum { PSM_SDP = 0x01, PSM_RFCOMM = 0x03, PSM_AVCTP = 0x17, PSM_AVDTP = 0x19, PS
 typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away, fail; uint32_t fail_at; } dev_t_;   // kind: k keyboard, a audio, m Low Energy mouse (type: its address type)
 typedef struct { uint8_t addr[6], cod[3]; char name[48]; int named; } found_t;
 typedef struct {
-  int used, up, outgoing, encrypted, authing, inflight, le;
+  int used, up, outgoing, encrypted, authing, inflight, le, closing;   // closing: we hung up, its end not yet heard
   uint16_t handle;
   uint8_t addr[6];
   uint32_t since;
@@ -63,7 +63,8 @@ static uint32_t le_until;
 static dev_t_ devs[12];
 static found_t found[16];
 static int nfound, scanning, naming = -1;
-static link_t links[4];
+static link_t links[6];   // speaker, keyboard, the Low Energy ones and one being hung up
+static uint32_t le_cancelling;
 static chan_t chans[20];
 
 static int hci_fd = -1, uhid_fd = -1, audio_fd = -1, ctl_fd = -1, dirty = 1;
@@ -262,6 +263,7 @@ static void cmd_pump(void) {
   if (cmd_busy && now_ms() - cmd_at > 3000) cmd_busy = 0;
   if (cmd_busy || !cmdq_n) return;
   uint8_t *c = cmdq[cmdq_head];
+  if (le_cancelling && le16(c + 1) == 0x200d) return;
   hci_write(c, 4 + c[3]);
   cmdq_head = (cmdq_head + 1) % 32; cmdq_n--;
   cmd_busy = 1; cmd_at = now_ms();
@@ -285,12 +287,12 @@ static void acl_pump(void) {
     uint8_t *p = aclq[aclq_head];
     uint16_t h = le16(p + 1) & 0x0fff;
     int isle = 0;
-    for (int i = 0; i < 4; i++) if (links[i].used && links[i].handle == h && links[i].le) isle = 1;
+    for (int i = 0; i < 6; i++) if (links[i].used && links[i].handle == h && links[i].le) isle = 1;
     int *pool = isle && le_buf_n ? &le_credits : &credits;
     if (*pool <= 0) break;
     if (isle && le_logging()) say("le: sending handle %04x, %d bytes, channel %u, first byte %02x", le16(p + 1), aclq_len[aclq_head], le16(p + 7), p[9]);
     hci_write(p, aclq_len[aclq_head]);
-    for (int i = 0; i < 4; i++) if (links[i].used && links[i].handle == h) links[i].inflight++;
+    for (int i = 0; i < 6; i++) if (links[i].used && links[i].handle == h) links[i].inflight++;
     aclq_head = (aclq_head + 1) % 64; aclq_n--; (*pool)--;
   }
 }
@@ -950,15 +952,15 @@ static void chan_closed(chan_t *c) {
 
 // ---- links ----
 static link_t *link_by_handle(uint16_t h) {
-  for (int i = 0; i < 4; i++) if (links[i].used && links[i].up && links[i].handle == h) return &links[i];
+  for (int i = 0; i < 6; i++) if (links[i].used && links[i].up && links[i].handle == h) return &links[i];
   return NULL;
 }
 static link_t *link_by_addr(const uint8_t *a) {
-  for (int i = 0; i < 4; i++) if (links[i].used && !memcmp(links[i].addr, a, 6)) return &links[i];
+  for (int i = 0; i < 6; i++) if (links[i].used && !links[i].closing && !memcmp(links[i].addr, a, 6)) return &links[i];
   return NULL;
 }
 static link_t *link_new(const uint8_t *a, int outgoing) {
-  for (int i = 0; i < 4; i++) if (!links[i].used) {
+  for (int i = 0; i < 6; i++) if (!links[i].used) {
     memset(&links[i], 0, sizeof(links[i]));
     links[i].used = 1; links[i].outgoing = outgoing; links[i].since = now_ms();
     memcpy(links[i].addr, a, 6);
@@ -1203,6 +1205,15 @@ static void le_scan(int on) {
   dirty = 1;
 }
 #include "le.h"
+static void le_refused(int why) {   // the chip would not even try to connect
+  for (int i = 0; i < N_SESS; i++) if (sess[i].state == LE_CONNECTING && sess[i].l && !sess[i].l->up) {
+    ls = &sess[i];
+    say("le: connect refused (%02x)", why);
+    ls->l->used = 0; ls->l = NULL;
+    if (ls->hid && hog.waiting) { hog.waiting = 0; ls->state = LE_OFF; hog.retry = now_ms() + 10000; }
+    else le_fail("Could not connect");
+  }
+}
 static void on_event(const uint8_t *e, int n) {
   const uint8_t *p = e + 2;
   link_t *l;
@@ -1213,6 +1224,7 @@ static void on_event(const uint8_t *e, int n) {
   switch (e[0]) {
     case 0x0e:   // command complete
       cmd_busy = 0;
+      if (le16(p + 1) == 0x200e && p[3]) le_cancelling = 0;   // nothing was pending
       { uint16_t op = le16(p + 1); if (p[3] && (op == 0x0c6d || op == 0x200b || op == 0x200c || op == 0x2005 || op == 0x2006 || op == 0x2008 || op == 0x200a)) say("chip: LE command %04x refused (%02x)", op, p[3]);
         if (p[3] && fm.sending && (op == 0x2005 || op == 0x2006 || op == 0x2008 || op == 0x200a)) {
           fm_pause();   // no sending under a half-set address
@@ -1227,8 +1239,9 @@ static void on_event(const uint8_t *e, int n) {
     case 0x0f:   // command status
       cmd_busy = 0;
       if (p[0] && le16(p + 2) == 0x0428 && call.state == C_SCO) call_sco_failed(p[0]);
+      if (p[0] && le16(p + 2) == 0x200d) le_refused(p[0]);
       if (p[0] && le16(p + 2) == 0x0405) {
-        for (int i = 0; i < 4; i++) if (links[i].used && !links[i].up && links[i].outgoing && !links[i].le) links[i].used = 0;
+        for (int i = 0; i < 6; i++) if (links[i].used && !links[i].up && links[i].outgoing && !links[i].le) links[i].used = 0;
         if (is_pairing) pair_fail("Pairing failed");
       }
       break;
@@ -1286,7 +1299,7 @@ static void on_event(const uint8_t *e, int n) {
       } else cmd_handle(0x0413, l->handle, 1);
       break;
     case 0x08:   // encryption changed
-      if ((l = link_by_handle(le16(p + 1))) && l->le) { le_enc_event(p[0], p[3]); break; }
+      if ((l = link_by_handle(le16(p + 1))) && l->le) { le_enc_event(l, p[0], p[3]); break; }
       if (!p[0] && p[3] && l) link_ready(l);
       break;
     case 0x14:   // mode change: awake, or asleep between slots (sniff)
@@ -1428,7 +1441,7 @@ static void state_write(void) {
     dev_t_ *d = &devs[i];
     if (!d->used || d->type < 0) continue;
     link_t *l = link_by_addr(d->addr);
-    int on = d->kind == 'm' ? hog_on && !memcmp(le.addr, d->addr, 6) : l && (d->kind == 'k' ? kbd_link == l : av.l == l && av.state >= 2);
+    int on = d->kind == 'm' ? hog_on && !memcmp(sess[S_MOUSE].addr, d->addr, 6) : l && (d->kind == 'k' ? kbd_link == l : av.l == l && av.state >= 2);
     addr_str(d->addr, a);
     // the last field: 0 not connected, 1 connected, 2 connecting, 3 to 5 why it just did not work
     int st = on ? 1 : l && !(d->kind == 'm' && hog.waiting) && now_ms() - l->since < 20000 ? 2 : d->fail;
@@ -1485,8 +1498,8 @@ static void command(char *line) {
     if (ty) *ty++ = 0;
     if (addr_parse(arg, a)) le_connect(a, ty ? atoi(ty) : 0);
   }
-  else if (!strcmp(line, "lepass") && arg) le_pass(arg);
-  else if (!strcmp(line, "ledisconnect")) { if (le.l && !le.hid) { cmd_handle(0x0406, le.l->handle, 0x13); le_set(LE_OFF, NULL); } }
+  else if (!strcmp(line, "lepass") && arg) { ls = &sess[S_NODE]; le_pass(arg); }
+  else if (!strcmp(line, "ledisconnect")) { ls = &sess[S_NODE]; if (ls->l) { le_drop(); le_set(LE_OFF, NULL); } }
   else if (!strcmp(line, "leforget") && arg && addr_parse(arg, a)) le_forget(a);
   else if (!strcmp(line, "call") && arg) {
     char *spk = strchr(arg, ' ');
@@ -1509,10 +1522,11 @@ static void command(char *line) {
       scanning = 0; naming = -1;
       hog_pair(a, lm->atype, lm->name);
     } else if (m && m->type >= 0) {
-      int mine = le.hid && !memcmp(le.addr, a, 6);
+      ls = &sess[S_MOUSE];
+      int mine = !memcmp(ls->addr, a, 6);
       if (!strcmp(line, "connect")) { m->away = m->stale = 0; hog_connect(a, m->type & 1, 1); }
-      else if (!strcmp(line, "disconnect")) { m->away = 1; if (mine) { le_drop(); le_set(LE_OFF, NULL); le.hid = 0; } }
-      else if (!strcmp(line, "remove")) { if (mine) { le_drop(); le_set(LE_OFF, NULL); le.hid = 0; } m->used = 0; le_forget(a); keys_save(); }
+      else if (!strcmp(line, "disconnect")) { m->away = 1; if (mine) { le_drop(); le_set(LE_OFF, NULL); } }
+      else if (!strcmp(line, "remove")) { if (mine) { le_drop(); le_set(LE_OFF, NULL); } m->used = 0; le_forget(a); keys_save(); }
     } else if (!strcmp(line, "pair")) {
       if (scanning) { if (scanning == 1) cmd(0x0402, NULL, 0); scanning = 0; naming = -1; le_scan(0); }
       dev_t_ *d = dev_add(a);
@@ -1590,7 +1604,7 @@ static void fm_tick(void) {
   if (!fm.have || !fm.on) { fm_pause(); return; }
   if (fm.hold && (int32_t)(now_ms() - fm.hold) < 0) return;   // the chip said no: not again at once
   fm.hold = 0;
-  if (le_scanning || (le.state == LE_CONNECTING && !hog.waiting)) return;
+  if (le_scanning || node_connecting() || (sess[S_MOUSE].state == LE_CONNECTING && !hog.waiting)) return;
   long long t = time(NULL);
   uint32_t step = t > fm.paired ? (uint32_t)((t - fm.paired) / 900) : 0;
   if (step > 200000) return;   // five years: a clock that is far off
@@ -1609,6 +1623,7 @@ static void fm_tick(void) {
   data[7] = fm_battery();
   memcpy(data + 8, fm.key + 6, 22);
   data[30] = fm.key[0] >> 6; data[31] = 0;
+  hog_unwait();   // the address cannot be changed while a connect is pending
   cmd(0x2005, addr, 6); cmd(0x2006, prm, 15); cmd(0x2008, data, 32); cmd(0x200a, &on, 1);
   fm.sending = 1;
   if (!fm.since) fm.since = t;
@@ -1631,10 +1646,10 @@ static void idle_tick(void) {
     if (now - st > 1000) {
       st = now;
       for (int i = 0; i < 12; i++) if (devs[i].fail && now - devs[i].fail_at > 20000) { devs[i].fail = 0; dirty = 1; }
-      for (int i = 0; i < 4; i++) if (links[i].used && !links[i].le && now - links[i].since < 25000) dirty = 1;
+      for (int i = 0; i < 6; i++) if (links[i].used && !links[i].le && now - links[i].since < 25000) dirty = 1;
     } }
   { static uint32_t lt; if (le_scanning && now - lt > 1000) { lt = now; dirty = 1; } }
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 6; i++) {
     link_t *l = &links[i];
     if (!l->used) continue;
     if (!l->up && !l->le && now - l->since > 20000) l->used = 0;
@@ -1769,8 +1784,8 @@ int main(int argc, char **argv) {
   }
   call_end(NULL);
   fm_pause();
-  le_drop();   // a connect left waiting for the mouse is cancelled
-  for (int i = 0; i < 4; i++) if (links[i].used && links[i].up) cmd_handle(0x0406, links[i].handle, 0x13);
+  for (int i = 0; i < N_SESS; i++) { ls = &sess[i]; le_drop(); }   // and the connect left waiting for the mouse
+  for (int i = 0; i < 6; i++) if (links[i].used && links[i].up) cmd_handle(0x0406, links[i].handle, 0x13);
   for (int t = 0; t < 30; t++) {
     struct pollfd p = { .fd = hci_fd, .events = POLLIN };
     if (poll(&p, 1, 20) > 0) hci_read();
