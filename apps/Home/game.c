@@ -125,6 +125,17 @@ static void kindleIcon(const char *kind, Coord cx, Coord y) {
   } else if (StrCompare(kind, "kual") == 0) {       // a menu list
     RctSetRectangle(&r, x, y + 2, 22, 19); WinDrawRectangleFrame(roundFrame, &r);
     for (k = 0; k < 4; k++) { RctSetRectangle(&r, x + 4, y + 5 + 4 * k, 2, 2); WinDrawRectangle(&r, 0); WinDrawLine(x + 8, y + 5 + 4 * k, x + 17, y + 5 + 4 * k); }
+  } else if (StrCompare(kind, "mac") == 0) {        // a compact Mac: screen, disk slot, foot
+    RctSetRectangle(&r, x + 3, y + 1, 16, 18); WinDrawRectangleFrame(roundFrame, &r);
+    RctSetRectangle(&r, x + 6, y + 4, 10, 8); WinDrawRectangleFrame(simpleFrame, &r);
+    WinDrawLine(x + 11, y + 15, x + 16, y + 15);
+    RctSetRectangle(&r, x + 5, y + 20, 12, 2); WinDrawRectangle(&r, 0);
+  } else if (StrCompare(kind, "gameboy") == 0) {    // a handheld: screen, cross and two buttons
+    RctSetRectangle(&r, x + 4, y + 1, 14, 21); WinDrawRectangleFrame(roundFrame, &r);
+    RctSetRectangle(&r, x + 7, y + 4, 8, 7); WinDrawRectangleFrame(simpleFrame, &r);
+    WinDrawLine(x + 6, y + 16, x + 10, y + 16); WinDrawLine(x + 8, y + 14, x + 8, y + 18);
+    RctSetRectangle(&r, x + 13, y + 14, 2, 2); WinDrawRectangle(&r, 0);
+    RctSetRectangle(&r, x + 15, y + 17, 2, 2); WinDrawRectangle(&r, 0);
   } else {                                          // the Kindle: a reader with a screen
     RctSetRectangle(&r, x + 3, y + 1, 16, 21); WinDrawRectangleFrame(roundFrame, &r);
     RctSetRectangle(&r, x + 6, y + 4, 10, 12); WinDrawRectangleFrame(simpleFrame, &r);
