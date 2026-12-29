@@ -7,7 +7,7 @@ The Kindle hosts the game, the phones play on a web page. No app on the phones, 
 | `pumpkinos-kindle/games/games.c` | `pumpkin-games PORT [wordlist.txt]`: a small static web server with the rules of the games |
 | `pumpkinos-kindle/games/page.html` | the page the phones open (a little colour, otherwise plain); `mkpage.py` turns it into `page.h` before building |
 
-**Games so far:** Four in a Row (2 players), Tilewords (2 to 4 players, English or German) and Tell me more (2 to 4 players, English or German). Everybody opens the address, types a name and joins. More people than seats can watch.
+**Games so far:** Four in a Row (2 players), Chess (2 players, rules in `games/chess.h`, tested by `tools/chess_test.c`), Tilewords (2 to 4 players, English or German) and Tell me more (2 to 4 players, English or German). Everybody opens the address, types a name and joins. More people than seats can watch.
 
 **Who leads:** the Kindle starts and ends the games. Moving a round on, picking the deck, Play again and removing other players belong to the *lead*: a player who joined on the table's own device (in the browser version, Fun Tabletop, the host's phone), otherwise whoever sat down first (seat 1), which is always so on the Kindle. Everybody may remove themselves and the players added on their own phone. The server checks all of this, not only the page.
 
@@ -17,7 +17,7 @@ The Kindle hosts the game, the phones play on a web page. No app on the phones, 
 
 **Protocol (plain HTTP):** `GET /api/state?id=..&v=N` waits until the game changed since version N, `POST /api/join`, `/api/new`, `/api/move`, `/api/pass`.
 
-**Build:** `python3 games/mkpage.py`, then `zig cc -target arm-linux-musleabihf -mcpu=cortex_a8 -Os -static -o pumpkin-games games/games.c`. On a computer: `cc -o pgames games/games.c && ./pgames 8799 words.txt`, then open `http://127.0.0.1:8799/` in two browser windows.
+**Build:** `python3 games/mkpage.py`, then `zig cc -target arm-linux-musleabihf -mcpu=cortex_a8 -Os -static -I../apps/Mastodon -o pumpkin-games games/games.c ../apps/Mastodon/qrcodegen.c`. On a computer: `cc -o pgames games/games.c && ./pgames 8799 words.txt`, then open `http://127.0.0.1:8799/` in two browser windows.
 
 **On the Kindle:** `pumpkinos-kindle/games.sh` (started by `run.sh` when `bin/pumpkin-games` is there) switches the server on and off, opens the firewall port 8765 and writes `PALM/Games/state`. The app `apps/Games` shows the join QR code and has the on/off button. **Wi-Fi code:** the Kindle does not keep the Wi-Fi password where it can be read, so the app asks for it once (a small dialog). It stays in `PALM/Games/wifi` on this Kindle only; the menu entry "Forget the Wi-Fi password" removes it. The code is the standard `WIFI:T:WPA;S:..;P:..;;`, a phone camera offers to join. The codes are drawn dark on light also in dark mode.
 
