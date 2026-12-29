@@ -418,7 +418,7 @@ static void le_gone(link_t *l) {
   ls = x;
   if (!ls->hid && bc_link) { bc_link = 0; bc_write(); }
   ls->l = NULL;
-  if (ls->hid && hog_on) { hog_on = 0; input_unused(); bat_forget(ls->addr); }
+  if (ls->hid && hog_on) { mouse_input(0, 0, 0, 0); hog_on = 0; input_unused(); bat_forget(ls->addr); }
   if (ls->hid) { if (is_pairing && !memcmp(pairing, ls->addr, 6)) pair_fail("Pairing failed"); hog.retry = now_ms() + 2000; }
   if (ls->state != LE_FAILED) le_set(LE_OFF, NULL);
 }

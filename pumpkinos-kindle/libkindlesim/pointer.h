@@ -22,6 +22,7 @@ static int ptr_moved;                  // the panel does not show the newest pla
 static int ptr_sx0, ptr_sy0, ptr_sx1, ptr_sy1;      // where the panel shows it
 static int ptr_tx0, ptr_ty0, ptr_tx1, ptr_ty1, ptr_trail;   // everywhere it went: cleaned when it goes
 static int64_t ptr_used, ptr_sent;
+static int ptr_rot, ptr_wide;            // the screen the boxes above are for
 static int ptr_fast;                   // a refresh for the pointer alone is being sent (refresh() does not wait then)
 
 static void ptr_open(void) {
@@ -90,14 +91,30 @@ static void ptr_put(kfb_t *f) {
 
 static void ptr_hide(void) { if (ptr_on) { ptr_on = 0; ptr_moved = 1; } }
 
+// Gone: black and white leaves traces, one pass in gray over where it went (as soon as nothing else is being drawn)
+static void ptr_clean(kfb_t *f, int busy) {
+  if (ptr_on || !ptr_trail || busy) return;
+  ptr_trail = 0;
+  if (ptr_tx1 > f->sw) ptr_tx1 = f->sw;
+  if (ptr_ty1 > f->sh) ptr_ty1 = f->sh;
+  if (ptr_tx0 >= ptr_tx1 || ptr_ty0 >= ptr_ty1) return;
+  FBInkConfig cfg = f->cfg;
+  cfg.wfm_mode = WFM_GL16;
+  cfg.is_flashing = false;
+  refresh(f, ptr_ty0, ptr_tx0, ptr_tx1 - ptr_tx0, ptr_ty1 - ptr_ty0, &cfg);
+}
+
 // Puts the pointer on the panel. busy: the screen has other changes waiting; they are sent the usual way and take the
 // pointer with them. Otherwise only its old and new place are sent, in black and white, and copied into the shadow.
 static void ptr_show(kfb_t *f, int busy) {
   int x0, y0, x1, y1, y;
-  if (ptr_on && mono_ms() - ptr_used >= PTR_HIDE_MS && !ptr_down) ptr_hide();
+  if (f->rot != ptr_rot || f->sw != ptr_wide) { ptr_rot = f->rot; ptr_wide = f->sw; ptr_sx1 = 0; ptr_trail = 0; }   // turned: the old places are not on this picture
+  if (ptr_on && (f->locked || (mono_ms() - ptr_used >= PTR_HIDE_MS && !ptr_down))) ptr_hide();
   if (f->headless_now) return;
   if (ptr_on) ptr_put(f); else ptr_lift(f);
-  if (!ptr_moved || !f->shadow || (!busy && now_ms() - ptr_sent < PTR_FRAME_MS)) return;
+  if (!f->shadow) return;
+  if (!ptr_moved) { ptr_clean(f, busy); return; }
+  if (!busy && now_ms() - ptr_sent < PTR_FRAME_MS) return;
   x0 = f->sw; y0 = f->sh; x1 = y1 = 0;
   if (ptr_sx1) { x0 = ptr_sx0; y0 = ptr_sy0; x1 = ptr_sx1; y1 = ptr_sy1; }
   if (ptr_drawn) {
@@ -124,11 +141,7 @@ static void ptr_show(kfb_t *f, int busy) {
   ptr_fast = 1;
   refresh(f, y0, x0, x1 - x0, y1 - y0, &cfg);
   ptr_fast = 0;
-  if (!ptr_on && ptr_trail) {   // gone: black and white leaves traces, one pass in gray over where it went
-    cfg.wfm_mode = WFM_GL16;
-    refresh(f, ptr_ty0, ptr_tx0, ptr_tx1 - ptr_tx0, ptr_ty1 - ptr_ty0, &cfg);
-    ptr_trail = 0;
-  }
+  ptr_clean(f, busy);
 }
 
 // One message of the mouse, as an event of the screen. 0: nothing for Palm OS. *key: a key to press (menu, page).
@@ -141,9 +154,14 @@ static int ptr_event(kfb_t *f, int *arg1, int *arg2, int *key) {
   while ((n = recv(ptr_fd, m, sizeof(m) - 1, MSG_DONTWAIT)) > 0) {
     m[n] = 0;
     if (sscanf(m, "%d %d %d %d", &dx, &dy, &buttons, &wheel) != 4) continue;
-    if (f->locked || f->headless_now) { ptr_buttons = buttons; continue; }
     int pressed = buttons & ~ptr_buttons, released = ptr_buttons & ~buttons;
     ptr_buttons = buttons;
+    if ((released & 1) && ptr_down) {   // whatever happened since it was pressed, a press is always let go
+      ptr_down = 0; f->down = 0; ptr_moved = 1;
+      *arg1 = f->x; *arg2 = f->y;
+      return WINDOW_BUTTONUP;
+    }
+    if (f->locked || f->headless_now) continue;
     f->used_at = mono_ms();
     if (access("vfs/app_card/PALM/Reader/reading", F_OK) == 0) {   // a book is open: a page turner
       ptr_hide();
@@ -155,7 +173,7 @@ static int ptr_event(kfb_t *f, int *arg1, int *arg2, int *key) {
     if (!ptr_on) { if (!ptr_used) { ptr_x = f->sw / 2; ptr_y = f->sh / 2; } ptr_on = 1; }
     ptr_used = mono_ms();
     if (dx || dy) {
-      ptr_x += dx * 2; ptr_y += dy * 2;   // the panel is fine: two of its pixels for one of the mouse
+      ptr_x += dx; ptr_y += dy;
       if (ptr_x < 0) ptr_x = 0; else if (ptr_x >= f->sw) ptr_x = f->sw - 1;
       if (ptr_y < 0) ptr_y = 0; else if (ptr_y >= f->sh) ptr_y = f->sh - 1;
       moved = 1;
@@ -169,7 +187,6 @@ static int ptr_event(kfb_t *f, int *arg1, int *arg2, int *key) {
     if (f->y < 0) f->y = 0; else if (f->y >= f->lh) f->y = f->lh - 1;
     *arg1 = f->x; *arg2 = f->y;
     if ((pressed & 1) && !f->down) { ptr_down = 1; f->down = 1; return WINDOW_BUTTONDOWN; }
-    if ((released & 1) && ptr_down) { ptr_down = 0; f->down = 0; return WINDOW_BUTTONUP; }
     if (*key) return 0;
   }
   if (moved && ptr_down) { *arg1 = f->x; *arg2 = f->y; return WINDOW_MOTION; }

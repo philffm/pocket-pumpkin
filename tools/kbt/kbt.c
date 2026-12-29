@@ -866,7 +866,7 @@ static void kbd_close(void) {
 }
 static void input_unused(void) {
   static struct uhid_event e;
-  if (!kbd_link && !hog_on && uhid_fd >= 0) {
+  if (!kbd_link && uhid_fd >= 0) {   // a mouse alone needs no keyboard: with one, the keys on screen stay away
     memset(&e, 0, sizeof(e));
     e.type = UHID_DESTROY;
     uhid_write(&e);
@@ -934,6 +934,7 @@ static void mouse_flush(void) {
       pager(b);
       if (w) { pager((w < 0 ? 1 : 2) | pager_was); pager_was &= b; }   // every notch is a press of its own
     }
+    if (r > 0) input_unused();   // Palm OS listens: the stand-in keyboard of before it did can go
     mq_buttons = mq[0].buttons;
     mq_at = now_ms();
     memmove(mq, mq + 1, --mq_n * sizeof(mq[0]));
