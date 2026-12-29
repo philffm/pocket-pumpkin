@@ -357,34 +357,59 @@ elseif mode == "live" then
   end
   local want_id, rail = arg[8], arg[9] == "rail"   -- rail: only what the network plan draws
   local out, cla, clo = {}, ((la0 or 0) + (la1 or 0)) / 2, ((lo0 or 0) + (lo1 or 0)) / 2
+  -- where a stretch is at time T: lat, lon, the way it heads, its length
+  local function place(t, T)
+    local dep, arr = epoch(t.departure), epoch(t.arrival)
+    t.pts = t.pts or decode(t.polyline)
+    local pts = t.pts
+    local f = arr > dep and (T - dep) / (arr - dep) or 0
+    f = f < 0 and 0 or f > 1 and 1 or f
+    local cos = math.cos(math.rad(pts[1][1]))
+    local len, cum = 0, { 0 }
+    for i = 2, #pts do
+      local dy, dx = pts[i][1] - pts[i - 1][1], (pts[i][2] - pts[i - 1][2]) * cos
+      len = len + math.sqrt(dy * dy + dx * dx); cum[i] = len
+    end
+    local want, la, lo = f * len, pts[#pts][1], pts[#pts][2]
+    local head = ""
+    local function heading(a, b)
+      local dy, dx = a[1] - b[1], (b[2] - a[2]) * cos
+      if dx ~= 0 or dy ~= 0 then head = string.char(65 + math.floor((math.atan2 or math.atan)(dy, dx) / (math.pi / 16) + 0.5) % 32) end
+    end
+    heading(pts[1], pts[#pts])
+    for i = 2, #pts do
+      if cum[i] >= want then
+        local seg = cum[i] - cum[i - 1]
+        local u = seg > 0 and (want - cum[i - 1]) / seg or 0
+        heading(pts[i - 1], pts[i])
+        la = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u
+        lo = pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u
+        break
+      end
+    end
+    return la, lo, head, len
+  end
+  -- the answer holds the next stretches of each trip too: from them, where it will be in the seconds to come
+  local trips = {}
+  local function tid(t) return t.trips and t.trips[1] and t.trips[1].tripId end
+  local function usable(t) return epoch(t.departure) and epoch(t.arrival) and type(t.polyline) == "string" and #t.polyline > 3 end
+  for _, t in ipairs(j) do
+    local id = tid(t)
+    if id and usable(t) then trips[id] = trips[id] or {}; table.insert(trips[id], t) end
+  end
+  local function later(t, T)   -- on the stretch under way at T, else at the end of the last one before it
+    local best = t
+    for _, x in ipairs(trips[tid(t) or false] or {}) do
+      local dep = epoch(x.departure)
+      if dep <= T and dep > epoch(best.departure) then best = x end
+    end
+    return place(best, T)
+  end
   for _, t in ipairs(j) do
     local dep, arr = epoch(t.departure), epoch(t.arrival)
-    if dep and arr and dep <= now and now <= arr and type(t.polyline) == "string" and #t.polyline > 3 then
-      local pts = decode(t.polyline)
-      local f = arr > dep and (now - dep) / (arr - dep) or 0
-      local cos = math.cos(math.rad(pts[1][1]))
-      local len, cum = 0, { 0 }
-      for i = 2, #pts do
-        local dy, dx = pts[i][1] - pts[i - 1][1], (pts[i][2] - pts[i - 1][2]) * cos
-        len = len + math.sqrt(dy * dy + dx * dx); cum[i] = len
-      end
-      local want, la, lo = f * len, pts[#pts][1], pts[#pts][2]
-      local head = ""
-      local function heading(a, b)
-        local dy, dx = a[1] - b[1], (b[2] - a[2]) * cos
-        if dx ~= 0 or dy ~= 0 then head = string.char(65 + math.floor((math.atan2 or math.atan)(dy, dx) / (math.pi / 16) + 0.5) % 32) end
-      end
-      heading(pts[1], pts[#pts])
-      for i = 2, #pts do
-        if cum[i] >= want then
-          local seg = cum[i] - cum[i - 1]
-          local u = seg > 0 and (want - cum[i - 1]) / seg or 0
-          heading(pts[i - 1], pts[i])
-          la = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u
-          lo = pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u
-          break
-        end
-      end
+    if usable(t) and dep <= now and now <= arr then
+      local la, lo, head, len = place(t, now)
+      local cos = math.cos(math.rad(t.pts[1][1]))
       if (not rail or ({ S = 1, U = 1, T = 1 })[kinds[t.mode] or ""]) and (not la0 or la >= la0 and la <= la1) and (not lo0 or lo >= lo0 and lo <= lo1) then
         local name = t.trips and t.trips[1] and t.trips[1].routeShortName or ""
         local sarr = epoch(t.scheduledArrival)
@@ -392,24 +417,39 @@ elseif mode == "live" then
         local kmh = arr > dep and math.floor(len * 111195 / (arr - dep) * 3.6 + 0.5) or 0   -- the length of the polyline of this stretch (t.distance is the whole trip's)
         local from, to = t.from and t.from.name or "", t.to and t.to.name or ""
         local mine = want_id and t.trips and t.trips[1] and t.trips[1].tripId == want_id
-        out[#out + 1] = { id = t.trips and t.trips[1] and t.trips[1].tripId, d = mine and -1 or (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", la, lo,
-          clip(palm(name), 7), (kinds[t.mode] or "?") .. head, t.realTime and "L" or "-", late, kmh, dep, arr, clip(palm(from), 30), clip(palm(to), 30), mine and "\t*" or "") }
+        out[#out + 1] = { t = t, la = la, lo = lo, id = tid(t), d = mine and -1 or (la - cla) ^ 2 + ((lo - clo) * cos) ^ 2, s = string.format("%.5f\t%.5f\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", la, lo,
+          clip(palm(name), 7), (kinds[t.mode] or "?") .. head, t.realTime and "L" or "-", late, kmh, dep, arr, clip(palm(from), 30), clip(palm(to), 30), mine and "\t*" or "\t-") }
       end
     end
   end
   table.sort(out, function(a, b) return a.d < b.d end)
   local cla, clo = tonumber(arg[10]), tonumber(arg[11])   -- the network plan's centre: then "x<TAB>y<TAB>line<TAB>kind" in its coordinates
   local ids = arg[12] and io.open(arg[12], "w")   -- the plan's vehicles again with their trip: "x y line id", for netdest
+  local function onplan(la, lo)
+    local x, y = (lo - clo) * math.cos(math.rad(cla)) * 111, -(la - cla) * 111
+    local r = math.sqrt(x * x + y * y)
+    if r > 0 then local f = r ^ 0.6 / r; x, y = x * f, y * f end
+    return math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5)
+  end
   for i = 1, math.min(#out, rail and 250 or 80) do
-    if not cla then io.write(out[i].s)
+    local v, ahead = out[i], {}
+    local x0, y0
+    if cla then x0, y0 = onplan(v.la, v.lo) end
+    for k = 1, 9 do   -- every ten seconds for a minute and a half, as steps from where it is now
+      local la, lo, head = later(v.t, now + 10 * k)
+      if cla then
+        local x, y = onplan(la, lo)
+        ahead[k] = string.format("%d:%d", x - x0, y - y0)
+      else
+        ahead[k] = string.format("%d:%d:%s", math.floor((la - v.la) * 1e5 + 0.5), math.floor((lo - v.lo) * 1e5 + 0.5), head)
+      end
+    end
+    ahead = table.concat(ahead, ";")
+    if not cla then io.write((v.s:gsub("\n$", "")), "\t", ahead, "\n")
     else
-      local la, lo, name, kind = out[i].s:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
-      local x, y = (tonumber(lo) - clo) * math.cos(math.rad(cla)) * 111, -(tonumber(la) - cla) * 111
-      local r = math.sqrt(x * x + y * y)
-      if r > 0 then local f = r ^ 0.6 / r; x, y = x * f, y * f end
-      x, y = math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5)
-      io.write(string.format("%d\t%d\t%s\t%s\n", x, y, name, kind))
-      if ids and out[i].id then ids:write(string.format("%d\t%d\t%s\t%s\n", x, y, name, (out[i].id:gsub("[%c]", "")))) end
+      local _, _, name, kind = v.s:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+      io.write(string.format("%d\t%d\t%s\t%s\t%s\n", x0, y0, name, kind, ahead))
+      if ids and v.id then ids:write(string.format("%d\t%d\t%s\t%s\n", x0, y0, name, (v.id:gsub("[%c]", "")))) end
     end
   end
   if ids then ids:close() end

@@ -206,9 +206,9 @@ static void netLoadLive(void) {
   char *buf, *p, *l, *next, key[20], kind[4];
   UInt32 got, sum = 2166136261UL, i, at = 0;
   if (!netLive || sel >= nfav) { netNV = 0; netCarSum = 0; return; }
-  buf = MemPtrNew(12000);
+  buf = MemPtrNew(32000);
   if (!buf) return;
-  got = readFile(BASE "/net_live", buf, 12000);
+  got = readFile(BASE "/net_live", buf, 32000);
   for (i = 0; i < got; i++) sum = (sum ^ (UInt8)buf[i]) * 16777619UL;
   netNV = 0;
   key[0] = 0;
@@ -219,16 +219,17 @@ static void netLoadLive(void) {
     if (*p == '#') { l++; at = (UInt32)netInt(&l); netField(&l, key, sizeof key); continue; }
     if (netNV < NETV) {
       NetCar *c = &netCar[netNV];
-      c->x = netInt(&l); c->y = netInt(&l); c->rx = c->x; c->ry = c->y;
+      c->x = netInt(&l); c->y = netInt(&l); c->rx = c->x; c->ry = c->y;   // rx, ry: as answered, to ask where it ends
       netField(&l, c->line, sizeof c->line); netField(&l, kind, sizeof kind);
       c->k = kind[0];
+      { Int32 dx, dy; ahead(l, ageNow(at), &dx, &dy, NULL); c->x += dx; c->y += dy; }
       netSnap(c);
       netNose(c, kind[1]);
       netNV++;
     }
   }
   if (StrCompare(key, fav[sel].key) || now() > at + 90) netNV = 0;
-  netCarSum = netNV ? sum : 0;
+  netCarSum = netNV ? sum + ageNow(at) : 0;
   MemPtrFree(buf);
   if (netPick) {   // the tapped one, where it is now: the nearest of its line
     Int32 best = 80L * 80L; Int16 found = -1;

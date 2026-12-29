@@ -76,7 +76,7 @@ nick() { n=$(col "$1" 4); [ -n "$n" ] && echo "$n" || col "$1" 3; }
 
 put() {  # put FILE [header fields]: what is in $T.new, headed by the time it was fetched
   f=$1; shift
-  { printf '#%s' "$(now)"; for h; do printf '\t%s' "$h"; done; echo; cat $T.new; } > "$D/.new" && mv "$D/.new" "$D/$f"
+  { printf '#%s' "${AT:-$(now)}"; for h; do printf '\t%s' "$h"; done; echo; cat $T.new; } > "$D/.new" && mv "$D/.new" "$D/$f"
   case $f in trip_next*) latinfile "$D/$f";; esac
   case $f in trip_*.off) ;; trip_*) cp $T.legs "$D/$f.legs" 2>/dev/null;; esac   # the connections' legs
   case $f in board_*.off) ;; board_*) cp $T.ids "$D/$f.ids" 2>/dev/null;; esac    # the trip ids of the rows (the route view)
@@ -111,8 +111,9 @@ follow() {  # follow N LEAVES LINE: the vehicles around one departure of the boa
   # the first time, the position alone (its state in lower case): the vehicles follow
   [ -f "$D/live" ] || { : > $T.new; put live "$lat" "$lon" "$(echo "$state" | tr RWE rwe)"; status "busy the map"; }
   set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.4f %.4f %.4f %.4f", a - 0.02, o - 0.032, a + 0.02, o + 0.032 }')
-  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
-  parse live "$n" "$1" "$2" "$3" "$4" "$id" < $T.json > $T.new && put live "$lat" "$lon" "$state" && status "ok $(date +%H:%M)"
+  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 120 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
+  parse live "$n" "$1" "$2" "$3" "$4" "$id" < $T.json > $T.new && AT=$n && put live "$lat" "$lon" "$state" && status "ok $(date +%H:%M)"
+  AT=
 }
 network() {  # network N: the rail network around place N, into the file "net_<its key>" (kept for offline use)
   b=$(fav "$1"); [ -n "$b" ] || return 1
@@ -139,10 +140,10 @@ netlive() {  # netlive N: where the trains and trams of place N's network are no
   [ -n "$c" ] || { network "$1" || return 1; c=$(awk -F'\t' '$1 == "C" { print $2, $3 }' "$D/net_$key"); }
   set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.3f %.3f %.3f %.3f", a - 0.065, o - 0.13, a + 0.065, o + 0.13 }') $c
   n=$(now)
-  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
+  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 120 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
   parse live "$n" "$1" "$2" "$3" "$4" "" rail "$5" "$6" "$D/net_ids" < $T.json > $T.new
   rm -f $T.json
-  put net_live "$key" && status "ok $(date +%H:%M)"
+  AT=$n; put net_live "$key" && status "ok $(date +%H:%M)"; AT=
 }
 netdest() {  # netdest X Y LINE: where the vehicle of the plan at X Y ends, into "net_dest" (headed by X, Y and LINE)
   rm -f "$D/net_dest"
@@ -160,8 +161,9 @@ live() {  # live N: the vehicles moving around place N right now, into the file 
   [ -n "$lat" ] && [ "$lat" != "$ll" ] || { status "error: this place has no position"; return 1; }
   set -- $(awk -v a="$lat" -v o="$lon" 'BEGIN { printf "%.4f %.4f %.4f %.4f", a - 0.02, o - 0.032, a + 0.02, o + 0.032 }')   # south west north east, about 4.5 x 4.5 km
   n=$(now)
-  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
-  parse live "$n" "$1" "$2" "$3" "$4" < $T.json > $T.new && put live "$lat" "$lon" && status "ok $(date +%H:%M)"
+  get $T.json /v1/map/trips "min=$1,$2" "max=$3,$4" "startTime=$(date -u -d "@$n" +%Y-%m-%dT%H:%M:%SZ)" "endTime=$(date -u -d "@$(( n + 120 ))" +%Y-%m-%dT%H:%M:%SZ)" zoom=14 || { status offline; return 1; }
+  parse live "$n" "$1" "$2" "$3" "$4" < $T.json > $T.new && AT=$n && put live "$lat" "$lon" && status "ok $(date +%H:%M)"
+  AT=
 }
 plan() {  # plan FROM TO [name=value ...]: connections from one place to another, into stdout
   a=$(col "$1" 2); b=$(col "$2" 2); shift 2

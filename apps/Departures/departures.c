@@ -755,6 +755,28 @@ static void netLoad(void);   // net.h
 static void netLoadLive(void);
 static void netLoadDest(void);
 static Boolean liveInPack(double la, double lo);
+// The answer says where each vehicle will be every ten seconds for a minute and a half ("dlat:dlon:way;..." or, on the
+// plan, "dx:dy;..."), so it is moved here between two answers. The steps at "age" seconds after the answer's time:
+static UInt32 ageNow(UInt32 at) {   // in fives, so the screen is not drawn more often than that
+  UInt32 t = now(), age = t > at ? t - at : 0;
+  return age > 90 ? 90 : age - age % 5;
+}
+static void ahead(const char *s, UInt32 age, Int32 *a, Int32 *b, char *way) {
+  Int32 pa = 0, pb = 0, na, nb;
+  char w;
+  UInt32 k;
+  *a = *b = 0;
+  for (k = 1; s && *s && (k - 1) * 10 < age; k++) {
+    na = StrAToI(s); while (*s && *s != ':') s++; if (*s) s++;
+    nb = StrAToI(s); while (*s && *s != ':' && *s != ';') s++;
+    w = 0; if (*s == ':') { s++; if (*s >= 'A') w = *s; }
+    while (*s && *s != ';') s++;
+    if (*s) s++;
+    if (k * 10 <= age) { *a = na; *b = nb; } else { *a = pa + (na - pa) * (Int32)(age - (k - 1) * 10) / 10; *b = pb + (nb - pb) * (Int32)(age - (k - 1) * 10) / 10; }
+    if (way && w) *way = w;
+    pa = na; pb = nb;
+  }
+}
 static void loadLive(void) {
   UInt32 size = 0, got = 0;
   FileRef f;
@@ -767,7 +789,7 @@ static void loadLive(void) {
   nveh = 0; liveFetched = 0;
   if (VFSFileOpen(vol, BASE "/live", vfsModeRead, &f) != errNone) return;
   VFSFileSize(f, &size);
-  if (size > 14000) size = 14000;
+  if (size > 24000) size = 24000;
   if ((buf = MemPtrNew(size + 1)) != NULL) {
     VFSFileRead(f, size, buf, &got);
     while (got && buf[got - 1] != '\n') got--;   // only whole lines
@@ -796,6 +818,10 @@ static void loadLive(void) {
           v->dep = (UInt32)StrAToI(field(&line)); v->arr = (UInt32)StrAToI(field(&line));
           StrNCopy(v->from, field(&line), sizeof(v->from) - 1); StrNCopy(v->to, field(&line), sizeof(v->to) - 1);
           v->mine = field(&line)[0] == '*';
+          { Int32 dla, dlo; char way = 0;
+            ahead(field(&line), ageNow(at), &dla, &dlo, &way);
+            v->lat += (float)dla / 100000.0f; v->lon += (float)dlo / 100000.0f;
+            if (way) stepWay(way, &v->ux, &v->uy); }
           if (follow && v->mine) { flat = v->lat; flon = v->lon; }
           nveh++;
         }
@@ -2024,8 +2050,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) {
       if (view == V_BOARD && now() - asked >= 120) ask();
       if (mapFetchPoll(view == V_LIVE, liveMapEnter)) refreshScreen(true);
-      if (view == V_NET && netLive && now() - asked >= 30 && now() - lastTap < 600) ask();   // as the live map, a little slower: a whole town
-      if (view == V_LIVE && now() - asked >= 15 && now() - lastTap < 600) ask();   // every 15 s while the map is looked at; ten minutes after the last tap it stops until the next one
+      if (view == V_NET && netLive && now() - asked >= 75 && now() - lastTap < 600) ask();   // as the live map, a little slower: a whole town
+      if (view == V_LIVE && now() - asked >= 60 && now() - lastTap < 600) ask();   // once a minute while the map is looked at (in between the vehicles are moved on here); ten minutes after the last tap it stops
       refreshScreen(false);
       continue;
     }
