@@ -1,14 +1,17 @@
 # Mac on the Kindle
 
 A Mac Plus, or a Mac 512K, (512 x 342, black and white) with [Mini vMac](https://www.gryphel.com/c/minivmac/) 36.04,
-shown sideways (turn the Kindle) as large as fits. A finger or a Bluetooth mouse is the Mac's mouse. Experimental. No keyboard and no sound yet. The 512K build has started System 1.1 on a
-Kindle without the screen; the viewer and the Plus build have not been tried with a ROM.
+as a Palm OS app (`apps/Mac`). The app shows the picture sideways; a finger or a Bluetooth mouse is the Mac's mouse. The
+Mac waits while you are in another app. No keyboard and no sound yet. Experimental: the 512K build boots System 1.1 in
+the simulator (the Kindle's own program, emulated); not yet tried on a Kindle, and the Plus build not with a ROM.
 
-It is two programs, on purpose, because their licences differ:
+Three parts, the emulator a program of its own because its licence differs:
 
-- `pumpkin-macplus`: Mini vMac with `OSGLUKND.c`, GPL version 2 only (`COPYING.txt`). It knows nothing of the
-  Kindle: changed rows go to stdout, the mouse comes in on stdin.
-- `pumpkin-vmac` (`viewer.c`): GPL-3.0, links FBInk. Draws, reads the touch screen, has the Quit button.
+- `pumpkin-macplus` / `pumpkin-mac512k`: Mini vMac with `OSGLUKND.c`, GPL version 2 only (`COPYING.txt`). It knows
+  nothing of the Kindle: changed rows go to stdout, the mouse comes in on stdin.
+- `pumpkinos-kindle/mac.sh`: runs it on two pipes (`/tmp/mac.out`, `/tmp/mac.in`), stops it while the app is away and
+  shuts it down before Palm OS ends.
+- `apps/Mac` (GPL-3.0): draws the picture and sends the pen.
 
 ## Build
 
@@ -19,8 +22,6 @@ Get `minivmac-36.04.src.tgz` from gryphel.com (it is not in this repository), th
     MODEL="-m 128K -mem 512K" sh build.sh minivmac-36.04.src.tgz "$PWD/pumpkin-mac512k" "$CC"
 
 The `-fno-...` flags are needed: with clang's usual optimisations the emulator crashes.
-    zig cc ... -DFBINK_FOR_KINDLE -DFBINK_MINIMAL -IFBInk -c FBInk/fbink.c -o fbink.o
-    zig cc ... -IFBInk -o pumpkin-vmac viewer.c fbink.o -lm
 
 ## Use
 
@@ -31,4 +32,4 @@ On the Kindle: the programs in `pumpkin/bin/`, and a folder `pumpkin/mac/` with
 - `disk1.dsk`: a disk image the Mac can start from (Plus: up to System 7.5.5; 512K: an old System such as 1.1).
   Changes are written to it.
 
-Then Home > Kindle > Mac. Palm OS closes while the Mac runs and comes back after Quit.
+Then open **Mac** on Home. Menu > **Shut down the Mac** ends it properly; closing Palm OS does that too.

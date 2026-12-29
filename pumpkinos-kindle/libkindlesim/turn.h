@@ -54,7 +54,16 @@ static int turn_poll(kfb_t *f) {
   FILE *file;
   int deg = 0, side, wasSide;
   uint8_t *buf;
-  if (!f->hw || f->bpp != 8 || mono_ms() - f->turn_looked < TURN_POLL_MS) return 0;
+  static time_t seen;
+  static long seen_ns;
+  struct stat st;
+  int changed;
+  if (!f->hw || f->bpp != 8) return 0;
+  // a setting just written is read at once: the turn must be here before Palm OS's first drawing in the new width
+  // arrives, or that drawing is wiped and nobody sends it again (a dock or a title left white)
+  changed = stat("vfs/app_card/PALM/rotate", &st) == 0 && st.st_size > 0 && (st.st_mtim.tv_sec != seen || st.st_mtim.tv_nsec != seen_ns);
+  if (changed) { seen = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec; }
+  else if (mono_ms() - f->turn_looked < TURN_POLL_MS) return 0;
   f->turn_looked = mono_ms();
   if ((file = fopen("vfs/app_card/PALM/rotate", "r")) != NULL) {
     if (fscanf(file, "%d", &deg) != 1) deg = 0;

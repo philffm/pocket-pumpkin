@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Mac:** a new app runs a Mac Plus or 512K (Mini vMac) inside Palm OS, sideways, with a finger or a Bluetooth mouse; over its picture the mouse moves the Mac’s own arrow. It waits while you are in another app. Needs your own ROM and a disk in `pumpkin/mac/`. Simulator only so far.
+- **Turning the screen:** the dock and the title could stay blank after a turn; they are drawn again.
 - **Desk:** up to four Macs. Each has its own SSH key and name; with two or more, Desk starts with a list (name, server or terminal, how it is, what waits). Simulator only so far.
 - **Transit:** live vehicles keep moving between answers. One answer is enough to work out where each will be for the next minute and a half, so the server is asked once a minute instead of every 15 seconds (every 75 s on the line plan).
 - **Resolution:** the setting "Pixel style" in System > Settings > Look is now called "Resolution", with the choices **More space** (was Sharp) and **Larger** (was Retro).

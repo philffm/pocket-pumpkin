@@ -1,26 +1,78 @@
 #!/bin/sh
-# Home > Kindle > Mac (run.sh, after Palm OS has closed): a Mac, until its Quit button or Shut Down.
+# The Mac app's helper: it runs the emulator (bin/pumpkin-mac*, a program of its own) on two pipes, /tmp/mac.out (its
+# screen) and /tmp/mac.in (the pointer), and stops it in its tracks while the app is not in front. Requests in
+# PALM/Mac/request: start, pause, resume, quit. How it is in PALM/Mac/state: running, ended, missing.
 # Your own files go in pumpkin/mac/: disk1.dsk (a disk it can start from) and the ROM of your own machine,
 # vMac.ROM (128 KB: a Mac Plus) or Mac128K.ROM (64 KB: a Mac 512K).
 cd "$(dirname "$0")" || exit 1
-# your files stay on the drive, also when Palm OS runs from RAM (encryption)
-M=${PUMPKIN_HOME:-$PWD}/mac
-E=
-if [ -f "$M/vMac.ROM" ]; then E=pumpkin-macplus; elif [ -f "$M/Mac128K.ROM" ]; then E=pumpkin-mac512k; fi
-if [ -n "$E" ] && [ -f "$M/disk1.dsk" ]; then
-  # our Bluetooth program, for the mouse: Palm OS had stopped it on closing
-  BT=
-  if [ -x ./bluetooth/kbt ] && sh ./kbt.sh can; then KBD_DIR=/tmp/mac-keyboard sh ./kbt.sh >/dev/null 2>&1 & BT=$!; fi
-  R=$(cat "${PUMPKIN_ROTLAST:-rotate.last}" 2>/dev/null)
-  ./bin/pumpkin-vmac "$PWD/bin/$E" "$M" "${R:-90}" >> mac.log 2>&1
-  [ -n "$BT" ] && { kill $BT 2>/dev/null; wait $BT 2>/dev/null; }
-else   # say what is missing, instead of going back without a word
-  eips -c >/dev/null 2>&1
-  eips 2 10 "Mac: copy two files over USB into pumpkin/mac/" >/dev/null 2>&1
-  eips 2 12 "  disk1.dsk  (a disk the Mac can start from)" >/dev/null 2>&1
-  eips 2 13 "  and your own ROM: vMac.ROM (Plus, 128 KB)" >/dev/null 2>&1
-  eips 2 14 "  or Mac128K.ROM (512K, 64 KB)" >/dev/null 2>&1
-  eips 2 16 "Back to Palm OS in a moment." >/dev/null 2>&1
-  sleep 8
-fi
-sync
+D=$PWD/vfs/app_card/PALM/Mac
+M=${MAC_FILES:-${PUMPKIN_HOME:-$PWD}/mac}   # on the drive, also when Palm OS runs from RAM (encryption)
+BIN=${MAC_BIN:-$PWD/bin}
+P=${MAC_PIPES:-/tmp}
+PID=
+LOCKED=
+[ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
+
+alive() { [ -n "$PID" ] && [ -d /proc/$PID ] && ! grep -q '^State:.*Z' /proc/$PID/status 2>/dev/null; }
+say() { echo "$1" > "$D/state.tmp" && mv "$D/state.tmp" "$D/state"; }
+start() {
+  if alive; then kill -CONT $PID; say running; return; fi
+  E=
+  if [ -f "$M/vMac.ROM" ]; then E=pumpkin-macplus; elif [ -f "$M/Mac128K.ROM" ]; then E=pumpkin-mac512k; fi
+  [ -n "$E" ] && [ -f "$M/disk1.dsk" ] && [ -x "$BIN/$E" ] || { say missing; return; }
+  rm -f $P/mac.in $P/mac.out $P/mac.keep
+  mkfifo $P/mac.in $P/mac.out || { say ended; return; }
+  exec 3<>$P/mac.in 4<>$P/mac.out   # held here: no end of file while the app is away
+  ( cd "$M" && exec "$BIN/$E" <&3 >&4 3<&- 4<&- ) 2>>"$D/log" &
+  PID=$!
+  say running
+}
+# the disk is closed properly: q, while what it still draws is taken away so that it can hear it
+quit() {
+  if alive; then
+    kill -CONT $PID
+    cat <&4 >/dev/null & drain=$!
+    echo q >&3
+    i=0; while alive && [ $i -lt 8 ]; do sleep 1; i=$((i + 1)); done
+    alive && kill -9 $PID
+    wait $PID 2>/dev/null
+    kill $drain 2>/dev/null
+  fi
+  PID=
+  exec 3>&- 4>&-
+  rm -f $P/mac.in $P/mac.out $P/mac.keep
+}
+# the app turned the screen and did not get to turn it back
+unturn() {
+  [ -f "$D/rotate.was" ] || return 0
+  r=$(cat "$D/rotate.was")
+  case $r in 90|180|270) ;; *) r=0 ;; esac
+  echo "$r" > "$D/../rotate"
+  rm -f "$D/rotate.was"
+}
+
+mkdir -p "$D"
+rm -f "$D/request" "$D/state" "$D/log" "$D/view"
+unturn
+trap 'quit; unturn; exit 0' TERM INT HUP
+while :; do
+  if [ -s "$D/request" ]; then   # not one still being written
+    mv "$D/request" "$D/request.run"
+    read -r verb rest < "$D/request.run"
+    rm -f "$D/request.run"
+    case $verb in
+      start|resume) start ;;
+      pause) alive && kill -STOP $PID ;;
+      quit) quit; say ended ;;
+    esac
+  fi
+  # the lock screen runs on top of the app, which gets no word of it: PALM/asleep (Lock keeps it) stops the Mac
+  if [ -f "$D/../asleep" ]; then
+    [ -z "$LOCKED" ] && alive && { kill -STOP $PID; LOCKED=1; rm -f "$D/../fast"; }
+  elif [ -n "$LOCKED" ]; then
+    LOCKED=
+    alive && kill -CONT $PID
+  fi
+  [ -n "$PID" ] && ! alive && { quit; say ended; }
+  pause 1
+done

@@ -534,6 +534,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   kfb_t *f = (kfb_t *)window;
   int S, px0, px1, py0, py1, px, py, lx, ly, n;
   ptr_lift(f);   // nothing is drawn over the pointer, and nothing keeps it
+  turn_poll(f);   // a turn just asked for comes before anything is drawn in the new width (turn.h)
   static uint8_t grow[4096];
   static int lxmap[4096];
   uint8_t *row;

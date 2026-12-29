@@ -204,6 +204,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 stop_sound
 cleanup() {
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
+  [ -n "${MACPID:-}" ] && { kill "$MACPID" 2>/dev/null; wait "$MACPID" 2>/dev/null; }   # the Mac closes its disk first
   stop_sound
   pkill -f quiet.sh 2>/dev/null; pkill -f power.sh 2>/dev/null
   # Wi-Fi off by the power mode, a quiet hour or anything but your flight mode: back on. Only once Palm data was
@@ -399,13 +400,12 @@ DEVEOF
     [ -x "$(ko_dir)/koreader.sh" ] && echo "KOReader|koreader"
     kual_installed && echo "KUAL|kual"
     [ -x "$GB" ] && echo "Game Boy|gameboy"
-    [ -x bin/pumpkin-vmac ] && [ -d "$P/mac" ] && echo "Mac|mac"   # the drive: with encryption this runs from RAM
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs
   ( k=0; while :; do [ $((k % 10)) = 0 ] && battery; network; k=$((k + 1))   # every 20 s: plugging in shows soon
       if [ -f vfs/app_card/PALM/netwatch ]; then pause 2; else k=0; pause 20; fi; done ) &
   BTPID=$!
-  rm -f vfs/app_card/PALM/asleep
+  rm -f vfs/app_card/PALM/asleep vfs/app_card/PALM/fast   # fast: an app that did not end properly
   # power saving (Home menu): let the Kindle sleep while locked (PALM/asleep, written by Lock), keep it awake
   # while in use. Set again and again: something else may change it. pumpkin/deepsleep lets it sleep always.
   ( [ -e "$P/deepsleep" ] && exit 0
@@ -473,6 +473,8 @@ DEVEOF
   rm -f /tmp/kbt.failed   # our Bluetooth program gets another try with every start
   ./keyboard.sh &
   KBPID=$!
+  sh ./mac.sh >/dev/null 2>&1 &   # the Mac app's emulator
+  MACPID=$!
   # your own helpers, not part of Palm OS: every local-*.sh next to this script starts and ends with it
   for l in ./local-*.sh; do [ -f "$l" ] && sh "$l" & done
   # System > Connections > Screen in browser: off until switched on there
@@ -594,6 +596,7 @@ DEVEOF
   [ -n "$BACKED" ] || run_pumpkin "$PLOG" -d 1 -f "$PLOG" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
 
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
+  [ -n "${MACPID:-}" ] && { kill "$MACPID" 2>/dev/null; wait "$MACPID" 2>/dev/null; }   # the Mac closes its disk first
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
   pkill -f alarm.sh 2>/dev/null
@@ -645,7 +648,6 @@ DEVEOF
   [ -n "$BACKED" ] && break   # BACK on the start screen: the Kindle comes back (cleanup)
   # System > Reset OS (reset.sh): after the passphrase, everything you made goes; 2 = the passphrase was cancelled, nothing changed
   case "$LAUNCH" in reset|reset-all) . "$P/reset.sh"; do_reset "$LAUNCH"; [ $? = 2 ] && break; continue ;; esac
-  if [ "$LAUNCH" = mac ]; then sh ./mac.sh; continue; fi   # the Mac has the screen until Quit
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again
   vault_request "$(pwd)/vfs" || break

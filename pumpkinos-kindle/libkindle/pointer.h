@@ -24,6 +24,7 @@ static int ptr_tx0, ptr_ty0, ptr_tx1, ptr_ty1, ptr_trail;   // everywhere it wen
 static int64_t ptr_used, ptr_sent;
 static int ptr_rot, ptr_wide;            // the screen the boxes above are for
 static int ptr_fast;                   // a refresh for the pointer alone is being sent (refresh() does not wait then)
+static int ptr_inside;                 // over the Mac's picture: the Mac draws its own arrow there
 
 static void ptr_open(void) {
   struct sockaddr_un a;
@@ -104,6 +105,35 @@ static void ptr_clean(kfb_t *f, int busy) {
   refresh(f, ptr_ty0, ptr_tx0, ptr_tx1 - ptr_tx0, ptr_ty1 - ptr_ty0, &cfg);
 }
 
+// Over the Mac app's picture (PALM/Mac/view: "left top panX panY width height", there while nothing covers it) there is
+// no crosshair: the movement goes to the emulator's pipe, and the Mac's arrow follows.
+static int ptr_over(kfb_t *f, int *mx, int *my) {
+  static int64_t looked;
+  static int v[6], have;
+  if (now_ms() - looked >= 200) {
+    FILE *file = fopen("vfs/app_card/PALM/Mac/view", "r");
+    looked = now_ms();
+    have = file && fscanf(file, "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6;
+    if (file) fclose(file);
+  }
+  if (!have || f->x < v[0] || f->y < v[1] || f->x >= v[0] + v[4] || f->y >= v[1] + v[5]) return 0;
+  *mx = f->x - v[0] + v[2];
+  *my = f->y - v[1] + v[3];
+  return 1;
+}
+
+static int ptr_mac(kfb_t *f) {
+  char m[32];
+  int n, fd, mx, my;
+  if (!ptr_over(f, &mx, &my)) return 0;
+  n = snprintf(m, sizeof(m), "m %d %d\n", mx, my);
+  if ((fd = open(getenv("PUMPKIN_MACIN") ? getenv("PUMPKIN_MACIN") : "/tmp/mac.in", O_WRONLY | O_NONBLOCK)) >= 0) {
+    if (write(fd, m, n) < 0) { }   // full: the next movement says it again
+    close(fd);
+  }
+  return 1;
+}
+
 // Puts the pointer on the panel. busy: the screen has other changes waiting; they are sent the usual way and take the
 // pointer with them. Otherwise only its old and new place are sent, in black and white, and copied into the shadow.
 static void ptr_show(kfb_t *f, int busy) {
@@ -111,7 +141,14 @@ static void ptr_show(kfb_t *f, int busy) {
   if (f->rot != ptr_rot || f->sw != ptr_wide) { ptr_rot = f->rot; ptr_wide = f->sw; ptr_sx1 = 0; ptr_trail = 0; }   // turned: the old places are not on this picture
   if (ptr_on && (f->locked || (mono_ms() - ptr_used >= PTR_HIDE_MS && !ptr_down))) ptr_hide();
   if (f->headless_now) return;
-  if (ptr_on) ptr_put(f); else ptr_lift(f);
+  {
+    static int wanted;
+    int mx, my, want;
+    if (ptr_on) ptr_inside = ptr_over(f, &mx, &my);
+    want = ptr_on && !ptr_inside;
+    if (want != wanted) { wanted = want; ptr_moved = 1; }   // taken off the picture: the panel has to be told too
+    if (want) ptr_put(f); else ptr_lift(f);
+  }
   if (!f->shadow) return;
   if (!ptr_moved) { ptr_clean(f, busy); return; }
   if (!busy && now_ms() - ptr_sent < PTR_FRAME_MS) return;
@@ -186,6 +223,7 @@ static int ptr_event(kfb_t *f, int *arg1, int *arg2, int *key) {
     if (f->x < 0) f->x = 0; else if (f->x >= f->lw) f->x = f->lw - 1;
     if (f->y < 0) f->y = 0; else if (f->y >= f->lh) f->y = f->lh - 1;
     *arg1 = f->x; *arg2 = f->y;
+    ptr_inside = ptr_mac(f);
     if ((pressed & 1) && !f->down) { ptr_down = 1; f->down = 1; return WINDOW_BUTTONDOWN; }
     if (*key) return 0;
   }
