@@ -648,7 +648,7 @@ static void drawParty(Coord y) {
   y = crumbLine(y, false);
   pages = 1;
   if (!StrCompare(on, "on") && url[0]) {
-    Coord side = W - 80, h, end = (nTitle[0] ? miniY() : H - KBAR) - 60;   // the address and the Wi-Fi name stay above the line of what plays
+    Coord side = W - 80, h, end = (nTitle[0] ? miniY() : H - KBAR) - 76;   // the address and the Wi-Fi name stay above the line of what plays
     if (side > end - y) side = end - y;
     wrapText("Guests on your Wi-Fi scan this and add songs from your music.", 14, y + 4, W - 28);
     y += 28;
@@ -1430,6 +1430,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
         if (party && view == V_LIB) {   // the code appears once games.sh answers
           UInt32 h = hashOf("/PALM/Games/state", 0);
           if (h != partySeen) { partySeen = h; draw(); }
+          else if (ch) drawMini(true);   // only the line of what plays
           continue;
         }
         if (ch == 2) draw();

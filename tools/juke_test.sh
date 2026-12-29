@@ -27,6 +27,8 @@ t0=$(cat /tmp/audio-play.pid 2>/dev/null)
 req "add 3"
 chk "a second one waits" "$(f title)|$(f count)|$(q)" "Second|2|Band A/Second.mp3;Band B/Third.mp3;"
 chk "the song in play is not started again" "$(cat /tmp/audio-play.pid 2>/dev/null)" "$t0"
+echo on > "$G/state"; req "party on"
+chk "opening the page again keeps the guests' songs" "$(q)" "Band A/Second.mp3;Band B/Third.mp3;"
 req "add 9"; req "add 1x"; chk "no such song" "$(f count)" 2
 req next; req stop; req "add 1"
 chk "after stop: the new one starts" "$(f state)|$(f title)" "play|First"

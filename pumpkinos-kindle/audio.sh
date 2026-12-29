@@ -542,11 +542,12 @@ catwrite() {  # ids only ever grow while the list is collected: new songs go to 
 party() {  # party on|off
   G=./vfs/app_card/PALM/Games
   case $1 in
-    on) touch "$D/party"
+    on) [ "$(head -n 1 "$G/state" 2>/dev/null)" = on ] || { mkdir -p "$G"; echo on > "$G/request"; touch "$D/.partytable"; }
+        [ -f "$D/party" ] && return   # the page was opened again: the guests' songs stay
+        touch "$D/party"
         # what was still to come makes way for the guests; the song in play goes on
         if [ "$STATE" = stop ]; then : > "$D/.queue"; IDX=0; else head -n $((IDX + 1)) "$D/.queue" > "$D/.queue.new"; mv "$D/.queue.new" "$D/.queue"; fi
         COUNT=$(grep -c . "$D/.queue"); now
-        [ "$(head -n 1 "$G/state" 2>/dev/null)" = on ] || { mkdir -p "$G"; echo on > "$G/request"; touch "$D/.partytable"; }
         ( catalog ) & ;;
     off) rm -f "$D/party" "$D/catalog" "$D/.catalog"
          [ -f "$D/.partytable" ] && { rm -f "$D/.partytable"; echo off > "$G/request"; } ;;
