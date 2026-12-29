@@ -6,7 +6,8 @@
 //             (files and sums: comma lists; news: "0.41: text" entries with ~ between them)
 //   dl/       downloaded and checked files; imported here with VFSImportDatabaseFromFile, then deleted
 //   installed "id sha" lines: what Shelf installed, to offer updates when the repository has a newer file
-// Apps with an update stand in a box above the list (and leave it once updated); tapping an app opens its page.
+// The start page is a board of tiles: highlights, the categories, and what is installed with its updates. A category
+// or Installed opens its list; there, apps with an update stand in a box above it. Tapping an app opens its page.
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
@@ -31,14 +32,14 @@ static struct { UInt16 cat; char checked[8]; } prefs;
 #define cat prefs.cat
 #define checked prefs.checked
 static UInt16 vol = 0xffff;
-static const char *cats[NCAT] = { "All", "Games", "Tools", "Cloud", "Installed", "Community" };   // "Community": community/ in the repository
+static const char *cats[NCAT] = { "Discover", "Games", "Tools", "Cloud", "Installed", "Community" };   // "Community": community/ in the repository
 static Coord listTop, rowH = 64;
 static UInt16 upd[MAXAPPS], nupd;      // the apps with an update
 static char sysVersion[12];            // from PALM/System/info (shelf.sh writes it)
 static App *detail;                    // the app whose page is open
 static Boolean allUpd;                 // the page with every update
 static Coord boxY, boxH;               // the bar of updates on the list, boxH 0: none
-enum { B_UPDALL = 204, B_MORE, B_BACK, B_REMOVE, B_MAIN, B_SYSTEM = 300 };
+enum { B_UPDALL = 204, B_MORE, B_BACK, B_REMOVE, B_MAIN, B_SYSTEM = 300, B_CAT = 400, B_TILE = 500 };
 
 // ------------------------------------------------------------------ files
 static Boolean findVol(void) {
@@ -595,9 +596,9 @@ static void drawBox(void) {
   names[0] = 0;
   for (i = 0; i < nupd && StrLen(names) < 60; i++) { if (i) StrCat(names, ", "); StrCat(names, apps[upd[i]].name); }
   textFit(names, 16, boxY + 28, W - 160);
-  kAdd(B_MORE, "", 8, boxY + 2, W - 16, boxH - 4);   // the whole bar opens the page: found by kHit, not drawn
   if (nupd > 1) { b = kAdd(B_UPDALL, "Update all", W - 142, boxY + 8, 128, 40); kDrawButton(b, boldFont); }
   else actionButton(upd[0], W - 112, boxY + 8);
+  kAdd(B_MORE, "", 8, boxY + 2, W - 16, boxH - 4);   // the rest of the bar opens the page: found by kHit (after the button), not drawn
 }
 
 static void drawPager(UInt16 pages) {
@@ -737,6 +738,103 @@ static Boolean askText(const char *label, const char *start, char *out, UInt16 r
   return ok;
 }
 
+// ------------------------------------------------------------------ the start page: a board of tiles
+// up to three apps worth a look: what is not on this Kindle yet, the newest first; then the newest of the rest
+static UInt16 highlights(UInt16 *out) {
+  UInt16 n = 0, pass, i, j, k;
+  for (pass = 0; pass < 2 && n < 3; pass++) {
+    UInt16 first = n;
+    for (i = 0; i < nstore; i++) {
+      const App *a = &apps[i];
+      if (needsSystem(a) || (stateOf(a) == stGet) == (pass == 1)) continue;
+      for (j = first; j < n && StrAToI(apps[out[j]].changed) >= StrAToI(a->changed); j++) ;
+      if (j >= 3) continue;
+      for (k = n < 3 ? n : 2; k > j; k--) out[k] = out[k - 1];
+      out[j] = i;
+      if (n < 3) n++;
+    }
+  }
+  return n;
+}
+// text in lines of the tile's width; the last one cut with an ellipsis
+static void lines(const char *t, Coord x, Coord y, Coord w, UInt16 most) {
+  FontID old = FntSetFont(stdFont);
+  Coord lh = FntLineHeight();
+  while (*t && most) {
+    UInt16 n = FntWordWrap(t, w), k;
+    if (!n) break;
+    if (most == 1) { textFit(t, x, y, w); break; }
+    for (k = n; k && t[k - 1] == ' '; k--) ;
+    WinDrawChars(t, k, x, y);
+    t += n; y += lh; most--;
+    while (*t == ' ') t++;
+  }
+  FntSetFont(old);
+}
+static void appTile(UInt16 i, Coord x, Coord y, Coord w, Coord h, Boolean big) {
+  App *a = &apps[i];
+  char sub[200];
+  Coord ny = y + 10, by = y + h - 42;
+  kFrame(x, y, w, h, big ? 4 : 2);
+  kText(a->name, x + 12, ny, big ? largeBoldFont : boldFont, false);
+  ny += big ? 32 : 26;
+  if (ny + 18 <= by) lines(stateOf(a) == stGet ? a->desc : headline(a, sub, sizeof(sub)), x + 12, ny, w - 24, big ? (UInt16)((by - ny) / 20) : (UInt16)((by - ny) / 20 > 2 ? 2 : (by - ny) / 20));
+  if (big) { kText(a->category, x + 12, by + 8, boldFont, false); }
+  actionButton(i, x + w - 102, by);
+  kAdd(B_TILE + i, "", x, y, w, h);   // the rest of the tile opens the app's page
+}
+static void section(const char *name, Coord x, Coord y) { kText(name, x + 2, y, boldFont, false); }
+static void drawHome(Coord top) {
+  static const UInt16 tiles[4] = { 1, 2, 3, 5 };   // Games, Tools, Cloud, Community
+  Boolean wide = W > H;
+  Coord gap = 8, x = 10, w = wide ? (W - 30) / 2 : W - 20, bottom = H - 66, y = top, room, hero, pair, catH, inst;
+  Coord x2 = wide ? x + w + 10 : x;
+  UInt16 pick[3], n, i, k, have = 0, count;
+  char t[64], names[100];
+  n = highlights(pick);
+  room = bottom - top - (wide ? 24 : 72) - (wide ? 8 : 40);
+  // upright, one column: the Installed block and the categories have their size, the highlights take the rest
+  catH = wide ? (bottom - top - 48 - 24) * 30 / 100 : 50;
+  inst = wide ? bottom - top - 48 - 2 * catH - 2 * gap : 76;
+  hero = wide ? room * 56 / 100 : room - inst - 2 * catH - 98;   // 98: a small tile with a line of text
+  pair = wide ? room - hero : room - inst - 2 * catH - hero;
+  if (n) {
+    section("Highlights", x, y); y += 24;
+    appTile(pick[0], x, y, w, hero, true); y += hero + gap;
+    for (i = 1; i < n; i++) appTile(pick[i], x + (i - 1) * ((w - gap) / 2 + gap), y, (w - gap) / 2, pair, false);
+    y += pair + gap;
+  }
+  if (wide) y = top;
+  section("Categories", x2, y); y += 24;
+  for (k = 0; k < 4; k++) {
+    Coord tx = x2 + (k % 2) * ((w - gap) / 2 + gap), ty = y + (k / 2) * (catH + gap), tw = (w - gap) / 2;
+    for (i = 0, count = 0; i < nstore; i++) if (!StrCaselessCompare(apps[i].category, cats[tiles[k]])) count++;
+    kFrame(tx, ty, tw, catH, 2);
+    kText(cats[tiles[k]], tx + 10, ty + catH / 2 - 21, boldFont, false);
+    StrPrintF(t, count == 1 ? "%u app" : "%u apps", count);
+    kText(t, tx + 10, ty + catH / 2 + 1, stdFont, false);
+    kAdd(B_CAT + tiles[k], "", tx, ty, tw, catH);
+  }
+  y += 2 * catH + 2 * gap;
+  addOthers();
+  for (i = 0; i < napps; i++) if (installedAny(&apps[i])) have++;
+  napps = nstore;
+  section("Installed", x2, y); y += 24;
+  kFrame(x2, y, w, inst, nupd ? 4 : 2);
+  StrPrintF(t, "%u apps", have);
+  kText(t, x2 + 12, y + 10, largeBoldFont, false);
+  if (nupd) {   // one button; the rest of the block opens the installed apps, where each update has its own
+    Coord bw = nupd > 1 ? 130 : 92, by = inst >= 100 ? y + inst - 42 : y + (inst - 34) / 2;
+    StrPrintF(t, nupd == 1 ? "%u update: " : "%u updates: ", nupd);
+    for (i = 0; i < nupd && StrLen(t) < 60; i++) { if (i) StrCat(t, ", "); StrCat(t, apps[upd[i]].name); }
+    StrCopy(names, t);
+    textFit(names, x2 + 12, y + 42, inst >= 100 ? w - 24 : w - bw - 34);
+    if (nupd > 1) { KButton *b = kAdd(B_UPDALL, "Update all", x2 + w - bw - 10, by, bw, 34); b->inv = true; kDrawButton(b, boldFont); }
+    else actionButton(upd[0], x2 + w - bw - 10, by);
+  } else kText("All up to date", x2 + 12, y + 42, stdFont, false);
+  kAdd(B_CAT + 4, "", x2, y, w, inst);   // the rest of it: the installed apps
+}
+
 static void draw(void) {
   UInt16 i, j, pages;
   Coord x, y;
@@ -754,6 +852,15 @@ static void draw(void) {
   if (allUpd) { drawAllUpdates(); return; }
   drawHeader();
   listTop = SEARCHY + 44 + 8;
+  if (cat == 0 && !query[0] && nstore) {
+    boxH = 0; npages = 1; nitems = 0; pageFirst[0] = pageFirst[1] = 0; page = 0;
+    drawHome(listTop);
+    { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }
+    { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
+    textFit(status[0] ? status : top, 84, H - 34, W - 190);
+    if (catOpen) drawCats();
+    return;
+  }
   // the updates, on All and Installed: their apps are not repeated in the list
   boxH = 0;
   if (nupd && (cat == 0 || cat == 4) && !query[0]) {
@@ -818,7 +925,8 @@ static void draw(void) {
   }
   if (boxH) drawBox();
   // footer: status, Check, pages
-  { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }   // your own files
+  if (cat) { KButton *b = kAdd(B_CAT, "Back", 8, H - 40, 70, 32); kDrawButton(b, boldFont); }   // to the board
+  else { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }   // your own files
   { KButton *b = kAdd(200, "Check", W - 96, H - 40, 86, 32); kDrawButton(b, boldFont); }
   drawPager(pages);
   textFit(status[0] ? status : top, 12, H - 62, W - 24);   // what happened, else when the list was fetched
@@ -860,6 +968,8 @@ static void pen(Coord x, Coord y) {
   }
   if (b) {
     UInt16 id = b->id;
+    if (id >= B_TILE) { detail = &apps[id - B_TILE]; status[0] = 0; draw(); return; }
+    if (id >= B_CAT) { cat = id - B_CAT; page = 0; status[0] = 0; draw(); return; }
     if (id >= B_SYSTEM) { openSystem(); return; }
     if (id == 121) { catOpen = true; draw(); return; }
     if (id == 120) {
@@ -914,7 +1024,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (PrefGetAppPreferences(CREATOR, 0, &prefs, &size, true) == noPreferenceFound || size != sizeof(prefs) || cat >= NCAT) MemSet(&prefs, sizeof(prefs), 0);
   loadIndex();
   loadSystem();
-  detail = NULL; allUpd = false; boxH = 0; query[0] = 0;
+  detail = NULL; allUpd = false; boxH = 0; query[0] = 0; cat = 0;   // the board first
   StrCopy(status, napps ? "" : "Tap Check to see what's there.");
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);

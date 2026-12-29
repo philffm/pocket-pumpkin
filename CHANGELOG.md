@@ -2,6 +2,7 @@
 
 ## Next
 
+- **App Shelf** opens on a board of tiles: highlights, the categories, and what is installed with its updates. A category tile opens its list, Back returns.
 - **Mac** opens in full screen, which is much quicker than the window. Back leads to the window; Full screen there returns. A start screen shows while it gets going.
 - **The one-row dock is now the default** (not where the full screen dock or the left hand was chosen). Dock buttons > Width brings back the two rows.
 - **Dock in one row, screen on its side:** drawn sharp and true to shape; it was the low-resolution picture stretched.
