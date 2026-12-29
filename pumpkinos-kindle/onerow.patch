@@ -1,6 +1,6 @@
 diff -ru a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
---- a/src/libpumpkin/Event.c	2026-12-29 12:42:13.235195078 +0100
-+++ b/src/libpumpkin/Event.c	2026-12-29 12:42:13.239195431 +0100
+--- a/src/libpumpkin/Event.c	2026-12-29 13:31:14.530210127 +0100
++++ b/src/libpumpkin/Event.c	2026-12-29 13:31:14.530210127 +0100
 @@ -376,7 +376,7 @@
          event->data.keyDown.modifiers |= commandKeyMask;
          break;
@@ -11,8 +11,8 @@ diff -ru a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
          event->data.keyDown.modifiers |= commandKeyMask;
          break;
 diff -ru a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
---- a/src/libpumpkin/SystemMgr.c	2026-12-29 12:42:13.235195078 +0100
-+++ b/src/libpumpkin/SystemMgr.c	2026-12-29 12:42:13.239195431 +0100
+--- a/src/libpumpkin/SystemMgr.c	2026-12-29 13:31:14.530210127 +0100
++++ b/src/libpumpkin/SystemMgr.c	2026-12-29 13:31:14.530210127 +0100
 @@ -205,6 +205,82 @@
    return deg;
  }
@@ -112,14 +112,14 @@ diff -ru a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
          MenuBarType *bar = MenuGetActiveMenu();
          EvtEnqueueKey(bar && bar->attr.visible ? vchrMenu : vchrLaunch, 0, commandKeyMask);
 diff -ru a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
---- a/src/libpumpkin/dia.c	2026-12-29 12:42:13.231194724 +0100
-+++ b/src/libpumpkin/dia.c	2026-12-29 12:42:13.235195078 +0100
+--- a/src/libpumpkin/dia.c	2026-12-29 13:31:14.530210127 +0100
++++ b/src/libpumpkin/dia.c	2026-12-29 13:31:14.530210127 +0100
 @@ -190,7 +190,13 @@
    if (dia->dbl && dia->screen_width > 402 && dia->screen_width < dia->height) h = h * dia->screen_width / 402 * 80 / 100;   // upright only; 80 %: keys wider than tall
    return h;
  }
 -static int lean(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && !dia->state && dia->taskbar_height != DOCK_H; }
-+// kindle-palmos: the dock in one row (PALM/dockrow; System > Settings > Dock: One row), upright only. Its own art (one_img.h,
++// kindle-palmos: the dock in one row (PALM/dockrow; System > Settings > Dock: One row), upright and on its side. Its own art (one_img.h,
 +// dockgen/onegen.py; libkindle swaps in the sharp pixels): Home, Menu, Find, Page up, Page down, the four apps, Settings, keyboard.
 +#include "one_img.h"
 +static int dock_row;
@@ -213,7 +213,7 @@ diff -ru a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
          if (rf) { if (fscanf(rf, "%d", &deg) != 1) deg = 0; fclose(rf); }
          dock_full = exists(PALM_DIR "/dockfull");
          dock_land = dock_full && (deg == 90 || deg == 270);
-+        r = exists(PALM_DIR "/dockrow") && deg != 90 && deg != 270;   // on its side: the two-row dock
++        r = exists(PALM_DIR "/dockrow");   // upright and on its side (the art is stretched by columns, taps alike)
 +        if (r != dock_row && dia->dbl && dia->width == DOCK_W && dia->mode != DIA_MODE_PANEL) {
 +          dock_row = r;
 +          one_down = -1;
@@ -235,7 +235,13 @@ diff -ru a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
    if (dia->first) {
      // kindle-palmos: cleared here, not at the end: a resize on another thread (the layout changes, an app opens the area) sets it
      // again while this draws into the window it replaced, and clearing it afterwards lost that request: the new strip stayed unpainted
-@@ -1310,7 +1369,7 @@
+@@ -1305,12 +1364,12 @@
+   } else
+   // kindle-palmos: the keyboard is shown stretched to the whole screen width (libkindle): map the tap back
+   // the dock is stretched the same way
+-  if (dock_land && dia->screen_width > dia->width && dia->dbl && dia->width == DOCK_W &&
++  if (dock_land && !one_bar(dia) && dia->screen_width > dia->width && dia->dbl && dia->width == DOCK_W &&
+       y >= (dia->height - dia->taskbar_height) && y < dia->height) {
      x = land_col((x + dia->xoff) * 2, dia->screen_width * 2, 2.0 * dia->height * dia->height / (dia->screen_width * DOCK_W), y - (dia->height - DOCK_H) < DOCK_ROW);   // land_col counts in panel pixels, a unit here is two   // the dock on its side: pictures keep their size
    } else
    if (dia->screen_width > dia->width && y < dia->height &&
