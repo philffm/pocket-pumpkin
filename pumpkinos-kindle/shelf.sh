@@ -275,7 +275,7 @@ system_info() {
   free=$(df -k "$HOME_P" 2>/dev/null | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
   wifi=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   radio=$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)); case $radio in 0|1) ;; *) radio='?';; esac   # 0: flight mode
-  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"; echo "sshauth $(ssh_auth)"
+  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"; [ -n "$(ko_dir)" ] && echo "sshauth $(ssh_auth)"
     # the device (device.sh, through run.sh) and what it has (PALM/System/caps, "name 0|1" lines), when known
     [ -n "$DEV_NAME" ] && echo "model $DEV_NAME"
     [ -s ./vfs/app_card/PALM/System/caps ] && echo "caps $(awk '{ printf "%s%s=%s", (NR > 1 ? " " : ""), $1, $2 }' ./vfs/app_card/PALM/System/caps)"
@@ -291,8 +291,9 @@ conf() { sed -n "s/^$1=//p" "$SSHCONF" 2>/dev/null | head -1; }
 ssh_cmd() {  # the directory and the command line, two lines
   if [ -s "$SSHCONF" ] && k=$(ko_dir) && [ -n "$k" ]; then
     port=$(conf port); case $port in 22|2222) ;; *) port=2222 ;; esac
-    f=-s; [ "$(conf auth)" = open ] && f=-n   # -s: keys only; -n (KOReader's addition): no sign-in at all
-    printf '%s\n./dropbear -E -R -p %s -P /tmp/dropbear_koreader.pid %s\n' "$k" "$port" "$f"; return
+    # -s: keys only; -n (KOReader's addition): no sign-in at all; neither: a password works too
+    case $(conf auth) in open) f=-n ;; password) f= ;; *) f=-s ;; esac
+    printf '%s\n./dropbear -E -R -p %s -P /tmp/dropbear_koreader.pid%s\n' "$k" "$port" "${f:+ $f}"; return
   fi
   if [ -s /tmp/pumpkin-ssh ]; then cat /tmp/pumpkin-ssh; return; fi
   # no KOReader (Kindles with Jobman: its dropbear): the one that runs now, started the same way again later
@@ -314,9 +315,9 @@ ssh_state() {  # "on PORT ADDRESS", "off PORT" or "none"
   else echo "off $port"; fi
 }
 ssh_running() { p=$(cat /tmp/dropbear_koreader.pid 2>/dev/null); [ -n "$p" ] && [ -r /proc/$p/cmdline ] || p=$(pgrep dropbear | head -1); [ -n "$p" ] && tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | sed 's/ *$//'; }
-ssh_auth() {  # "key" or "open": of the server that runs, else of the one that would start
+ssh_auth() {  # "key", "password" or "open": of the server that runs, else of the one that would start
   c=$(ssh_running); [ -n "$c" ] || c=$(ssh_cmd 2>/dev/null | sed -n 2p)
-  case " $c " in *" -n "*) echo open ;; *) echo key ;; esac
+  case " $c " in *" -n "*) echo open ;; *" -s "*) echo key ;; *) echo password ;; esac
 }
 ssh_set() {  # ssh_set auth|port value: kept, and the server starts again with it if it runs
   [ -n "$(ko_dir)" ] || return
@@ -384,6 +385,7 @@ while :; do
         sshoff) ssh_off; sleep 1; system_info;;
         sshkey) ssh_set auth key; sleep 1; system_info;;
         sshopen) ssh_set auth open; sleep 1; system_info;;
+        sshpass) ssh_set auth password; sleep 1; system_info;;
         sshport22) ssh_set port 22; sleep 1; system_info;;
         sshport2222) ssh_set port 2222; sleep 1; system_info;;
       esac

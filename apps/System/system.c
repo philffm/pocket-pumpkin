@@ -20,7 +20,7 @@ static Int16 battery = -1;
 static Boolean charging, askedRestart;
 static void closePalm(Boolean install);
 static Boolean restartSure;   // Reboot OS was tapped once
-static char sshauth[8], ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
+static char sshauth[12], ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
 static char model[40];             // the device (device.sh: "model NAME" in PALM/System/info), empty when not known
 static Boolean noBT, noLight;      // PALM/System/caps says "bluetooth 0" / "frontlight 0": that part is left out (no file: all shown)
 static Boolean hasWarm;            // caps says "warmlight 1": the Warm light tile is shown (no file or 0: left out, there is nothing to switch)
@@ -478,6 +478,8 @@ static void itemToggle(UInt16 id, const char *label, Boolean on) {
   kToggleRow(id, label, NULL, y, on);
   y += kRowH;
 }
+static const char *const authName[3] = { "Key only", "Password", "No password" }, *const authWord[3] = { "key", "password", "open" };
+static UInt16 authNow(void) { return !StrCompare(sshauth, "open") ? 2 : !StrCompare(sshauth, "password") ? 1 : 0; }
 static const char *sshPort(void) {   // from "on PORT ADDRESS" or "off PORT"
   const char *p = StrChr(ssh, ' ');
   return p && !StrNCompare(p + 1, "22 ", 3) ? "22" : p && !StrCompare(p + 1, "22") ? "22" : "2222";
@@ -728,7 +730,7 @@ static void drawGroup(void) {
         else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
       });
       if (sshauth[0]) {
-        LOOK(itemMenu(B_SSHAUTH, "SSH sign-in", !StrCompare(sshauth, "open") ? "No password" : "Key only"));
+        LOOK(itemMenu(B_SSHAUTH, "SSH sign-in", authName[authNow()]));
         LOOK(itemMenu(B_SSHPORT, "SSH port", sshPort()));
         if (!StrCompare(sshauth, "open")) note("No password: anyone on this Wi-Fi gets in.");
       }
@@ -1137,7 +1139,7 @@ static void openMenu(UInt16 id, Coord rowY) {
       ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = qhOpt[i];
       ddCur = !left ? 0 : left <= 31 * 60 ? 1 : left <= 61 * 60 ? 2 : 3;
       break; }
-    case B_SSHAUTH: ddN = 2; ddOpt[0] = "Key only"; ddOpt[1] = "No password"; ddCur = !StrCompare(sshauth, "open"); break;
+    case B_SSHAUTH: ddN = 3; for (i = 0; i < 3; i++) ddOpt[i] = authName[i]; ddCur = authNow(); break;
     case B_SSHPORT: ddN = 2; ddOpt[0] = "2222"; ddOpt[1] = "22"; ddCur = !StrCompare(sshPort(), "22"); break;
     case B_ART:
       ddN = 18; ddOpt[0] = "Off"; for (i = 0; i < 16; i++) ddOpt[1 + i] = artNames[i]; ddOpt[17] = "Daily";
@@ -1175,9 +1177,9 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
       else { UInt32 now = TimGetSeconds() - 2082844800UL; StrPrintF(v, "%lu", now + (n == 1 ? 30UL : n == 2 ? 60UL : 120UL) * 60); writeText("/PALM", "/PALM/quiet", v); }
       break;
     case B_SSHAUTH:
-      if (n == !StrCompare(sshauth, "open")) break;
-      if (n && kAlert(SshOpenAlert) != 1) break;
-      request(n ? "sshopen" : "sshkey"); StrCopy(sshauth, n ? "open" : "key");
+      if (n == authNow()) break;
+      if (n == 2 && kAlert(SshOpenAlert) != 1) break;
+      request(n == 2 ? "sshopen" : n == 1 ? "sshpass" : "sshkey"); StrCopy(sshauth, authWord[n]);
       break;
     case B_SSHPORT: if (n != !StrCompare(sshPort(), "22")) request(n ? "sshport22" : "sshport2222"); break;
     case B_ART:
