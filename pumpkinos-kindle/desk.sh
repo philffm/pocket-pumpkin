@@ -1,0 +1,16 @@
+#!/bin/sh
+# The only command the Mac's Desk key may run (authorized_keys, command=): takes the status on stdin for the Desk
+# app, gives back what the app was tapped to answer. Nothing else is read, written or run.
+P=${DESK_ROOT:-/mnt/us/pumpkin}
+RUN=${DESK_RUN:-/var/tmp/palmvault/run}
+[ -d "$RUN/vfs/app_card/PALM" ] && P=$RUN   # with encryption the card is in memory
+[ -d "$P/vfs/app_card/PALM" ] || exit 0
+[ -n "${DESK_TEST:-}" ] || pidof pumpkin >/dev/null || exit 3   # Palm OS is closed: write nothing
+D=$P/vfs/app_card/PALM/Desk
+mkdir -p "$D"
+head -c 2800 > "$D/status.part" && [ -s "$D/status.part" ] && mv "$D/status.part" "$D/status"
+rm -f "$D/status.part"
+if [ -f "$D/reply" ]; then
+  mv "$D/reply" "$D/reply.sent" && head -c 600 "$D/reply.sent"
+  rm -f "$D/reply.sent"
+fi

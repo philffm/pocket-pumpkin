@@ -1243,6 +1243,36 @@ static void openWanted(void) {
   draw();
 }
 
+// Desk: the Mac says when someone has sat down at it ("near|<when>" in PALM/Desk/status). Asked once per visit,
+// and not again that day after "Not today" (PALM/Desk/asked: the visit, or "day <day of the month>").
+static void askDesk(void) {
+  static char s[2900];
+  char asked[16], line[16];
+  const char *p;
+  UInt16 vol = pinVol(), n = 0, c;
+  UInt32 got = 0, when = 0;
+  DateTimeType dt;
+  FileRef f;
+  Int16 i;
+  if (vol == 0xffff || FrmGetActiveFormID() != MainForm || (i = findCreator('KDsk')) < 0) return;
+  if (VFSFileOpen(vol, "/PALM/Desk/status", vfsModeRead, &f) != errNone) return;
+  VFSFileGetDate(f, vfsFileDateModified, &when);
+  VFSFileRead(f, sizeof(s) - 1, s, &got);
+  VFSFileClose(f);
+  s[got] = 0;
+  if (TimGetSeconds() - when > 180 || !(p = StrStr(s, "near|"))) return;   // old news, or nobody
+  for (p += 5; *p >= '0' && *p <= '9' && n < sizeof(line) - 1; p++) line[n++] = *p;
+  line[n] = 0;
+  TimSecondsToDateTime(TimGetSeconds(), &dt);
+  if (!readLine("/PALM/Desk/asked", asked, sizeof(asked))) asked[0] = 0;
+  if (!n || !StrCompare(asked, line)) return;
+  if (!StrNCompare(asked, "day ", 4) && StrAToI(asked + 4) == dt.day) return;
+  writeLine("/PALM/Desk", "/PALM/Desk/asked", line);   // first: a crash must not ask again and again
+  c = FrmAlert(DeskAlert);
+  if (c == 2) { StrPrintF(line, "day %d", dt.day); writeLine("/PALM/Desk", "/PALM/Desk/asked", line); }
+  if (c == 0) launch(i); else draw();
+}
+
 // the very first start: the intro, then the checklist (once; /PALM/setup_done remembers)
 static void firstStart(void) {
   char buf[8];
@@ -1308,6 +1338,7 @@ static Boolean MainHandler(EventType *e) {
     case nilEvent: {
       DateTimeType dt;
       openWanted();
+      askDesk();
       if (openSoon) { openSoon--; lineOpen = true; PINSetInputAreaState(pinInputAreaOpen); }
       TimSecondsToDateTime(TimGetSeconds(), &dt);
       if (dt.minute != lastMinute) {

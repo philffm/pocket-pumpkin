@@ -52,6 +52,14 @@ BEGIN
   BUTTON "Cancel" ID PinCancel AT (1 147 38 12)
 END
 
+ALERT ID DeskAlert
+CONFIRMATION
+BEGIN
+  TITLE "Your Mac is near"
+  MESSAGE "Switch to the desk dashboard?"
+  BUTTONS "Open" "Later" "Not today"
+END
+
 ALERT ID PinAlert
 CONFIRMATION
 BEGIN
