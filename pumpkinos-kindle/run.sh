@@ -399,7 +399,7 @@ DEVEOF
     [ -x "$(ko_dir)/koreader.sh" ] && echo "KOReader|koreader"
     kual_installed && echo "KUAL|kual"
     [ -x "$GB" ] && echo "Game Boy|gameboy"
-    [ -x bin/pumpkin-vmac ] && [ -d mac ] && echo "Mac|mac"
+    [ -x bin/pumpkin-vmac ] && [ -d "$P/mac" ] && echo "Mac|mac"   # the drive: with encryption this runs from RAM
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs
   ( k=0; while :; do [ $((k % 10)) = 0 ] && battery; network; k=$((k + 1))   # every 20 s: plugging in shows soon
