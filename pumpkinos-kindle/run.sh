@@ -392,6 +392,7 @@ DEVEOF
   {
     [ -x "$(ko_dir)/koreader.sh" ] && echo "KOReader|koreader"
     kual_installed && echo "KUAL|kual"
+    [ -x bin/pumpkin-vmac ] && [ -d mac ] && echo "Mac|mac"
     echo "Kindle|home"
   } > vfs/app_card/PALM/Kindle/programs
   ( k=0; while :; do [ $((k % 10)) = 0 ] && battery; network; k=$((k + 1))   # every 20 s: plugging in shows soon
@@ -637,6 +638,7 @@ DEVEOF
   [ -n "$BACKED" ] && break   # BACK on the start screen: the Kindle comes back (cleanup)
   # System > Reset OS (reset.sh): after the passphrase, everything you made goes; 2 = the passphrase was cancelled, nothing changed
   case "$LAUNCH" in reset|reset-all) . "$P/reset.sh"; do_reset "$LAUNCH"; [ $? = 2 ] && break; continue ;; esac
+  if [ "$LAUNCH" = mac ]; then sh ./mac.sh; continue; fi   # the Mac has the screen until Quit
   if [ "$LAUNCH" = update ]; then do_update; continue; fi   # back to Palm OS when there is nothing to install
   # Home asked to turn encryption on, change the passphrase or turn it off: do it, then start Palm OS again
   vault_request "$(pwd)/vfs" || break
