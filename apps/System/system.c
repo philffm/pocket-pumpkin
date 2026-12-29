@@ -436,8 +436,8 @@ static UInt16 holdNow(void) {
 }
 // Pixel style (PALM/pixelstyle, read by the start script when Palm OS starts; docs/SHARP.md): Sharp, the default, 2 x 2 panel pixels for each
 // (smaller controls, more on screen, no blur from scaling), or Retro, the older 402 x 544 grid. What runs now shows in the height: Retro's is 468 at most, Sharp's 648.
-static const char *const pxName[2] = { "Retro", "Sharp" };
-static const char *const pxHelp = "Sharp: smaller controls, more on screen. Applies after the next start. Turned screens use Retro.";
+static const char *const pxName[2] = { "Larger", "More space" };
+static const char *const pxHelp = "More space: smaller controls, more on screen. Applies after the next start. Turned screens are Larger.";
 static UInt16 pxStyle(void) {
   char w[8];
   firstLine("/PALM/pixelstyle", w, sizeof(w));
@@ -659,7 +659,7 @@ static void drawGroup(void) {
   if (page == 10) {   // Look
   lookN = 0; lookFit = (H - 44 - y) / kRowH;   // rows above the bottom bar (8 in Retro, all in Sharp)
   LOOK(itemToggle(B_DARK, "Dark mode", fileThere("/PALM/dark")));
-  LOOK({ UInt16 s = pxStyle(); StrCopy(v, pxName[s]); if ((s == 1) != (H > 480)) StrCat(v, ", next start"); itemMenu(B_PIXEL, "Pixel style", v); });
+  LOOK({ UInt16 s = pxStyle(); StrCopy(v, pxName[s]); if ((s == 1) != (H > 480)) StrCat(v, ", next start"); itemMenu(B_PIXEL, "Resolution", v); });
   LOOK(itemMenu(B_ICONS, "Icon style", iconName[iconStyle()]));
   LOOK(itemMenu(B_START, "Home screen", startName[startScreen()]));
   LOOK(item(B_WIDGETS, "Widgets", ">"));

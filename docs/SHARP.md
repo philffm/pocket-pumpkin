@@ -8,7 +8,7 @@ Sharp is "smaller and more on screen", not "the same, but sharper". It is not fo
 
 ## How to switch
 
-**System ▸ Settings ▸ Look ▸ Pixel style**: *Retro* or *Sharp*. The list says what Sharp does: "Sharp: smaller controls, more on screen. Applies after the next start. Turned screens use Retro." The grid is chosen once, when Palm OS starts, so the row shows "Sharp, next start" (or "Retro, next start") until Palm OS has been started again (Home menu ▸ Exit, then start it again, or restart the Kindle).
+**System ▸ Settings ▸ Look ▸ Resolution**: *Larger* (Retro) or *More space* (Sharp). The list says: "More space: smaller controls, more on screen. Applies after the next start. Turned screens are Larger." The grid is chosen once, when Palm OS starts, so the row shows "More space, next start" (or "Larger, next start") until Palm OS has been started again (Home menu ▸ Exit, then start it again, or restart the Kindle).
 
 On a 480-high Retro screen the Look page has more rows than fit above the bar; they go on a second part, reached with `<` and `>` at the bottom right. In Sharp they all fit on one.
 
