@@ -9,4 +9,5 @@
 #define ForgetAlert   1003
 #define SshOffAlert   1004
 #define SshOnAlert    1007
+#define SshOpenAlert  1017
 #define WifiForgetAlert 1005

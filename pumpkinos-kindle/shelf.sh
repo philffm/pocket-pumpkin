@@ -275,17 +275,25 @@ system_info() {
   free=$(df -k "$HOME_P" 2>/dev/null | awk 'NR == 2 { printf "%.1f", $4 / 1048576 }')
   wifi=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)
   radio=$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)); case $radio in 0|1) ;; *) radio='?';; esac   # 0: flight mode
-  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"
+  { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"; echo "sshauth $(ssh_auth)"
     # the device (device.sh, through run.sh) and what it has (PALM/System/caps, "name 0|1" lines), when known
     [ -n "$DEV_NAME" ] && echo "model $DEV_NAME"
     [ -s ./vfs/app_card/PALM/System/caps ] && echo "caps $(awk '{ printf "%s%s=%s", (NR > 1 ? " " : ""), $1, $2 }' ./vfs/app_card/PALM/System/caps)"
   } > ./vfs/app_card/PALM/System/info
 }
 
-# KOReader's SSH server (dropbear), from System: started the way it last ran, or the way KOReader starts it,
-# with KOReader's own settings (port, "login without password") and keys (koreader/settings/SSH)
+# The SSH server, from System. The program and the keys are KOReader's (dropbear, koreader/settings/SSH). Once you
+# choose a sign-in or a port in System, ssh.conf on the drive says how it runs and KOReader's own settings no longer
+# matter; until then it runs the way it last ran, or the way KOReader starts it. KOReader sees it through the pid file.
 ko_dir() { for d in "$PUMPKIN_KODIR" /mnt/us/koreader; do [ -n "$d" ] && [ -x "$d/dropbear" ] && { echo "$d"; return; }; done; }
+SSHCONF=${PUMPKIN_HOME:-.}/ssh.conf
+conf() { sed -n "s/^$1=//p" "$SSHCONF" 2>/dev/null | head -1; }
 ssh_cmd() {  # the directory and the command line, two lines
+  if [ -s "$SSHCONF" ] && k=$(ko_dir) && [ -n "$k" ]; then
+    port=$(conf port); case $port in 22|2222) ;; *) port=2222 ;; esac
+    f=-s; [ "$(conf auth)" = open ] && f=-n   # -s: keys only; -n (KOReader's addition): no sign-in at all
+    printf '%s\n./dropbear -E -R -p %s -P /tmp/dropbear_koreader.pid %s\n' "$k" "$port" "$f"; return
+  fi
   if [ -s /tmp/pumpkin-ssh ]; then cat /tmp/pumpkin-ssh; return; fi
   # no KOReader (Kindles with Jobman: its dropbear): the one that runs now, started the same way again later
   d=$(pgrep dropbear | head -1)
@@ -304,6 +312,27 @@ ssh_state() {  # "on PORT ADDRESS", "off PORT" or "none"
     ip=$(ifconfig "${DEV_WIFI_IF:-wlan0}" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
     echo "on $port ${ip:-?}"
   else echo "off $port"; fi
+}
+ssh_running() { p=$(cat /tmp/dropbear_koreader.pid 2>/dev/null); [ -n "$p" ] && [ -r /proc/$p/cmdline ] || p=$(pgrep dropbear | head -1); [ -n "$p" ] && tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | sed 's/ *$//'; }
+ssh_auth() {  # "key" or "open": of the server that runs, else of the one that would start
+  c=$(ssh_running); [ -n "$c" ] || c=$(ssh_cmd 2>/dev/null | sed -n 2p)
+  case " $c " in *" -n "*) echo open ;; *) echo key ;; esac
+}
+ssh_set() {  # ssh_set auth|port value: kept, and the server starts again with it if it runs
+  [ -n "$(ko_dir)" ] || return
+  a=$(conf auth); [ -n "$a" ] || a=$(ssh_auth)
+  q=$(conf port); [ -n "$q" ] || q=$(ssh_running | sed -n 's/.* -p \([0-9]*\).*/\1/p'); q=${q:-2222}
+  case $1 in auth) a=$2 ;; port) q=$2 ;; esac
+  on=; pgrep dropbear >/dev/null 2>&1 && on=1
+  [ -n "$on" ] && ssh_off
+  printf 'auth=%s\nport=%s\n' "$a" "$q" > "$SSHCONF"
+  [ -n "$on" ] && { ssh_gone; ssh_on; }
+}
+ssh_gone() { i=0; while pgrep dropbear >/dev/null 2>&1 && [ $i -lt 5 ]; do sleep 1; i=$((i + 1)); done; pkill -9 dropbear 2>/dev/null; sleep 1; }   # ssh_on starts none while one is still ending
+ssh_apply() {  # at start: a server that runs another way than chosen (KOReader's) starts again the chosen way
+  [ -s "$SSHCONF" ] && pgrep dropbear >/dev/null 2>&1 || return 0
+  [ "$(ssh_running)" = "$(ssh_cmd | sed -n 2p)" ] && return 0
+  ssh_off; ssh_gone; ssh_on
 }
 ssh_on() {
   pgrep dropbear >/dev/null 2>&1 && return
@@ -328,6 +357,7 @@ ssh_off() {
 mkdir -p "$D" "$U"
 # after a start: an installed package, or a download that was cut off, shows as it is now
 settle
+ssh_apply
 system_info
 log "shelf started"
 n=0
@@ -352,6 +382,10 @@ while :; do
         info) system_info;;
         sshon) ssh_on; sleep 1; system_info;;
         sshoff) ssh_off; sleep 1; system_info;;
+        sshkey) ssh_set auth key; sleep 1; system_info;;
+        sshopen) ssh_set auth open; sleep 1; system_info;;
+        sshport22) ssh_set port 22; sleep 1; system_info;;
+        sshport2222) ssh_set port 2222; sleep 1; system_info;;
       esac
     done
   fi

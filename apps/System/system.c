@@ -14,13 +14,13 @@
 #define MAXN 8
 static UInt16 vol = 0xffff;
 #include "../mapreq.h"   // asking maps.sh, as the maps of the apps do
-static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[MAXN][420], sig[200];
+static char state[48], version[16], storage[16], wifi[24], autoMode[10], notes[MAXN][420], sig[260];
 static UInt16 nnotes;
 static Int16 battery = -1;
 static Boolean charging, askedRestart;
 static void closePalm(Boolean install);
 static Boolean restartSure;   // Reboot OS was tapped once
-static char ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
+static char sshauth[8], ssh[40], btConn[40], btPin[12], radio[4];   // radio: "0" the Kindle's flight mode (wirelessEnable 0), "1", "?"
 static char model[40];             // the device (device.sh: "model NAME" in PALM/System/info), empty when not known
 static Boolean noBT, noLight;      // PALM/System/caps says "bluetooth 0" / "frontlight 0": that part is left out (no file: all shown)
 static Boolean hasWarm;            // caps says "warmlight 1": the Warm light tile is shown (no file or 0: left out, there is nothing to switch)
@@ -40,7 +40,7 @@ static const char *evName[5] = { "Alarms and reminders", "Clock timer at 0", "St
 static const char *evSound[5] = { "chime", "beep", "startup", "click", "pop" };
 
 enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_ADD, B_SCANAGAIN, B_PAIROK, B_PAIRNO, B_QUIET, B_SET,
-  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PODS, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_WRESTART, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1 };
+  B_DARK, B_STAND, B_SWIPE, B_SAVE, B_DEP, B_KBD, B_PODS, B_PIN, B_ENC, B_WEATHER, B_DOCK, B_SETUP, B_STANDARD, B_PREV, B_NEXT, B_IDLE, B_WIFI, B_WRESTART, B_BOLD, B_WIDTH, B_START, B_ART, B_QHOUR, B_SHARE, B_SSTART, B_SBAND, B_VIEW, B_NEWS, B_BEDQ, B_G1, B_G2, B_G3, B_PMODE, B_ICONS, B_KEYFX, B_G4, B_G5, B_G6, B_SYS, B_QUICK, B_KBPAGE, B_KBPOWER, B_KBSCAN, B_SCREEN, B_SCPOWER, B_SCCONTROL, B_SCDISP, B_CAST, B_CASTFIND, B_WIDGETS, B_WDEVERY, B_TVPANEL, B_PIXEL, B_SCKEEP, B_CASTTO = B_SCKEEP + 1, B_SSHAUTH, B_SSHPORT };
 #define B_WDON 4000   // a widget row: switch, up, down (4000+i, 4100+i, 4200+i)
 #define B_WDSTY 4300   // a widget row's Style button (4300+i), and the looks on the Style page (4400+j)
 #define B_WDPICK 4400
@@ -136,7 +136,7 @@ static void keyValue(const char *data, const char *key, char *out, UInt16 max) {
 
 static Boolean fileThere(const char *path);
 static Boolean load(void) {   // true when something on the screen changed
-  char *info = readAll("/PALM/System/info"), *latest = readAll("/PALM/Update/latest"), bat[16], s[200];
+  char *info = readAll("/PALM/System/info"), *latest = readAll("/PALM/Update/latest"), bat[16], s[260];
   firstLine("/PALM/Update/state", state, sizeof(state));
   firstLine("/PALM/Update/auto", autoMode, sizeof(autoMode));
   if (!autoMode[0]) StrCopy(autoMode, "daily");
@@ -144,6 +144,7 @@ static Boolean load(void) {   // true when something on the screen changed
   keyValue(info, "storage", storage, sizeof(storage));
   keyValue(info, "wifi", wifi, sizeof(wifi));
   keyValue(info, "ssh", ssh, sizeof(ssh));
+  keyValue(info, "sshauth", sshauth, sizeof(sshauth));
   keyValue(info, "radio", radio, sizeof(radio));
   keyValue(info, "model", model, sizeof(model));
   { char *caps = readAll("/PALM/System/caps"), v[4];   // device.sh: "name 0|1"; a name not there is shown
@@ -188,7 +189,7 @@ static Boolean load(void) {   // true when something on the screen changed
     MemPtrFree(latest);
   }
   if (info) MemPtrFree(info);
-  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s|%s%d", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin, radio, fileThere("/PALM/flightmode"));
+  StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s|%s%d%s", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin, radio, fileThere("/PALM/flightmode"), sshauth);
   if (!StrCompare(s, sig)) return false;
   StrCopy(sig, s);
   return true;
@@ -419,7 +420,7 @@ static UInt16 pmNow(void) {
 }
 static const char *const qhOpt[4] = { "Off", "30 min", "1 hour", "2 hours" };
 static const char *const viewOpt[2] = { "System", "Settings" };
-static Boolean isMenu(UInt16 id) { return id == B_KEYFX || id == B_TOUCH || id == B_HOLD || id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL; }
+static Boolean isMenu(UInt16 id) { return id == B_KEYFX || id == B_TOUCH || id == B_HOLD || id == B_START || id == B_STAND || id == B_IDLE || id == B_QHOUR || id == B_ART || id == B_KBD || id == B_PMODE || id == B_ICONS || id == B_PIXEL || id == B_SSHAUTH || id == B_SSHPORT; }
 // Accessibility. Touch size: Normal (rows 48) or Large (56), PALM/touchsize; the shared rows of kui.h follow kRowH. Long press: PALM/holdms,
 // the time a key is held before its variants show (libpumpkin dia.c reads it; 500 is the default, kbdhold.patch).
 static const char *const touchName[2] = { "Normal", "Large" };
@@ -476,6 +477,10 @@ static void item(UInt16 id, const char *label, const char *value) {
 static void itemToggle(UInt16 id, const char *label, Boolean on) {
   kToggleRow(id, label, NULL, y, on);
   y += kRowH;
+}
+static const char *sshPort(void) {   // from "on PORT ADDRESS" or "off PORT"
+  const char *p = StrChr(ssh, ' ');
+  return p && !StrNCompare(p + 1, "22 ", 3) ? "22" : p && !StrCompare(p + 1, "22") ? "22" : "2222";
 }
 static void itemMenu(UInt16 id, const char *label, const char *value) {   // like item, with the sign of a list
   kAdd(id, "", 0, y, W, kRowH);
@@ -722,6 +727,11 @@ static void drawGroup(void) {
         }
         else item(B_SSH, "SSH server", "\x85");   // asked for, not known yet
       });
+      if (sshauth[0]) {
+        LOOK(itemMenu(B_SSHAUTH, "SSH sign-in", !StrCompare(sshauth, "open") ? "No password" : "Key only"));
+        LOOK(itemMenu(B_SSHPORT, "SSH port", sshPort()));
+        if (!StrCompare(sshauth, "open")) note("No password: anyone on this Wi-Fi gets in.");
+      }
     }
     LOOK(item(B_RESET, "Reset OS", ">"));
   } else if (page == 13) {   // Connections
@@ -1127,6 +1137,8 @@ static void openMenu(UInt16 id, Coord rowY) {
       ddN = 4; for (i = 0; i < 4; i++) ddOpt[i] = qhOpt[i];
       ddCur = !left ? 0 : left <= 31 * 60 ? 1 : left <= 61 * 60 ? 2 : 3;
       break; }
+    case B_SSHAUTH: ddN = 2; ddOpt[0] = "Key only"; ddOpt[1] = "No password"; ddCur = !StrCompare(sshauth, "open"); break;
+    case B_SSHPORT: ddN = 2; ddOpt[0] = "2222"; ddOpt[1] = "22"; ddCur = !StrCompare(sshPort(), "22"); break;
     case B_ART:
       ddN = 18; ddOpt[0] = "Off"; for (i = 0; i < 16; i++) ddOpt[1 + i] = artNames[i]; ddOpt[17] = "Daily";
       firstLine("/PALM/lockart", k, sizeof(k)); ddCur = artNo(k[0]) ? artNo(k[0]) : k[0] == 'd' ? 17 : 0; break;
@@ -1162,6 +1174,12 @@ static void takeMenu(UInt16 n) {   // entry n of the open list
       if (!n) VFSFileDelete(vol, "/PALM/quiet");
       else { UInt32 now = TimGetSeconds() - 2082844800UL; StrPrintF(v, "%lu", now + (n == 1 ? 30UL : n == 2 ? 60UL : 120UL) * 60); writeText("/PALM", "/PALM/quiet", v); }
       break;
+    case B_SSHAUTH:
+      if (n == !StrCompare(sshauth, "open")) break;
+      if (n && kAlert(SshOpenAlert) != 1) break;
+      request(n ? "sshopen" : "sshkey"); StrCopy(sshauth, n ? "open" : "key");
+      break;
+    case B_SSHPORT: if (n != !StrCompare(sshPort(), "22")) request(n ? "sshport22" : "sshport2222"); break;
     case B_ART:
       if (!n) VFSFileDelete(vol, "/PALM/lockart");
       else { v[0] = n == 17 ? 'd' : "123456789abcefgh"[n - 1]; v[1] = 0; writeText("/PALM", "/PALM/lockart", v); }
