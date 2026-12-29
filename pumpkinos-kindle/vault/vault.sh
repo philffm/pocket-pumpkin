@@ -634,6 +634,15 @@ vault_request() {   # handle a request from Home. 0: start Palm OS again, 1: lea
 # turning encryption off. Everything goes to new names on the drive first (pumpkin/vfs/.off-new, sync.conf and accounts
 # beside it), is checked, and is renamed into place only when all of it is there; any failure wipes what this run wrote
 # (and the private books it decrypted), keeps the vault and says so
+# The drive's FAT takes no two names that differ only in case (PALM/keyboard, a setting, and PALM/Keyboard, a folder older
+# versions made): an empty folder in the way of a file goes; anything else stops "off" before the copy starts.
+vault_case_clash() {   # vault_case_clash VFS: 0 when two names are left that the drive cannot hold both
+  for _c in state request active findmy.msg; do rm -f "$1/app_card/PALM/Keyboard/$_c"; done   # the old Bluetooth folder: only passing state
+  (cd "$1" && find app_storage app_card | awk '{ k = tolower($0); if (k in s) { print s[k]; print } else s[k] = $0 }') > "$RAM/clash"
+  while read -r _c; do [ -d "$1/$_c" ] && [ ! -h "$1/$_c" ] && rmdir "$1/$_c" 2>/dev/null; done < "$RAM/clash"
+  rm -f "$RAM/clash"
+  [ -n "$(cd "$1" && find app_storage app_card | tr A-Z a-z | sort | uniq -d)" ]
+}
 vault_off() {
   "$VUI" msg "Turning off encryption" "Your data goes back to the drive, unencrypted." 30
   # room on the drive for all of it (the data, the Wiki texts and the private books come back unencrypted)
@@ -656,6 +665,10 @@ vault_off() {
   if [ -f "$P/private.sh" ] && ! ( cd "$P" && sh ./private.sh restore "$RUN/vfs" "$_made" ) 2>"$RAM/restore.err"; then
     vault_errs "$RAM/restore.err" "off: private.sh restore"
     "$VUI" msg "Not turned off" "The private books could not be decrypted. Nothing was changed." -1; sleep 8; return 0
+  fi
+  if vault_case_clash "$RUN/vfs"; then
+    vlog "off: two names differ only in upper and lower case; nothing was changed"
+    "$VUI" msg "Not turned off" "Two names in your data differ only in capital letters. The drive cannot hold both. Nothing was changed." -1; sleep 8; return 0
   fi
   # their key is not to lie on the drive: aside in RAM while the data is copied
   _pk=$RUN/vfs/app_card/PALM/private; _pkh=$RAM/private.key-aside
@@ -698,7 +711,7 @@ vault_off() {
     [ -f "$P/private.sh" ] && ( cd "$P" && sh ./private.sh unrestore "$_made" ) 2>"$RAM/restore.err"; vault_errs "$RAM/restore.err" "off: private.sh unrestore"
     vault_packs_link
     vlog "off: copy failed; encryption stays on, what was copied to the drive was removed"
-    "$VUI" msg "Not turned off" "Copying your data back to the drive failed (is it full?). Encryption stays on; the part already copied was removed." -1; sleep 8
+    "$VUI" msg "Not turned off" "Copying your data back to the drive failed (see pumpkin/vault.log). Encryption stays on; the part already copied was removed." -1; sleep 8
     return 0
   fi
   rmdir "$_st" 2>/dev/null || wipe_dir "$_st"

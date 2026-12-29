@@ -511,7 +511,7 @@ static void drawNodeSheet(void) {   // one node: what is known, a name of your o
   btn(3503, "Hide", 294, 100, n->ign);
 }
 
-#define KBD "/PALM/Keyboard"
+#define KBD "/PALM/BtState"
 static Boolean bleRead(void) {   // the nodes kbt hears with the serial service; true when the list changed
   static char buf[4000];
   char *p = buf, *f[9];
@@ -540,7 +540,7 @@ static Boolean bleRead(void) {   // the nodes kbt hears with the serial service;
   for (a = 1; a < nbles; a++) for (b = a; b > 0 && bles[b].rssi > bles[b - 1].rssi; b--) { BleRow t = bles[b]; bles[b] = bles[b - 1]; bles[b - 1] = t; }
   return true;
 }
-static void bleScan(Boolean on) {   // kbt.sh copies its state to PALM/Keyboard while "active" is there
+static void bleScan(Boolean on) {   // kbt.sh copies its state to PALM/BtState while "active" is there
   if (on) { kWriteFile(KBD, KBD "/active", "1", 1); kWriteFile(KBD, KBD "/request", "lescan\n", 7); }
   else if (vol != 0xffff) { kWriteFile(KBD, KBD "/request", "lestop\n", 7); VFSFileDelete(vol, KBD "/active"); }
 }

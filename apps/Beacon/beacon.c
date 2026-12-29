@@ -1,15 +1,15 @@
 // Beacon: switch this Kindle's location signal on and off. kbt (tools/kbt/findmy.h) sends it; this app reads its
 // state file and writes requests, through kbt.sh.
-//   PALM/Keyboard/active   exists while this app is open: kbt.sh then copies the state
-//   PALM/Keyboard/state    "fm|key|on|sending|since"; no such line: Bluetooth is off
-//   PALM/Keyboard/request  "findmy on|off|import|forget"
-//   PALM/Keyboard/findmy.msg   why an import failed
+//   PALM/BtState/active   exists while this app is open: kbt.sh then copies the state
+//   PALM/BtState/state    "fm|key|on|sending|since"; no such line: Bluetooth is off
+//   PALM/BtState/request  "findmy on|off|import|forget"
+//   PALM/BtState/findmy.msg   why an import failed
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
 
-#define BASE "/PALM/Keyboard"
+#define BASE "/PALM/BtState"
 enum { B_ON = 1, B_IMPORT, B_FORGET };
 
 static UInt16 vol = 0xffff;

@@ -800,9 +800,9 @@ bt() {
   if kbt_mode; then   # System > Bluetooth: pass it to kbt.sh
     case $2 in *[!0-9A-Fa-f:]*) return;; esac
     case $1 in
-      on|off|scan) echo "$1" > vfs/app_card/PALM/Keyboard/request;;
-      pair|connect|disconnect) echo "$1 $2" > vfs/app_card/PALM/Keyboard/request;;
-      forget) echo "remove $2" > vfs/app_card/PALM/Keyboard/request;;
+      on|off|scan) echo "$1" > vfs/app_card/PALM/BtState/request;;
+      pair|connect|disconnect) echo "$1 $2" > vfs/app_card/PALM/BtState/request;;
+      forget) echo "remove $2" > vfs/app_card/PALM/BtState/request;;
       *) return;;
     esac
     pause 2; btstate; return

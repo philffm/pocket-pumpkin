@@ -1,19 +1,19 @@
 // Earbuds: the earbuds or headphones connected to this Kindle, whatever their make. Volume for all of them; their
 // battery when they tell it (AirPods, Redmi and Xiaomi buds); noise control for AirPods (tools/kbt/aap.h).
 // kbt speaks to them; this app reads its state file and writes requests, through kbt.sh.
-//   PALM/Keyboard/active   exists while this app is open: kbt.sh then copies the state
-//   PALM/Keyboard/state    "a|address|classic|name|state" per sound device (state 1: connected)
+//   PALM/BtState/active   exists while this app is open: kbt.sh then copies the state
+//   PALM/BtState/state    "a|address|classic|name|state" per sound device (state 1: connected)
 //                          "ap|address|left|charging|right|charging|case|charging|mode|aware|ear|ear|autopause"
 //                          "xb|address|left|charging|right|charging|case|charging"      (-1: not told)
 //                          "bat|address|percent"                 (speakers and headphones, hands-free link)
-//   PALM/Keyboard/request  "aap anc 1|2|3", "aap aware 0|1", "aap auto 0|1"
+//   PALM/BtState/request  "aap anc 1|2|3", "aap aware 0|1", "aap auto 0|1"
 //   PALM/Audio/volume, and "volume N" in PALM/Audio/request
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
 #include "../kui.h"
 
-#define BASE "/PALM/Keyboard"
+#define BASE "/PALM/BtState"
 enum { B_OFF = 1, B_ANC, B_THROUGH, B_AWARE, B_AUTO, B_BT, B_LESS, B_MORE };
 
 static UInt16 vol = 0xffff;

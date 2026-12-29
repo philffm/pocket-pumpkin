@@ -1277,8 +1277,8 @@ static char xbMac[18];                // the earbuds that told their battery, an
 static Int16 xbLevel[3], xbCharge[3];
 static char batMac[2][18];             // devices with one battery value (speakers, headphones): "bat|address|percent"
 static Int16 batLevel[2];
-static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
-  char *p = readAll("/PALM/Keyboard/state"), *q, *f[8];
+static Boolean kbLoad(void) {   // PALM/BtState/state; true when it changed
+  char *p = readAll("/PALM/BtState/state"), *q, *f[8];
   UInt32 sum = 0;
   UInt16 i, k;
   for (q = p; q && *q; q++) sum = sum * 31 + (UInt8)*q;
@@ -1319,7 +1319,7 @@ static Boolean kbLoad(void) {   // PALM/Keyboard/state; true when it changed
   return true;
 }
 
-static void kbSend(const char *line) { writeText("/PALM/Keyboard", "/PALM/Keyboard/request", line); }
+static void kbSend(const char *line) { writeText("/PALM/BtState", "/PALM/BtState/request", line); }
 static UInt32 kbAsked, kbDrawn;   // when the search was asked for, and when its progress was last drawn
 static void kbSearch(void) { kbAsked = TimGetSeconds(); kbSend("scan"); }
 static Boolean kbSearching(void) { return kbScan || (kbAsked && TimGetSeconds() - kbAsked < 4); }   // the answer takes a moment
@@ -2013,8 +2013,8 @@ static void openPage(UInt8 p) {
   else VFSFileDelete(vol, "/PALM/Share/active");
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
-  if (p == 17 || p == 1 || (p == 2 && kbOne)) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Keyboard"); VFSFileCreate(vol, "/PALM/Keyboard/active"); kbSum = 0; kbLoad(); }
-  else VFSFileDelete(vol, "/PALM/Keyboard/active");
+  if (p == 17 || p == 1 || (p == 2 && kbOne)) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/BtState"); VFSFileCreate(vol, "/PALM/BtState/active"); kbSum = 0; kbLoad(); }
+  else VFSFileDelete(vol, "/PALM/BtState/active");
   if (p == 2) { if (kbOne) kbSearch(); else audio("bt scan"); }
   sig[0] = 0;
 }
@@ -2614,7 +2614,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   VFSFileDelete(vol, "/PALM/Audio/active");
-  VFSFileDelete(vol, "/PALM/Keyboard/active");
+  VFSFileDelete(vol, "/PALM/BtState/active");
   VFSFileDelete(vol, "/PALM/Share/active");
   VFSFileDelete(vol, "/PALM/Wifi/active");
   FrmCloseAllForms();

@@ -3,7 +3,7 @@
 # keyboard.sh runs this when the program is there; the file bluetooth/kbt.off goes back to Amazon's stack and
 # kindle-hid-passthrough. Amazon's Bluetooth is stopped while it runs and started again at the end. It gives the
 # radio away to the headset microphone and calls (btvoice.sh, /tmp/kbt.yield) and takes it back afterwards.
-# Pairings are kept in /var/local/kbt, not on the USB drive. Same requests and state as keyboard.sh (PALM/Keyboard).
+# Pairings are kept in /var/local/kbt, not on the USB drive. Same requests and state as keyboard.sh (PALM/BtState).
 cd "$(dirname "$0")"
 # "kbt.sh can": is this the way here? Not without the program or a radio it knows (/dev/stpbt), not when it was
 # switched off (bluetooth/kbt.off) or did not start (/tmp/kbt.failed), and not for someone whose keyboards are all
@@ -15,7 +15,7 @@ can() {
 }
 [ "$1" = can ] && { can; exit; }
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
-D=${KBD_DIR:-./vfs/app_card/PALM/Keyboard}
+D=${KBD_DIR:-./vfs/app_card/PALM/BtState}
 K=${KBT_KEYS:-/var/local/kbt}
 KHP=${KHP_DIR:-/mnt/us/kindle_hid_passthrough}
 CONF=${KBT_BTCONF:-/var/local/zbluetooth/bt_config.conf}

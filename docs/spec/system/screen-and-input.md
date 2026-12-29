@@ -122,7 +122,7 @@ kbt.sh: the Kindle's Bluetooth in our own program (bluetooth/kbt, from tools/kbt
 keyboard.sh runs this when the program is there; the file bluetooth/kbt.off goes back to Amazon's stack and
 kindle-hid-passthrough. Amazon's Bluetooth is stopped while it runs and started again at the end. It gives the
 radio away to the headset microphone and calls (btvoice.sh, /tmp/kbt.yield) and takes it back afterwards.
-Pairings are kept in /var/local/kbt, not on the USB drive. Same requests and state as keyboard.sh (PALM/Keyboard).
+Pairings are kept in /var/local/kbt, not on the USB drive. Same requests and state as keyboard.sh (PALM/BtState).
 ```
 
 ## keyboard.lua
@@ -131,7 +131,7 @@ Pairings are kept in /var/local/kbt, not on the USB drive. Same requests and sta
 
 ```text
 keyboard.lua: the text work of keyboard.sh (Lua 5.1 and up, no libraries).
-  keyboard.lua state TOOL MSG STATUS SCAN PAIR CONF   the lines of PALM/Keyboard/state from the three JSON answers,
+  keyboard.lua state TOOL MSG STATUS SCAN PAIR CONF   the lines of PALM/BtState/state from the three JSON answers,
                                                      and, while the program is off, the paired ones from its file
   keyboard.lua encode                            a name from the Palm (Windows-1252) on stdin, for a web address
 State lines: tool|0/1, on|0/1, scan|0/1, pair|0/1, pin|NNNNNN, msg|text,
@@ -146,9 +146,9 @@ State lines: tool|0/1, on|0/1, scan|0/1, pair|0/1, pin|NNNNNN, msg|text,
 keyboard.sh: pairing a Bluetooth keyboard from System > Bluetooth > Keyboard. Started by run.sh.
 The Bluetooth work is done by kindle-hid-passthrough (a separate program the owner installs, not part of this
 package); this only talks to its web interface on the Kindle itself. Characters then arrive through libkindle.
-  PALM/Keyboard/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME", "connect ADDRESS" or "remove ADDRESS"
-  PALM/Keyboard/active    exists while the page is open
-  PALM/Keyboard/state     what the page shows (keyboard.lua writes the lines)
+  PALM/BtState/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME", "connect ADDRESS" or "remove ADDRESS"
+  PALM/BtState/active    exists while the page is open
+  PALM/BtState/state     what the page shows (keyboard.lua writes the lines)
   keyboard.on             next to this script: it was left on, so it comes on again with Palm OS
 ```
 

@@ -443,13 +443,13 @@ static UInt16 nle;
 static Boolean leTool, leOn;
 static UInt32 leSum;
 static UInt32 btRequested;
-static void btRequest(const char *s) { kWriteFile("/PALM/Keyboard", "/PALM/Keyboard/request", s, StrLen(s)); btRequested = TimGetSeconds(); }
-static void leaveBt(void) { btRequest("lestop\n"); VFSFileDelete(vol, "/PALM/Keyboard/active"); leOn = false; }
-static Boolean btLoad(void) {   // PALM/Keyboard/state, written by kbt.sh while "active" is there; true when it changed
+static void btRequest(const char *s) { kWriteFile("/PALM/BtState", "/PALM/BtState/request", s, StrLen(s)); btRequested = TimGetSeconds(); }
+static void leaveBt(void) { btRequest("lestop\n"); VFSFileDelete(vol, "/PALM/BtState/active"); leOn = false; }
+static Boolean btLoad(void) {   // PALM/BtState/state, written by kbt.sh while "active" is there; true when it changed
   static char buf[MAXV];
   char *p = buf, *line, *tag;
   UInt32 sum = 0, i;
-  readFile("/PALM/Keyboard/state", buf, MAXV);
+  readFile("/PALM/BtState/state", buf, MAXV);
   for (i = 0; buf[i]; i++) sum = sum * 31 + (UInt8)buf[i];
   if (sum == leSum && leSum) return false;
   leSum = sum; nle = 0; leOn = false; leTool = false;
@@ -593,7 +593,7 @@ static void openSens(UInt16 page) {
   if (onSens && sub == S_BT && page != S_BT) leaveBt();
   onSens = true; onProcs = false; sub = page; noHelper = false; measuring = -1; removing = false; lastT[0] = 0;
   if (page == S_BT) {   // no helper here: kbt listens, kbt.sh copies its state while "active" is there
-    kWriteFile("/PALM/Keyboard", "/PALM/Keyboard/active", "1", 1);
+    kWriteFile("/PALM/BtState", "/PALM/BtState/active", "1", 1);
     leSum = 0; btLoad(); btRequest("lescan\n");
     draw(); return;
   }

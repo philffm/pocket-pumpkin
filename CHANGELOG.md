@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Turning encryption off works again.** A folder of the Bluetooth bridge and the keyboard layout setting had names that differ only in capital letters, which the drive cannot hold. Without encryption this also kept the Bluetooth pages from working once a layout was chosen.
 - **SSH** (System > Privacy and security): sign-in by key only or without password, and the port, chosen here instead of in KOReader. Note: with KOReader's "login without password" anyone on your Wi-Fi can get in.
 - **App Shelf** opens on a board of tiles: highlights, the categories, and what is installed with its updates. A category tile opens its list, Back returns.
 - **Mac** opens in full screen, which is much quicker than the window. Back leads to the window; Full screen there returns. A start screen shows while it gets going.

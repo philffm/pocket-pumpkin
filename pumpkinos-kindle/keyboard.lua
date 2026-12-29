@@ -1,5 +1,5 @@
 -- keyboard.lua: the text work of keyboard.sh (Lua 5.1 and up, no libraries).
---   keyboard.lua state TOOL MSG STATUS SCAN PAIR CONF   the lines of PALM/Keyboard/state from the three JSON answers,
+--   keyboard.lua state TOOL MSG STATUS SCAN PAIR CONF   the lines of PALM/BtState/state from the three JSON answers,
 --                                                      and, while the program is off, the paired ones from its file
 --   keyboard.lua encode                            a name from the Palm (Windows-1252) on stdin, for a web address
 -- State lines: tool|0/1, on|0/1, scan|0/1, pair|0/1, pin|NNNNNN, msg|text,

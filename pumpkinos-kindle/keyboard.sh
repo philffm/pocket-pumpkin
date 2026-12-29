@@ -2,15 +2,15 @@
 # keyboard.sh: pairing a Bluetooth keyboard from System > Bluetooth > Keyboard. Started by run.sh.
 # The Bluetooth work is done by kindle-hid-passthrough (a separate program the owner installs, not part of this
 # package); this only talks to its web interface on the Kindle itself. Characters then arrive through libkindle.
-#   PALM/Keyboard/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME", "connect ADDRESS" or "remove ADDRESS"
-#   PALM/Keyboard/active    exists while the page is open
-#   PALM/Keyboard/state     what the page shows (keyboard.lua writes the lines)
+#   PALM/BtState/request   "on", "off", "scan", "pair ADDRESS ble|classic NAME", "connect ADDRESS" or "remove ADDRESS"
+#   PALM/BtState/active    exists while the page is open
+#   PALM/BtState/state     what the page shows (keyboard.lua writes the lines)
 #   keyboard.on             next to this script: it was left on, so it comes on again with Palm OS
 cd "$(dirname "$0")"
 # our own program for keyboard and sound at once, where it can run (see "can" in kbt.sh)
 sh ./kbt.sh can 2>/dev/null && exec sh ./kbt.sh
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }
-D=${KBD_DIR:-./vfs/app_card/PALM/Keyboard}
+D=${KBD_DIR:-./vfs/app_card/PALM/BtState}
 KHP=${KHP_DIR:-/mnt/us/kindle_hid_passthrough}
 API=${KHP_API:-http://127.0.0.1:8321}
 T=/tmp/keyboard.$$
