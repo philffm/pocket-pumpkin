@@ -5,7 +5,8 @@ review. It only shows. The two things you can tap back are **Pause 1 h** and **S
 
 - `desk.py` runs on the Mac (standard library only) and sends a short text over SSH every 20 seconds.
 - `pumpkinos-kindle/desk.sh` on the Kindle is the only command that SSH key may run.
-- `apps/Desk` shows it. When you sit down at the Mac, Home asks whether to switch to it (once per visit).
+- `apps/Desk` shows it. Home asks whether to switch to it when you plug the Kindle in while the Mac is heard, and, for a Mac you type on,
+  when you sit down at it. The question appears on the Home screen only.
 
 No port is opened on the Mac. New: tried in the simulator only, with made-up queue data.
 
@@ -13,7 +14,7 @@ No port is opened on the Mac. New: tried in the simulator only, with made-up que
 
 1. A key of its own, on the Mac: `ssh-keygen -t ed25519 -f ~/.ssh/desk_kindle -N ""`
 2. On the Kindle, add the public key to the authorized keys of its SSH server, **with this in front**, so the key
-   can do nothing else:
+   can do nothing else (afterwards check that `ssh -i ~/.ssh/desk_kindle -p 2222 root@<kindle> id` does not run `id`):
    `command="sh /mnt/us/pumpkin/desk.sh",no-port-forwarding,no-pty ssh-ed25519 AAAA...`
 3. `~/.config/desk/config.json`:
 

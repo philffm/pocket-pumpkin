@@ -1260,9 +1260,22 @@ static void askDesk(void) {
   VFSFileRead(f, sizeof(s) - 1, s, &got);
   VFSFileClose(f);
   s[got] = 0;
-  if (TimGetSeconds() - when > 180 || !(p = StrStr(s, "near|"))) return;   // old news, or nobody
-  for (p += 5; *p >= '0' && *p <= '9' && n < sizeof(line) - 1; p++) line[n++] = *p;
+  if (TimGetSeconds() - when > 180) return;   // old news
+  line[0] = 0;
+  if ((p = StrStr(s, "near|"))) for (p += 5; *p >= '0' && *p <= '9' && n < sizeof(line) - 1; p++) line[n++] = *p;
   line[n] = 0;
+  // being plugged in while the Mac is heard counts too (a Mac without keyboard has no other sign of you)
+  { char bat[16], was[4];
+    const char *c2;
+    if (readLine("/PALM/battery", bat, sizeof(bat)) && (c2 = StrChr(bat, ' '))) {
+      if (!readLine("/PALM/Desk/power", was, sizeof(was))) was[0] = 0;
+      if (was[0] != c2[1]) {
+        char now[2] = { c2[1], 0 };
+        writeLine("/PALM/Desk", "/PALM/Desk/power", now);
+        if (was[0] == '0' && c2[1] == '1') { StrPrintF(line, "p%lu", TimGetSeconds()); n = StrLen(line); }
+      }
+    }
+  }
   TimSecondsToDateTime(TimGetSeconds(), &dt);
   if (!readLine("/PALM/Desk/asked", asked, sizeof(asked))) asked[0] = 0;
   if (!n || !StrCompare(asked, line)) return;

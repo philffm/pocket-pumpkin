@@ -18,6 +18,7 @@ static UInt16 vol, tab;
 static char text[3000];
 static UInt32 heard, lastHash;   // when the status file was written (Palm time), 0: never
 static Boolean held;             // the screen lock is off because of us
+static UInt32 ownMinute;         // the calendar and the player are looked at once a minute
 
 static UInt32 readAll(const char *path, char *buf, UInt32 max, UInt32 *when) {
   FileRef f;
@@ -87,6 +88,8 @@ static Boolean load(void) {   // true: something on screen changes
   heard = text[0] ? when : 0;
   for (p = text; *p; p++) h = h * 33 + (UInt8)*p;
   h = h * 33 + stale();
+  { char b[100] = ""; nowLine(b, 100); for (p = b; *p; p++) h = h * 33 + (UInt8)*p; }
+  if (TimGetSeconds() / 60 != ownMinute) { ownMinute = TimGetSeconds() / 60; if (tab == 0) lastHash = 0; }
   if (h == lastHash && wasStale == stale()) return false;
   lastHash = h;
   return true;
@@ -193,7 +196,13 @@ static void drawWait(Coord y, Coord bottom) {
   UInt16 i;
   y = head("Waiting for you", y);
   if (!count("w")) kText("Nothing waits. Enjoy the quiet.", 16, y, stdFont, false);
+  char done[600], key[24];
+  UInt16 shown = 0;
+  readAll(BASE "/reply", done, sizeof(done), NULL);
   for (i = 0; i < ROWS && y + 58 <= bottom && item("w", i, f, 4); i++) {
+    StrPrintF(key, "seen %s", f[0]);
+    if (StrStr(done, key)) continue;
+    shown++;
     Coord kw = kTextW(f[1], boldFont) + 14;
     kFrame(12, y, W - 24, 54, 2);
     kFill(20, y + 6, kw, 20, true);
@@ -203,11 +212,13 @@ static void drawWait(Coord y, Coord bottom) {
     kDrawButton(kAdd(100 + i, "Seen", W - 76, y + 12, 56, 30), stdFont);
     y += 62;
   }
+  if (!shown && count("w")) { kText("Marked as seen.", 16, y, stdFont, false); y += 24; }
   if (y + 24 <= bottom) kText("Merging and sending stay on the Mac.", 16, y + 4, stdFont, false);
 }
 
 static void draw(void) {
-  char right[60], w[24], *f[3];
+  static char w[24];   // the buttons keep pointers to their labels
+  char right[60], *f[3];
   Coord y = KTITLE + 6, by;
   UInt16 waiting;
   kScreen();
@@ -236,7 +247,7 @@ static void draw(void) {
     kDrawButton(kAdd(2, "Queue", 8 + bw + 5, by, bw, 32), boldFont);
     kDrawButton(kAdd(3, w, 8 + 2 * (bw + 5), by, bw, 32), boldFont);
     char sent[8];
-    Boolean waits = readAll(BASE "/reply", sent, sizeof(sent), NULL) && !stale();
+    Boolean waits = readAll(BASE "/reply", sent, sizeof(sent), NULL) && (StrStr(sent, "pause") || StrStr(sent, "resume")) && !stale();
     kDrawButton(kAdd(4, waits ? "Sent" : item("pause", 0, f, 1) && f[0][0] ? "Resume" : "Pause 1 h", 8 + 3 * (bw + 5), by, bw, 32), boldFont);
     kFill(8 + tab * (bw + 5) + 10, by + 34, bw - 20, 4, true);   // the page in view
   }
@@ -259,6 +270,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, BASE);
+  writeText(BASE "/open", "1\n");   // the Mac sends often while this is here
   load();
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
   FrmGotoForm(MainForm);
@@ -282,6 +294,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmDispatchEvent(&e);
   }
   heard = 0; hold();   // the lock comes back when leaving
+  VFSFileDelete(vol, BASE "/open");
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

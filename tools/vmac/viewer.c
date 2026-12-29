@@ -115,6 +115,7 @@ int main(int argc, char **argv) {
   to = fdopen(down[1], "w");
   fcntl(up[0], F_SETFL, O_NONBLOCK);
   touch = openTouch(&xmin, &xmax, &ymin, &ymax);
+  if (touch < 0) { fprintf(stderr, "no touch screen: leaving, there would be no way out\n"); fclose(to); waitpid(pid, NULL, 0); return 1; }
 
   for (;;) {
     struct pollfd p[2] = { { up[0], POLLIN, 0 }, { touch, POLLIN, 0 } };

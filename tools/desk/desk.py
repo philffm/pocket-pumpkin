@@ -151,7 +151,7 @@ def status(cfg, st, now):
         lines.append(["run", clean(job(cfg, r.get("name", ""))), clean(r.get("note", "")), int(r.get("percent", 0))])
     free = memory_free()
     if free is not None:
-        lines.append(["mem", free, clean(model())])
+        lines.append(["mem", 5 * round(free / 5), clean(model())])   # steps of 5: e-ink redraws on change
     for w in q.get("waiting", [])[:8]:
         lines.append(["q", int(w.get("prio", 2)), clean(job(cfg, w.get("name", ""))), clean(w.get("when", ""), 40)])
     for label, value in house(cfg):
@@ -205,15 +205,24 @@ def main():
         now = time.time()
         st.presence(idle_seconds(), now)
         answer = send(cfg, status(cfg, st, now))
+        tapped = False
         if answer is not None:
+            tapped = any(line != "idle" for line in answer.splitlines())
             st.take(answer, now)
-        if st.d["pause_until"] > now:   # the hub waits while there was recent activity
-            stamp = os.path.join(os.path.expanduser(cfg["hub"]), "interactive.stamp")
-            if os.path.isdir(os.path.dirname(stamp)):
-                with open(stamp, "a"):
-                    os.utime(stamp)
         st.save()
-        time.sleep(max(5, int(cfg["every"])))
+        if tapped:   # show the result of a tap at once
+            continue
+        wait = max(5, int(cfg["every"]))
+        if answer is None or "idle" in answer.splitlines():
+            wait = max(wait, 120)
+        while wait > 0:
+            if st.d["pause_until"] > time.time():   # the hub waits while there was recent activity
+                stamp = os.path.join(os.path.expanduser(cfg["hub"]), "interactive.stamp")
+                if os.path.isdir(os.path.dirname(stamp)):
+                    with open(stamp, "a"):
+                        os.utime(stamp)
+            time.sleep(min(wait, 60))
+            wait -= 60
 
 
 if __name__ == "__main__":

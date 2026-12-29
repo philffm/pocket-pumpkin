@@ -10,6 +10,7 @@ D=$P/vfs/app_card/PALM/Desk
 mkdir -p "$D"
 head -c 2800 > "$D/status.part" && [ -s "$D/status.part" ] && mv "$D/status.part" "$D/status"
 rm -f "$D/status.part"
+[ -f "$D/open" ] || echo idle   # the app is not open: the Mac may send less often
 if [ -f "$D/reply" ]; then
   mv "$D/reply" "$D/reply.sent" && head -c 600 "$D/reply.sent"
   rm -f "$D/reply.sent"

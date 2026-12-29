@@ -60,10 +60,10 @@ class Desk(unittest.TestCase):
         with open(card + "/Desk/reply", "w") as f:
             f.write("pause 60\n")
         p = subprocess.run(sh, input="mac|A|quiet\n", env=env, capture_output=True, text=True)
-        self.assertEqual(p.stdout, "pause 60\n")
+        self.assertEqual(p.stdout, "idle\npause 60\n")
         self.assertEqual(open(card + "/Desk/status").read(), "mac|A|quiet\n")
         p = subprocess.run(sh, input="", env=env, capture_output=True, text=True)
-        self.assertEqual(p.stdout, "")
+        self.assertEqual(p.stdout, "idle\n")
         self.assertEqual(open(card + "/Desk/status").read(), "mac|A|quiet\n")
 
 
