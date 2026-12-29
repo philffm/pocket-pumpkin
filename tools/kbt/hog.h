@@ -12,12 +12,12 @@ static struct {
   uint8_t map[600];
   int map_n;
   uint8_t id;              // the mouse's input report
-  int btn_off, btn_bits, wheel_off, wheel_bits;
+  int btn_off, btn_bits, wheel_off, wheel_bits, x_off, x_bits, y_off, y_bits;
   uint16_t h_mouse;
   char name[48];         // what it advertised, kept until it is saved
 } hog;
 enum { HOG_SERVICE, HOG_ATTRS, HOG_REFS, HOG_MAP, HOG_SUB };
-static void mouse_input(int buttons, int wheel);
+static void mouse_input(int dx, int dy, int buttons, int wheel);
 
 static int le_logging(void) {
   for (int i = 0; i < N_SESS; i++) if (sess[i].state > LE_OFF && sess[i].state < LE_READY && !(sess[i].hid && hog.waiting)) return 1;
@@ -32,7 +32,7 @@ static void le_drop(void) {
     ls->l = NULL;
   }
   if (ls->hid) {
-    if (hog_on) { hog_on = 0; input_unused(); bat_forget(ls->addr); dirty = 1; }
+    if (hog_on) { mouse_input(0, 0, 0, 0); hog_on = 0; input_unused(); bat_forget(ls->addr); dirty = 1; }
     hog.waiting = 0;
   }
 }
@@ -117,7 +117,7 @@ static void hog_service(void) {
 // The report map says where in a report the buttons and the wheel are.
 static void hog_parse(void) {
   unsigned page = 0, size = 0, count = 0, id = 0, usage[16], nu = 0, umin = 0;
-  struct { unsigned id, off; int btn_off, btn_bits, wheel_off, wheel_bits, x; } r[8];
+  struct { unsigned id, off; int btn_off, btn_bits, wheel_off, wheel_bits, x, x_off, x_bits, y_off, y_bits; } r[8];
   int nr = 0;
   for (int i = 0; i < hog.map_n;) {
     int b = hog.map[i++], len = (b & 3) == 3 ? 4 : b & 3, type = (b >> 2) & 3, tag = b >> 4;
@@ -136,7 +136,8 @@ static void hog_parse(void) {
           if (page == 9 && r[k].btn_off < 0 && umin <= 1) { r[k].btn_off = r[k].off; r[k].btn_bits = size * count; }
           if (page == 1) for (unsigned f = 0; f < count && nu; f++) {
             unsigned u = usage[f < nu ? f : nu - 1];
-            if (u == 0x30) r[k].x = 1;
+            if (u == 0x30) { r[k].x = 1; r[k].x_off = r[k].off + f * size; r[k].x_bits = size; }
+            if (u == 0x31) { r[k].y_off = r[k].off + f * size; r[k].y_bits = size; }
             if (u == 0x38) { r[k].wheel_off = r[k].off + f * size; r[k].wheel_bits = size; }
           }
         }
@@ -148,6 +149,7 @@ static void hog_parse(void) {
   hog.btn_off = -1;
   for (int k = 0; k < nr; k++) if (r[k].btn_off >= 0 && r[k].x) {
     hog.id = r[k].id; hog.btn_off = r[k].btn_off; hog.btn_bits = r[k].btn_bits; hog.wheel_off = r[k].wheel_off; hog.wheel_bits = r[k].wheel_bits;
+    hog.x_off = r[k].x_off; hog.x_bits = r[k].x_bits; hog.y_off = r[k].y_off; hog.y_bits = r[k].y_bits;
     break;
   }
 }
@@ -155,6 +157,13 @@ static int hog_bits(const uint8_t *d, int n, int off, int bits) {
   unsigned v = 0;
   for (int i = 0; i < bits && i < 16; i++) if ((off + i) / 8 < n) v |= (unsigned)(d[(off + i) / 8] >> ((off + i) % 8) & 1) << i;
   return v;
+}
+
+// a movement or the wheel: a number with a sign, of any width up to 16 bits
+static int hog_signed(const uint8_t *d, int n, int off, int bits) {
+  if (bits <= 0) return 0;
+  if (bits > 16) bits = 16;
+  return (int16_t)(hog_bits(d, n, off, bits) << (16 - bits)) >> (16 - bits);
 }
 
 static void hog_ready(void) {
@@ -168,9 +177,8 @@ static void hog_ready(void) {
   if (is_pairing && !memcmp(pairing, ls->addr, 6)) { is_pairing = 0; note("Paired"); }
   keys_save();
   hog_on = 1;
-  input_open(d);
   le_set(LE_READY, NULL);
-  say("mouse: ready (report %u, wheel %s)", hog.id, hog.wheel_off >= 0 ? "yes" : "no");
+  say("mouse: ready (report %u, wheel %s, movement %d+%d bits)", hog.id, hog.wheel_off >= 0 ? "yes" : "no", hog.x_bits, hog.y_bits);
   uint8_t p[7] = { 0x08, 1, 0, 0xff, 0xff, 0x19, 0x2a };   // its battery level, if it has the battery service
   le_att(p, 7);
 }
@@ -199,8 +207,8 @@ static void hog_att(const uint8_t *d, int n) {
   switch (d[0]) {
     case 0x1b:   // a notification: buttons and wheel
       if (hog_on && n > 3 && le16(d + 1) == hog.h_mouse)
-        mouse_input(hog_bits(d + 3, n - 3, hog.btn_off, hog.btn_bits) & 3,
-          hog.wheel_off < 0 ? 0 : (int)(int16_t)(hog_bits(d + 3, n - 3, hog.wheel_off, hog.wheel_bits) << (16 - (hog.wheel_bits > 16 ? 16 : hog.wheel_bits))));
+        mouse_input(hog_signed(d + 3, n - 3, hog.x_off, hog.x_bits), hog_signed(d + 3, n - 3, hog.y_off, hog.y_bits),
+          hog_bits(d + 3, n - 3, hog.btn_off, hog.btn_bits) & 3, hog.wheel_off < 0 ? 0 : hog_signed(d + 3, n - 3, hog.wheel_off, hog.wheel_bits));
       break;
     case 0x02: { uint8_t p[3] = { 0x03, 23, 0 }; le_att(p, 3); break; }
     case 0x1d: { uint8_t p = 0x1e; le_att(&p, 1); break; }

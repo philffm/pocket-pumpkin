@@ -30,7 +30,7 @@ srv = socket.socket(socket.AF_UNIX)
 srv.bind('hci.sock'); srv.listen(1)
 sco_srv = socket.socket(socket.AF_UNIX)
 sco_srv.bind('sco.sock'); sco_srv.listen(1)
-env = dict(os.environ, KBT_SCO='sco.sock', KBT_HCI='hci.sock', KBT_UHID='uhid.bin', BTMUSIC_GAIN='gain', BTMUSIC_KEYS='./buttons')
+env = dict(os.environ, KBT_SCO='sco.sock', KBT_HCI='hci.sock', KBT_UHID='uhid.bin', KBT_MOUSE='mouse.sock', BTMUSIC_GAIN='gain', BTMUSIC_KEYS='./buttons')
 log = open('kbt.log', 'w')
 proc = subprocess.Popen(runner + [binary, '-d', 'd', '-a', 'fifo', '-b', 'bt.conf', '-k', 'khp.json', '-n', 'devices.conf'], env=env, stdout=log, stderr=log)
 srv.settimeout(10)
@@ -970,6 +970,26 @@ check('LE mouse: kept, as a mouse', any(' m My Mouse' in x for x in open('d/keys
 check('LE mouse: left on, right back, once per press', clicks((1, 0), (1, 0), (0, 0), (2, 0), (0, 0)) == [0x4e, 0, 0x4b, 0])
 check('LE mouse: the wheel, down on and up back', clicks((0, -1), (0, -1), (0, 1), (0, 0)) == [0x4e, 0, 0x4e, 0, 0x4b, 0])
 check('LE mouse: moving and its other report do nothing', clicks((0, 0)) == [] and clicks((1, 0), at=0x24) == [])
+# with Palm OS listening, the mouse goes there as it is (movement of 12 bits with its sign) and types nothing
+screen = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+screen.bind('mouse.sock')
+screen.setblocking(False)
+def seen(*reports):
+    before = len(key_reports())
+    for b, xy, w in reports: links[0x32].send(4, b'\x1b' + struct.pack('<H', 0x28) + struct.pack('<H', b) + xy + struct.pack('b', w))
+    pump(1)
+    got = []
+    while True:
+        try: got.append(tuple(int(v) for v in screen.recv(100).split()))
+        except BlockingIOError: return got, key_reports()[before:]
+got, keys = seen((0, b'\x05\x30\x00', 0))
+check('screen: movement arrives with both directions', got == [(5, 3, 0, 0)] and keys == [], repr((got, keys)))
+got, keys = seen((0, b'\xfb\xdf\xff', 0), (1, b'\0\0\0', 0), (0, b'\0\0\0', 0), (0, b'\0\0\0', -1))
+check('screen: signs kept, a quick click keeps both halves, the wheel', (got[0][:2], [g[2] for g in got[1:]], got[-1][3], keys) == ((-5, -3), [1, 0, 0], -1, []), repr((got, keys)))
+got, keys = seen(*[(0, b'\x01\x10\x00', 0)] * 40)
+check('screen: many movements are added up, none lost', (sum(g[0] for g in got), sum(g[1] for g in got), len(got) < 20) == (40, 40, True), repr(got))
+screen.close()
+os.unlink('mouse.sock')
 check('LE mouse: nothing of it for the mesh', le_line() == '', le_line())
 mouse['awake'] = False
 event(0x05, b'\0' + struct.pack('<H', 0x32) + b'\x08'); links.pop(0x32)

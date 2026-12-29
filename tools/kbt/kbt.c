@@ -766,6 +766,8 @@ static const uint8_t boot_keyboard[] = {
 static link_t *kbd_link;
 static int pager_was;   // a mouse or a controller: forward held (1), back held (2)
 static int hog_on;      // a Low Energy mouse is connected and listened to (hog.h)
+static int mq_buttons;   // what Palm OS was last told the mouse's buttons are
+static void mouse_input(int dx, int dy, int buttons, int wheel);
 static void input_unused(void);   // closes the virtual keyboard when neither a keyboard nor that mouse needs it
 
 static void uhid_write(struct uhid_event *e) {
@@ -855,6 +857,7 @@ static void kbd_close(void) {
   static const uint8_t none[8];
   if (!kbd_link) return;
   kbd_link = NULL;
+  if (mq_buttons) mouse_input(0, 0, 0, 0);   // a mouse that goes lets go
   pager_was = 0;
   if (uhid_fd >= 0) kbd_keys(none);
   input_unused();
@@ -902,14 +905,52 @@ static void pager(int now) {
   r[2] = 0;
   kbd_keys(r);   // let go at once, or the key would repeat
 }
-static void mouse_input(int buttons, int wheel) {
-  pager(buttons);
-  if (wheel) { pager((wheel < 0 ? 1 : 2) | pager_was); pager_was &= buttons; }   // every notch is a press of its own
+// A mouse's movements go to Palm OS (libkindle draws the pointer), one message "dx dy buttons wheel". While Palm OS does
+// not listen there, the mouse turns pages through the virtual keyboard. Movement is added up and sent every 20 ms at
+// most, a button or the wheel at once; what the socket does not take is kept and tried again, so no click is lost.
+static struct { int dx, dy, buttons, wheel; } mq[8];
+static int mq_n, mq_fd = -1;
+static uint32_t mq_at;
+static int mouse_to_screen(int dx, int dy, int buttons, int wheel) {
+  struct sockaddr_un a;
+  const char *path = getenv("KBT_MOUSE") ? getenv("KBT_MOUSE") : "/tmp/pumpkin-mouse";
+  char m[48];
+  if (mq_fd < 0) { mq_fd = socket(AF_UNIX, SOCK_DGRAM, 0); fcntl(mq_fd, F_SETFL, O_NONBLOCK); fcntl(mq_fd, F_SETFD, FD_CLOEXEC); }
+  memset(&a, 0, sizeof(a));
+  a.sun_family = AF_UNIX;
+  snprintf(a.sun_path, sizeof(a.sun_path), "%s", path);
+  int n = snprintf(m, sizeof(m), "%d %d %d %d", dx, dy, buttons, wheel);
+  if (sendto(mq_fd, m, n, 0, (struct sockaddr *)&a, sizeof(a)) == n) return 1;
+  return errno == EAGAIN || errno == ENOBUFS ? 0 : -1;   // 0: full, later; -1: nobody there
+}
+static void mouse_flush(void) {
+  while (mq_n) {
+    if (mq_n == 1 && !mq[0].wheel && mq[0].buttons == mq_buttons && now_ms() - mq_at < 20) return;   // movement alone waits
+    int r = mouse_to_screen(mq[0].dx, mq[0].dy, mq[0].buttons, mq[0].wheel);
+    if (!r) return;
+    if (r < 0) {   // no Palm OS: a page turner
+      int b = mq[0].buttons, w = mq[0].wheel;
+      if (uhid_fd < 0 && (b || w)) input_open(NULL);
+      pager(b);
+      if (w) { pager((w < 0 ? 1 : 2) | pager_was); pager_was &= b; }   // every notch is a press of its own
+    }
+    mq_buttons = mq[0].buttons;
+    mq_at = now_ms();
+    memmove(mq, mq + 1, --mq_n * sizeof(mq[0]));
+  }
+}
+static void mouse_input(int dx, int dy, int buttons, int wheel) {
+  if (mq_n && !wheel && !mq[mq_n - 1].wheel && mq[mq_n - 1].buttons == buttons) { mq[mq_n - 1].dx += dx; mq[mq_n - 1].dy += dy; }
+  else {
+    if (mq_n == 8) memmove(mq, mq + 1, --mq_n * sizeof(mq[0]));
+    mq[mq_n].dx = dx; mq[mq_n].dy = dy; mq[mq_n].buttons = buttons; mq[mq_n].wheel = wheel; mq_n++;
+  }
+  mouse_flush();
 }
 static void on_hid(chan_t *c, const uint8_t *d, int n) {
   if (c->psm != PSM_HIDI || c->l != kbd_link || n < 2 || d[0] != 0xa1 || !c->l->encrypted) return;
   if (n >= 5 && n <= 7 && d[1] == 0x02) {   // a mouse (boot report): left button on, right button back
-    mouse_input(d[2] & 3, n >= 6 ? (int8_t)d[5] : 0);   // many mice add the wheel: towards you turns on
+    mouse_input((int8_t)d[3], (int8_t)d[4], d[2] & 3, n >= 6 ? (int8_t)d[5] : 0);   // many mice add the wheel
   }
   else if (n >= 5 && d[1] == 0x3f) {   // Switch controller, simple report: two bytes of buttons, then the d-pad
     int hat = d[4];
@@ -1758,7 +1799,8 @@ int main(int argc, char **argv) {
   uint32_t idle_at = 0;
   while (!stop) {
     struct pollfd p[5] = { { .fd = hci_fd, .events = POLLIN }, { .fd = ctl_fd, .events = POLLIN }, { .fd = call.state == C_UP ? call.voice_fd : -1, .events = POLLIN }, { .fd = mesh_listen, .events = POLLIN }, { .fd = mesh_cl, .events = POLLIN } };
-    poll(p, 5, av.state == 4 || (call.state && call.state != C_BATT) ? 5 : 100);
+    poll(p, 5, mq_n || av.state == 4 || (call.state && call.state != C_BATT) ? 5 : 100);
+    mouse_flush();
     uint32_t loop_from = now_ms();
     if (p[0].revents) hci_read();
     if (p[1].revents) ctl_read();

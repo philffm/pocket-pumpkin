@@ -37,6 +37,7 @@ typedef struct {
   int pfd;              // power events from run.sh (KINDLE_POWER_FIFO): 'L' going to sleep, 'U' waking up, 'P' power key
   int kfd;              // input device with the power key
   int locked;           // lock screen shown
+  int headless_now;     // the panel is left alone (display off), for the pointer
   int dark;             // dark mode: everything drawn inverted (file vfs/app_card/PALM/dark, set from Home)
   int64_t used_at;      // the last touch or power event (monotonic ms)
   int autolock;         // lock after this many idle minutes, 0: never (file vfs/app_card/PALM/autolock)
@@ -76,6 +77,7 @@ static const struct { char c; uint8_t r[7]; } font5x7[] = {
   {'P',{0x1e,0x11,0x11,0x1e,0x10,0x10,0x10}}, {'W',{0x11,0x11,0x11,0x15,0x15,0x15,0x0a}},
 };
 
+static void ptr_lift(kfb_t *f);
 static void put8(kfb_t *f, int x, int y, uint8_t g) {
   if (x < 0 || y < 0 || x >= f->sw || y >= f->sh) return;
   uint8_t *row = f->fbp + (size_t)y * f->stride;
@@ -352,10 +354,11 @@ static void headless_enter(kfb_t *f, int flash) {   // the terminal page to the 
   term_at = now_ms();
   refresh(f, 0, 0, 0, 0, &f->cfg);   // only copies the Palm picture back into the panel memory
 }
+static int ptr_fast;
 static void refresh(kfb_t *f, int y, int x, int w, int h, FBInkConfig *cfg) {
   int full = w == 0 && h == 0, x1 = full ? f->sw : x + w, y1 = full ? f->sh : y + h, x0 = full ? 0 : x, y0 = full ? 0 : y;
   if (headless) { if (f->rot) turn_blit(f, x0, y0, x1, y1); lastAt = 0; return; }
-  if (lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
+  if (!ptr_fast && lastAt && now_ms() - lastAt < 600 && x0 < lastX1 && x1 > lastX0 && y0 < lastY1 && y1 > lastY0)
     fbink_wait_for_complete(f->fbfd, LAST_MARKER);
   if (f->rot) {   // turned: the drawn part goes to its place in the panel's memory first
     int tx = x0, ty = y0, tw = x1 - x0, th = y1 - y0;
@@ -530,6 +533,7 @@ static int bar_column(int c, const int *e, int n, int sw, double kx) {
 static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int ty, int w, int h, int x, int y) {
   kfb_t *f = (kfb_t *)window;
   int S, px0, px1, py0, py1, px, py, lx, ly, n;
+  ptr_lift(f);   // nothing is drawn over the pointer, and nothing keeps it
   static uint8_t grow[4096];
   static int lxmap[4096];
   uint8_t *row;
@@ -705,6 +709,8 @@ static void map_touch(kfb_t *f, int rx, int ry) {
 
 #include "kbdhid.h"
 #include "remote.h"
+static int64_t mono_ms(void);
+#include "pointer.h"
 
 #ifndef KINDLE_SIM
 
@@ -730,6 +736,7 @@ static int input_event(kfb_t *f, int us, int *arg1, int *arg2) {
       tv.tv_usec = us % 1000000;
       if (select(hid_fdset(&fds, f->tfd) + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
       if (hid_ready(&fds)) return 0;   // a key on a keyboard: window_event2 reads it
+      if (ptr_fd >= 0 && FD_ISSET(ptr_fd, &fds)) return 0;   // the mouse: window_event2 reads it
       us = 0;
       continue;
     }
@@ -846,6 +853,7 @@ static int64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return
 
 static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   kfb_t *f = (kfb_t *)window;
+  ptr_lift(f);
   turn_poll(f);
   int ev, i;
   char c;
@@ -911,6 +919,8 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
   }
   if (f->flash_at && f->dirty) f->flash_at = now_ms() + 600;   // still drawing: flash once it has been quiet
   osd_poll(f);
+  f->headless_now = headless;
+  ptr_show(f, f->dirty);
   flush(f);
 
   if (f->du && !f->down && !f->dirty) {   // pen up: the DU area once more in full quality, against ghosting
@@ -1005,7 +1015,12 @@ static int window_event2(window_t *window, int wait, int *arg1, int *arg2) {
 
   // PumpkinOS gives the wait in milliseconds; input_event takes microseconds. Waiting only microseconds
   // made this a busy loop that, in an optimized build, left the app thread no time to handle touches.
-  ev = input_event(f, wait * 1000, arg1, arg2);
+  { int key = 0;
+    ev = ptr_event(f, arg1, arg2, &key);
+    if (key) { f->pend_key = key; *arg1 = key; *arg2 = 0; return WINDOW_KEYDOWN; }
+    if (!ev && (ptr_on || ptr_moved) && (wait < 0 || wait > 100)) wait = 100;   // to hide it again in time
+    if (!ev) ev = input_event(f, wait * 1000, arg1, arg2);
+  }
   if (ev > 0 || f->down) f->used_at = mono_ms();
   if (f->down) f->touch_at = mono_ms();
   if (ev == WINDOW_BUTTONDOWN || ev == WINDOW_BUTTONUP)
@@ -1103,6 +1118,7 @@ int libkindlesim_init(int pe, script_ref_t obj) {
     return -1;
   }
   fbink_get_state(&k.cfg, &st);
+  ptr_open();
   k.fbp = fbink_get_fb_pointer(k.fbfd, &k.fblen);
   k.sw = st.screen_width;
   k.sh = st.screen_height;
