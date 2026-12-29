@@ -134,6 +134,7 @@ NODE, OWN, PIN = 'EE:00:00:00:00:07', '11:22:33:44:55:66', 482913
 le = {'writes': [], 'preq': b'', 'pres': b'', 'mconf': b'', 'srand': bytes(range(100, 116)), 'stk': b'', 'ltk': bytes(range(200, 216)), 'ediv': b'\x12\x34', 'rnd': bytes(range(8)), 'enc': False, 'bonded': False, 'fail': 0, 'cmds': []}
 def uu(n): return bytes.fromhex('9ecadc240ee5a9e093f3a3b5') + bytes([n, 0, 0x40, 0x6e])
 def le_peer(l, cid, d):
+    if l.addr == MOUSE: mouse_peer(l, cid, d); return
     if cid == 6:
         if d[0] == 1:
             le['preq'] = d[:7]; le['pres'] = bytes([2, 0, 0, 0x05, 16, 0, 1])
@@ -165,8 +166,71 @@ def le_peer(l, cid, d):
             if not le['enc']: l.send(4, bytes([1, 0x12]) + d[1:3] + bytes([0x0f]))
             else: le['cccd'] = d[3:5]; l.send(4, bytes([0x13]))
         elif op == 0x52 and struct.unpack('<H', d[1:3])[0] == 0x12: le['writes'].append(d[3:])
+# ---- a Bluetooth LE mouse: "just works" pairing, the HID service, the smallest packets (MTU 23), asleep until moved
+MOUSE = 'EE:00:00:00:00:09'
+MAP = bytes.fromhex('050c0901a1018503751095011501268c0219012a8c028100c0'          # report 3: media keys
+                    '05010902a1018502' '0901a100' '05091901291015002501951075018102'  # report 2: sixteen buttons,
+                    '05011601f826ff07750c9502093009318106' '1581257f7508950109388106' 'c0c0')   # X, Y of 12 bits, wheel
+mouse = {'awake': True, 'pending': None, 'ltk': bytes(range(150, 166)), 'ediv': b'\x56\x78', 'rnd': bytes(range(8, 16)), 'bonded': False,
+         'stk': b'', 'preq': b'', 'mconf': b'', 'pairings': 0, 'subs': [], 'enc': []}
+ATTRS = [(0x20, 0x2800), (0x21, 0x2803), (0x22, 0x2a4b), (0x23, 0x2803), (0x24, 0x2a4d), (0x25, 0x2902), (0x26, 0x2908),
+         (0x27, 0x2803), (0x28, 0x2a4d), (0x29, 0x2902), (0x2a, 0x2908), (0x2b, 0x2803), (0x2c, 0x2a4a)]
+def mouse_peer(l, cid, d):
+    h = lambda x: struct.pack('<H', x)
+    if cid == 6:
+        if d[0] == 1:
+            mouse['preq'] = d[:7]; mouse['pres'] = bytes([2, 3, 0, 1, 16, 0, 1]); mouse['pairings'] += 1
+            l.send(6, mouse['pres'])
+        elif d[0] == 3:
+            mouse['mconf'] = d[1:17]
+            l.send(6, b'\x03' + c1(bytes(16), le['srand'], mouse['preq'], mouse['pres'], 0, raw(OWN), 1, raw(MOUSE)))
+        elif d[0] == 4:
+            if c1(bytes(16), d[1:17], mouse['preq'], mouse['pres'], 0, raw(OWN), 1, raw(MOUSE)) != mouse['mconf']:
+                l.send(6, bytes([5, 4])); return
+            mouse['stk'] = s1(bytes(16), le['srand'], d[1:17])
+            l.send(6, b'\x04' + le['srand'])
+    elif cid == 4:
+        op = d[0]
+        if op == 2: l.send(4, bytes([3]) + h(23))
+        elif op == 6 and d[5:9] == b'\x00\x28\x12\x18': l.send(4, bytes([7]) + h(0x20) + h(0x2c))
+        elif op == 4:
+            a, b = struct.unpack('<HH', d[1:5]); got = [x for x in ATTRS if a <= x[0] <= b][:5]
+            l.send(4, bytes([5, 1]) + b''.join(h(x) + h(u) for x, u in got) if got else bytes([1, 4]) + h(a) + bytes([0x0a]))
+        elif op in (0x0a, 0x0c):
+            at = struct.unpack('<H', d[1:3])[0]; off = struct.unpack('<H', d[3:5])[0] if op == 0x0c else 0
+            v = {0x22: MAP, 0x26: bytes([3, 1]), 0x2a: bytes([2, 1])}.get(at, b'')
+            l.send(4, bytes([op + 1]) + v[off:off + 22])
+        elif op == 0x12:
+            mouse['subs'].append(struct.unpack('<H', d[1:3])[0]); l.send(4, bytes([0x13]))
+def mouse_on():
+    lk = Link(MOUSE, 0x32); lk.le = True; mouse['pending'] = None
+    event(0x3e, b'\x01\0' + struct.pack('<H', 0x32) + bytes([0, 1]) + raw(MOUSE) + struct.pack('<HHH', 24, 0, 200) + b'\0')
+def mouse_wake():
+    mouse['awake'] = True
+    if mouse['pending'] is not None: mouse_on()
 le_links = {}
 def le_command(op, p):
+    if op == 0x200d and addr_of(p[6:12]) == MOUSE:
+        status(op); mouse['pending'] = struct.unpack('<HH', p[:4])
+        if mouse['awake']: mouse_on()
+        return True
+    if op == 0x200e:
+        complete(op)
+        if mouse['pending'] is not None:
+            mouse['pending'] = None
+            event(0x3e, b'\x01\x02' + bytes(17))
+        return True
+    if op == 0x2019 and struct.unpack('<H', p[:2])[0] == 0x32:
+        status(op); rnd, ediv, ltk = p[2:10], p[10:12], p[12:28]
+        ok = (ltk == mouse['ltk'] and ediv == mouse['ediv'] and rnd == mouse['rnd']) if mouse['bonded'] else ltk == mouse['stk']
+        mouse['enc'].append(('bonded' if mouse['bonded'] else 'stk', ok))
+        event(0x08, bytes([0 if ok else 6]) + struct.pack('<HB', 0x32, 1 if ok else 0))
+        if ok and not mouse['bonded']:
+            mouse['bonded'] = True
+            links[0x32].send(6, b'\x06' + mouse['ltk']); links[0x32].send(6, b'\x07' + mouse['ediv'] + mouse['rnd'])
+        return True
+    if op == 0x0406 and struct.unpack('<H', p[:2])[0] == 0x32:
+        status(op); event(0x05, b'\0' + struct.pack('<H', 0x32) + b'\x16'); links.pop(0x32, None); return True
     if op == 0x2002: complete(op, b'\0' + struct.pack('<HB', 60, 3)); return True
     if op == 0x1009: complete(op, b'\0' + raw(OWN)); return True
     if op == 0x200d:
@@ -870,6 +934,57 @@ check('buds: only sign-in and the battery question are sent', sorted(set(op for 
 check('buds: battery of both buds and the case', xb() == 'xb|%s|100|1|100|1|50|0' % BUDS, xb())
 pump(1)
 check('buds: the channel is closed again', buds['closed'] == 2, str(buds['closed']))
+
+# 6i. a Low Energy mouse: found by the search, paired, pages turned, asleep and back, giving way to the mesh
+def line(a): return next((x for x in state().split('\n') if ('|%s|' % a) in x and x[:2] in ('p|', 'f|')), '')
+def clicks(*reports, at=0x28):
+    before = len(key_reports())
+    for b, w in reports: links[0x32].send(4, b'\x1b' + struct.pack('<H', at) + struct.pack('<H', b) + b'\x05\x30\x00' + struct.pack('b', w))
+    pump(1)
+    return [x[2] for x in key_reports()[before:]]
+commands.clear()
+ctl('scan')
+pump(20, lambda: 0x200c in commands)
+event(0x3e, bytes([2, 1, 0, 1]) + raw(MOUSE) + bytes([21]) + bytes([2, 1, 6, 3, 3, 0x12, 0x18, 3, 0x19, 0xc2, 0x03, 9, 9]) + b'My Mouse' + bytes([200]))
+pump(3, lambda: line(MOUSE) != '')
+check('LE mouse: the search lists it', line(MOUSE) == 'f|%s|le|My Mouse|m' % MOUSE, repr(line(MOUSE)))
+ctl('pair ' + MOUSE)
+pump(12, lambda: line(MOUSE).endswith('|1'))
+check('LE mouse: paired and connected', line(MOUSE) == 'p|%s|le|My Mouse|1' % MOUSE and 'msg|Paired' in state(), repr(state()))
+check('LE mouse: just-works pairing, only its own report listened to', mouse['preq'][1:4] == bytes([3, 0, 1]) and mouse['subs'] == [0x29], repr((mouse['preq'].hex(), mouse['subs'])))
+check('LE mouse: kept, as a mouse', any(' m My Mouse' in x for x in open('d/keys', encoding='latin-1').read().split('\n')))
+check('LE mouse: left on, right back, once per press', clicks((1, 0), (1, 0), (0, 0), (2, 0), (0, 0)) == [0x4e, 0, 0x4b, 0])
+check('LE mouse: the wheel, down on and up back', clicks((0, -1), (0, -1), (0, 1), (0, 0)) == [0x4e, 0, 0x4e, 0, 0x4b, 0])
+check('LE mouse: moving and its other report do nothing', clicks((0, 0)) == [] and clicks((1, 0), at=0x24) == [])
+check('LE mouse: nothing of it for the mesh', le_line() == '', le_line())
+mouse['awake'] = False
+event(0x05, b'\0' + struct.pack('<H', 0x32) + b'\x08'); links.pop(0x32)
+pump(36)
+check('LE mouse: asleep, a connect is left waiting at a low duty, and not given up', mouse['pending'] == (0x0800, 0x0030) and line(MOUSE).endswith('|0'), repr((mouse['pending'], line(MOUSE))))
+commands.clear()
+ctl('lescan'); pump(2)
+check('LE mouse: a scan cancels the waiting connect', 0x200e in commands and 'le|1' in state())
+ctl('lestop'); pump(4)
+check('LE mouse: and it waits again afterwards', mouse['pending'] is not None)
+mouse_wake()
+pump(8, lambda: line(MOUSE).endswith('|1'))
+check('LE mouse: moved, it is back with the stored key', line(MOUSE).endswith('|1') and mouse['enc'][-1] == ('bonded', True) and mouse['pairings'] == 1, repr((line(MOUSE), mouse['enc'])))
+check('LE mouse: and turns pages again', clicks((1, 0), (0, 0)) == [0x4e, 0])
+ctl('leconnect %s 1' % NODE)
+pump(8, lambda: le_line() != '' and not le_line().startswith('lec|connecting'))
+check('LE mouse: the mesh takes the link', 0x32 not in links and line(MOUSE).endswith('|0') and NODE in le_line(), repr((le_line(), line(MOUSE))))
+ctl('ledisconnect')
+pump(8, lambda: line(MOUSE).endswith('|1'))
+check('LE mouse: and it is back when the mesh lets go', line(MOUSE).endswith('|1'), repr((le_line(), line(MOUSE))))
+ctl('disconnect ' + MOUSE)
+pump(4)
+check('LE mouse: disconnected by hand, it is not looked for', mouse['pending'] is None and line(MOUSE).endswith('|0'), repr(line(MOUSE)))
+ctl('connect ' + MOUSE)
+pump(8, lambda: line(MOUSE).endswith('|1'))
+check('LE mouse: Connect brings it back', line(MOUSE).endswith('|1'))
+ctl('remove ' + MOUSE)
+pump(3)
+check('LE mouse: removed with its key', not line(MOUSE).startswith('p|') and MOUSE not in open('d/keys', encoding='latin-1').read() and MOUSE not in open('d/lekeys').read())
 
 # 7. removed, and a clean stop
 ctl('remove ' + NEW)

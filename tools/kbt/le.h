@@ -2,6 +2,7 @@
 // serial service (the Nordic UART service) and hand the frames to meshd through a unix socket.
 //   DIR/mesh.sock   a stream: "<" length (2 bytes, little endian) frame goes to the node; the node's frames come back as ">" length frame
 //   DIR/lekeys      what is kept of a pairing, for the next connection (mode 0600; never written to a log)
+// The same link serves a Low Energy mouse (hog.h) when the mesh and bitchat do not use it.
 // Commands on DIR/ctl: leconnect ADDR [TYPE] | lepass NUMBER | ledisconnect | leforget ADDR
 // Only legacy pairing with a number typed here (the node shows it): the part of the pairing that needs AES is aes.h.
 #include "aes.h"
@@ -19,6 +20,7 @@ static struct {
   uint8_t preq[7], pres[7], tk[16], mrand[16], sconf[16], stk[16];
   uint8_t ltk[16], rnd[8], ediv[2];
   int have_ltk;
+  int hid;  // this link is to a mouse (hog.h), not to a mesh radio
   int bc;   // this link is to a bitchat phone, not to a mesh radio: no pairing, its own service
   uint32_t until;
 } le;
@@ -41,16 +43,19 @@ static void bc_rx(const uint8_t *d, int n) {   // one notification, a line of he
 }
 #define NUS_RX 2   // the 13th byte of the UUID differs: 6e400002 is what we write, 6e400003 what we hear
 
-static int le_logging(void) { return le.state > LE_OFF && le.state < LE_READY; }
+static void le_drop(void);
+static void hog_fail(const char *why);
+static void hog_att(const uint8_t *d, int n);
 static void le_set(int st, const char *why) {
-  if (st != LE_READY && !le.bc && mesh_cl >= 0) { close(mesh_cl); mesh_cl = -1; }   // the app sees the link go
+  if ((st != LE_READY || le.hid) && !le.bc && mesh_cl >= 0) { close(mesh_cl); mesh_cl = -1; }   // the app sees the link go
   if (bc_link != (st == LE_READY && le.bc)) { bc_link = !bc_link; le.state = st; bc_write(); }
   le.state = st; snprintf(le.why, sizeof(le.why), "%s", why ? why : ""); le.until = now_ms() + 30000; dirty = 1; }
 static void le_att(const uint8_t *d, int n) { if (le.l) l2_send(le.l, 4, d, n); }
 static void le_smp(const uint8_t *d, int n) { if (le.l) l2_send(le.l, 6, d, n); }
 static void le_fail(const char *why) {
+  if (le.hid) { hog_fail(why); return; }
   say("le: %s", why);
-  if (le.l && le.l->up) cmd_handle(0x0406, le.l->handle, 0x13);
+  le_drop();
   le_set(LE_FAILED, why);
 }
 
@@ -99,7 +104,7 @@ static void bridge_out(const uint8_t *d, int n) {
 }
 static void le_write(const uint8_t *d, int n) {
   uint8_t p[260];
-  if (le.state != LE_READY || n < 1 || n > le.mtu - 3 || n > 250) return;
+  if (le.hid || le.state != LE_READY || n < 1 || n > le.mtu - 3 || n > 250) return;
   p[0] = le.rx_props & 4 ? 0x52 : 0x12;
   put16(p + 1, le.h_rx); memcpy(p + 3, d, n);
   le_att(p, n + 3);
@@ -141,6 +146,7 @@ static void bridge_open(void) {
   fcntl(mesh_listen, F_SETFL, O_NONBLOCK);
 }
 
+#include "hog.h"
 // ---- ATT: find the serial service, switch on its notifications
 static void att_mtu(void) { uint8_t p[3] = { 0x02, 247, 0 }; if (le.bc) put16(p + 1, 517); le_set(LE_MTU, NULL); le_att(p, 3); }
 static void att_find_service(void) {
@@ -165,6 +171,7 @@ static void att_ready_check(void) {
 }
 static void att_rx(const uint8_t *d, int n) {
   if (!le.l || n < 1) return;
+  if (le.hid) { hog_att(d, n); return; }
   switch (d[0]) {
     case 0x01:   // an error answer
       if (n < 5) break;
@@ -210,7 +217,7 @@ static void le_confirm(const uint8_t *r, uint8_t *out) { smp_c1(le.tk, r, le.pre
 static void le_start_enc(const uint8_t *ltk, const uint8_t *rnd, const uint8_t *ediv) {
   uint8_t p[28];
   put16(p, le.l->handle); memcpy(p + 2, rnd, 8); memcpy(p + 10, ediv, 2); memcpy(p + 12, ltk, 16);
-  le_set(LE_ENC, NULL);
+  if (le.hid) { le.state = LE_ENC; le.until = now_ms() + 30000; } else le_set(LE_ENC, NULL);
   cmd(0x2019, p, 28);
 }
 static void le_pair_request(void) {
@@ -229,7 +236,7 @@ static void le_pass(const char *s) {
   le.tk[0] = v; le.tk[1] = v >> 8; le.tk[2] = v >> 16; le.tk[3] = v >> 24;
   le_random(le.mrand, 16);
   le_confirm(le.mrand, c + 1);
-  le_set(LE_PAIRING, NULL);
+  if (le.hid) { le.state = LE_PAIRING; le.until = now_ms() + 30000; } else le_set(LE_PAIRING, NULL);
   le_smp(c, 17);
 }
 static void smp_rx(const uint8_t *d, int n) {
@@ -239,7 +246,7 @@ static void smp_rx(const uint8_t *d, int n) {
     case 0x02:   // its answer: who types what
       if (n < 7 || le.state != LE_PAIR) break;
       memcpy(le.pres, d, 7);
-      if (d[1] == 0x03) { le_set(LE_PIN, NULL); le_pass("000000"); }   // no keys, no screen: just works
+      if (le.hid || d[1] == 0x03) { le.state = LE_PIN; le_pass("000000"); }   // no keys, no screen: just works
       else if (d[1] == 0x02) le_fail("The node wants a number typed in on both sides");
       else { le_set(LE_PIN, NULL); say("le: waiting for the number"); }
       break;
@@ -264,10 +271,16 @@ static void smp_rx(const uint8_t *d, int n) {
 
 // ---- the link
 static void le_cid(link_t *l, uint16_t cid, const uint8_t *d, int n) {
-  if (!bc_link) say("le: channel %u, %d bytes", cid, n);
+  if (!bc_link && !(le.hid && le.state == LE_READY)) say("le: channel %u, %d bytes", cid, n);
   if (l != le.l) return;
   if (cid == 4) att_rx(d, n);
   else if (cid == 6) smp_rx(d, n);
+  else if (cid == 5 && le.hid && n >= 12 && d[0] == 0x12) {   // a mouse asks to sleep between reports: yes
+    uint8_t p[6] = { 0x13, d[1], 2, 0, 0, 0 }, u[14] = { 0 };
+    l2_send(l, 5, p, 6);
+    put16(u, l->handle); memcpy(u + 2, d + 4, 8);
+    cmd(0x2013, u, 14);
+  }
   else if (cid == 5 && n >= 4 && d[0] == 0x12) {   // it asks to change the connection: no
     uint8_t p[6] = { 0x13, d[1], 2, 0, 1, 0 };
     l2_send(l, 5, p, 6);
@@ -276,6 +289,12 @@ static void le_cid(link_t *l, uint16_t cid, const uint8_t *d, int n) {
 static void le_enc_event(uint8_t status, uint8_t on) {
   if (!le.l) return;
   if (status || !on) {
+    if (le.hid && le.have_ltk) {
+      dev_t_ *x = dev_find(le.addr);
+      if (x) { char m[64]; x->stale = 1; snprintf(m, sizeof(m), "Pair again: %.40s", x->name); note(m); }
+      hog_fail("The mouse no longer knows this Kindle");
+      return;
+    }
     if (le.have_ltk && le.state == LE_ENC) { le_forget(le.addr); le.have_ltk = 0; say("le: the key no longer fits, pairing again"); le_pair_request(); return; }
     le_fail("Encryption failed");
     return;
@@ -285,7 +304,7 @@ static void le_enc_event(uint8_t status, uint8_t on) {
 }
 static void le_connect(const uint8_t *a, int atype) {
   uint8_t p[25] = { 0 };
-  if (le.l) { cmd_handle(0x0406, le.l->handle, 0x13); le.l->used = 0; }
+  le_drop();
   memset(&le, 0, sizeof(le));
   memcpy(le.addr, a, 6); le.atype = atype;
   le_scan(0);
@@ -300,19 +319,21 @@ static void le_connect(const uint8_t *a, int atype) {
 }
 static void le_connected(const uint8_t *p, int enhanced) {   // LE Connection Complete
   link_t *l = link_by_addr(p + 5);
-  if (!l || !l->le) return;
-  if (p[0]) { l->used = 0; le_fail("Could not connect"); return; }
+  if (p[0] == 0x02 || !l || !l->le) return;   // 02: a connect we cancelled
+  if (p[0]) { l->used = 0; le.l = NULL; hog.waiting = 0; le_fail("Could not connect"); return; }
   if (l->up && l->handle == (le16(p + 1) & 0x0fff)) return;   // the chip tells twice: connection complete and enhanced
   l->up = 1; l->handle = le16(p + 1) & 0x0fff;
   (void)enhanced;
   int o = enhanced ? 23 : 11;
+  if (le.hid && hog.waiting) { hog.waiting = 0; le.until = now_ms() + 30000; }
   cmd_handle(0x1405, l->handle, -1);   // does the chip know the link, and how loud is the node
   cmd_handle(0x2015, l->handle, -1);
   say("le: connected, handle %03x, role %u, interval %u, latency %u, timeout %u", l->handle, p[3], le16(p + o), le16(p + o + 2), le16(p + o + 4));
-  if (le.bc) att_mtu(); else if (le.have_ltk) le_start_enc(le.ltk, le.rnd, le.ediv); else le_pair_request();
+  if (le.bc) att_mtu(); else if (le.have_ltk) le_start_enc(le.ltk, le.rnd, le.ediv); else if (!le.hid) le_pair_request(); else if (is_pairing) hog_pair_request(); else hog_fail("Pair the mouse again");
 }
 static void bc_connect(const uint8_t *a, int atype) {   // one phone is enough: it passes on what the others say
   uint8_t p[25] = { 0 };
+  hog_unwait();
   if (le.state != LE_OFF && le.state != LE_FAILED) return;
   if (!memcmp(bc_peer, a, 6) && now_ms() - bc_tried < 8000) return;   // a first attempt often fails (reason 3e)
   memcpy(bc_peer, a, 6); bc_tried = now_ms();
@@ -349,18 +370,21 @@ static void le_gone(link_t *l) {
   if (l != le.l) return;
   if (bc_link) { bc_link = 0; bc_write(); }
   le.l = NULL;
+  if (hog_on) { hog_on = 0; input_unused(); }
+  if (le.hid) { if (is_pairing && !memcmp(pairing, le.addr, 6)) pair_fail("Pairing failed"); hog.retry = now_ms() + 2000; }
   if (le.state != LE_FAILED) le_set(LE_OFF, NULL);
 }
 static void le_tick(void) {
+  if (hog.waiting) return;
   if (bc_connecting() && (int32_t)(now_ms() - le.until + 20000) > 0) { say("bitchat: the phone did not answer"); bc_drop(); return; }
-  if (le.state == LE_PAIR && le.l && !le.probe && (int32_t)(now_ms() - le.at) > 2500) { uint8_t m[3] = { 0x02, 247, 0 }; le.probe = 1; say("le: no answer yet, trying a plain ATT request"); le_att(m, 3); }
+  if (le.state == LE_PAIR && le.l && !le.hid && !le.probe && (int32_t)(now_ms() - le.at) > 2500) { uint8_t m[3] = { 0x02, 247, 0 }; le.probe = 1; say("le: no answer yet, trying a plain ATT request"); le_att(m, 3); }
   if (le.state && le.state != LE_FAILED && le.state != LE_PIN && le.state != LE_READY && (int32_t)(now_ms() - le.until) > 0) le_fail("The node did not answer");
   if (le.state == LE_PIN && (int32_t)(now_ms() - le.until) > 120000) le_fail("No number typed");
 }
 static void le_state_write(FILE *f) {
   static const char *name[] = { "off", "connecting", "pairing", "pin", "pairing", "pairing", "finding", "finding", "finding", "finding", "finding", "ready", "failed" };
   char a[18];
-  if (!le.state || le.bc) return;
+  if (!le.state || le.bc || le.hid) return;
   addr_str(le.addr, a);
   fprintf(f, "lec|%s|%s|%s\n", name[le.state], a, le.why);
 }

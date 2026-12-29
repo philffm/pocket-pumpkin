@@ -1466,7 +1466,7 @@ static void drawAddOne(void) {
     kbText("Put the device into pairing mode, then tap Search again. A device that is connected to a phone or computer does not show up: switch its Bluetooth off there first.");
   }
   for (i = 0; i < nkbFound; i++) {
-    if (!btRow(kbFound[i].name, kbFound[i].audio ? "Sound" : "Keyboard", !kbFound[i].audio, false)) break;
+    if (!btRow(kbFound[i].name, kbFound[i].audio ? "Sound" : !StrCompare(kbFound[i].proto, "le") ? "Mouse" : "Keyboard", !kbFound[i].audio, false)) break;
     b = kAdd((UInt16)(1300 + i), "Pair", W - 86, y + 22, 76, 30); kDrawButton(b, boldFont);
     y += ROW;
   }

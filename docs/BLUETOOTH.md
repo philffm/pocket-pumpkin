@@ -13,9 +13,9 @@ Tried on one device: **Kindle 11th generation basic, firmware 5.17.1.0.3, kernel
 | Calls and voice input through a headset (`hfp.h`) | works against a simulated headset; **not yet checked with a real call both ways** |
 | Low Energy scan (Monitor app, Sensors, Bluetooth) | works |
 | A MeshCore node over Bluetooth Low Energy (Mesh app, [MESH.md](MESH.md)) | works with a T-Echo: pairing with the number on its screen, then messages |
-| A mouse as a page turner: left button next page, right button back | tested only against a fake peer; each wheel notch turns a page too. Classic Bluetooth mice only: Low Energy mice are not supported yet |
+| A mouse as a page turner: left button next page, right button back | classic Bluetooth and Low Energy mice; each wheel notch turns a page too. Tested only against fake devices |
 | A Nintendo Switch controller as a page turner: A/B, shoulder buttons and d-pad right/down turn on, X/Y and d-pad left/up go back | built from the [public notes](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering), tested only against a fake peer |
-| Low Energy keyboards, mice and remotes, other Low Energy devices | not spoken |
+| Low Energy keyboards and remotes, other Low Energy devices | not spoken |
 | Music while the old, BTstack microphone is in use | no: that is why `kbt` does both |
 
 ## kbt
@@ -28,6 +28,7 @@ What it does, on one radio, at the same time:
 - **Keyboard**: a classic (HID) keyboard, turned into a Linux input device (`/dev/uhid`) that libkindle reads. It is paired with the number to type on the keyboard; the keys are imported from kindle-hid-passthrough's pairing store when that is installed. The layout follows the on-screen keyboard (German, or English for every other choice).
 - **Calls and voice input** (`tools/kbt/hfp.h`): the headset that plays the music stays connected; kbt is the hands-free audio gateway itself (its own RFCOMM, service discovery and AT answers; the voice goes through `btcvsd_raw` as described below). Tones are mixed into the call and the music pauses.
 - **Low Energy**: an active scan (`lescan`, 30 seconds a time) whose list the Monitor app shows with name, signal, maker, whether a serial service (Nordic UART) is offered and whether the device can be connected. **One** Low Energy link: connect, pair with a typed number (legacy pairing, key kept in `/var/local/kbt/lekeys`, readable by root only, never logged), find the serial service and carry one frame per write or notification through the local socket `/var/local/kbt/mesh.sock`. Only the Mesh app uses it. See [MESH.md](MESH.md).
+- **A Low Energy mouse** (`hog.h`): the search lists it, pairing needs no number ("just works"), and only the buttons and the wheel of its report are read. A sleeping mouse does not call, so a connect is left waiting at a low duty. It uses the one Low Energy link: while the Mesh app or bitchat has it, the mouse waits. A classic keyboard works beside it. A mouse that changes its address between connections is not found again.
 
 Settings: Quick settings has a tile for Bluetooth with its own settings icon, and System > Bluetooth is one list for speakers and keyboards (connect, disconnect, forget, "Add device"). `kbt.sh` takes requests from the System app in `PALM/Keyboard/request` and writes what kbt knows to `PALM/Keyboard/state`; the commands of kbt itself are in the head of `kbt.c` (`/var/local/kbt/ctl`).
 

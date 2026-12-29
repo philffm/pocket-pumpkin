@@ -36,7 +36,7 @@
 enum { PSM_SDP = 0x01, PSM_RFCOMM = 0x03, PSM_AVCTP = 0x17, PSM_AVDTP = 0x19, PSM_HIDC = 0x11, PSM_HIDI = 0x13, PSM_AAP = 0x1001 };
 #define OUR_MTU 1017
 
-typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away, fail; uint32_t fail_at; } dev_t_;   // kind: k keyboard, a audio
+typedef struct { int used; uint8_t addr[6], key[16]; int type; char kind, name[48]; int stale, away, fail; uint32_t fail_at; } dev_t_;   // kind: k keyboard, a audio, m Low Energy mouse (type: its address type)
 typedef struct { uint8_t addr[6], cod[3]; char name[48]; int named; } found_t;
 typedef struct {
   int used, up, outgoing, encrypted, authing, inflight, le;
@@ -55,7 +55,7 @@ typedef struct {
 } chan_t;
 
 // Bluetooth LE: what is on the air nearby. An active scan: the chip asks each device for its scan answer (where MeshCore keeps its name)
-typedef struct { uint8_t addr[6], atype, connectable; int8_t rssi; char name[32]; uint16_t company; uint8_t nus, seen_n; uint32_t at;  } le_t;
+typedef struct { uint8_t addr[6], atype, connectable; int8_t rssi; char name[32]; uint16_t company; uint8_t nus, seen_n, hid; uint32_t at;  } le_t;   // hid: 1 a HID device, 2 it says keyboard
 static le_t lefound[24];
 static int le_scanning;
 static uint32_t le_until;
@@ -762,15 +762,15 @@ static const uint8_t boot_keyboard[] = {
   0x81, 0x00, 0xc0 };
 static link_t *kbd_link;
 static int pager_was;   // a mouse or a controller: forward held (1), back held (2)
+static int hog_on;      // a Low Energy mouse is connected and listened to (hog.h)
+static void input_unused(void);   // closes the virtual keyboard when neither a keyboard nor that mouse needs it
 
 static void uhid_write(struct uhid_event *e) {
   if (uhid_fd >= 0 && write(uhid_fd, e, sizeof(*e)) != sizeof(*e)) say("keyboard: the kernel did not take it");
 }
-static void kbd_open(link_t *l) {
-  dev_t_ *d = dev_find(l->addr);
+static void input_open(const dev_t_ *d) {
   const char *test = getenv("KBT_UHID");
-  if (kbd_link) return;
-  kbd_link = l;
+  if (uhid_fd >= 0) return;
   uhid_fd = test ? open(test, O_WRONLY | O_CREAT | O_APPEND, 0600) : open("/dev/uhid", O_RDWR | O_NONBLOCK);
   if (uhid_fd < 0) { say("keyboard: no uhid"); return; }
   static struct uhid_event e;
@@ -783,6 +783,12 @@ static void kbd_open(link_t *l) {
   e.u.create2.vendor = d && strstr(d->name, "Apple") ? 0x05ac : 0x1d6b;
   e.u.create2.product = 0x0001;
   uhid_write(&e);
+  dirty = 1;
+}
+static void kbd_open(link_t *l) {
+  if (kbd_link) return;
+  kbd_link = l;
+  input_open(dev_find(l->addr));
   say("keyboard: connected");
   dirty = 1;
 }
@@ -844,20 +850,23 @@ static void kbd_keys(const uint8_t *report) {
 }
 static void kbd_close(void) {
   static const uint8_t none[8];
-  static struct uhid_event e;
   if (!kbd_link) return;
   kbd_link = NULL;
   pager_was = 0;
-  if (uhid_fd >= 0) {
-    kbd_keys(none);
+  if (uhid_fd >= 0) kbd_keys(none);
+  input_unused();
+  say("keyboard: gone");
+  dirty = 1;
+}
+static void input_unused(void) {
+  static struct uhid_event e;
+  if (!kbd_link && !hog_on && uhid_fd >= 0) {
     memset(&e, 0, sizeof(e));
     e.type = UHID_DESTROY;
     uhid_write(&e);
     close(uhid_fd);
     uhid_fd = -1;
   }
-  say("keyboard: gone");
-  dirty = 1;
 }
 // Is a slow key ours or the radio's? Times only, never which key: how long kbt held a report, how long the loop was
 // busy at most, and how many reports came in a clump (a clump means the radio held them back).
@@ -890,12 +899,14 @@ static void pager(int now) {
   r[2] = 0;
   kbd_keys(r);   // let go at once, or the key would repeat
 }
+static void mouse_input(int buttons, int wheel) {
+  pager(buttons);
+  if (wheel) { pager((wheel < 0 ? 1 : 2) | pager_was); pager_was &= buttons; }   // every notch is a press of its own
+}
 static void on_hid(chan_t *c, const uint8_t *d, int n) {
   if (c->psm != PSM_HIDI || c->l != kbd_link || n < 2 || d[0] != 0xa1 || !c->l->encrypted) return;
   if (n >= 5 && n <= 7 && d[1] == 0x02) {   // a mouse (boot report): left button on, right button back
-    pager(d[2] & 3);
-    int8_t wheel = n >= 6 ? (int8_t)d[5] : 0;   // many mice add it: towards you turns on
-    if (wheel) { pager((wheel < 0 ? 1 : 2) | pager_was); pager_was &= d[2] & 3; }   // every notch is a press of its own
+    mouse_input(d[2] & 3, n >= 6 ? (int8_t)d[5] : 0);   // many mice add the wheel: towards you turns on
   }
   else if (n >= 5 && d[1] == 0x3f) {   // Switch controller, simple report: two bytes of buttons, then the d-pad
     int hat = d[4];
@@ -1013,6 +1024,7 @@ static void call_chan_open(chan_t *c) {
 static void call_link_gone(link_t *l) { bat_forget(l->addr); if (call.l == l && call.state != C_OFF) { call.sco = 0; call_end("the headset went away"); } }
 
 // ---- events from the chip ----
+static void le_scan(int on);
 static void name_next(void) {
   for (naming = naming < 0 ? 0 : naming + 1; naming < nfound; naming++) if (!found[naming].named) {
     uint8_t p[10] = { 0 };
@@ -1020,7 +1032,8 @@ static void name_next(void) {
     cmd(0x0419, p, 10);
     return;
   }
-  naming = -1; scanning = 0; dirty = 1;
+  naming = -1; scanning = 2; dirty = 1;
+  le_scan(1); le_until = now_ms() + 8000;   // then 8 s for Low Energy mice
 }
 static int pairing_keyless;
 static uint8_t others[32][6];   // heard while searching, and not something we could pair: only counted
@@ -1116,6 +1129,8 @@ static void le_report(const uint8_t *a, uint8_t atype, uint8_t evt, const uint8_
     switch (data[i + 1]) {
       case 0x08: case 0x09: { char raw[32]; int k = len < 31 ? len : 31; memcpy(raw, v, k); raw[k] = 0; set_name_utf8(x->name, raw); break; }
       case 0xff: if (len >= 2) x->company = le16(v); break;
+      case 0x02: case 0x03: for (int k = 0; k + 2 <= len; k += 2) if (le16(v + k) == 0x1812 && !x->hid) x->hid = 1; break;
+      case 0x19: if (len >= 2 && le16(v) >> 6 == 15) x->hid = le16(v) == 0x03c1 ? 2 : 1; break;   // appearance: HID
       case 0x06: case 0x07:   // 128 bit service list: the Nordic UART one (MeshCore, Meshtastic serial) has these bytes at its end
         for (int k = 0; k + 16 <= len; k += 16) if (!memcmp(v + k, "\x9e\xca\xdc\x24\x0e\xe5\xa9\xe0\x93\xf3\xa3\xb5\x01\x00\x40\x6e", 16)) x->nus = 1;
         break;
@@ -1179,8 +1194,10 @@ static void fm_switch(int on) {
   dirty = 1;
 }
 
+static void hog_unwait(void);
 static void le_scan(int on) {
   uint8_t prm[7] = { 1, 0x60, 0, 0x12, 0, 0, 0 }, en[2] = { (uint8_t)on, 0 };
+  if (on) hog_unwait();
   if (on && !le_scanning) { fm_pause(); if (bc_on) { cmd(0x2005, bc_own, 6); prm[5] = 1; } cmd(0x200b, prm, 7); cmd(0x200c, en, 2); le_scanning = 1; le_until = now_ms() + 30000; }
   else if (!on && le_scanning) { cmd(0x200c, en, 2); le_scanning = 0; }
   dirty = 1;
@@ -1192,7 +1209,7 @@ static void on_event(const uint8_t *e, int n) {
   dev_t_ *d;
   uint8_t r[32];
   (void)n;
-  if (le.state > LE_OFF && le.state < LE_READY && e[0] != 0x3e) say("le: event %02x, %d bytes", e[0], e[1]);
+  if (le_logging() && e[0] != 0x3e) say("le: event %02x, %d bytes", e[0], e[1]);
   switch (e[0]) {
     case 0x0e:   // command complete
       cmd_busy = 0;
@@ -1211,7 +1228,7 @@ static void on_event(const uint8_t *e, int n) {
       cmd_busy = 0;
       if (p[0] && le16(p + 2) == 0x0428 && call.state == C_SCO) call_sco_failed(p[0]);
       if (p[0] && le16(p + 2) == 0x0405) {
-        for (int i = 0; i < 4; i++) if (links[i].used && !links[i].up && links[i].outgoing) links[i].used = 0;
+        for (int i = 0; i < 4; i++) if (links[i].used && !links[i].up && links[i].outgoing && !links[i].le) links[i].used = 0;
         if (is_pairing) pair_fail("Pairing failed");
       }
       break;
@@ -1321,7 +1338,7 @@ static void on_event(const uint8_t *e, int n) {
       break;
     case 0x2c: call_sco_complete(p); break;
     case 0x3e:
-      if (le.state > LE_OFF && le.state < LE_READY && p[0] != 0x02 && p[0] != 0x01 && p[0] != 0x0a) say("le: meta event %02x, %d bytes", p[0], e[1]); le_meta(p, e[1]); break;
+      if (le_logging() && p[0] != 0x02 && p[0] != 0x01 && p[0] != 0x0a) say("le: meta event %02x, %d bytes", p[0], e[1]); le_meta(p, e[1]); break;
     case 0x01: name_next(); break;   // inquiry over: ask for the names
     case 0x07:   // a name
       if (!p[0] && (d = dev_find(p + 1)) && !d->name[0]) { char raw[249]; memcpy(raw, p + 7, 248); raw[248] = 0; set_name_utf8(d->name, raw); kind_by_name(d); keys_save(); }
@@ -1337,7 +1354,7 @@ static void on_acl(const uint8_t *p, int n) {
   link_t *l = link_by_handle(hf & 0x0fff);
   int len = le16(p + 2);
   p += 4; n -= 4;
-  if (le.state > LE_OFF && le.state < LE_READY) say("le: data in, handle %03x, %d bytes, %s", hf & 0x0fff, len, l ? "known" : "unknown link");
+  if (le_logging()) say("le: data in, handle %03x, %d bytes, %s", hf & 0x0fff, len, l ? "known" : "unknown link");
   if (!l || len > n) return;
   if (((hf >> 12) & 3) != 1) {   // the first piece
     if (len < 4) return;
@@ -1403,7 +1420,7 @@ static void state_write(void) {
   snprintf(tmp, sizeof(tmp), "%s.new", path);
   FILE *f = fopen(tmp, "w");
   if (!f) return;
-  fprintf(f, "tool|1\non|1\nstack|kbt\nscan|%d\npair|%d\n", scanning, is_pairing);   // stack: one list for sound and keyboards
+  fprintf(f, "tool|1\non|1\nstack|kbt\nscan|%d\npair|%d\n", scanning != 0, is_pairing);   // stack: one list for sound and keyboards
   if (nothers) fprintf(f, "other|%d\n", nothers);
   if (pin_shown[0]) fprintf(f, "pin|%s\n", pin_shown);
   if (message[0]) fprintf(f, "msg|%s\n", message);
@@ -1411,17 +1428,24 @@ static void state_write(void) {
     dev_t_ *d = &devs[i];
     if (!d->used || d->type < 0) continue;
     link_t *l = link_by_addr(d->addr);
-    int on = l && (d->kind == 'k' ? kbd_link == l : av.l == l && av.state >= 2);
+    int on = d->kind == 'm' ? hog_on && !memcmp(le.addr, d->addr, 6) : l && (d->kind == 'k' ? kbd_link == l : av.l == l && av.state >= 2);
     addr_str(d->addr, a);
     // the last field: 0 not connected, 1 connected, 2 connecting, 3 to 5 why it just did not work
-    int st = on ? 1 : l && now_ms() - l->since < 20000 ? 2 : d->fail;
-    fprintf(f, "%c|%s|classic|%s|%d\n", d->kind == 'a' ? 'a' : 'p', a, d->name[0] ? d->name : a, st);
+    int st = on ? 1 : l && !(d->kind == 'm' && hog.waiting) && now_ms() - l->since < 20000 ? 2 : d->fail;
+    fprintf(f, "%c|%s|%s|%s|%d\n", d->kind == 'a' ? 'a' : 'p', a, d->kind == 'm' ? "le" : "classic", d->name[0] ? d->name : a, st);
   }
   for (int i = 0; i < 24; i++) {   // l|address|signal dBm|name|company|nus|seconds ago|connectable|address type
     le_t *x = &lefound[i];
     if (!x->at || now_ms() - x->at > 90000) continue;
     addr_str(x->addr, a);
     fprintf(f, "l|%s|%d|%s|%u|%d|%u|%d|%d\n", a, x->rssi, x->name, x->company, x->nus, (now_ms() - x->at) / 1000, x->connectable, x->atype);
+  }
+  for (int i = 0; i < 24; i++) {   // Low Energy mice the search heard
+    le_t *x = &lefound[i];
+    dev_t_ *d = x->at ? dev_find(x->addr) : NULL;
+    if (!x->at || x->hid != 1 || now_ms() - x->at > 90000 || (d && d->type >= 0)) continue;
+    addr_str(x->addr, a);
+    fprintf(f, "f|%s|le|%s|m\n", a, x->name[0] ? x->name : a);
   }
   aap_state_write(f);
   xm_state_write(f);
@@ -1462,7 +1486,7 @@ static void command(char *line) {
     if (addr_parse(arg, a)) le_connect(a, ty ? atoi(ty) : 0);
   }
   else if (!strcmp(line, "lepass") && arg) le_pass(arg);
-  else if (!strcmp(line, "ledisconnect")) { if (le.l) { cmd_handle(0x0406, le.l->handle, 0x13); le_set(LE_OFF, NULL); } }
+  else if (!strcmp(line, "ledisconnect")) { if (le.l && !le.hid) { cmd_handle(0x0406, le.l->handle, 0x13); le_set(LE_OFF, NULL); } }
   else if (!strcmp(line, "leforget") && arg && addr_parse(arg, a)) le_forget(a);
   else if (!strcmp(line, "call") && arg) {
     char *spk = strchr(arg, ' ');
@@ -1476,8 +1500,21 @@ static void command(char *line) {
     nfound = 0; nothers = 0; naming = -1; scanning = 1;
     cmd(0x0401, inq, 5);
   } else if (arg && addr_parse(arg, a)) {
-    if (!strcmp(line, "pair")) {
-      if (scanning) { cmd(0x0402, NULL, 0); scanning = 0; naming = -1; }
+    le_t *lm = NULL;
+    for (int i = 0; i < 24; i++) if (lefound[i].at && lefound[i].hid == 1 && !memcmp(lefound[i].addr, a, 6)) lm = &lefound[i];
+    dev_t_ *m = dev_find(a);
+    if (m && m->kind != 'm') m = NULL;
+    if (!strcmp(line, "pair") && lm) {
+      if (scanning == 1) cmd(0x0402, NULL, 0);
+      scanning = 0; naming = -1;
+      hog_pair(a, lm->atype, lm->name);
+    } else if (m && m->type >= 0) {
+      int mine = le.hid && !memcmp(le.addr, a, 6);
+      if (!strcmp(line, "connect")) { m->away = m->stale = 0; hog_connect(a, m->type & 1, 1); }
+      else if (!strcmp(line, "disconnect")) { m->away = 1; if (mine) { le_drop(); le_set(LE_OFF, NULL); le.hid = 0; } }
+      else if (!strcmp(line, "remove")) { if (mine) { le_drop(); le_set(LE_OFF, NULL); le.hid = 0; } m->used = 0; le_forget(a); keys_save(); }
+    } else if (!strcmp(line, "pair")) {
+      if (scanning) { if (scanning == 1) cmd(0x0402, NULL, 0); scanning = 0; naming = -1; le_scan(0); }
       dev_t_ *d = dev_add(a);
       for (int i = 0; i < nfound; i++) if (!memcmp(found[i].addr, a, 6)) {
         d->kind = (found[i].cod[1] & 0x1f) == 4 ? 'a' : 'k';
@@ -1553,7 +1590,7 @@ static void fm_tick(void) {
   if (!fm.have || !fm.on) { fm_pause(); return; }
   if (fm.hold && (int32_t)(now_ms() - fm.hold) < 0) return;   // the chip said no: not again at once
   fm.hold = 0;
-  if (le_scanning || le.state == LE_CONNECTING) return;
+  if (le_scanning || (le.state == LE_CONNECTING && !hog.waiting)) return;
   long long t = time(NULL);
   uint32_t step = t > fm.paired ? (uint32_t)((t - fm.paired) / 900) : 0;
   if (step > 200000) return;   // five years: a clock that is far off
@@ -1583,9 +1620,11 @@ static void idle_tick(void) {
   uint32_t now = now_ms();
   if (is_pairing && (int32_t)(now - pairing_until) > 0) pair_fail("Pairing took too long");
   if (le_scanning && (int32_t)(now - le_until) > 0) { le_scan(0); if (bc_on) bc_write(); }
+  if (scanning == 2 && !le_scanning) { scanning = 0; dirty = 1; }
   if (bc_on && (int32_t)(now - bc_until) > 0) { bc_drop(); bc_on = 0; le_scan(0); bc_write(); say("bitchat: listening off (nobody asked for a while)"); }
   if (bc_on && !le_scanning && !bc_connecting() && (int32_t)(now - bc_next) >= 0) { bc_next = now + 30000; le_scan(1); le_until = now + 10000; }
   le_tick();
+  hog_tick();
   fm_tick();
   // a reason shown goes away by itself, and "connecting" must not stay for ever
   { static uint32_t st;
@@ -1598,7 +1637,7 @@ static void idle_tick(void) {
   for (int i = 0; i < 4; i++) {
     link_t *l = &links[i];
     if (!l->used) continue;
-    if (!l->up && now - l->since > 20000) l->used = 0;
+    if (!l->up && !l->le && now - l->since > 20000) l->used = 0;
     dev_t_ *d = dev_find(l->addr);
     // a speaker that called us and then waits for us to set up the sound
     if (l->up && !l->outgoing && l->encrypted && d && d->kind == 'a' && now - l->since > 3000 && !chan_of(l, PSM_AVDTP, 0) && !av.state) av_begin(l);
@@ -1730,6 +1769,7 @@ int main(int argc, char **argv) {
   }
   call_end(NULL);
   fm_pause();
+  le_drop();   // a connect left waiting for the mouse is cancelled
   for (int i = 0; i < 4; i++) if (links[i].used && links[i].up) cmd_handle(0x0406, links[i].handle, 0x13);
   for (int t = 0; t < 30; t++) {
     struct pollfd p = { .fd = hci_fd, .events = POLLIN };
