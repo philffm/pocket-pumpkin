@@ -3,54 +3,61 @@
 # make_index.py adds sizes and SHA-256 sums and writes index.txt, which Shelf on the Kindle reads.
 2048|2048|Games|T2048.prc|T48k|Slide the tiles to 2048
 fourrow|Four in a Row|Games|FourRow.prc|F4Rw|Play the Kindle or a friend
-freecell|FreeCell|Games|FreeCell.prc|KfcL|The classic solitaire, numbered deals
-mahjong|Mahjong|Games|Mahjong.prc|KmjH|Real four-player Mahjong, Hong Kong rules, with a coach
+freecell|FreeCell|Games|FreeCell.prc|KfcL|The classic solitaire, numbered deals (needs 1.7)
+mahjong|Mahjong|Games|Mahjong.prc|KmjH|Real four-player Mahjong, Hong Kong rules, with a coach (needs 1.7)
 lightsout|Lights Out|Games|LightsOut.prc|LtOt|Switch all the lights off
 minehunt|MineHunt|Games|MineHunt.prc|mine|The classic Palm mine sweeper
-nonogram|Nonogram|Games|Nonogram.prc|KngR|A new picture puzzle every morning
+nonogram|Nonogram|Games|Nonogram.prc|KngR|A new picture puzzle every morning (needs 1.7)
 puzzles|Puzzles|Games|puzzles.prc|SGTp|Simon Tatham's puzzle collection
 vexed|Vexed|Games|vexed-hires.prc,ClassicLevels.pdb,ClassicIILevels.pdb,ChildrensPack.pdb,VarietyPack.pdb|Vexd|Slide blocks, with four level packs
 mainhattan|Mainhattan|Games|Mainhattan.prc|FfmW|Dope Wars in Frankfurt, now with pictures: the people of each district and an icon for every good
-synergy|Synergy|Games|Synergy.prc|SnrG|Office career from Intern to VP
-calc|Calculator|Tools|Calc.prc|Kclc|Big keys and a tape
-clock|Clock|Tools|Clock.prc|Kclk|Clock, timer and stopwatch
-expense|Expense|Tools|Expense.prc|Kexp|Spend, split, settle up, CSV
-notepad|Note Pad|Tools|NotePad.prc|Knpd|Sketches, saved as SVG
-nextcloud|Sync|Cloud|Nextcloud.prc|NCsy|Sync calendars, contacts, notes and Deck with your Nextcloud; set up with a QR code
-accounts|Accounts|Cloud|Accounts.prc|Kacc|Add accounts (Nextcloud, CalDAV, WebDAV, S3, Wallabag, Kaivou, AI server) and choose what each is used for (needs 0.112)
-create|Create|Cloud|Create.prc|KMak|Describe an app and an AI writes it: Claude bridge or your own AI account (needs 0.100)
-deck|Deck|Cloud|Deck.prc|NCdk|Nextcloud Deck boards
-claude|Claude|Cloud|Claude.prc|KClu|Chat with Claude, follow Claude Code sessions
-mastodon|Mastodon|Cloud|Mastodon.prc|Kmst|Home timeline and mentions, fav, boost, short posts
-phone|Phone|Cloud|Phone.prc|Kphn|Experimental: SIP calls over Bluetooth headphones or a headset
-homectl|Home Control|Cloud|HomeCtl.prc|Khct|Home Assistant room by room: lights, scenes, sensors
-news|News|Cloud|News.prc|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux
-departures|Departures|Cloud|Departures.prc|Kdep|Trains and buses to your places and calendar, map, offline
-emergency|Emergency|Tools|Emergency.prc|Kemg|Your emergency pass, opened from the lock screen
-travel|Travel|Tools|Travel.prc|Ktrv|A country on one page: numbers, plugs, phrases; Trip counts down and holds a packing list
-knowledge|Knowledge|Tools|Knowledge.prc|Kknw|Notes that link to each other: links, backlinks, a graph of the neighbours, and where the same title is in Wiki, Highlights, Travel and your memos
-wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline; Links shows which kept articles belong together (needs 0.52)
-body|Body|Tools|Body.prc|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice
-highlights|Highlights|Tools|Highlights.prc|Khlt|What you marked and looked up in your Kindle books (needs 0.38.8)
+synergy|Synergy|Games|Synergy.prc|SnrG|Office career from Intern to VP (needs 1.7)
+calc|Calculator|Tools|Calc.prc|Kclc|Big keys and a tape (needs 1.7)
+clock|Clock|Tools|Clock.prc|Kclk|Clock, timer and stopwatch (needs 1.7)
+expense|Expense|Tools|Expense.prc|Kexp|Spend, split, settle up, CSV (needs 1.7)
+notepad|Note Pad|Tools|NotePad.prc|Knpd|Sketches, saved as SVG (needs 1.7)
+nextcloud|Sync|Cloud|Nextcloud.prc|NCsy|Sync calendars, contacts, notes and Deck with your Nextcloud; set up with a QR code (needs 1.7)
+accounts|Accounts|Cloud|Accounts.prc|Kacc|Add accounts (Nextcloud, CalDAV, WebDAV, S3, Wallabag, Kaivou, AI server) and choose what each is used for (needs 1.7)
+create|Create|Cloud|Create.prc|KMak|Describe an app and an AI writes it: Claude bridge or your own AI account (needs 1.7)
+deck|Deck|Cloud|Deck.prc|NCdk|Nextcloud Deck boards (needs 1.7)
+claude|Claude|Cloud|Claude.prc|KClu|Chat with Claude, follow Claude Code sessions (needs 1.7)
+mastodon|Mastodon|Cloud|Mastodon.prc|Kmst|Home timeline and mentions, fav, boost, short posts (needs 1.7)
+phone|Phone|Cloud|Phone.prc|Kphn|Experimental: SIP calls over Bluetooth headphones or a headset (needs 1.7)
+homectl|Home Control|Cloud|HomeCtl.prc|Khct|Home Assistant room by room: lights, scenes, sensors (needs 1.7)
+news|News|Cloud|News.prc|Knws|RSS and Atom feeds, or your FreshRSS or Miniflux (needs 1.7)
+departures|Departures|Cloud|Departures.prc|Kdep|Trains and buses to your places and calendar, map, offline (needs 1.7)
+emergency|Emergency|Tools|Emergency.prc|Kemg|Your emergency pass, opened from the lock screen (needs 1.7)
+travel|Travel|Tools|Travel.prc|Ktrv|A country on one page: numbers, plugs, phrases; Trip counts down and holds a packing list (needs 1.7)
+knowledge|Knowledge|Tools|Knowledge.prc|Kknw|Notes that link to each other: links, backlinks, a graph of the neighbours, and where the same title is in Wiki, Highlights, Travel and your memos (needs 1.7)
+wiki|Wiki|Cloud|Wiki.prc|Kwik|Wikipedia and travel guides, kept for offline; Links shows which kept articles belong together (needs 1.7)
+body|Body|Tools|Body.prc|Kbdy|First aid and CPR, neck and back pain by urgency; not medical advice (needs 1.7)
+highlights|Highlights|Tools|Highlights.prc|Khlt|What you marked and looked up in your Kindle books (needs 1.7)
 ride|Ride|Tools|Ride.prc|Krid|Bike display for Velin on your phone: turns, map, bikes, music, calls, SOS, places (needs 0.82)
-reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML, EPUB and PDF books on your Kindle, and get free ones from Project Gutenberg (needs 1.6)
-monitor|Monitor|Tools|Monitor.prc|Kbtm|How busy your Kindle is: CPU, memory and battery over time, the processes, and the sensors it reports (needs 0.50); Sensors has a Signal page for Wi-Fi levels in your places (needs 0.53)
-graffiti|Graffiti|Tools|Graffiti.prc|Kgrf|Learn the Graffiti strokes, one letter or number at a time (opens the pad with 0.51)
-mail|Mail|Cloud|Mail.prc|Kmal|Mail over IMAP and SMTP with any provider: Inbox, People and Triage views, read, reply, write, recipients from Address Book, invitations into Date Book, Later as a flag, archive (needs 0.81.2)
+reader|Reader|Tools|Reader.prc|Kbks|Read the TXT, HTML, EPUB and PDF books on your Kindle, and get free ones from Project Gutenberg (needs 1.7)
+monitor|Monitor|Tools|Monitor.prc|Kbtm|How busy your Kindle is: CPU, memory and battery over time, the processes, and the sensors it reports; Sensors has a Signal page for Wi-Fi levels in your places (needs 1.7)
+graffiti|Graffiti|Tools|Graffiti.prc|Kgrf|Learn the Graffiti strokes, one letter or number at a time (opens the pad with 0.51) (needs 1.7)
+mail|Mail|Cloud|Mail.prc|Kmal|Mail over IMAP and SMTP with any provider: Inbox, People and Triage views, read, reply, write, recipients from Address Book, invitations into Date Book, Later as a flag, archive (needs 1.7)
 unicode|Unicode|Tools|Unicode.prc|lang|Language plug-in: apps that ask for it show UTF-8 text with Chinese, Japanese, Korean, Cyrillic, Greek and about 180 small emoji pictures (1.5 MB); Mail uses it (needs 0.81.3)
-search|Search|Tools|Search.prc|Ksrc|Find apps, settings, memos, contacts, appointments and notes in one place; private records are skipped (needs 0.113)
-sudoku|Sudoku|Games|Sudoku.prc|Ksdk|A big grid and a number pad, one tap per number; every puzzle has exactly one solution (easy, medium, hard)
-crates|Crates|Games|Crates.prc|Kcrt|Push every crate onto a mark: endless levels that can all be solved, the same number is always the same level
-games|Games|Cloud|Games.prc|Kgam|Multiplayer: this Kindle is the table, phones on the same Wi-Fi join with a QR code and play Four in a Row and Tilewords; heart the next game, or play two on one phone (needs 1.4.2)
-mesh|Mesh|Cloud|Mesh.prc|Kmsh|Messages over LoRa through your own Meshtastic or MeshCore node, over Wi-Fi or (MeshCore) Bluetooth, with a map of the nodes (needs 1.2)
-bluesky|Bluesky|Cloud|Bluesky.prc|Kbsk|Your Bluesky timeline and mentions; sign in with an app password in Accounts (needs 1.0)
-listen|Listen|Cloud|Listen.prc|Klis|Music from Nextcloud (also offline), radio (radio-browser.info), podcasts with Nextcloud sync, LibriVox audiobooks, MPD speakers; replaces Music (needs 1.1)
-family|Family|Tools|Family.prc|Kfam|The household on one page, with no account: each person's day, a shopping list and chores, a pinned note; all on the Kindle; on the charger the lock screen shows it (needs 1.4.2)
-offgrid|Offgrid|Tools|Offgrid.prc|Kogr|On the road without a network: compass, points, track recording with GPX, offline map and places (OpenStreetMap), bike route, safety timer over Mesh (needs 1.2.1)
-cards|Cards|Tools|Cards.prc|Kcrd|Flashcards with five Leitner boxes: decks are text files in PALM/Cards (front|back), four starter decks, and a "My words" deck from the words you keep in Dict, with their translations (needs 1.6)
-atlasquiz|Atlas Quiz|Tools|AtlasQuiz.prc|Katl|Capitals, currency, dial codes, driving side and plugs of 36 countries, rounds of ten with a list of what you miss (needs 1.6)
-mentalmath|Mental Math|Tools|MentalMath.prc|Kmth|A daily ten that finds your level: adding, times tables, percentages; a streak, no clock (needs 1.6)
-elements|Elements|Tools|Elements.prc|Kelm|The periodic table offline: table, list and a quiz (needs 1.6)
-type|Type|Tools|Type.prc|Ktyp|A typing tutor for the Bluetooth keyboard: lessons, a speed test and your weakest keys (needs 1.6)
+search|Search|Tools|Search.prc|Ksrc|Find apps, settings, memos, contacts, appointments and notes in one place; private records are skipped (needs 1.7)
+sudoku|Sudoku|Games|Sudoku.prc|Ksdk|A big grid and a number pad, one tap per number; every puzzle has exactly one solution (easy, medium, hard) (needs 1.7)
+crates|Crates|Games|Crates.prc|Kcrt|Push every crate onto a mark: endless levels that can all be solved, the same number is always the same level (needs 1.7)
+games|Games|Cloud|Games.prc|Kgam|Multiplayer: this Kindle is the table, phones on the same Wi-Fi join with a QR code and play Four in a Row and Tilewords; heart the next game, or play two on one phone (needs 1.7)
+mesh|Mesh|Cloud|Mesh.prc|Kmsh|Messages over LoRa through your own Meshtastic or MeshCore node, over Wi-Fi or (MeshCore) Bluetooth, with a map of the nodes (needs 1.7)
+bluesky|Bluesky|Cloud|Bluesky.prc|Kbsk|Your Bluesky timeline and mentions; sign in with an app password in Accounts (needs 1.7)
+listen|Listen|Cloud|Listen.prc|Klis|Music from Nextcloud (also offline), radio (radio-browser.info), podcasts with Nextcloud sync, LibriVox audiobooks, MPD speakers; replaces Music (needs 1.7)
+family|Family|Tools|Family.prc|Kfam|The household on one page, with no account: each person's day, a shopping list and chores, a pinned note; all on the Kindle; on the charger the lock screen shows it (needs 1.7)
+offgrid|Offgrid|Tools|Offgrid.prc|Kogr|On the road without a network: compass, points, track recording with GPX, offline map and places (OpenStreetMap), bike route, safety timer over Mesh (needs 1.7)
+cards|Cards|Tools|Cards.prc|Kcrd|Flashcards with five Leitner boxes: decks are text files in PALM/Cards (front (needs 1.7)|back), four starter decks, and a "My words" deck from the words you keep in Dict, with their translations (needs 1.6)
+atlasquiz|Atlas Quiz|Tools|AtlasQuiz.prc|Katl|Capitals, currency, dial codes, driving side and plugs of 36 countries, rounds of ten with a list of what you miss (needs 1.7)
+mentalmath|Mental Math|Tools|MentalMath.prc|Kmth|A daily ten that finds your level: adding, times tables, percentages; a streak, no clock (needs 1.7)
+elements|Elements|Tools|Elements.prc|Kelm|The periodic table offline: table, list and a quiz (needs 1.7)
+type|Type|Tools|Type.prc|Ktyp|A typing tutor for the Bluetooth keyboard: lessons, a speed test and your weakest keys (needs 1.7)
 # community apps: written by community/build.py, do not edit below
 coffee-tally|Coffee Tally|Community|community-coffee-tally.prc|YALT|Count your cups of coffee, with the last ones listed. By pocket-pumpkin (needs 0.100)
+videotext|Videotext|Cloud|Videotext.prc|Kvtx|Teletext on e-ink from ORF, ARD, NOS, SVT and more, kept for reading offline (needs 1.7)
+web|Web|Cloud|Web.prc|Kweb|A small reading browser: pages cut down to their article, no JavaScript (needs 1.7)
+weather|Weather|Tools|Weather.prc|Kwea|The week with warnings, what to wear, sun, moon, air and the next 48 hours (needs 1.7)
+chat|Chat|Cloud|Chat.prc|Kcht|XMPP, Matrix and bitchat in one list (needs 1.7)
+backspin|Backspin|Games|Backspin.prc|Kbsp|A music timeline game with live radio (needs 1.7)
+desk|Desk|Tools|Desk.prc|KDsk|A status board for your Macs on the Kindle (needs 1.7)
+mac|Mac|Tools|Mac.prc|KMcX|A Mac Plus or 512K in a window or full screen; you supply the ROM and a disk (needs 1.7)

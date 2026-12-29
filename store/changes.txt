@@ -1,5 +1,18 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+videotext|1.7|New: teletext from several countries, also offline.
+web|1.7|New: a small reading browser.
+weather|1.7|New: the week, warnings and the next 48 hours.
+chat|1.7|New: XMPP, Matrix and bitchat in one list.
+backspin|1.7|New: the music timeline game with live radio.
+desk|1.7|New: a status board for your Macs.
+mac|1.7|New: a classic Mac, with your own ROM and disk.
+games|1.7|Chess for two, more table games, and the new name NoBoredGames.
+mesh|1.7|Repaints only on real changes; Bluetooth with 1.7.
+monitor|1.7|Works with the Bluetooth of 1.7.
+departures|1.7|Live vehicles keep moving between answers; lines, map and weather of 1.7.
+mentalmath|1.7|No tap between tasks, and Falling sums.
+listen|1.7|Party jukebox and audiobooks.
 family|1.4.2|On the charger the lock screen shows each person's day, what is open on the lists and the pinned note.
 games|1.4.2|New: Games. The Kindle is the table, phones on the same Wi-Fi play Four in a Row and Tilewords on a web page.
 listen|1.4|Replaces Music: favorites, music folders, a Saving line, play per folder, Sound and pictures.
