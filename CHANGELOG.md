@@ -1,16 +1,16 @@
 # Changelog
 
-## Next
+## 1.7.1: fix, a new entry could replace the newest one
 
-- **Volume changed on the headphones shows on the screen**, and Palm OS keeps the new level. Headphones that take the Kindle's volume report it; others send volume keys. Tried with a Marshall MAJOR V.
 - **A new entry no longer replaces the newest one** after Palm OS ended without closing its databases.
 - **Date Book:** a day deleted from a repeating event stays deleted.
 - **Fewer crashes:** leaving an app with a second window open, and errors an app catches itself. These four were found and fixed by someone porting to the Kindle 10th generation.
+- **More headsets and speakers can tell their battery**: a Marshall MAJOR V now does (tried). Two more published ways are understood, Google Fast Pair and the `AT+XEVENT` report; neither is tried with a real device that uses it.
+- **Volume changed on the headphones shows on the screen**, and Palm OS keeps the new level. Headphones that take the Kindle's volume report it; others send volume keys. Tried with a Marshall MAJOR V.
+- **The one-row dock is sharp on every screen**: it is drawn for the size at hand instead of coming from pictures made for a few sizes. On a Paperwhite turned on its side it was stretched.
 - **App Shelf on small screens** no longer draws its tiles over one another.
 - **App Shelf search** is typed right into the field, the list following each letter; no dialog. A Bluetooth keyboard can just start typing, and X empties the field.
 - **App Shelf updates show their date and size**, in the list of updates and on an app's page.
-- **The one-row dock is sharp on every screen**: it is drawn for the size at hand instead of coming from pictures made for a few sizes. On a Paperwhite turned on its side it was stretched.
-- **More headsets and speakers can tell their battery**: a Marshall MAJOR V now does (tried). Two more published ways are understood, Google Fast Pair and the `AT+XEVENT` report; neither is tried with a real device that uses it.
 
 ## 1.7: chess, a one-row dock, page turners, and seven new apps in App Shelf
 

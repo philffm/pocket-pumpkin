@@ -1,5 +1,9 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+search|1.7.1|A deleted day of a repeating event stays deleted.
+departures|1.7.1|A fix for repeating events.
+desk|1.7.1|A fix for repeating events.
+mail|1.7.1|A fix for repeating events.
 videotext|1.7|New: teletext from several countries, also offline.
 web|1.7|New: a small reading browser.
 weather|1.7|New: the week, warnings and the next 48 hours.
