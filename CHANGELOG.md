@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Games:** Chess for two, on their own phones: every rule (castling, en passant, promotion, mate, stalemate), legal moves marked, the board on the Kindle. The list of games on the Kindle is paged when it does not fit, and the player labels on the phones are flatter.
 - System: Settings regrouped into Display, Home and lock screen, Typing and sound, Battery and sleep, Privacy and security, Connections, Storage and offline, and About. A few rows are also shortcuts from a second group.
 - **Mesh:** the page no longer repaints every second on a busy network; it repaints when something you can see changes (signal and battery at most every half minute).
 - **Mac:** a new app runs a Mac Plus or 512K (Mini vMac) inside Palm OS, sideways, with a finger or a Bluetooth mouse; over its picture the mouse moves the Mac’s own arrow. It waits while you are in another app. Needs your own ROM and a disk in `pumpkin/mac/`. Simulator only so far.

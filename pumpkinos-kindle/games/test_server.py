@@ -43,10 +43,10 @@ try:
     # reclaim: the same name after a quiet moment gives the same seat (10 s: just check the table does not grow)
     st = state(a['id']); check('two players', len(st['players']) == 2)
     # likes: a jukebox, the most liked game is next; a game that starts uses its likes up
-    st = state(a['id']); check('no likes at first', st['likes'] == [0] * 7 and st['next'] == -1, str(st['likes']))
+    st = state(a['id']); check('no likes at first', st['likes'] == [0] * 8 and st['next'] == -1, str(st['likes']))
     raw('/api/like', id=a['id'], game='tilewords'); raw('/api/like', id=b['id'], game='tilewords'); raw('/api/like', id=b['id'], game='fourrow')
-    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
-    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0, 0], str(st['likes']))
+    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
+    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0, 0, 0], str(st['likes']))
     # a heart reaches the phones that are waiting for a change, not only the one that tapped
     v = state(a['id'])['v']
     w = socket.create_connection(('127.0.0.1', P)); w.settimeout(3)
@@ -60,9 +60,17 @@ try:
             d += c
         got = json.loads(d.split(b'\r\n\r\n', 1)[1].decode('utf-8'))['likes']
     except Exception as e: got = repr(e)
-    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0, 0], str(got)); w.close()
+    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0, 0, 0], str(got)); w.close()
     raw('/api/like', id=a['id'], game='talk')
-    check('unknown game refused', raw('/api/like', id=a['id'], game='chess').get('error') == 'unknown game')
+    check('unknown game refused', raw('/api/like', id=a['id'], game='gomoku').get('error') == 'unknown game')
+    raw('/api/like', id=b['id'], game='chess'); check('chess can be hearted', state(a['id'])['likes'][7] == 1)
+    raw('/api/new', id=a['id'], game='chess'); st = state(a['id'])
+    check('chess starts for the two', st['game'] == 'chess' and len(st['board']) == 64 and 'e2e4 ' in st['moves'] and state(b['id'])['moves'] == '', str(st.get('moves')))
+    check('black cannot open', raw('/api/move', id=b['id'], m='e7e5').get('error') == 'not your turn')
+    check('an illegal move is refused', 'error' in raw('/api/move', id=a['id'], m='e2e5'))
+    check('junk is refused', all('error' in raw('/api/move', id=a['id'], m=m) for m in ('', 'z9z9', 'e2', 'e2e4x', 'e2e4qq')))
+    for who, m in ((a, 'f2f3'), (b, 'e7e5'), (a, 'g2g4'), (b, 'd8h4')): raw('/api/move', id=who['id'], m=m)
+    st = state(a['id']); check('mate ends the game', st['winner'] == 2 and st['check'] == 1 and st['msg'].startswith('Checkmate'), str(st))
     raw('/api/new', id=a['id'], game='fourrow'); st = state(a['id']); check('starting uses the likes up; the running game is not next', st['likes'][0] == 0 and st['next'] == 1, str(st['likes']) + str(st['next']))
     raw('/api/new', id=a['id'], game='none')
     # 3. Four in a Row strict columns
