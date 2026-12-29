@@ -915,7 +915,51 @@ static Boolean mapDrag(Coord x, Coord y) {   // a drag on the map moves it
   mapMove(downX - x, downY - y);
   return true;
 }
+// The service raises its counter for every packet the node hears, mostly for nothing you can see. The page is painted
+// again only when what it shows is different: at once for text, rows and their order (a tap goes by the row), at most
+// every half minute for what only wobbles (signal, hops, battery, when a node was heard).
+static UInt32 shownHard, shownSoft, shownAt;
+static UInt32 mix(UInt32 h, const void *p, UInt16 n) { const UInt8 *b = p; while (n--) h = (h ^ *b++) * 16777619u; return h; }
+static UInt32 mixS(UInt32 h, const char *t) { return mix(h, t, StrLen(t) + 1); }
+static void shows(UInt32 *hard, UInt32 *soft) {
+  UInt32 h = 2166136261u, l = 2166136261u;
+  char when[16];
+  UInt16 i;
+  h = mixS(mixS(mixS(mixS(h, state), why), netname), me);
+  h = mixS(mixS(h, linkKind), curName);
+  h = mix(h, &maxText, sizeof(maxText));
+  if (view == V_LIST) {
+    h = mix(h, &nchats, sizeof(nchats));
+    for (i = 0; i < nchats; i++) {
+      h = mixS(mixS(mixS(h, chats[i].key), chats[i].name), chats[i].line);
+      h = mix(h, &chats[i].unread, sizeof(chats[i].unread));
+      ago(chats[i].at, when); h = mixS(h, when);
+    }
+  } else if (view == V_CHAT) {
+    for (i = 0; i < nmsg; i++) if (!StrCompare(msgs[i].chat, cur)) {
+      h = mixS(mixS(mixS(h, msgs[i].from), msgs[i].text), msgs[i].state);
+      ago(msgs[i].time, when); h = mixS(h, when);
+    }
+  } else if (view == V_NODES || view == V_NODE) {
+    h = mix(mix(h, &nvis, sizeof(nvis)), &nign, sizeof(nign));
+    for (i = 0; i < nvis; i++) {
+      Node *n = &nodes[vis[i]];
+      if (view == V_NODE && StrCompare(n->key, selKey)) continue;
+      h = mixS(mixS(mixS(h, n->key), n->name), n->nick);
+      h = mix(mix(h, &n->fav, sizeof(n->fav)), &n->ign, sizeof(n->ign));
+      h = mix(h, &n->hasPos, sizeof(n->hasPos));
+      l = mix(mix(l, &n->hops, sizeof(n->hops)), &n->snr, sizeof(n->snr));
+      l = mix(l, &n->batt, sizeof(n->batt));
+      ago(n->heard, when); l = mixS(l, when);
+    }
+  } else h = mix(h, &rev, sizeof(rev));   // the other pages: as before
+  *hard = h;
+  *soft = l;
+}
+
 static void draw(void) {
+  shows(&shownHard, &shownSoft);
+  shownAt = TimGetTicks();
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
@@ -1138,6 +1182,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
           if (!StrCompare(state, "pin") && view != V_PIN) { fieldSet(""); go(V_PIN); continue; }   // the node asks for its number
           if (view == V_PIN && StrCompare(state, "pin") && StrCompare(state, "failed")) { go(!StrCompare(state, "on") ? HOME_VIEW : V_SETUP); continue; }
           if (view == V_MAP) { if (posSum == was) continue; if (mapAuto) mapCentre(true); }   // e-ink: the map only for new positions
+          else {
+            UInt32 hard, soft;
+            shows(&hard, &soft);
+            if (hard == shownHard && (soft == shownSoft || TimGetTicks() - shownAt < 30 * SysTicksPerSecond())) continue;
+          }
           draw();
         }
       } else if (view == V_SETUP) {
