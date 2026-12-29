@@ -9,7 +9,7 @@
 - **App Shelf search** is typed right into the field, the list following each letter; no dialog. A Bluetooth keyboard can just start typing, and X empties the field.
 - **App Shelf updates show their date and size**, in the list of updates and on an app's page.
 - **The one-row dock is sharp on every screen**: it is drawn for the size at hand instead of coming from pictures made for a few sizes. On a Paperwhite turned on its side it was stretched.
-- **More headsets and speakers can tell their battery**: two more published ways are understood, Google Fast Pair and the `AT+XEVENT` report. Tried with a Marshall MAJOR V.
+- **More headsets and speakers can tell their battery**: a Marshall MAJOR V now does (tried). Two more published ways are understood, Google Fast Pair and the `AT+XEVENT` report; neither is tried with a real device that uses it.
 
 ## 1.7: chess, a one-row dock, page turners, and seven new apps in App Shelf
 
