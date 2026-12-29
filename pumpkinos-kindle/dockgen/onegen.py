@@ -80,6 +80,7 @@ write(f'{OUT}/one_hi.h', 'one_hi', 1072, 139, False)   # the first panel, Retro
 write(f'{OUT}/one_hi2.h', 'one_hi2', 1264, 104, False)   # Paperwhite 2024, Sharp
 write(f'{OUT}/one_hi3.h', 'one_hi3', 1072, 104, False)   # the first panel, Sharp (the default)
 write(f'{OUT}/one_hi4.h', 'one_hi4', 1448, 77, False)   # the first panel on its side, Sharp: the whole picture is at 1.48 there, not 2
+write(f'{OUT}/one_hi5.h', 'one_hi5', 1448, 102, False)   # the first panel on its side, Retro (1.97)
 if os.environ.get('PREVIEW'):
     both = Image.new('L', (1072, 224), 128)
     both.paste(bar(1072, 104, 0, 0), (0, 0)); both.paste(bar(1072, 104, 1, 0), (0, 117))

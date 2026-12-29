@@ -6,6 +6,7 @@
 #include "one_hi2.h"   // the Paperwhite 2024
 #include "one_hi3.h"   // Resolution Sharp on the first panel
 #include "one_hi4.h"   // the same on its side
+#include "one_hi5.h"   // Retro on its side
 typedef struct { int w, h; const unsigned char *key[8]; } one_t;
 static void one_look(one_t *o, const uint16_t *rows, int sw, int scale) {   // rows: the strip's last ONE_H rows; scale: panel px per strip row * 1024
   const unsigned char *const (*tab)[2] = NULL;
@@ -16,6 +17,7 @@ static void one_look(one_t *o, const uint16_t *rows, int sw, int scale) {   // r
     if (abs(sw - ONE_HI_W) <= 8 && abs(h - ONE_HI_H) <= 2) { o->w = ONE_HI_W; o->h = ONE_HI_H; tab = one_hi_tab; }
     else if (abs(sw - ONE_HI3_W) <= 8 && abs(h - ONE_HI3_H) <= 2) { o->w = ONE_HI3_W; o->h = ONE_HI3_H; tab = one_hi3_tab; }
     else if (abs(sw - ONE_HI4_W) <= 8 && abs(h - ONE_HI4_H) <= 2) { o->w = ONE_HI4_W; o->h = ONE_HI4_H; tab = one_hi4_tab; }
+    else if (abs(sw - ONE_HI5_W) <= 8 && abs(h - ONE_HI5_H) <= 2) { o->w = ONE_HI5_W; o->h = ONE_HI5_H; tab = one_hi5_tab; }
     else if (abs(sw - ONE_HI2_W) <= 8 && abs(h - ONE_HI2_H) <= 2) { o->w = ONE_HI2_W; o->h = ONE_HI2_H; tab = one_hi2_tab; }
   }
   if (!tab) return;
