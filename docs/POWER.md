@@ -1,6 +1,6 @@
 # Power modes
 
-Settings ▸ Lock and power ▸ **Power mode** sets what the Kindle does when you stop touching it.
+System ▸ Settings ▸ Battery and sleep ▸ **Power mode** sets what the Kindle does when you stop touching it.
 
 | Mode | Light dims | Locks after | Wi-Fi while locked | Sleep |
 |---|---|---|---|---|

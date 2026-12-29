@@ -54,7 +54,7 @@ Rebuild **everything**, including the store apps in `store/apps/`. The `.prc` fi
 
 ### 2. Screen size
 
-`pumpkin_kindle.lua` computes the logical width as `544 * screen_width / screen_height`, and libkindle scales that to the panel. A different resolution therefore mostly fits by itself:
+By default (Sharp, [SHARP.md](SHARP.md)) the logical screen is half the panel. With *Larger* (Retro), `pumpkin_kindle.lua` computes the logical width as `544 * screen_width / screen_height`, and libkindle scales that to the panel. A different resolution therefore mostly fits by itself:
 
 | Panel | Logical width |
 |---|---|
@@ -67,7 +67,7 @@ Rebuild **everything**, including the store apps in `store/apps/`. The `.prc` fi
 
 What doesn't scale by itself:
 
-- **Dock:** `dock_hi.h` is 1072×203, drawn for a 1072 px panel. On other widths libkindle stretches the small picture instead (a little softer). For a sharp one, change `HW`, `HH` and `HROW` in `dockgen/gen.py` to your panel's pixels and regenerate.
+- **Dock:** the one-row dock is drawn for the size at hand (from the release after 1.7). The two-row dock's `dock_hi.h` is 1072×203, drawn for a 1072 px panel. On other widths libkindle stretches the small picture instead (a little softer). For a sharp one, change `HW`, `HH` and `HROW` in `dockgen/gen.py` to your panel's pixels and regenerate.
 - **Start and passphrase screens:** `bootui.c` and `vaultui.c` read the panel size but place text and touch targets with fixed pixel values. Expect clipping or overlap on smaller panels; on panels 1024 px tall or less, two of the three first-start touch targets are off screen (each gives up after 20 s).
 - **Apps:** they were only looked at with a 402 px wide screen. Check the edges on 408 or 409.
 - **Small panels (167–212 ppi):** tap targets get physically small.
@@ -144,5 +144,5 @@ The [simulator](BUILDING.md#simulator) runs the same code on a Linux computer wi
 1. Collect the facts with `tools/device-report.sh`.
 2. Try its screen size in the simulator.
 3. Make the change where the model differs (table at the top). Decide from what the device reports (panel size, bit depth, which input device), not from its model name, so that similar models benefit too.
-4. Check that nothing changes on the tested device: `scale 2725/1024` in `pumpkin.log` and a sharp dock.
+4. Check that nothing changes on the tested device: `scale 2048/1024` in `pumpkin.log` (2725/1024 with *Larger*) and a sharp dock.
 5. Add or update its row in [COMPATIBILITY.md](COMPATIBILITY.md). Mark it **Tested** only after someone has run it on that device, and say who reported it and which firmware.

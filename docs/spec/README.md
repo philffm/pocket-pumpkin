@@ -1,6 +1,6 @@
 # Specifications
 
-How each part of Pocket Pumpkin looks and behaves, one page per screen or state. Open [index.html](index.html) in a browser (grouped by area, with a search over titles, descriptions and the texts on the screens; press `/` to search), or on GitHub Pages once it is enabled.
+How each part of Pocket Pumpkin looks and behaves, one page per screen or state. Open [index.html](index.html) in a browser (grouped by area, with a search over titles, descriptions and the texts on the screens; press `/` to search), or [on GitHub Pages](https://philffm.github.io/pocket-pumpkin/spec/index.html).
 
 - **What is here:** the 239 design boards that were built or partly built (checked against the code on 2026-12-24), exported 1:1 from the design canvas, plus the decided Family priorities. A page whose list entry says "partly built" shows more than the code does today.
 - **What is not:** boards that were never built (they stay sketches in the canvas) and 7 boards that show a photo of a real device (kept out on purpose).

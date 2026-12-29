@@ -1,41 +1,44 @@
 # Documentation
 
+## Using it
 - [USING.md](USING.md): how to use it, start and stop, troubleshooting.
 - [FEATURES.md](FEATURES.md): everything in it, with screenshots.
-- [VIDEOTEXT.md](VIDEOTEXT.md): how teletext works here, its sources and how to add a station.
-- [docs/STORY.md](STORY.md): how this came about, from a Palm Tungsten E2 with a dead battery to the iterations of one long day.
-- [docs/ENCRYPTION.md](ENCRYPTION.md): the optional data encryption.
-- [docs/NEXTCLOUD.md](NEXTCLOUD.md): how the sync works, what maps to what, limits.
-- [docs/BUILDING.md](BUILDING.md): toolchain, cross-build, simulator, packaging.
-- [docs/PORTING.md](PORTING.md): other Kindle models and other e-readers (untested).
-- [docs/DEVICES.md](DEVICES.md): the device layer, `devices/*.conf` and `device.sh`; other panel sizes. [docs/PAPERWHITE-2024.md](PAPERWHITE-2024.md): the Kindle Paperwhite 2024, what is known (nothing tried).
-- [docs/SHARP.md](SHARP.md): the pixel styles Retro and Sharp.
-- [docs/WIDGETS.md](WIDGETS.md): the one-line widgets, their order and their Style looks.
-- [docs/DESIGN.md](DESIGN.md): the design system: background. The versioned source is [design/](../design/README.md) (language, tokens, which app complies, a check script).
-- [docs/NEW-APP.md](NEW-APP.md): a new app, step by step.
-- [docs/ARCHITECTURE.md](ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
-- [docs/HOMEASSISTANT.md](HOMEASSISTANT.md): Home Control, Home Assistant on the Kindle.
-- [docs/NEWS.md](NEWS.md): News, FreshRSS and Miniflux on the Kindle.
-- [docs/MASTODON.md](MASTODON.md): Mastodon, signing in with a QR code.
-- [docs/SCREEN.md](SCREEN.md): the screen as a web page, sound on the page, Chromecast.
-- [docs/MESH.md](MESH.md): the Mesh app for Meshtastic and MeshCore nodes, over Wi-Fi or Bluetooth.
-- [docs/PHONE.md](PHONE.md): Phone (experimental), SIP calls over Bluetooth.
-- [docs/MAHJONG.md](MAHJONG.md): Mahjong, Hong Kong rules, the coach.
-- [docs/AUDIO.md](AUDIO.md): sound over Bluetooth: radio, Nextcloud music offline, system sounds, pairing.
-- [docs/BLUETOOTH.md](BLUETOOTH.md): the Bluetooth headset microphone (experimental), how it works, which Kindles.
-- [docs/LISTEN.md](LISTEN.md): Listen, music, radio, podcasts and the MPD remote (Speakers).
-- [docs/EMERGENCY.md](EMERGENCY.md): the emergency pass. [docs/TRAVEL.md](TRAVEL.md): Travel.
-- [docs/WIKI.md](WIKI.md): Wiki; text licence.
-- [docs/READER.md](READER.md): Reader, the list of Kindle books and its cache.
-- [docs/BODY.md](BODY.md): Body; where its facts come from.
-- [docs/DEPARTURES.md](DEPARTURES.md): Departures, trains and buses; data sources.
-- [docs/UPDATES.md](UPDATES.md): software updates from the Kindle (System app).
-- [docs/ACCOUNTS.md](ACCOUNTS.md): the Accounts app, every service the Kindle signs in to.
-- [docs/POWER.md](POWER.md): power modes, what the Kindle does when you stop touching it.
-- [docs/USAGE.md](USAGE.md): usage log (screen time and reading) for a Wrapped page.
-- [docs/SHELF-SOURCES.md](SHELF-SOURCES.md): App Shelf sources, Palm apps from more than one place.
-- [docs/SCRIPTS.md](SCRIPTS.md): other scripts (Cyrillic, Greek, Chinese, Japanese, Korean), first building blocks.
-- Plans, nothing built yet: [docs/REAL-PALM.md](REAL-PALM.md) (our apps on real Palm devices), [docs/KAIVO-PLAN.md](KAIVO-PLAN.md) (a reading library with an encrypted sync place).
-- [docs/APPS.md](APPS.md): installing your own Palm apps (.prc) over USB.
-- [docs/INTERNALS.md](INTERNALS.md): Kindle display driver, dock, hard buttons, lock screen, PumpkinOS patches.
+- [APPS.md](APPS.md): installing your own Palm apps (.prc) over USB.
+- [ENCRYPTION.md](ENCRYPTION.md): the optional data encryption.
+- [UPDATES.md](UPDATES.md): software updates from the Kindle (System app).
+- [POWER.md](POWER.md): power modes, flight mode, what the Kindle does when you stop touching it.
+- [WIDGETS.md](WIDGETS.md): the one-line widgets, their order and their Style looks.
+- [SHARP.md](SHARP.md): Resolution, *More space* (Sharp) and *Larger* (Retro).
+- [SCREEN.md](SCREEN.md): the screen as a web page, sound on the page, Chromecast.
+- [SHARING.md](SHARING.md): the Kindle as a Wi-Fi repeater.
+
+## Installing and devices
+- [JAILBREAK.md](JAILBREAK.md): which jailbreak, and what you have after it.
+- [COMPATIBILITY.md](COMPATIBILITY.md): which e-readers work.
+- [INSTALL-PAPERWHITE-2024.md](INSTALL-PAPERWHITE-2024.md): the Paperwhite 2024 without KUAL. [PAPERWHITE-2024.md](PAPERWHITE-2024.md): what was measured on it.
+- [DEVICES.md](DEVICES.md): the device layer, `devices/*.conf` and `device.sh`; other panel sizes.
+- [PORTING.md](PORTING.md): other Kindle models and other e-readers.
+
+## Apps
+- Reading: [READER.md](READER.md), [WIKI.md](WIKI.md), [DICT.md](DICT.md), [HIGHLIGHTS.md](HIGHLIGHTS.md), [KNOWLEDGE.md](KNOWLEDGE.md), [NEWS.md](NEWS.md), [VIDEOTEXT.md](VIDEOTEXT.md).
+- Services: [ACCOUNTS.md](ACCOUNTS.md), [NEXTCLOUD.md](NEXTCLOUD.md), [MAIL.md](MAIL.md), [CHAT.md](CHAT.md), [MESH.md](MESH.md), [MASTODON.md](MASTODON.md), [HOMEASSISTANT.md](HOMEASSISTANT.md), [PHONE.md](PHONE.md), [CLAUDE-APP.md](CLAUDE-APP.md), [SHELF-SOURCES.md](SHELF-SOURCES.md).
+- Sound and Bluetooth: [LISTEN.md](LISTEN.md), [AUDIO.md](AUDIO.md), [BLUETOOTH.md](BLUETOOTH.md).
+- On the road and safety: [DEPARTURES.md](DEPARTURES.md) (Transit), [OFFGRID.md](OFFGRID.md), [TRAVEL.md](TRAVEL.md), [EMERGENCY.md](EMERGENCY.md), [BODY.md](BODY.md).
+- Together and games: [FAMILY.md](FAMILY.md), [GAMES.md](GAMES.md), [MAHJONG.md](MAHJONG.md), [GAMEBOY.md](GAMEBOY.md).
+
+## Building
+- [BUILDING.md](BUILDING.md): toolchain, cross-build, simulator, packaging.
+- [NEW-APP.md](NEW-APP.md): a new app, step by step.
+- [ARCHITECTURE.md](ARCHITECTURE.md): layers, where a change belongs, rules against clutter, performance budget.
+- [INTERNALS.md](INTERNALS.md): display driver, dock, hard buttons, lock screen, PumpkinOS patches.
+- [DESIGN.md](DESIGN.md): design background. The versioned source is [design/](../design/README.md).
+- [spec/](spec/README.md): screen specifications and system components.
+- [VERSIONING.md](VERSIONING.md): version numbers and the release checklist.
+- [SCRIPTS.md](SCRIPTS.md): other scripts (Cyrillic, Greek, Chinese, Japanese, Korean) and emoji.
+- [USAGE.md](USAGE.md): usage log (screen time and reading).
+
+## Background and plans
+- [STORY.md](STORY.md): how this came about.
+- [KAIVO-PLAN.md](KAIVO-PLAN.md): read later with Kaivou and Wallabag, what is built and what is left.
+- [REAL-PALM.md](REAL-PALM.md): our apps on real Palm devices (nothing built).
 - [CHANGELOG.md](../CHANGELOG.md)

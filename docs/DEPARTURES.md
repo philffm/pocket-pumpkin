@@ -25,7 +25,7 @@ The **Lines** tab shows the suburban (S), underground (U) and tram network in ab
 The next 7 days of Date Book are read on the Kindle. An event names a place when it has a location (Nextcloud keeps it as the first line of the note) or when its title says `in <place>` or `@<place>`, such as *BBQ in Chiva*. A place you have is offered as a way there that arrives in time; any other is searched for when you tap it. Calendar text is only sent to the timetable service when you tap the chip. Repeating events count on their first date only.
 
 ## The line on Home and the lock screen
-From where you are to the place your calendar names within 12 hours, else to Work, else (when you are at Work) to Home. It is fetched again when its first departure has left or after half an hour, never more than every 5 minutes. Turn it off under **System ▸ Settings ▸ Next train on Home**.
+From where you are to the place your calendar names within 12 hours, else to Work, else (when you are at Work) to Home. It is fetched again when its first departure has left or after half an hour, never more than every 5 minutes. Turn it off under **System ▸ Settings ▸ Home and lock screen ▸ Next train on Home**.
 
 ## Data
 - Timetables and live times: [Transitous](https://transitous.org), a community service for open source, non-commercial projects ([sources and their terms](https://transitous.org/sources/)). Address search uses data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).

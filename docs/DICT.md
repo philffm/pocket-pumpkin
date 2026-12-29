@@ -123,7 +123,7 @@ Measured for English -> German (19,145,688 bytes download):
 | unpack under qemu-arm-static (ARM build) | 1.4 s, 15.8 MB peak (qemu included) |
 | build under qemu-arm-static (ARM build) | 5.9 s, 35.4 MB peak (qemu included); the pack is byte for byte the same as the native one |
 
-On the Kindle (Cortex-A9) this has **not been measured**; an estimate is half a minute to two minutes for the build
+On the Kindle this has **not been measured**; an estimate is half a minute to two minutes for the build
 after the download.
 
 ## The pack (`PALM/Dict/<id>/`, format 1)

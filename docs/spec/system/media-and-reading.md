@@ -15,6 +15,7 @@ Bluetooth headphones or speaker. Files are decoded by a small static ffmpeg, fet
 
 The apps write lines to PALM/Audio/request:
   radio <url> <name>         play an internet radio station (the name may have spaces)
+  clip <file> <name>         play Backspin's recorded song from /tmp (listen.sh)
   episode <seconds> <url> <title>|<podcast>   play a podcast episode from <seconds> on (Listen); it pauses and
                              resumes like a song, and ends without an error
   find <words>               look for stations on radio-browser.info -> PALM/Audio/found (url|name|info)
@@ -80,6 +81,9 @@ one you open into small Windows-1252 pieces. The books, and KOReader's .sdr fold
   PALM/Reader/request   also "find <words>" (Project Gutenberg's catalogue; no words: the most downloaded) and "get <n>"
                         (the n-th line of found, as an EPUB in /mnt/us/books, where the next "list" finds it)
   PALM/Reader/found     "id|title|author", the answer to find; found.q: what was asked
+  Your own OPDS catalogues: PALM/Reader/catalogs "address|user|password" (written by the app); requests
+  "opds <address>", "opds-search <words>", "opds-get <n>" (the n-th line of cat); PALM/Reader/cat the answer
+  (books.lua feed's lines); "ok opds". http only inside a home network, else https with the certificate checked.
   PALM/Reader/status    "ok list", "ok open", "ok find", "ok get <id>", "busy ...", "error: ...", written last
 ```
 
@@ -181,6 +185,11 @@ everything written for the Palm app is Windows-1252 with "|" and line breaks tak
                                          prints "ts N" and "changed N"
   lua listen.lua actsout FILE            pending actions (TSV) -> the JSON body of episode_action/create
   lua listen.lua ts FILE                 the "timestamp" of an answer
+  lua listen.lua mbrainz FILE ARTIST TITLE  the same line from a MusicBrainz recording search (when iTunes has none)
+  lua listen.lua icy                     stdin: a stream fetched with "Icy-MetaData: 1" and curl -i -> "artist<TAB>title"
+                                         of the song playing (nothing when the station names none)
+  lua listen.lua itunes FILE ARTIST TITLE  an iTunes search answer -> "year|artist|title|seconds" of the earliest release by
+                                         that artist under that title (nothing when unsure)
 ```
 
 ## listen.sh
@@ -380,6 +389,14 @@ Tests: WIKI_PALM (the PALM folder), WIKI_API (a stand-in for https://LANG.SITE.o
 The ffmpeg that audio.sh downloads as ffmpeg2: decoders for music, volume and tone filters, raw PCM out.
 Static (musl) for the Kindle's armv7, cross-compiled with zig. Needs zig in $ZIGENV (./setup.sh), make, curl.
   sh tools/audio/build-ffmpeg.sh [workdir]   -> <workdir>/ffmpeg2-armhf.gz
+```
+
+## tools/audio_index_test.sh
+
+`tools/audio_index_test.sh`
+
+```text
+audio.sh's Nextcloud folder listing and index, with a stand-in curl. Run as: sh tools/audio_index_test.sh
 ```
 
 ## tools/audiotest.sh

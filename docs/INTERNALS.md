@@ -4,7 +4,7 @@ How PumpkinOS is fitted to the Kindle, and what the patch changes.
 
 ## Screen layout
 
-PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA): the Graffiti box plus the strip below it. The logical screen is 402×544:
+PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA): the Graffiti box plus the strip below it. The logical screen depends on the Resolution setting ([SHARP.md](SHARP.md)); with *Larger* (Retro) it is 402×544:
 
 - 402 is 544 × 1072 / 1448, so the screen fills the panel's width.
 - The app area is above the DIA.
@@ -29,7 +29,7 @@ PumpkinOS runs in single-app mode (`mode = 1`) with its Dynamic Input Area (DIA)
 
 ## Dock and hard buttons
 
-The DIA's bottom strip (76 rows) is drawn from `dock_img.h`, which `dockgen/gen.py` renders from the design canvas icons. It replaces PumpkinOS's skeuomorphic bitmap. Tap areas follow the new layout: four circles and the up/down pill.
+By default the dock is one row (`onerow.patch`, see [BUILDING.md](BUILDING.md)). In the two-row dock the DIA's bottom strip (76 rows) is drawn from `dock_img.h`, which `dockgen/gen.py` renders from the design canvas icons. It replaces PumpkinOS's skeuomorphic bitmap. Tap areas follow the new layout: four circles and the up/down pill.
 
 Changes to stock PumpkinOS:
 
@@ -38,7 +38,7 @@ Changes to stock PumpkinOS:
 
 ## Keyboard
 
-The keyboard icon in the dock cycles Graffiti → letters → 123 → Graffiti. `pumpkin_kbd_draw` in pumpkin.c draws the three pages into the DIA's offscreen windows: the letter pages are built from `kbd_layouts` (QWERTZ, QWERTY, AZERTY, Spanish, Nordic; Home ▸ Menu ▸ Keyboard layout writes the choice to `PALM/keyboard`, read again whenever the keyboard opens), capitals made from the small letters; the 123 page is `kbd_number`, with letters from `kbd_font.h` (Inter Medium, made by `pumpkinos-kindle/kbd/gen_kbdfont.py` 80 % wide).
+The keyboard icon in the dock cycles Graffiti → letters → 123 → Graffiti. `pumpkin_kbd_draw` in pumpkin.c draws the three pages into the DIA's offscreen windows: the letter pages are built from `kbd_layouts` (QWERTZ, QWERTY, AZERTY, Spanish, Nordic; System ▸ Settings ▸ Typing and sound ▸ Keyboard writes the choice to `PALM/keyboard`, read again whenever the keyboard opens), capitals made from the small letters; the 123 page is `kbd_number`, with letters from `kbd_font.h` (Inter Medium, made by `pumpkinos-kindle/kbd/gen_kbdfont.py` 80 % wide).
 
 The keyboard area is taller than Graffiti (design "Keyboard A"): `dia_set_mode` calls `dia_resize`, which gives the strip `KBD_ALPHA_HEIGHT` (104) instead of 65 and makes its surface, texture and window again at that height; the app's display shrinks through the usual display-change path, and `FrmFitToDisplay` moves the bottom button row up and ends fields and tables above it. The strip stays 320 wide, but libkindle stretches the keyboard rows (texture height 284) across the whole panel, and `dia_clicked` maps taps there back by the same factor; the glyphs are drawn 80 % wide so they come out right after the stretch. Each key's rectangle is stored at the index of the character it sends; dia.c inverts the key on press and forwards the index as `MSG_KEY`. Codes 158 (shift) and 159 (123/ABC) are handled in dia.c. Characters are Windows-1252, so ä is 0xE4; none of them collide with PumpkinOS's window key codes 0x81–0xA5.
 

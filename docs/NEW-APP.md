@@ -20,12 +20,12 @@ Most apps here are the same shape: a small native Palm app that draws and asks, 
 ## 3. Build and try
 
 - Simulator: put the folder in the sim tree (`P/src/<Name>`), add it to `BASE_MODULES`, feed the model file by hand or with a fake server (see `tools/mailtest`).
-- ARM: `/tmp/dk/arm_<Name>.sh` pattern (a copy of the script of another app). Then `store/apps/<Name>.prc`.
+- ARM: build the one app as in [BUILDING.md](BUILDING.md#cross-build). Then `store/apps/<Name>.prc`.
 
 ## 4. Ship
 
 1. `store/apps.txt` line: `id|Name|Category|<Name>.prc|<APPID>|one short line`; a line in `store/changes.txt`; `python3 store/make_index.py store`.
-2. `CHANGELOG.md`: new first section. A new app is a minor version (0.x), a small change a patch (0.x.y).
+2. `CHANGELOG.md`: A line goes under `## Next`; which number it becomes is in [VERSIONING.md](VERSIONING.md).
 3. Add the helper and the lib folder to the staging folder and run `python3 pumpkinos-kindle/release.py <staging>`.
 4. If the app needs a helper newer than the one on the Kindle, put "(needs 0.xx)" in its description in `store/apps.txt`.
 5. Say "not tried on a device" in the changelog until it has been.

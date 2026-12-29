@@ -1,4 +1,6 @@
-# Kaivou on Palm OS: a plan (nothing built yet)
+# Kaivou and Wallabag as read-later sources
+
+**Built** (release 1.1, not tried against a real Wallabag or Kaivou library): **Refresh** in Reader fetches the newest unread articles of a Wallabag or Kaivou account set up in Accounts into `documents/ReadLater/` (`readlater.sh`, `kaivo.sh`, `bin/kaivo-dec`; their headers say how). Read-only. **Not built:** an own list app, and writing back (read state, highlights, archive). The plan below is from before the build and differs from it in details (folder, account file).
 
 Kaivou (formerly AI Summary Helper, repo `~/dev/kaivo`) keeps a reading library: AI summaries, saved articles, highlights and notes, in an **encrypted sync place** on byPhil Cloud, on the user's Nextcloud/WebDAV, or in an S3-compatible bucket. The KOReader plugin `aish.koplugin` already puts that library on a Kindle as one EPUB per article. This page is how the same library could reach Palm OS **without** what makes the KOReader plugin heavy. It is also the answer to "S3, read-later" in the MoSCoW list. Read from the Kaivou sources on 2026-12-16; the Kindle side was looked at (OpenSSL 1.0.2q, Lua 5.1, curl, gzip) but nothing has been run.
 

@@ -1,16 +1,20 @@
 # Bluetooth: sound, keyboard, calls and nodes
 
-Experimental, and tried on one device. The Kindle has no microphone and Amazon's Bluetooth stack only plays to headphones. Our own program, **`kbt`**, speaks to the Bluetooth chip itself (HCI, with no Bluetooth library) and does what Amazon's stack does not: sound, a keyboard, calls with a headset's microphone, and a link to a mesh node, all at once.
+Experimental. The Kindle has no microphone and Amazon's Bluetooth stack only plays to headphones. Our own program, **`kbt`**, speaks to the Bluetooth chip itself (HCI, with no Bluetooth library) and does what Amazon's stack does not: sound, a keyboard, calls with a headset's microphone, and a link to a mesh node, all at once.
 
-## State (21 December 2026)
+## How it sounds
 
-Tried on one device: **Kindle 11th generation basic, firmware 5.17.1.0.3, kernel 4.9.77-lab126, MediaTek MT8110 / MT8512**, with REDMI Buds 8 Lite, a classic Bluetooth keyboard and a LilyGo T-Echo running MeshCore.
+The owner's impression from daily use (December 2026): sound through `kbt` is surprisingly enjoyable to listen to, better than with Amazon's own Bluetooth driver on the same Kindle and, to their ears, better than on their Android phone. The headset's microphone and calls have been used with it too. This is a listener's judgement, not a measurement.
+
+## State (29 December 2026)
+
+Tried on: **Kindle 11th generation basic, firmware 5.17.1.0.3, kernel 4.9.77-lab126, MediaTek MT8110 / MT8512**, with REDMI Buds 8 Lite, a Marshall MAJOR V (sound, battery, volume changed on the headphones), a classic Bluetooth keyboard and a LilyGo T-Echo running MeshCore.
 
 | | State |
 |---|---|
 | Sound to a speaker (A2DP, SBC), speaker volume keys, play/pause/skip from the speaker | works |
 | A classic keyboard at the same time as the speaker | works; a keyboard that went away is looked for again every 30 seconds for ten minutes |
-| Calls and voice input through a headset (`hfp.h`) | works against a simulated headset; **not yet checked with a real call both ways** |
+| Calls and voice input through a headset (`hfp.h`) | used with a real headset (the owner's report); no measurements of what the other side hears |
 | Low Energy scan (Monitor app, Sensors, Bluetooth) | works |
 | A MeshCore node over Bluetooth Low Energy (Mesh app, [MESH.md](MESH.md)) | works with a T-Echo: pairing with the number on its screen, then messages |
 | A mouse: a pointer (left button taps, right button menu, wheel pages); a page turner while a book is open in Reader | classic Bluetooth and Low Energy mice; `libkindle/pointer.h` draws it from what `kbt` sends to `/tmp/pumpkin-mouse`. A classic (not Low Energy) mouse still counts as a keyboard, so the on-screen keys stay away with it. Tested in the simulator and against fake devices only |

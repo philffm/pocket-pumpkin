@@ -2,6 +2,12 @@
 
 Palm OS has run on **two devices: the basic Kindle 11th gen, 2022 release ("KT5"), and the Kindle Paperwhite 12th gen, 2024 ("pw12", firmware 5.17.0)**. The basic Kindle of 2024 is the next candidate. To make room for more, the values the helper scripts need about the hardware live in one place, `pumpkinos-kindle/devices/`, and `pumpkinos-kindle/device.sh` picks the right file. The profiles `kt5.conf` and `pw12.conf` have run on those two; `generic.conf` is for any other Kindle. What is not verified is listed [below](#what-is-not-verified).
 
+## Ports by others
+
+| Device | By | State |
+|---|---|---|
+| Basic Kindle 10th gen (2019, "KT4"), firmware before 5.16.3 ("soft float") | [u/VVr3nch](https://www.reddit.com/user/VVr3nch) | Their own build, installed and in use; not part of our package and not tried by us. It needs programs built for the older "soft float" firmware. Four of their fixes are in our code since 1.7.1. Bluetooth tried only for music. |
+
 ## The files
 
 - `devices/<model>.conf`: one file per known device, `key value` per line. `#` starts a comment, also after a value (a space before it). A key without a value, or only in a comment, is not known.

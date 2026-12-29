@@ -21,7 +21,7 @@ Work in days of one person, including checks in the simulator; the Kindle tests 
 | Part | What | Days |
 |---|---|---|
 | Better Cyrillic and Greek | the Unscii glyphs are small and sit too high next to the Palm font; make pages at the same size and baseline (a generator from a hex font such as GNU Unifont, `hex2pages` next to `gen_rcp.py`) | 1-2 |
-| Reading in more apps | Wiki, Reader, News, Mastodon, Highlights, Travel and Departures turn text into Windows-1252 in their helper scripts (`latin()` in awk, `.lua`): each gets the same flag file as Mail and keeps UTF-8 | 0.5-1 per app |
+| Reading in more apps | Mastodon, Highlights and Travel turn text into Windows-1252 in their helper scripts (`latin()` in awk, `.lua`): each gets the same flag file as Mail and keeps UTF-8 | 0.5-1 per app |
 | Typing Cyrillic and Greek | the on-screen keyboard in the dock needs a layout page for each and has to insert UTF-8; Graffiti stays Latin | 2-3 |
 | Japanese, Chinese and Korean, reading | pages 3000-30FF (kana), 4E00-9FFF (about 21,000 Han characters, 82 pages), AC00-D7AF (Hangul, 44 pages) from Unifont: about 130 page fonts, around 6-8 MB in the plug-in. Needs the Unifont files (not in the repo yet) | 2-3 |
 | Japanese and Korean, typing | kana by romaji and Hangul by composing letters are small, rules without a dictionary | 2-3 each |
@@ -29,7 +29,7 @@ Work in days of one person, including checks in the simulator; the Kindle tests 
 | Old data | Memo Pad, Address Book and Date Book hold Windows-1252: an app in UTF-8 mode that opens them shows other bytes wrongly, so those apps move over together, with a one-time conversion of what is stored | 3-4 |
 | Layout | line breaks (Chinese and Japanese have no spaces), wider lines, mixed fonts in one row | 1-2 |
 
-**The cheapest useful order:** better Cyrillic/Greek pages, then reading in Wiki, Reader and News (all text comes from outside, nothing stored in Palm databases), then Cyrillic typing, then Han/kana/Hangul pages for reading. Typing Chinese and moving the old data come last.
+**The cheapest useful order:** better Cyrillic/Greek pages, then Cyrillic typing, then Han/kana/Hangul pages for reading. Typing Chinese and moving the old data come last.
 
 Not decided: whether UTF-8 should become the system default one day (one switch in Settings, all apps at once), or stay a choice per app as it is now.
 

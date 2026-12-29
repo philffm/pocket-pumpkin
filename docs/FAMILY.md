@@ -1,16 +1,16 @@
 # Family
 
-The household on one page, with no account and no network. **New in 1.4.1; tried only in the simulator.** It comes from App Shelf (Tools).
+The household on one page, with no account and no network. It comes from App Shelf (Tools). New in 1.4.1; the changelog reports it tried in the simulator only.
 
 - **Today** lists everyone with what they have today (`Piano · School`), then the two lists with how many are open, then one pinned note.
 - **People** (the button, or Menu > People): type the names with a comma or a line between them, up to six, 13 letters each. Renaming a person keeps their entries; taking one out moves the people after them up, so their entries go with the places, not the names.
-- **A person** opens one day at a time (`<` and `>` change the day). **Add** takes a line: a leading time and a title, `15:30 Piano` or `8 School`; without a time it is an all day entry. A tap on an entry asks to delete it.
+- **A person** opens one day at a time (`<` and `>` change the day). **Add** takes a line: a leading time and a title, `15:30 Piano` or `8 School`; without a time it is an all day entry. For a weekly entry type the days first: `Tue Thu 15:30 Piano`, `Mon-Fri 8:00 School`, `daily`, `weekdays` or `weekends`. A tap on an entry asks to delete it.
 - **Shopping and Chores**: **Add**, a tap on an item ticks it (ticked items go below the open ones), **Clear ticked** removes them.
 - **Pinned note** (a tap on it, or Menu > Pinned note): one short line for everyone, such as a changed lesson.
 
-Everything is in the database `FamilyDB` and the app's preferences on the Kindle; nothing leaves it. A new day redraws the page on its own (the screen only refreshes when something changed).
+Everything is in the database `FamilyDB` and the app's preferences on the Kindle. **On the charger** the lock screen shows the household's day. With Nextcloud set up, Family writes one calendar file per person (`Anna.ics`) and the sync copies them to the folder *Palm Family* in your Nextcloud Files, which also lets several Kindles share a family. A new day redraws the page on its own (the screen only refreshes when something changed).
 
-Not built yet: Nextcloud as an optional source (one calendar per person, a Deck board for the lists), a card on the lock screen, a week view. The design is on the canvas page "Family, sleep screen, Alt-Tab".
+Not built yet: a Deck board for the lists, a week view. The design is on the canvas page "Family, sleep screen, Alt-Tab".
 
 ## The family book: Tell me more
 

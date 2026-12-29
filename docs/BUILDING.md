@@ -61,7 +61,7 @@ First build the host tools natively (pilrc, prcbuild). Then:
 make MACHINE=armv7l BITS=32 CC=$T-gcc AR=$T-ar STRIP=$T-strip ERROR= WINDOW_MODULE=libfb \
   OPTIMIZATION=-O2 LOGTRAP= BUILD_DEBUG= \
   BASE_MODULES="libpit lua libpumpkin libos BOOT Launcher Preferences Command LuaSyntax Japanese compat \
-    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense App Shelf Today System Emergency Travel Wiki Ride Reader Monitor Graffiti Body \
+    MemoPad AddressBook ToDoList DateBook MineHunt Edit T2048 FourRow LightsOut Home NCSync Lock Deck Intro Mainhattan Synergy Claude NotePad Calc Clock Expense Shelf Today System Emergency Travel Wiki Ride Reader Monitor Graffiti Body \
     Departures FreeCell Highlights HomeCtl Mahjong Mastodon Listen News Nonogram Phone" \
   EXTRA_MODULES="libkindle linux"
 ```
@@ -133,7 +133,7 @@ PumpkinOS installs anything in `vfs/app_install` on start, so updating a `.prc` 
 
 The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pumpkin-soname.patch`) and the toolchain smoke test `dist/hello_kindle` were removed; they are in the git history before this change.
 
-`pumpkinos-kindle/keyfx.patch` goes on top of the main patch (`patch -p1 < ../../pumpkinos-kindle/keyfx.patch`, from the PumpkinOS folder): the key under the pen is inverted on the keyboard only when `PALM/keyfx` exists (System > Settings > Keyboard > Key highlight). Without it a touch makes no extra e-ink refresh.
+`pumpkinos-kindle/keyfx.patch` goes on top of the main patch (`patch -p1 < ../../pumpkinos-kindle/keyfx.patch`, from the PumpkinOS folder): the key under the pen is inverted on the keyboard only when `PALM/keyfx` exists (System > Settings > Typing and sound > Key press). Without it a touch makes no extra e-ink refresh.
 
 `pumpkinos-kindle/kbdhid.patch` goes on top of those two, the same way: it lets the key presses of a real keyboard through and makes the left and right arrows move the cursor in a text field. The keyboard itself is read by libkindle (`libkindle/kbdhid.h`).
 
@@ -150,21 +150,21 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/pixelstyle.patch` goes on top of all of those: a taller screen than Palm's 480 + 64 for the pixel style Sharp ([SHARP.md](SHARP.md)). libos keeps a height other than 480 that the start script asks for, and the input area (dia.c) sits at the bottom of the window's full height. With Retro's 480 nothing changes.
 
-`pumpkinos-kindle/kbdhold.patch` (after kbdfit) reads `PALM/holdms` for the long-press time of the keyboard (System > Accessibility and typing > Long press; 450 ms without the file).
+`pumpkinos-kindle/kbdhold.patch` (after kbdfit) reads `PALM/holdms` for the long-press time of the keyboard (System > Settings > Typing and sound > Long press; 450 ms without the file).
 
 `pumpkinos-kindle/kbdholdnear.patch` (after kbdhold) puts the variants of a held key (umlauts and so on) above that key instead of across the whole keyboard, the most used one nearest to it (`dia_sel_center()` in dia.c says where the held key is).
 
 `pumpkinos-kindle/kbdrepeat.patch` (after kbdholdnear) makes the held delete key delete on, one character about every 110 ms after the long-press time.
 
-`pumpkinos-kindle/kbdclosed.patch` (after kbdrepeat) starts the input area closed unless the file `PALM/kbopen` exists (System > Accessibility > Keyboard closed at start), so the keyboard is not drawn at the start only to be closed a moment later by Home.
+`pumpkinos-kindle/kbdclosed.patch` (after kbdrepeat) starts the input area closed unless the file `PALM/kbopen` exists (System > Settings > Typing and sound > Keyboard closed at start), so the keyboard is not drawn at the start only to be closed a moment later by Home.
 
-`pumpkinos-kindle/keyoutline.patch` (after kbdclosed) lets a touched key show an outline instead of being filled: `PALM/keyfx` containing the word `outline` (System > Accessibility > Key press: Nothing, Outline, Filled).
+`pumpkinos-kindle/keyoutline.patch` (after kbdclosed) lets a touched key show an outline instead of being filled: `PALM/keyfx` containing the word `outline` (System > Settings > Typing and sound > Key press: Nothing, Outline, Filled).
 
-`pumpkinos-kindle/sharpkbd.patch` (after keyoutline) draws the keyboard at the panel's own resolution when the file `PALM/sharpkbd` exists (System > Accessibility > Sharp keyboard, off by default): libpumpkin keeps a second picture of each page (`kbd/khires.h`, `kbd/kbd_font_w.h`: copy both next to `pumpkin.c`) and libkindle draws it 1:1 over the stretched strip. Round corners stay round, letters keep their width; touch, press feedback and the variants are those of the strip. Needs the new `libkindle.so` too.
+`pumpkinos-kindle/sharpkbd.patch` (after keyoutline) draws the keyboard at the panel's own resolution when the file `PALM/sharpkbd` exists (System > Settings > Typing and sound > Sharp keyboard, off by default): libpumpkin keeps a second picture of each page (`kbd/khires.h`, `kbd/kbd_font_w.h`: copy both next to `pumpkin.c`) and libkindle draws it 1:1 over the stretched strip. Round corners stay round, letters keep their width; touch, press feedback and the variants are those of the strip. Needs the new `libkindle.so` too.
 
-`pumpkinos-kindle/keyfxdefault.patch` (after sharpkbd) makes the outline the default look of a touched key: without `PALM/keyfx` the key shows its ring, the file containing `none` shows nothing, anything else (the old files) the filled key. System > Accessibility > Key press writes `none`, `outline` or `fill`.
+`pumpkinos-kindle/keyfxdefault.patch` (after sharpkbd) makes the outline the default look of a touched key: without `PALM/keyfx` the key shows its ring, the file containing `none` shows nothing, anything else (the old files) the filled key. System > Settings > Typing and sound > Key press writes `none`, `outline` or `fill`.
 
-`pumpkinos-kindle/lefthand.patch` (after keyfxdefault) mirrors the dock's icon row when the file `PALM/lefthand` exists (System > Settings > Dock buttons > Hand): Keys and Settings left, Find, Menu and Home right. The art is the same: dia.c reads each cell from the cell on the other side, libkindle does the same for its sharp pictures.
+`pumpkinos-kindle/lefthand.patch` (after keyfxdefault) mirrors the dock's icon row when the file `PALM/lefthand` exists (System > Settings > Home and lock screen > Dock buttons > Hand): Keys and Settings left, Find, Menu and Home right. The art is the same: dia.c reads each cell from the cell on the other side, libkindle does the same for its sharp pictures.
 
 `pumpkinos-kindle/sharpalt.patch` (after lefthand) gives the sharp keyboard a fourth picture, the page with a held key's variants (umlauts) or the layouts, so the plain keyboard no longer shows through; the pressed key's ring comes off the page it was put on.
 
@@ -178,7 +178,7 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/landdock.patch` (last) spreads the dock over a screen turned on its side when Width is Full screen (pictures keep their size, taps mapped back by `land_col`; libkindle draws the same).
 
-`pumpkinos-kindle/menutouch.patch` (after shortcuts, it only touches `Menu.c`) makes the rows of the pull-down menus tall enough for a finger: 22 units (about 7 mm), 28 with System > Accessibility > Touch size = Large (`PALM/touchsize`, the same switch as the rows of the apps); on a menu that would not fit the screen the rows shrink to what fits. The text sits in the middle of the row and the window height follows.
+`pumpkinos-kindle/menutouch.patch` (after shortcuts, it only touches `Menu.c`) makes the rows of the pull-down menus tall enough for a finger: 22 units (about 7 mm), 28 with System > Settings > Display > Touch size = Large (`PALM/touchsize`, the same switch as the rows of the apps); on a menu that would not fit the screen the rows shrink to what fits. The text sits in the middle of the row and the window height follows.
 
 `pumpkinos-kindle/onerow.patch` (after landdock) adds the dock in one row (System > Home and lock screen > Dock buttons > Width: One row, the file `PALM/dockrow`): Home, Menu, Find, Page up, Page down, the four apps behind one key, Settings, keyboard, 104 px with Resolution Sharp instead of 152 (139 instead of 203 with Retro). Its art comes from `dockgen/onegen.py`: copy `dockgen/one_img.h` next to `dia.c`. After running `onegen.py`, move `one_hi.h` to `one_hi4.h` to `libkindle/` and copy `one_img.h` there too. The simulator build also needs `libkindle/one_*.h` next to `libkindlesim.c`. On a screen on its side the row runs along the long edge.
 

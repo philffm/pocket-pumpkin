@@ -57,7 +57,7 @@ Palm (later PalmSource) published its interface rules in the *Palm OS Programmer
 
 ## Light and dark
 
-Dark mode is one switch for the whole system (Home ▸ Menu ▸ Dark mode): libkindle draws every pixel inverted, including the dock, the keyboard and the lock screen. Apps don't ask which mode is on (one exception below), and nothing is drawn twice. That works only if every screen follows these rules:
+Dark mode is one switch for the whole system (System ▸ Settings ▸ Display ▸ Dark mode): libkindle draws every pixel inverted, including the dock, the keyboard and the lock screen. Apps don't ask which mode is on (one exception below), and nothing is drawn twice. That works only if every screen follows these rules:
 
 | | Light | Dark |
 |---|---|---|
@@ -129,7 +129,8 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 | Button height | 34 (list rows), 30 (tabs), 46 (dock row) | |
 | Chip / tab | rounded pill, bold, filled black when selected | App Shelf categories, News tabs |
 | Dock button | circle Ø 37, outline 1.9, icon 23; pressed: filled circle, white icon | `dockgen/gen.py`, `dia.c` |
-| Dock icon row | 30 high, six equal cells; the dock is 853 of 1072 px wide, centred (PALM/dockfull: the whole screen); what is open is filled black | home, menu, find, keyboard, adjust (three sliders), chevron |
+| Dock, one row (default) | Home, Menu, Find, two page keys, the apps behind one key, Settings, keyboard; drawn by libkindle for the size at hand | `onerow.patch` |
+| Dock icon row (two rows) | 30 high, six equal cells; the dock is 853 of 1072 px wide, centred (PALM/dockfull: the whole screen); what is open is filled black | home, menu, find, keyboard, adjust (three sliders), chevron |
 | Quick settings | full screen over the app in front: light and volume with − and +, six tiles, sound output; Done or the icon again goes back | behind the adjust icon, `SystemMgr.c` and `apps/System` |
 | Keyboard key | rounded rect (corner 5), 2-point outline, white key on light gray; letters DejaVu Sans Bold 19 anti-aliased | `pumpkin_kbd_draw` |
 | Separator | dotted line, one dot every 6 points | lists, footers |
@@ -137,7 +138,7 @@ Palm's own controls (buttons, lists, fields, menus) already draw from the UI col
 | Big numbers | seven-segment digits (`kDigits`) | clock, calculator, temperature |
 | Icons | line icons, round caps and joins, stroke 2 on a 24 grid, black; weather icons anti-aliased (`wx_icons.h`) | |
 | Margins | 12–16 at the screen edge, 8 between buttons | |
-| Touch targets | at least 34 × 34 (≈ 8 mm) | the optional pixel style Sharp makes every unit 25 % smaller, so 34 is 5.8 mm there: accepted for that mode only, and the setting says so ([SHARP.md](SHARP.md)) |
+| Touch targets | at least 34 × 34 (≈ 8 mm) | the default pixel style Sharp makes every unit 25 % smaller, so 34 is 5.8 mm there: accepted, and the setting says so ([SHARP.md](SHARP.md)) |
 
 ## Layout
 

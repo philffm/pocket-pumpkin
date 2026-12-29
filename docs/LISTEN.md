@@ -8,6 +8,7 @@ One app for what you hear. It replaced the app Music (which is no longer in the 
 - **Audiobooks:** Podcasts > Add podcast > **Find audiobooks (LibriVox)**: type a title (or else an author), tap the + of a book. LibriVox's free recordings of public domain texts (listen.sh `books`, the LibriVox API: no account, no key) are podcast feeds whose chapters are the episodes, in reading order; Listen keeps your place, marks chapters played and syncs them like any podcast. They are streamed from archive.org; not kept offline yet.
 - **Sync:** with a Nextcloud that has GPodderSync. In Accounts, open your Nextcloud account, tap Sign in again, then Check, tick Podcasts and Save.
 - **Speakers:** a remote for an MPD player at home (below).
+- **Party…** (in Library) shows a code. Guests on the same Wi-Fi scan it, search your music and add songs, which play after what is waiting. They see titles and artists only, up to three of their songs wait at a time, and **End party** closes it.
 
 In Radio and Podcasts the same top line replaces Back (*Your stations › "jazz"*, *Subscriptions › Add podcast › Found*, *Subscriptions › Playing*); the bar stays where it has buttons (Refresh, Sync…, All played, Stop, Sync now).
 
@@ -22,6 +23,12 @@ The **heart** keeps what plays, a song or a station, in **Favorites**; tap it ag
 **Save** keeps a folder, song or playlist on the Kindle (`/mnt/us/palm/Music`). In Nextcloud and Offline the line over what plays says what is being saved (*Saving Blue Room 3/12…*, from `PALM/Audio/saving`) and otherwise how much is kept (*Offline: 840 MB, 3 kept • 10212 MB free*, from `PALM/Audio/space`). The line updates on its own; the page is not drawn again for it. **Sync offline music** (menu) fetches what is new in what you keep; this also happens by itself a minute and a half after Palm OS starts.
 
 **Web addresses kept offline.** An app can keep a file from a web address (`keep <url> <Folder/Name>` in `PALM/Audio/request`, see docs/AUDIO.md). It is saved as `/mnt/us/palm/Music/Folder/Name.mp3`, so it appears in **Offline** like any other kept music, in its folders, and plays from there without Wi-Fi. The *Saving …* line shows it while it downloads. **Remove** on it (or on its folder) deletes the file and the folders it leaves empty. It is not in the list Nextcloud's Sync fetches, so Sync never touches it, and it needs no Nextcloud account. Music kept this way stays until you remove it; nothing deletes it by age.
+
+## Formats and tags
+
+MP3, AAC/M4A, Ogg Vorbis, Opus and FLAC play. The decoder is a small FFmpeg (1.3 MB, LGPL) downloaded once, with the first song or station, and checked with SHA-256 ([store/bin](../store/bin/README.md)). Playlists are `.m3u`/`.m3u8` files in your music folders, one song a line, relative to the playlist.
+
+Songs show their title from the file's tags (ID3 in MP3, Vorbis comments in Ogg, Opus and FLAC, MP4 tags in M4A), with the artist when a folder mixes artists. A folder's tags are read in the background when you open it: offline songs from the file, Nextcloud songs from their first 256 KB (a song with its tags at the end shows them once it is kept offline). They are remembered in `PALM/Audio/tags`; songs without tags keep their file name.
 
 ## The player
 

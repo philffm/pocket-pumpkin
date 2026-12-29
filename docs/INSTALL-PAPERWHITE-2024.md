@@ -9,14 +9,14 @@ What you need: the jailbreak (the wizard on [kindlemodding.org](https://kindlemo
    ```sh
    cat pumpkin-kindle-armhf.tar.gz | ssh root@<kindle-ip> 'cd /mnt/us && tar xzf -'
    ```
-   This makes `/mnt/us/pumpkin` (about 11 MB) and `/mnt/us/extensions/palmos`, which is only used with KUAL. Merge, never replace, as in the README.
+   This makes `/mnt/us/pumpkin` (about 24 MB) and `/mnt/us/extensions/palmos`, which is only used with KUAL. Merge, never replace, as in the README.
 3. **Tell it which Kindle this is.** From 1.4.1 the package ships `devices/pw12.conf`; an older release needs `pumpkinos-kindle/devices/pw12.conf` copied into `/mnt/us/pumpkin/devices/`. Without it Palm OS still starts (the Kindle is then "generic": the Warm light bar and the Bluetooth caps are not switched on).
 4. **Start.** `ssh root@<kindle-ip> 'cd /mnt/us/pumpkin && nohup sh ./run.sh >/var/tmp/pp-run.out 2>&1 &'`. The Kindle's own UI is frozen, and Palm OS takes the screen.
 5. **Stop.** In Home, the menu (☰ in the dock) > **Exit to Kindle**; or over SSH `killall pumpkin`. If the Kindle's screen stays frozen: `killall pumpkin; killall -CONT cvm awesome; start lab126_gui`.
 
 **Do not overwrite `run.sh` while Palm OS runs.** The shell reads a script as it goes. Stop Palm OS first (`kill -TERM $(cat /tmp/pumpkin-run.pid); killall pumpkin`), copy, start again.
 
-What was seen on that Kindle: the display (Palm OS draws at 636 x 784 with the Sharp pixel style, or 408 x 480 with Retro), touch, a Bluetooth keyboard and Bluetooth sound, the front light and the warm light through `lipc` (`currentAmberLevel`). Not tried: the microphone over Bluetooth, encryption, a software update from System, starting without SSH.
+What was seen on that Kindle: the display (Palm OS draws at 632 x 776 with Resolution *More space*, the Sharp pixel style; releases before 1.4.1 drew at 636 x 784, partly under the rim), touch, a Bluetooth keyboard and Bluetooth sound, the front light and the warm light through `lipc` (`currentAmberLevel`). Not tried: the microphone over Bluetooth, encryption, a software update from System, starting without SSH.
 
 ## The start question (1.4.1)
 

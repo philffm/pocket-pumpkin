@@ -1,16 +1,14 @@
-# Pixel style: Retro and Sharp
+# Resolution: Sharp and Retro
 
-**Status:** built and tried in the simulator (1072 × 1448, 1264 × 1680 and 758 × 1024 panels). Not yet tried on a Kindle.
+The setting is called **Resolution**: *More space* is the pixel style Sharp (the default since 1.4.1), *Larger* is Retro. The code and the files still say `sharp` and `retro`. It runs on the Paperwhite 2024.
 
-Palm OS draws on a small logical screen that libkindle scales up to the panel. **Retro** (the default until 1.4.1; **Sharp is the default now**: easier on the eyes, because the picture is not scaled by a fraction) is the screen Palm OS has always had here: 402 × 544 on the KT5's 1072 × 1448 panel, scaled by 2.667. Because 2.667 is not a whole number, some logical pixels become 2 panel pixels and others 3, so strokes and letters are a little uneven: the "pixelly" look. **Sharp** uses a logical screen of 536 × 724, where every logical pixel is exactly 2 × 2 panel pixels. Lines and letters are even; everything is **25 % smaller on the glass**, and every app shows **more** (Home 7 rows of icons instead of 5, App Shelf 7 apps instead of 4, a Wiki article on one page instead of two).
+Palm OS draws on a small logical screen that libkindle scales up to the panel. **Retro** (the default until 1.4.1) is the screen Palm OS has always had here: 402 × 544 on the KT5's 1072 × 1448 panel, scaled by 2.667. Because 2.667 is not a whole number, some logical pixels become 2 panel pixels and others 3, so strokes and letters are a little uneven: the "pixelly" look. **Sharp**, the default now (easier on the eyes, because the picture is not scaled by a fraction), uses a logical screen of 536 × 724, where every logical pixel is exactly 2 × 2 panel pixels. Lines and letters are even; everything is **25 % smaller on the glass**, and every app shows **more** (Home 7 rows of icons instead of 5, App Shelf 7 apps instead of 4, a Wiki article on one page instead of two).
 
 Sharp is "smaller and more on screen", not "the same, but sharper". It is not for people who want large touch targets.
 
 ## How to switch
 
-**System ▸ Settings ▸ Look ▸ Resolution**: *Larger* (Retro) or *More space* (Sharp). The list says: "More space: smaller controls, more on screen. Applies after the next start. Turned screens are Larger." The grid is chosen once, when Palm OS starts, so the row shows "More space, next start" (or "Larger, next start") until Palm OS has been started again (Home menu ▸ Exit, then start it again, or restart the Kindle).
-
-On a 480-high Retro screen the Look page has more rows than fit above the bar; they go on a second part, reached with `<` and `>` at the bottom right. In Sharp they all fit on one.
+**System ▸ Settings ▸ Display ▸ Resolution**: *Larger* (Retro) or *More space* (Sharp). The list says: "More space: smaller controls, more on screen. Applies after the next start. Turned screens are Larger." The grid is chosen once, when Palm OS starts, so the row shows "More space, next start" (or "Larger, next start") until Palm OS has been started again (Home menu ▸ Exit, then start it again, or restart the Kindle).
 
 ## How it works
 
@@ -46,8 +44,7 @@ An exact 2× landscape grid (1448 × 1072 → 724 × 536) was looked at and not 
 
 ## Dock
 
-- **Compact dock** (the default): in Sharp it is the 16-level strip at exactly 2×, 640 px wide instead of 853: clean, a little softer than Retro's panel-resolution art (`dock_hi.h` is made for Retro's scale only).
-- **Full-width dock** (`PALM/dockfull`): the sharp art was chosen by the panel width only and drawn at Retro's vertical scale in Sharp (home icon outside its box, circles cut off). libkindle now also checks the scale (`abs((DOCK_H * S) / 1024 - DOCK_HI_H) <= 2`, the same check as the compact path); at any other scale the stretched strip is drawn. Retro is unchanged (202 against 203 passes).
+The one-row dock (the default) is drawn for the size at hand, so it is sharp in both styles. In the two-row dock the compact strip is the 16-level picture at 2× in Sharp (640 px wide on the 1072 px panel); the full screen dock (`PALM/dockfull`) uses the sharp art only where the scale matches it, else the stretched strip.
 
 ## Apps that grow with the screen
 
@@ -69,11 +66,11 @@ Left as they are (they only show empty space): System's app list for the dock (`
 | `KT_CHECK_BOX` | 28 | 75 / 6.3 | 56 / 4.7 |
 | std font line | 22 | 59 / 5.0 | 44 / 3.7 |
 
-DESIGN.md asks for touch targets of at least 34 × 34 (about 8 mm). Sharp makes that 5.8 mm: accepted for this optional mode only, and the setting says "smaller controls". Rows (48 u, 8.1 mm) stay fine; a checkbox's whole row is its target.
+DESIGN.md asks for touch targets of at least 34 × 34 (about 8 mm). Sharp makes that 5.8 mm: accepted, and the setting says "smaller controls". Rows (48 u, 8.1 mm) stay fine; a checkbox's whole row is its target.
 
 ## Limits and what is left
 
-- **Not tried on a Kindle**: the e-ink refresh, the speed (the logical screen has 1.77 × as many pixels to draw and convert), and touch at 5.8 mm buttons. The refresh logic works in panel pixels and doesn't care about the grid; in the simulator Quick settings sent one refresh more in Sharp.
+- **Not measured**: the e-ink refresh and the speed (the logical screen has 1.77 × as many pixels to draw and convert) and touch at 5.8 mm buttons. The refresh logic works in panel pixels and doesn't care about the grid; in the simulator Quick settings sent one refresh more in Sharp.
 - **Turned while running** stays at 1.48 until the next start (above).
 - **Same physical size as Retro, but sharp** would need every size in 41 apps to scale by 4/3 (453 of 526 `kAdd` sizes are literals) and a 4/3 font set: 15–20 days, and the result shows no more than Retro does. Not planned.
 - **On-screen keyboard and the BT keyboard bar** are stretched to the panel width as in Retro, at 75 % of Retro's height.

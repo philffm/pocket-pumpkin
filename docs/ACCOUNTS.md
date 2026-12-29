@@ -4,7 +4,7 @@ The **Accounts** app (App Shelf, Cloud) holds every service the Kindle signs in 
 
 ## Using it
 
-1. **Add account...**, then the service: Nextcloud, CalDAV server, WebDAV, S3 storage, Wallabag, Kaivou library.
+1. **Add account...**, then the service (the table below). Mail, Phone, Mastodon, Claude, Home Assistant, the music player and News are set up in their own apps or files; Accounts takes their settings over.
 2. Fill in the sign-in (name, server, user, password; for S3 endpoint, access key, secret, bucket, region) and tap **Check**. The Kindle asks the server what it offers.
 3. Tick what the account is used for and **Save**. Later, tap the account to change that, to sign in again, or to remove it.
 
@@ -27,11 +27,13 @@ SYNC_USES='calendar'  ACC_CAL_URL='...' (found by the check)  ACC_OFFERS='calend
 
 | Service | Check | Uses |
 |---|---|---|
-| Nextcloud | WebDAV files, CalDAV, CardDAV, Notes and Deck APIs | files, calendar, contacts, notes, deck |
+| Nextcloud | WebDAV files, CalDAV, CardDAV, Notes and Deck APIs | files, calendar, contacts, notes, deck, podcasts |
 | CalDAV server | `.well-known/caldav`, principal, calendar home | calendar (contacts later) |
 | WebDAV | PROPFIND on the address | files |
 | S3 | signed list request (`curl --aws-sigv4`) | files |
-| Wallabag, Kaivou | not checked yet | readlater (not used yet) |
+| Wallabag, Kaivou | a sign-in to the server or library | readlater (Reader's Refresh fetches your saved articles) |
+| Bluesky | handle and app password | Bluesky |
+| XMPP, Matrix | | Chat ([CHAT.md](CHAT.md)) |
 | AI server (OpenRouter or OpenAI-compatible) | `/key` on OpenRouter, else `/models` | ai (the Create app). User field: model name, password: API key |
 
 ## Tests

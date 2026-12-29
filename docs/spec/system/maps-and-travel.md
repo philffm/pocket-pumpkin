@@ -48,6 +48,9 @@ Only what is asked for is fetched. The app appends lines to PALM/Departures/requ
   here <n>                you are at your n-th place (0: automatic)
   route <n> <leaves> <line>   the stops of the service on row <leaves> <line> of the board of place n -> route
   live <n>                    the vehicles moving around place n now (a box of about 4.5 km), placed on their way by the time -> live
+  net <n>                     the suburban, underground and tram network around place n -> net_<key>
+  netlive <n>                 where its trains and trams are now, placed on that network -> net_live
+  netdest <n> <x> <y> <line>  where the one at x y on that plan is going -> net_dest
   trip <n> [epoch]        from here to your n-th place, or arriving there by then -> trip_<key>
   go <n> [epoch]          from here to the n-th thing found, without keeping it -> go, trip_go
   again                   the same once more ("keep": add it to your places, under Other)
@@ -216,14 +219,6 @@ Builds the mesh daemon.
 ```text
 MeshCore's companion radio over TCP: '<' len(2, little end first) to the radio, '>' len to us; the first byte of a
 frame is the command or answer. One command at a time; codes from 0x80 come by themselves. Included by meshd.c.
-```
-
-## apps/emoji.h
-
-`apps/emoji.h`
-
-```text
-made by gen_emoji.py from emoji_pic.lua: do not edit
 ```
 
 ## tools/mesh/fake_node.py

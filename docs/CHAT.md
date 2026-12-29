@@ -47,10 +47,8 @@ Compatible with the location channels of [bitchat](https://bitchat.free/) (publi
 - **Kept:** the joined places and the name with the app's files; keys and the last 100 messages of a channel in the
   cache (with encryption on, the cache is gone after a restart, and a new key is made).
 
-Not included: the Bluetooth mesh, private messages, presence ("who is here"), proof of work.
-
-The mesh would need the Kindle's Bluetooth chip to scan and advertise at the same time, a GATT server and client, and
-the Noise protocol. None of that is written, and the chip has not been asked whether it can.
+These channels go over the internet. bitchat over Bluetooth ("Around you", with private messages) is described in
+[BLUETOOTH.md](BLUETOOTH.md#bitchat-over-bluetooth). Not included: presence ("who is here") and proof of work.
 
 ## Building and tests
 

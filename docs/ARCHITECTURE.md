@@ -38,6 +38,8 @@ No sockets, no shared memory, no new IPC. A new feature that needs to cross a la
 
 ## Screen geometry
 
+The numbers here are those of *Larger* (Retro). The default, *More space* (Sharp), makes the logical screen exactly half the panel ([SHARP.md](SHARP.md)), and the dock is one row by default.
+
 - Logical screen 402 × 544 (double density), so the 1072 × 1448 panel is filled at one uniform scale (S = 1072/402 ≈ 2.667, nearest neighbour).
 - DIA: 320 wide. The Graffiti area (130 rows) is centered; the dock (76 rows: icon row 30, buttons 46) and the keyboard or light-and-sound panel (208 rows) are stretched to the full screen width by libkindle. The dock was 94 rows until 0.17.
 - App area: 338 rows with Graffiti open, 468 with it closed. Apps learn the size from `winDisplayChangedEvent`; `FrmFitToDisplay` re-lays out forms, so no app may assume 160 or 320.
@@ -60,7 +62,7 @@ Everything must keep working without Nextcloud and without encryption.
 
 ## Rules
 
-1. **One copy of each piece of code.** The sources live in `pk2` (ARM) and `pk3` (simulator) during work; the repo keeps the patch, `libkindle.c`, `libkindlesim.c` and `apps/`. Shared app helpers go in `kui.h`/`common.h`, not copied into an app.
+1. **One copy of each piece of code.** The repo keeps the patch, `libkindle.c`, `libkindlesim.c` and `apps/`. Shared app helpers go in `kui.h`/`common.h`, not copied into an app.
 2. **Generated files stay generated.** `dock_img.h`, `dock_hi.h`, `kbd_font.h`, `intro_data.h`, `font8x16.h`, icons: edit the generator, never the header, and commit both.
 3. **E-ink first.** Draw once, change only what changed. No animation loops in apps; timers at most once a second (Clock), sleep otherwise. Full-screen redraws are fine only on screen changes.
 4. **Fast paths, not special cases.** Hot drawing goes through the fast span fill (`BmpFillSpan16`) and the dirty-rectangle refresh. Before adding a per-pixel loop, check callgrind (BUILDING.md); 12 Home page turns cost 3.1 G instructions today, and should not grow.
@@ -80,7 +82,7 @@ Everything must keep working without Nextcloud and without encryption.
 
 ## Known debt
 
-- The DIA is 320 wide, so the dock and keyboard use 853 of the panel's 1072 px; the sides repeat the edge color. A wider DIA would need dia.c's texture, the dock artwork and the touch mapping changed together.
+- The DIA is 320 wide, so the two-row compact dock uses 853 of the panel's 1072 px and the sides repeat the edge color (the keyboard and the one-row dock are stretched or drawn across the whole width). A wider DIA would need dia.c's texture, the dock artwork and the touch mapping changed together.
 - Forms are stretched in height, not in width: Palm forms keep their 160-px design width.
 - Keyboard glyphs are blended per pixel at start. Fine once; don't reuse that loop for anything drawn often.
 - `KINDLE_LAYOUT=bar` is unmaintained.
@@ -157,12 +159,12 @@ sequenceDiagram
 sequenceDiagram
   actor You
   participant Sys as System app
-  participant App Shelf as shelf.sh
+  participant Shelf as shelf.sh
   participant GH as GitHub (dist/)
   participant Run as run.sh
   participant Boot as bootui
   You->>Sys: Install 0.32
-  Sys->>App Shelf: PALM/Update/request "install"
+  Sys->>Shelf: PALM/Update/request "install"
   Shelf->>GH: download package, check SHA-256
   Shelf-->>Sys: state "ready"
   Sys->>Run: PALM/Kindle/launch = update, close Palm OS

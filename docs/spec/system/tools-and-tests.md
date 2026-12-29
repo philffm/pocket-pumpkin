@@ -104,6 +104,15 @@ books_get_test.sh: Reader's free books (books.sh find and get) against a fake Pr
 Needs python3, curl, lua. Run from the repo: sh tools/books_get_test.sh
 ```
 
+## tools/books_opds_test.sh
+
+`tools/books_opds_test.sh`
+
+```text
+books_opds_test.sh: Reader's own catalogues (books.sh opds, opds-search, opds-get) against a fake OPDS server
+with a password, on this computer. Needs python3, curl, lua. Run from the repo: sh tools/books_opds_test.sh
+```
+
 ## tools/build-imgdither.sh
 
 `tools/build-imgdither.sh`
@@ -138,6 +147,66 @@ Host test of the calculator logic.
 ```text
 The arithmetic of Calc (apps/Calc/calcmath.h) against the C library on this computer: numbers, expressions, units, dates, bases.
   sh tools/calc_test.sh
+```
+
+## tools/chat_bitchat_test.py
+
+`tools/chat_bitchat_test.py`
+
+```text
+Tests pumpkin-bitchat (the location channels of Chat) against a made-up relay on 127.0.0.1 with its own test
+certificate. Signatures are made and checked here with a second implementation of BIP-340. Nothing leaves the machine.
+Linux: python3 tools/chat_bitchat_test.py /path/to/pumpkin-bitchat    (needs the openssl program)
+```
+
+## tools/chat_matrix_test.py
+
+`tools/chat_matrix_test.py`
+
+```text
+Tests the Matrix side of Chat (chat.sh with matrix.lua) against a made-up homeserver on 127.0.0.1 over TLS.
+python3 tools/chat_matrix_test.py    (needs sh, curl, lua and the openssl program)
+```
+
+## tools/chat_test.py
+
+`tools/chat_test.py`
+
+```text
+Tests pumpkin-chat (the XMPP helper of Chat) against a made-up server on 127.0.0.1 with its own test certificates.
+Linux: python3 tools/chat_test.py /path/to/pumpkin-chat    (needs the openssl program)
+```
+
+## tools/chess_test.c
+
+`tools/chess_test.c`
+
+```text
+chess_test.c: chess.h against the known move counts ("perft") and a few games. cc -O2 tools/chess_test.c -o /tmp/ct && /tmp/ct
+```
+
+## tools/desk/desk.py
+
+`tools/desk/desk.py`
+
+```text
+The Mac side of the Kindle's Desk app: collects a short status and sends it over SSH. See README.md.
+```
+
+## tools/desk/test_desk.py
+
+`tools/desk/test_desk.py`
+
+```text
+Tests for desk.py and pumpkinos-kindle/desk.sh. Everything here is made up.
+```
+
+## tools/desksign_test.sh
+
+`tools/desksign_test.sh`
+
+```text
+apps/desksign.h: free or busy from a day's appointments
 ```
 
 ## tools/device-report.sh
@@ -197,6 +266,20 @@ dictbuild> uses that one for it (e.g. the ARM build under qemu-arm-static: DICT_
 Writes the family book for Reader: docs/familybook/Tell_Me_More.md (English) and Erzaehl_mir_mehr.md (German).
 100 questions in 10 chapters; "___" alone on a line is an answer line (Reader: tap it and write).
   python3 tools/familybook.py
+```
+
+## tools/findmy_where.py
+
+`tools/findmy_where.py`
+
+```text
+Where was my Kindle last seen? For the Beacon app (apps/Beacon).
+
+usage: findmy_where.py [folder]     folder: where accessory.json is (default: the current one)
+
+Needs FindMy.py (pip install findmy; Python 3.10 to 3.14). Asks for your Apple Account and the two-factor code
+once; the password is not saved. The folder then holds account.json (the sign-in), anisette.bin (Apple's library,
+fetched by FindMy.py on the first run) and accessory.state.json. All are private: they stay readable by you only.
 ```
 
 ## tools/fonts/emoji_noto.py
@@ -424,6 +507,14 @@ socks-the-fox (16-bit PNG)
 Jeremy Sawicki (handle all ImageNet JPGs)
 ```
 
+## tools/juke_test.sh
+
+`tools/juke_test.sh`
+
+```text
+audio.sh's party jukebox ("party on", "add <id>"), with a fake ffmpeg and gst-launch. Run: sh tools/juke_test.sh
+```
+
 ## tools/kaivo-mock/make_place.py
 
 `tools/kaivo-mock/make_place.py`
@@ -627,6 +718,14 @@ Needs python3, curl, gzip and a C compiler. Run: sh tools/maps_test.sh   (SH="bu
 ```text
 Markdown in Reader: books.lua md turns a .md file into Reader text (byte 1 heading, byte 5 link line, byte 6 note).
   sh tools/md_test.sh        (needs luajit or lua5.1; the Kindle's Lua is 5.1)
+```
+
+## tools/net_test.sh
+
+`tools/net_test.sh`
+
+```text
+The line network of Transit (departures.lua, mode "net") on a small made-up answer. usage: sh tools/net_test.sh
 ```
 
 ## tools/offgrid_test.sh
@@ -914,6 +1013,48 @@ Needs cc. Run: sh tools/vault_seal_test.sh
 ```text
 vault_services_test.sh: turn encryption on with the real vault.sh (request "on") in a temp folder, with a stand-in for the
 vault and vaultui programs (no real encryption: this tests the steps and what is wiped). Test data only. Needs no root.
+```
+
+## tools/vmac/OSGLUKND.c
+
+`tools/vmac/OSGLUKND.c`
+
+```text
+OSGLUKND.c: Mini vMac on a pipe, for e-ink viewers.
+
+Modelled on OSGLUNDS.c of Mini vMac, Copyright (C) 2012 Paul C. Pratt, Lazyone, Michael Hanni.
+You can redistribute it and/or modify it under the terms of version 2 of the GNU General Public
+License as published by the Free Software Foundation. It is distributed in the hope that it will
+be useful, but WITHOUT ANY WARRANTY; see the license for more details (COPYING.txt).
+
+No window, no sound. Changed rows go to stdout; the mouse and the keys come in on stdin ("k CODE 1|0": a Mac key code
+down or up):
+out: 'F', top, bottom (16 bit, big endian), then (bottom - top) * 64 bytes, 1 = black
+in:  "m x y\n" move, "d\n" button down, "u\n" button up, "q\n" or end of file: stop
+vMac.ROM and disk1.dsk ... disk9.dsk are read from the working directory.
+```
+
+## tools/vmac/build.sh
+
+`tools/vmac/build.sh`
+
+```text
+Builds the emulator: Mini vMac 36.04 (Mac Plus, 512x342 in black and white, no sound) with OSGLUKND.c.
+  sh build.sh minivmac-36.04.src.tgz OUT "cc -O2 -static"
+The source archive is from https://www.gryphel.com/c/minivmac/ and is not in this repository.
+```
+
+## tools/vmac/viewer.c
+
+`tools/vmac/viewer.c`
+
+```text
+viewer.c: the Mac full screen. The Mac app's helper (mac.sh) freezes Palm OS and runs this on the Mac that is
+already running: it takes over the emulator's two pipes (OSGLUKND.c), draws the picture sideways (the Kindle turned
+onto its long edge) across the whole width, turns the finger and a Bluetooth mouse into the Mac's mouse, and leaves
+on "Back" below the picture, a right click or the power button. GPL-3.0 (links FBInk).
+  pumpkin-vmac PIPEDIR 90|270 EMULATOR_PID
+PIPEDIR has mac.out, mac.in and mac.keep (the picture and a half-read piece, as apps/Mac/mac.c keeps them).
 ```
 
 ## tools/voiceprobe.sh

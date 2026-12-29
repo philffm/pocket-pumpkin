@@ -2,7 +2,7 @@
 
 Messages over LoRa through your own node. The Kindle has no LoRa radio, so the node does the radio and the Kindle talks to it **over Wi-Fi**, or (MeshCore) **over Bluetooth**. Not part of either project; "Meshtastic" and "MeshCore" belong to their owners.
 
-**Experimental: tested against simulated nodes only, not yet with a real one. Bluetooth especially: the pairing is written from the Bluetooth specification and checked against an independent implementation, not yet against a real node.**
+**Experimental. Over Bluetooth, MeshCore has worked with one real node (a LilyGo T-Echo: pairing with the number on its screen, then messages); the other ways are tested against simulated nodes only.**
 
 | Network | What the node needs | Port |
 |---|---|---|

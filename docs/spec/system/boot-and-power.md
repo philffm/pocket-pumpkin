@@ -172,7 +172,7 @@ While it is off, SSH and the helpers that need the network (sync, weather, depar
 `pumpkinos-kindle/reset.sh`
 
 ```text
-reset.sh: "Reset OS" (System > About this device > Reset OS, design boards Reset 1 to 3). Sourced by run.sh
+reset.sh: "Reset OS" (System > Privacy and security > Reset OS, design boards Reset 1 to 3). Sourced by run.sh
 after Palm OS closed with PALM/Kindle/launch = reset or reset-all. Needs $P, and vault.sh when encryption is on.
 
 do_reset MODE (MODE: reset, or reset-all which also empties /mnt/us/palm, your own apps and offline music)

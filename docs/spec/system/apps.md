@@ -26,6 +26,29 @@ Rounds of ten, never the same country twice in a round. Saves in /PALM/AtlasQuiz
   best=N (best full round)  streak=N (answers right in a row)  beststreak=N  plays=N  miss=n,n,... (one count per country)
 ```
 
+## apps/Backspin/backspin.c
+
+`apps/Backspin/backspin.c`
+
+```text
+Backspin: a music timeline game from live radio. listen.sh finds a station that names its song, looks up the year
+and plays it over Bluetooth without showing anything, and prepares the next song while this one is guessed.
+The player says where on their timeline of years it belongs.
+```
+
+## apps/Beacon/beacon.c
+
+`apps/Beacon/beacon.c`
+
+```text
+Beacon: switch this Kindle's location signal on and off. kbt (tools/kbt/findmy.h) sends it; this app reads its
+state file and writes requests, through kbt.sh.
+  PALM/BtState/active   exists while this app is open: kbt.sh then copies the state
+  PALM/BtState/state    "fm|key|on|sending|since"; no such line: Bluetooth is off
+  PALM/BtState/request  "findmy on|off|import|forget"
+  PALM/BtState/findmy.msg   why an import failed
+```
+
 ## apps/Bluesky/game.c
 
 `apps/Bluesky/game.c`
@@ -66,6 +89,21 @@ progress is kept in PALM/Cards/<deck>.prog. The scheduling is in cards_logic.h (
 `apps/Cards/cards_test.c`
 
 Host test of the Cards logic.
+
+## apps/Chat/chat.c
+
+`apps/Chat/chat.c`
+
+```text
+Chat: every message in one list: XMPP, Matrix, bitchat's places and your radio mesh (meshsvc.h; set up in Mesh), as Pidgin does with several accounts. The app only reads and writes /PALM/Chat;
+chat.sh and its helpers talk to the servers (docs/CHAT.md). Each service has a folder with the same files:
+  status    "ok me|show|note", "setup", "busy ..." or "error: ..."
+  convs     id|name|when|unread|room|show|last|seconds        newest first
+  roster    id|name|group|show|status|unread
+  chat      id|name|room|show|status, then when|i or o|who|text, newest last
+  request   "open ID", "close", "send ID TEXT", "add ID", "join ID", "leave ID", "status o|a|d"
+"active" exists while the app is open. The screens are made of kchat.h, as Mesh's are (design/LANGUAGE.md, pattern 25).
+```
 
 ## apps/Claude/game.c
 
@@ -144,6 +182,15 @@ Map shows them. departures.sh does the network: it takes the lines in PALM/Depar
 files read here. The calendar is Date Book, read with its own record code (DateDB.c).
 ```
 
+## apps/Desk/desk.c
+
+`apps/Desk/desk.c`
+
+```text
+Desk: a status board for the Mac at home. tools/desk/desk.py on the Mac writes PALM/Desk/status (one item per
+line, fields split by |) and takes PALM/Desk/reply back. Nothing here changes anything on the Mac but those replies.
+```
+
 ## apps/Dict/dict.c
 
 `apps/Dict/dict.c`
@@ -154,6 +201,23 @@ dictd files live in PALM/Dict/<id>/; this app reads them itself (binary search o
 lookup needs no helper and no network. Views: Look up (the list narrows with every letter), Entry, History,
 Dictionaries (installed ones and the catalog; dict.sh downloads and builds over Wi-Fi). Formats and the protocols
 for other apps (PALM/Dict/lookup, words, history): docs/DICT.md.
+```
+
+## apps/Earbuds/earbuds.c
+
+`apps/Earbuds/earbuds.c`
+
+```text
+Earbuds: the earbuds or headphones connected to this Kindle, whatever their make. Volume for all of them; their
+battery when they tell it (AirPods, Redmi and Xiaomi buds); noise control for AirPods (tools/kbt/aap.h).
+kbt speaks to them; this app reads its state file and writes requests, through kbt.sh.
+  PALM/BtState/active   exists while this app is open: kbt.sh then copies the state
+  PALM/BtState/state    "a|address|classic|name|state" per sound device (state 1: connected)
+                         "ap|address|left|charging|right|charging|case|charging|mode|aware|ear|ear|autopause"
+                         "xb|address|left|charging|right|charging|case|charging"      (-1: not told)
+                         "bat|address|percent"                 (speakers and headphones, hands-free link)
+  PALM/BtState/request  "aap anc 1|2|3", "aap aware 0|1", "aap auto 0|1"
+  PALM/Audio/volume, and "volume N" in PALM/Audio/request
 ```
 
 ## apps/Elements/elements.c
@@ -377,6 +441,17 @@ without power: time, date, today's weather, the next Date Book events, a quote o
 sync status.
 ```
 
+## apps/Mac/mac.c
+
+`apps/Mac/mac.c`
+
+```text
+Mac: a Mac Plus or 512K in a window. The emulator (Mini vMac, its own program) is run by mac.sh and talks through
+two pipes: it sends the rows of its screen that changed ('F', top, bottom, then 64 bytes a row, 1 = black) and takes
+"m x y" (the pointer), "d" and "u" (its button). This app draws the 512 x 342 picture, turns the pen (a finger, or a
+Bluetooth mouse) into those lines and turns the screen sideways while it is in front. Elsewhere the Mac waits.
+```
+
 ## apps/Mahjong/game.c
 
 `apps/Mahjong/game.c`
@@ -458,6 +533,7 @@ subject to the following conditions:
 ```text
 Mental Math: ten tasks a day, no clock stress (kindle-palmos). A round is 10 tasks; the level goes up after a perfect,
 fairly fast round and down after two or more wrong ones. Practice is endless and keeps no score.
+Falling sums is a game beside the round: sums come down, typing an answer shoots that sum before it lands on a house.
 The pure parts (tasks, answer check, level and streak rules, state text) are in mathcore.h, tested by mathtest.c.
 State in /PALM/MentalMath/state (text): level, streak, last day, tasks today, a 14-day history.
 A Bluetooth keyboard works too: digits, minus, Backspace, Enter, Esc for Home.
@@ -477,6 +553,8 @@ Host test of the Mental Math logic.
 Mesh: messages over a LoRa mesh, through your own node: Meshtastic or MeshCore. The Kindle has no LoRa radio and
 meshd (tools/mesh) talks to the node over the network. This app only reads and writes /PALM/Mesh:
 account and request are written; status, channels, nodes, positions and msgs are read (formats: tools/mesh/meshd.c).
+Messages are read and written here, or in Chat (apps/Chat/meshsvc.h): the menu's "Messages in Chat" (the file
+PALM/Mesh/inchat) leaves this app to the radio itself, its nodes, map, sensors and setup.
 The Map view shows the nodes that told their position on Offgrid's map packs (../map.h, PALM/Offgrid/maps).
 "active" exists while the app is open; "seen" keeps what was read in each chat.
 ```
@@ -648,7 +726,8 @@ The network side is shelf.sh (started by run.sh). They talk through files in /PA
             (files and sums: comma lists; news: "0.41: text" entries with ~ between them)
   dl/       downloaded and checked files; imported here with VFSImportDatabaseFromFile, then deleted
   installed "id sha" lines: what Shelf installed, to offer updates when the repository has a newer file
-Apps with an update stand in a box above the list (and leave it once updated); tapping an app opens its page.
+The start page is a board of tiles: highlights, the categories, and what is installed with its updates. A category
+or Installed opens its list; there, apps with an update stand in a box above it. Tapping an app opens its page.
 ```
 
 ## apps/Sudoku/sudoku.c
@@ -760,6 +839,16 @@ Unscii (Cyrillic, Greek, ...) or, for Chinese, Japanese and Korean, from GNU Uni
 Videotext: teletext on e-ink, 40 x 24 block characters. Pages from ORF, ARD, HR, NOS, SVT, SRF, CT and RTVE (live), from other
 German stations (a community scraper, a few times a day), from news feeds (BBC, ABC, RNZ, Japan Times), and pages of your own made from the weather and departures the Kindle already has.
 The helper videotext.sh writes each page to PALM/Videotext/page; tap a page number, or type three digits.
+```
+
+## apps/Weather/weather.c
+
+`apps/Weather/weather.c`
+
+```text
+Weather: the weather for your town, on two views. "Week" is the page Today shows too (../weather.h): warnings, now,
+what to wear, sun, moon, air, pollen and seven days. "48 h" draws the next two days hour by hour. weather.sh fetches
+both (Open-Meteo); the app only reads PALM/Weather and writes the town.
 ```
 
 ## apps/Web/web.c

@@ -184,6 +184,17 @@ Reads PALM/Games/request ("on" / "off" / "game NAME LANG": start a game for the 
 Words for Tilewords: the Dict packs eng-deu / deu-eng if installed, else PALM/Games/words.txt, else every word counts.
 ```
 
+## games/chess.h
+
+`pumpkinos-kindle/games/chess.h`
+
+```text
+chess.h: the rules of chess for the games server (games.c includes it). Two players, seat 1 is white; the others
+watch. The server alone decides what is legal: castling, en passant, promotion, check, mate and stalemate, and the
+draws by the fifty move rule and by too few pieces. Repetition is not counted: the lead can end the game.
+The board is 8 x 8 characters, row 0 is black's back rank; white is in capitals, '.' is empty.
+```
+
 ## games/games.c
 
 `pumpkinos-kindle/games/games.c`
@@ -192,13 +203,25 @@ Words for Tilewords: the Dict packs eng-deu / deu-eng if installed, else PALM/Ga
 pumpkin-games: the multiplayer server. The Kindle hosts the game, the phones play on a web page (no app), the
 Kindle's own screen (a Palm app, later) shows the board. One small static program, like pumpkin-screen:
 
-  pumpkin-games PORT [wordlist.txt] [en=DICTPACK] [de=DICTPACK] [out=TABLEFILE]
+  pumpkin-games PORT [wordlist.txt] [en=DICTPACK] [de=DICTPACK] [out=TABLEFILE] [radio=PALMDIR] [clip=FILE]
 
 Phones open  http://<kindle>:PORT/  , type a name, join. The first two to join play Four in a Row; Tilewords takes
 2 to 4. Everything is plain HTTP: GET /api/state?id=..&v=N waits (long poll) until the game changed since version N.
-There is one game at a time; whoever joined first (seat 1) may start another with /api/new.
+There is one game at a time; the lead (see lead()) starts games, moves rounds on and removes others.
 Words for Tilewords are checked against the word list (one word a line); without a list every word is accepted
 (the players agree among themselves: see README in docs/GAMES.md).
+```
+
+## games/juke.h
+
+`pumpkinos-kindle/games/juke.h`
+
+```text
+juke.h: the party jukebox. Guests on the same Wi-Fi search the songs of this Kindle and queue them in Listen's
+player. Included by games.c; on only while PALM/Audio/party exists (audio.sh, "party on"). Written by audio.sh:
+  PALM/Audio/catalog    "id<TAB>title<TAB>artist" (UTF-8): what guests see
+  PALM/Audio/.catalog   "src|path", line = id: stays on the Kindle, never sent
+A guest sends a number and nothing else; "add <number>" is appended to PALM/Audio/request.
 ```
 
 ## games/mkpage.py
@@ -619,6 +642,11 @@ Started in the background by run.sh. Every 30 minutes, and soon after the place 
          PALM/Weather/days      three lines "<code> <max> <min>": today, tomorrow, the day after (Today app)
                                 code: WMO weather code; temperatures in whole °C; rain hour: the first hour
                                 from now on with 50 % rain chance or more, today
+         PALM/Weather/full      for Today's weather page, one line each: "c|feels|wind km/h|from degrees|UTC offset s",
+                                7 x "d|yyyy-mm-dd|code|max|min|rain chance|mm|sunrise|sunset", "a|air index|grass|
+                                birch|alder|mugwort|ragweed pollen", up to 2 "w|warning|until (UTC)" (German Weather
+                                Service through brightsky.dev: Germany only), "u|HHMM fetched"
+         PALM/Weather/hours     for the Weather app, the next 48 hours: "HH|temp|rain chance|mm|pressure hPa"
 No place: nothing is fetched and the lock screen shows no weather.
 ```
 

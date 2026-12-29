@@ -13,7 +13,6 @@ Reader also shows Markdown files (`.md`), the way the user's guide is written (`
 | `#`, `##`, `###` | a heading (bold, in the chapter list) |
 | a list item or a paragraph that is only `[text](#heading)` | a **link line**: underlined, with an arrow at the right edge; a tap jumps to that heading. The line shows the heading's own text, and the target is the heading with the same text (the first 59 characters). Other links lose their marks and keep their text |
 | `> [!TIP]`, `> [!NOTE]`, `> [!CAUTION]` (or `> **Tip** ...`) | a **note**: its word, then the text, in a frame with a thick bar at the left edge |
-| `- [ ]` and `- [x]` | `[ ]` and `[x]` before the text (not yet tickable) |
 | `**bold**`, `*italic*`, `` `code` `` | plain text (Reader has no bold or italic in the text) |
 | a table | one line a row, the cells joined by ` - ` |
 | `---` | `* * *` |
@@ -69,7 +68,7 @@ An EPUB is converted chapter by chapter. Each chapter is one `unzip -p` and one 
 
 ## KOReader
 
-Reader reads what KOReader keeps about a book: `<book>.sdr/metadata.<ext>.lua` beside the book, or under `koreader/docsettings/`. These files are **only read, never written**. They are loaded as data, with nothing they could call, and compiled files are refused.
+Reader reads what KOReader keeps about a book: `<book>.sdr/metadata.<ext>.lua` beside the book, or under `koreader/docsettings/`. Apart from your place (below), these files are only read. They are loaded as data, with nothing they could call, and compiled files are refused.
 
 | What | How | Exact? |
 |---|---|---|
@@ -79,9 +78,12 @@ Reader reads what KOReader keeps about a book: `<book>.sdr/metadata.<ext>.lua` b
 | Read lately (list order) | the date of KOReader's notes file or of your place, the newer one | approximate: the date of KOReader's file can move without reading on |
 | Highlights | the text of annotations that have a `drawer` (highlights), up to 200 lines of 300 characters, shown underlined, **read-only** | a passage is underlined where its exact text is found in the piece on screen. One across a page boundary, or found twice, may be underlined partly or in the wrong place. KOReader's notes typed onto a highlight, and its bookmarks, are not shown. |
 
+**Written back:**
+
+- **Your place goes back to KOReader (EPUB).** When you leave a book (Reader asks the helper for the list), the place you read to is written into KOReader's notes file `<book>.sdr/metadata.epub.lua`, if your place is newer than that file: `last_xpointer` becomes the start of your chapter (`/body/DocFragment[N]/body`, chapter exact, not the paragraph) and `percent_finished` your percent. Only those two lines change; `books.lua koback` checks that the file still parses and holds the same keys before it is put in place, and the first version of each file is kept in `PALM/Reader/kobak/<key>.lua`. KOReader is not running while Palm OS is, so nothing writes at the same time. A book that KOReader never opened has no notes file and is skipped; one converted before this change needs to be opened once. Off: a file `PALM/Reader/koback_off`.
+
 **Not synced:**
 
-- **Your place goes back to KOReader (EPUB, new).** When you leave a book (Reader asks the helper for the list), the place you read to is written into KOReader's notes file `<book>.sdr/metadata.epub.lua`, if your place is newer than that file: `last_xpointer` becomes the start of your chapter (`/body/DocFragment[N]/body`, chapter exact, not the paragraph) and `percent_finished` your percent. Only those two lines change; `books.lua koback` checks that the file still parses and holds the same keys before it is put in place, and the first version of each file is kept in `PALM/Reader/kobak/<key>.lua`. KOReader is not running while Palm OS is, so nothing writes at the same time. A book that KOReader never opened has no notes file and is skipped; one converted before this change needs to be opened once. Off: a file `PALM/Reader/koback_off`.
 - Passages you mark in Reader (`PALM/Highlights/palm`) stay in Palm OS and do not appear in KOReader.
 - KOReader's "finished" or "on hold" status is not read. Reader's own done list (`PALM/Reader/done`) is separate.
 - The Kindle's own reader is not read here. Its highlights (`My Clippings.txt`) are in the Highlights app.

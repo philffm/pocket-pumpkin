@@ -5,10 +5,11 @@ The package holds the core; everything marked *App Shelf* is one tap away in **A
 ## The organizer
 
 - **Home**: a classic Palm launcher with the time, Bluetooth and Wi-Fi and the battery level in the title, categories (All, Apps, Games, Nextcloud), a 4-column icon grid and the Nextcloud sync status. Change pages by swiping across the icons, with the arrows next to the page number, or with the dock's up/down.
-- **Other start screens** (System > Settings > Home screen): *Daily sheet* (date, weather, next events and To Dos, the book you are reading, apps by purpose and a register from A to Z), *Write* (write the first letters of an app, return opens it) and *Kiez* (a little town whose houses hold your apps; they can move, and new ones arrive with a removal van).
+- **Other start screens** (System > Settings > Home and lock screen > Home screen): *Daily sheet* (date, weather, next events and To Dos, the book you are reading, apps by purpose and a register from A to Z), *Write* (write the first letters of an app, return opens it) and *Kiez* (a little town whose houses hold your apps; they can move, and new ones arrive with a removal van).
 - **Easier to read**: System > Settings > Display > Bold text, and "Aa" in Reader and Wiki for three text sizes.
 - **Resolution** (System > Settings > Display): *Larger* (the Retro pixel style) or *More space* (Sharp): every Palm pixel is exactly 2 × 2 Kindle pixels, so lines and letters are even, controls 25 % smaller and more fits on a screen. From the next start; a screen turned at start is *Larger* ([docs/SHARP.md](SHARP.md)).
-- **Dock**: the strip under the Graffiti area. It has Home, Menu, Find, Keyboard, an adjust icon (three sliders) that opens light and sound, a chevron that hides or shows Graffiti, and four round buttons for Date Book, Address Book, To Do and Memo Pad.
+- **Dock**: the strip at the bottom, in one row by default: Home, Menu, Find, two wide page keys, the four apps (Date Book, Address Book, To Do, Memo Pad) behind one key, Settings and the keyboard. **Dock buttons ▸ Width** brings back the two rows, with an adjust icon (three sliders) for light and sound.
+- **Keyboard, mouse and page turners**: a Bluetooth keyboard with shortcuts; a mouse as a pointer or, in Reader, a page turner; a Switch controller as a page turner (mouse and controller not yet tried with real ones; [docs/BLUETOOTH.md](BLUETOOTH.md)).
 - **Apps**: Date Book, Address Book, To Do List, Memo Pad, Edit, Command and Preferences (from PumpkinOS).
 - **Today** (*App Shelf* or core): weather for three days, the quote of the day, your next events and open To Dos on one page.
 - **Lock screen**: when the Kindle sleeps, the whole screen (no dock) shows the date, a large clock, today's weather, your next events, a quote of the day, the battery level and the sync status. E-ink keeps the picture without power.
@@ -23,7 +24,11 @@ The package holds the core; everything marked *App Shelf* is one tap away in **A
 - **Knowledge** (*App Shelf*): notes that link to each other with `[[Title]]`, with backlinks, search and a graph of the neighbours ([docs/KNOWLEDGE.md](KNOWLEDGE.md)).
 - **Wi-Fi sharing** (System ▸ Wi-Fi ▸ Share): start the kindle-repeater extension from Palm OS, with a QR code to join ([docs/SHARING.md](SHARING.md)).
 - **Transit** (*App Shelf*, was Departures): trains and buses from where you are to your places or to what your calendar names, a world map and saved timetables ([docs/DEPARTURES.md](DEPARTURES.md)). The next connection shows on Home and the lock screen.
-- **System**: **Settings** in one place (dark mode, night stand, keyboard, PIN, encryption, weather and more), **Storage** (what takes the room: apps, maps, dictionaries, music; maps and dictionaries can be removed there), the installed version, updates over Wi-Fi ([docs/UPDATES.md](UPDATES.md)), Bluetooth devices, storage and battery.
+- **Weather** (*App Shelf*): the week with warnings, what to wear, sun, moon, air and pollen, and the next 48 hours as a curve.
+- **Family** (*App Shelf*): each person's day, shopping and chores lists and a pinned note; on the charger the lock screen shows it ([docs/FAMILY.md](FAMILY.md)).
+- **Offgrid** (*App Shelf*): compass, points, tracks, offline maps and a library for being without a network ([docs/OFFGRID.md](OFFGRID.md)).
+- **Reader** (in the package): books on the Kindle's drive, Markdown, free books from Project Gutenberg and your own OPDS catalogues ([docs/READER.md](READER.md)).
+- **System**: **Settings** in one place, in groups (Display, Home and lock screen, Typing and sound, Battery and sleep, Privacy and security, Connections, Storage and offline, About), **Storage** (what takes the room: apps, maps, dictionaries, music; maps and dictionaries can be removed there), the installed version, updates over Wi-Fi ([docs/UPDATES.md](UPDATES.md)), Bluetooth devices, storage and battery.
 - **Your own Palm apps**: copy `.prc` files over USB and install them from App Shelf ([docs/APPS.md](APPS.md)).
 
 ## Sound over Bluetooth
@@ -60,46 +65,30 @@ The Kindle has no speaker, but it plays to Bluetooth headphones and speakers ([d
 
 ## Your voice (experimental)
 
-The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. A small kernel module and a hands-free program get the earbuds' microphone working anyway, without a custom kernel ([docs/BLUETOOTH.md](BLUETOOTH.md)).
+The Kindle has no microphone and Amazon's Bluetooth only plays to headphones. Our own Bluetooth program `kbt` (in the package) and a small kernel module get the earbuds' microphone working, without a custom kernel ([docs/BLUETOOTH.md](BLUETOOTH.md)).
 
-- **Mic** in the Claude app: speak, your computer turns it into text. Works.
+- **Mic** in the Claude app: speak, your computer turns it into text.
 - **Call** in the Claude app: a spoken conversation with Claude. Built, not yet tried end to end.
-- **Phone** with the Bluetooth headset and a level meter. Used for calls on one Kindle with one headset; narrowband sound, and long calls can stutter.
+- **Phone** with the Bluetooth headset and a level meter: narrowband sound.
 
-Only on the Kindle 11th gen with firmware 5.17.1.0.3 so far, and you build the pieces yourself: they are not in the package or the store yet.
+The kernel modules depend on the firmware (so far only the Kindle 11th gen with 5.17.1.0.3) and are not in the package: you build them yourself.
 
 ## Games and tools (*App Shelf*)
 
-- **Games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, Sudoku (big number pad, one solution each), Crates (a push puzzle with endless levels), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
+- **NoBoredGames** (the Games app): the Kindle is the table, everybody joins with their phone over Wi-Fi: Four in a Row, Chess, Tilewords, Tell me more, Most likely to, Would you rather, Imposter, Backspin ([docs/GAMES.md](GAMES.md)).
+- **Backspin**: a music timeline game played with live radio.
+- **Learning**: Cards, Atlas Quiz, Mental Math, Elements and Type (simulator only so far).
+- **Desk** and **Mac**: a board for your Macs, and a Mac Plus emulator that needs your own ROM and disk.
+- **More games**: Mahjong (the real four-player game, Hong Kong rules, with a coach), Mainhattan (Dope Wars in Frankfurt), Synergy (office career simulator), FreeCell, Nonogram, Sudoku (big number pad, one solution each), Crates (a push puzzle with endless levels), 2048, Four in a Row (play the Kindle, or two players), Lights Out, MineHunt, Vexed and Simon Tatham's Puzzles.
 - **Mainhattan**: 30 days to pay back the Kredithai in the Bahnhofsviertel. Trade Ebbelwoi, Grie Soß, Handkäs, Bembel, Messe-Tickets and Bitcoin between six districts, or switch to the classic Dope Wars goods (menu ▸ Goods). Watch out for the Ordnungsamt and pickpockets at the Hauptwache; the Sparkasse in the Westend pays interest.
 - **Synergy**: an office career from Intern to VP of Synergy. Your day runs 9:00 to 17:00 in a planner; meetings you attend become turn-based fights (Circle back, Synergize, Go on mute, "Hard stop"), mails come with three replies, and coffee refills your Energy. Promotions on Fridays.
 - **Calculator**: big keys, six views in a drop-down at the top right: Tape (the last steps above the result), Scientific, VAT and tip, Units, Date and time, Programmer. Menu ▸ Copy result puts the number on the clipboard.
 - **Note Pad**: draw and write with your finger on a full page (Pen, Thick, Eraser, Clear, pages back and forth, New). Pages stay on the Kindle and are saved as pictures in `PALM/Sketches` (SVG); with Nextcloud set up they also go to Files, folder *Palm Sketches*.
 - **Expense**: the month at a glance (your total, the biggest categories, who owes whom) and quick entry with a keypad. **Split** shares a cost with the people under Menu ▸ People; **Settle up** clears the balances. `PALM/Expense/expenses.csv` is kept up to date (and goes to Files, folder *Palm Expense*, with Nextcloud).
-- **Alarm** (in Clock, new): the front light blinks and a chime plays on your Bluetooth speaker, both growing slowly; pick your speakers in the order to try them. Stop it with the power button or a tap. The sound goes over our own Bluetooth program (`kbt`, see [docs/BLUETOOTH.md](BLUETOOTH.md)); where it cannot run, over the Kindle's own. While set, the Kindle stays awake. Not in the download package yet, and not yet tried over a night.
+- **Alarm** (in Clock, new): the front light blinks and a chime plays on your Bluetooth speaker, both growing slowly; pick your speakers in the order to try them. Stop it with the power button or a tap. The sound goes over our own Bluetooth program (`kbt`, see [docs/BLUETOOTH.md](BLUETOOTH.md)); where it cannot run, over the Kindle's own. While set, the Kindle stays awake. Not yet tried over a night.
 
   ![alarm](clock-alarm.png)
 - **Clock**: a big clock, a stopwatch and a meeting timer (5 to 45 minutes, +5 min, Pause). No speaker on the Kindle, so the timer shows itself: the screen turns black for the last 5 minutes and the front light blinks at 0.
-
-| Dock | Lock screen | Nextcloud setup |
-|---|---|---|
-| ![dock](dock.png) | ![lock](lock.png) | ![setup](nextcloud-setup.png) |
-
-| Deck | Notes in Memo Pad | PIN lock | Home pages |
-|---|---|---|---|
-| ![Deck](deck.png) | ![Notes](notes.png) | ![PIN](pin.png) | ![pages](home-pages.png) |
-
-| Mainhattan | An event | Synergy | A meeting |
-|---|---|---|---|
-| ![Mainhattan](mainhattan.png) | ![event](mainhattan-event.png) | ![Synergy](synergy.png) | ![meeting](synergy-meeting.png) |
-
-| Synergy inbox | Claude: usage |
-|---|---|
-| ![inbox](synergy-inbox.png) | ![Claude](claude-usage.png) |
-
-| Calculator | Note Pad | Expense | Clock | Beam |
-|---|---|---|---|---|
-| ![Calculator](calculator.png) | ![Note Pad](notepad.png) | ![Expense](expense.png) | ![Clock](clock.png) | ![Beam](beam.png) |
 
 ## Videotext
 

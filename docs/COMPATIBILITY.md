@@ -16,7 +16,7 @@ The package here is built for hard-float Kindle firmware (**5.16.3 and later**),
 | Paperwhite 5 (2021) | 1236×1648 | yes | ❔ Untested | The start screens may be misplaced |
 | **Paperwhite 12th gen (2024)** | 1272×1696 | yes (SpiderCat, then Jobman) | ✅ **Tested** | Runs, with the Sharp pixel style (632×776). Without KUAL: [INSTALL-PAPERWHITE-2024.md](INSTALL-PAPERWHITE-2024.md). The warm light and Bluetooth have a device profile |
 | Oasis 3 (2019) | 1264×1680 | yes | ❔ Untested | The start screens may be misplaced; page buttons are not used |
-| Basic 10th gen (2019) | 600×800 | yes | ❔ Untested, expect layout problems | Some first-start touch targets are off screen; small tap targets. Needs firmware 5.16.3 or later |
+| Basic 10th gen (2019) | 600×800 | yes | 🟡 Runs in a port by a user, not checked by us | Our package is untested on it: expect layout problems and small tap targets; it needs firmware 5.16.3 or later. For older firmware see the port in [DEVICES.md](DEVICES.md#ports-by-others) |
 | Scribe (2022, 2024) | 1860×2480 | yes | ❔ Untested | Much larger screen; the pen is not supported on purpose and was not looked into |
 | Colorsoft (2024) | 1264×1680, color | yes | ❔ Untested | Color screen: the display code expects 8-bit gray |
 | Touch, Paperwhite 1–3, Basic 7th and 8th gen, Voyage, Oasis 1 and 2 | 600×800 to 1264×1680 | yes | 🔧 Needs a rebuild | Their firmware ends before 5.16.3 (soft-float): the package won't run |

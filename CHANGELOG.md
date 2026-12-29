@@ -1097,7 +1097,7 @@
 - Sync downloads only what changed in Nextcloud: calendars and address books by CTag, Notes and Deck boards by ETag. An unchanged collection costs one small request and no import. Local changes still go up first. Once a day everything is fetched in full.
 
 ## 0.26: Music
-- **Music** (Shelf ▸ Cloud) is a remote for MPD: what's playing, play/pause, skip, volume and the queue (tap a song to play it). Set up with `/mnt/us/mpd.conf`, see [docs/MUSIC.md](docs/MUSIC.md).
+- **Music** (Shelf ▸ Cloud) is a remote for MPD: what's playing, play/pause, skip, volume and the queue (tap a song to play it). Set up with `/mnt/us/mpd.conf`, see [docs/LISTEN.md](docs/LISTEN.md).
 
 ## 0.25: News without a server
 - News reads RSS and Atom feeds on its own; no server needed. It starts with BBC News World, The Guardian World, NPR News, tagesschau.de and Phil Wornath's blog (English), and **Menu ▸ Feeds...** adds or removes feeds. FreshRSS and Miniflux still work through `/mnt/us/rss.conf` (Menu ▸ Own server...).

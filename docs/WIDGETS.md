@@ -6,7 +6,7 @@ A widget is one line of text about one thing: the clock, the battery, the weathe
 
 ## Choose and order
 
-**System ▸ Settings ▸ Look ▸ Widgets**: a tick switches a widget on, `^` and `v` move it, **Update every** sets how often the panel is brought up to date (never, 5, 15 or 60 minutes). Done writes `PALM/Widgets/config`.
+**System ▸ Settings ▸ Home and lock screen ▸ Widgets**: a tick switches a widget on, `^` and `v` move it, **Update every** sets how often the panel is brought up to date (never, 5, 15 or 60 minutes). Done writes `PALM/Widgets/config`.
 
 ## Style
 
@@ -23,7 +23,7 @@ Agents is the widget that was called Claude. It still reads `PALM/Claude/feed.tx
 
 ## The clock of the lock screen
 
-**Look ▸ Widgets ▸ Clock and date ▸ Style** chooses what the lock screen shows instead of the big digits, which cost a redraw every minute: **Words** (about a quarter past seven), **Sun arc** (the sun on the day from 6 to 18, a ring at night), **One hand** (only the hour hand and three quarter dots), **Day bar** (24 blocks, the hours gone filled, stripes for the quarters), **Part of the day** (a sun or moon and a word), **No clock** (the date only) or **Exact digits** (the default). The word is kept in `PALM/Widgets/lockclock`. With any look but the digits the Lock app draws the screen again only when the picture would change (every 15 minutes, the sun arc every 30), so the e-ink panel rests. The rest of the lock screen (weather, next train, events) is still the fixed layout; lock widgets as cards are drawn, not built. Tried in the simulator only.
+**Widgets ▸ Clock and date ▸ Style** chooses what the lock screen shows instead of the big digits, which cost a redraw every minute: **Words** (about a quarter past seven), **Sun arc** (the sun on the day from 6 to 18, a ring at night), **One hand** (only the hour hand and three quarter dots), **Day bar** (24 blocks, the hours gone filled, stripes for the quarters), **Part of the day** (a sun or moon and a word), **No clock** (the date only) or **Exact digits** (the default). The word is kept in `PALM/Widgets/lockclock`. With any look but the digits the Lock app draws the screen again only when the picture would change (every 15 minutes, the sun arc every 30), so the e-ink panel rests. The rest of the lock screen (weather, next train, events) is still the fixed layout; lock widgets as cards are drawn, not built. Tried in the simulator only.
 
 ## The config
 
