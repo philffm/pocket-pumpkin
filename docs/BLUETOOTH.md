@@ -162,7 +162,7 @@ The protocol is as described by [LibrePods](https://github.com/librepods-org/lib
 
 The log says which way was tried for which device, and what a device asks us for (`sdp: asked for ...`).
 
-A headset may read our own record as the phone's side of hands-free (`sdp: asked for 111f`, the Audio Gateway), so `kbt` answers with one. A Marshall MAJOR V asks for it and, without one, said nothing on the link; whether the record is enough is not confirmed.
+A headset may read our own record as the phone's side of hands-free (`sdp: asked for 111f`, the Audio Gateway), so `kbt` answers with one. A Marshall MAJOR V says nothing on the link until it has read it; with the record it reports its battery (read on the device, 29 December 2026).
 
 ## Xiaomi and Redmi buds (battery of each bud read on REDMI Buds 8 Lite; the case value is unchecked)
 

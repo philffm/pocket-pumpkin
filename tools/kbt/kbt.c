@@ -453,7 +453,7 @@ static const uint8_t rec_target[] = { 0x35, 0x35,
   0x09, 0x03, 0x11, 0x09, 0x00, 0x01 };
 
 // that we are the phone's side of hands-free ("audio gateway"). We open that link ourselves, but a headset may read this record
-// (a MAJOR V asks for it and then says nothing; whether the record is what it misses is not confirmed)
+// first and say nothing on the link without it (seen: a MAJOR V)
 static const uint8_t rec_gateway[] = { 0x35, 0x3c,
   0x09, 0x00, 0x00, 0x0a, 0x00, 0x01, 0x00, 0x03,
   0x09, 0x00, 0x01, 0x35, 0x06, 0x19, 0x11, 0x1f, 0x19, 0x12, 0x03,
