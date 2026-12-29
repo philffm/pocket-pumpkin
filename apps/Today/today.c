@@ -253,9 +253,10 @@ static void draw(void) {
   y += 8;
   eventsTop = y;
   kText("Next", 16, y, boldFont, false);
+  kDrawButton(kAdd(1, "Desk sign", W - 124, y - 3, 112, 28), boldFont);   // on the heading's line: no row lost
   y += 26;
   if (n == 0) { kText("Nothing in the next 7 days", 16, y, stdFont, false); y += 24; }
-  for (i = 0; i < n && i < 3 && y < H - 130; i++) {
+  for (i = 0; i < n && i < 3 && (i == 0 || y < H - 90); i++) {
     DateType today;
     UInt32 dd;
     today.year = dt.year - firstYear; today.month = dt.month; today.day = dt.day;
@@ -270,14 +271,14 @@ static void draw(void) {
   }
   eventsBottom = y;
   n = openTodos(td, 3, &total);
-  if (y < H - 90) {
+  if (y < H - 32) {
     todosTop = y + 4;
     { Coord k; for (k = 12; k < W - 12; k += 6) WinDrawPixel(k, y + 2); }
     y += 10;
     StrPrintF(line, total == 1 ? "1 To Do" : "%u To Dos", total);
     kText(total ? line : "No open To Dos", 16, y, boldFont, false);
     y += 26;
-    for (i = 0; i < n && y < H - 62; i++) {
+    for (i = 0; i < n && y < H - 26; i++) {
       FntSetFont(stdFont);
       WinDrawChars("\x95", 1, 18, y);   // a bullet
       WinDrawTruncChars(td[i].text, StrLen(td[i].text), 34, y, W - 50);
@@ -285,7 +286,6 @@ static void draw(void) {
     }
     todosBottom = y;
   }
-  kDrawButton(kAdd(1, "Desk sign", W - 128, H - 34, 120, 30), boldFont);
   signature(shownSig, sizeof(shownSig));
 }
 

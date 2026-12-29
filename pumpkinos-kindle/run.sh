@@ -189,6 +189,8 @@ network() {
 
 # Data encryption (optional, Home menu > Encryption): the passphrase is asked here, before Palm OS starts
 . ./vault.sh
+# a desk sign that was not closed (a crash, a reboot) leaves the idle lock off: put the chosen time back
+[ -f vfs/app_card/PALM/autolock.sign ] && mv -f vfs/app_card/PALM/autolock.sign vfs/app_card/PALM/autolock
 . ./watch.sh
 export PUMPKIN_HOME="$P"   # pumpkin/ on the drive, also when Palm OS runs from RAM (shelf.sh: software update)
 
