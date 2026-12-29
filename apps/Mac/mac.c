@@ -345,7 +345,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   UInt32 it = vfsIteratorStart;
   char s[16];
   Coord w0 = 0, h0 = 0, w, h;
-  UInt32 turnAt;
+  UInt32 turnAt, fullAt = 0;   // full screen is how the Mac opens; Back there leads to this window
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   VFSDirCreate(vol, "/PALM");
@@ -361,7 +361,12 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   do {
     kGetEvent(&e, running ? SysTicksPerSecond() / 20 : SysTicksPerSecond() / 2);
     poll();
-    if (turnAt && TimGetTicks() >= turnAt) { turnAt = 0; turnOn(); }
+    if (turnAt && TimGetTicks() >= turnAt) { turnAt = 0; turnOn(); fullAt = TimGetTicks() + SysTicksPerSecond(); }   // turned and drawn first
+    if (fullAt && TimGetTicks() >= fullAt && !kMenuOpen()) {
+      readFile(BASE "/state", s, sizeof(s));
+      if (!running) fullAt = 0;   // no Mac
+      else if (wr >= 0 && !StrNCompare(s, "running", 7)) { fullAt = 0; full(); }   // once the helper has it going
+    }
     WinGetDisplayExtent(&w, &h);
     if ((w != w0 || h != h0) && FrmGetActiveForm()) { w0 = w; h0 = h; if (!kMenuOpen()) draw(); }
     if (e.eType == nilEvent) continue;

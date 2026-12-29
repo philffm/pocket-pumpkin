@@ -36,7 +36,7 @@ Then open **Mac** on Home. Menu > **Shut down the Mac** ends it properly; closin
 
 ## Full screen
 
-`viewer.c` is the Mac app's full screen. `mac.sh` freezes Palm OS (SIGSTOP), runs it on the emulator that is already
+`viewer.c` is the Mac app's full screen, which is how the app opens. `mac.sh` freezes Palm OS (SIGSTOP), runs it on the emulator that is already
 running, and lets Palm OS go on when it ends: Back below the picture, a right click or the power button. The Bluetooth
 program keeps running, so keyboard and mouse stay connected and both work on the Mac. It links FBInk (GPL-3.0):
 
