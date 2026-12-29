@@ -27,7 +27,7 @@ static void le_drop(void) {
     else cmd(0x200e, NULL, 0);
     le.l->used = 0; le.l = NULL;
   }
-  if (hog_on) { hog_on = 0; input_unused(); dirty = 1; }
+  if (hog_on) { hog_on = 0; input_unused(); bat_forget(le.addr); dirty = 1; }
   hog.waiting = 0;
 }
 static void hog_unwait(void) {   // before a scan or anything else that needs the radio's LE side
@@ -157,6 +157,8 @@ static void hog_ready(void) {
   input_open(d);
   le_set(LE_READY, NULL);
   say("mouse: ready (report %u, wheel %s)", hog.id, hog.wheel_off >= 0 ? "yes" : "no");
+  uint8_t p[7] = { 0x08, 1, 0, 0xff, 0xff, 0x19, 0x2a };   // its battery level, if it has the battery service
+  le_att(p, 7);
 }
 // the next report that still needs its reference read; then the map
 static void hog_next_ref(void) {
@@ -230,11 +232,13 @@ static void hog_att(const uint8_t *d, int n) {
       } else hog_map_done();
       break; }
     case 0x13: if (hog.step == HOG_SUB && le.state == LE_SUB) hog_ready(); break;
+    case 0x09: if (hog_on && n >= 5 && d[1] == 3) bat_set(le.addr, d[4]); break;
     case 0x01:
       if (n < 5) break;
       if (d[1] == 0x02) { if (le.state == LE_MTU) hog_service(); }
       else if (d[1] == 0x04 && hog.step == HOG_ATTRS) { hog.step = HOG_REFS; hog.i = 0; hog_next_ref(); }
       else if (d[1] == 0x0c && hog.step == HOG_MAP) hog_map_done();   // nothing more to read
+      else if (d[1] == 0x08 && hog_on) break;                          // no battery service
       else hog_fail(d[1] == 0x06 ? "This device is not a mouse" : "The mouse refused");
       break;
   }

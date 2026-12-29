@@ -370,7 +370,7 @@ static void le_gone(link_t *l) {
   if (l != le.l) return;
   if (bc_link) { bc_link = 0; bc_write(); }
   le.l = NULL;
-  if (hog_on) { hog_on = 0; input_unused(); }
+  if (hog_on) { hog_on = 0; input_unused(); bat_forget(le.addr); }
   if (le.hid) { if (is_pairing && !memcmp(pairing, le.addr, 6)) pair_fail("Pairing failed"); hog.retry = now_ms() + 2000; }
   if (le.state != LE_FAILED) le_set(LE_OFF, NULL);
 }

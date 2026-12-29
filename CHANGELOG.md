@@ -10,7 +10,7 @@
 - **Backspin on the phones:** the song starts by itself after the first tap anywhere (switching it off is remembered); a speaker button and the record itself play it.
 - **Page turners:** pair a Bluetooth mouse (left button on, right button back) or a Switch controller under System > Bluetooth; their buttons act as the page keys in every app that pages. In Reader, a keyboard's space and left/right arrows turn pages too. Low Energy mice work too and can be used beside a keyboard; they share their link with the Mesh app, so one of the two at a time. Not yet tried with real mice or controllers.
 - **Icons:** the apps of this repository and of the store now have their icon in all of Home's styles (Line, Tile, Two-tone). Atlas Quiz, Cards, Elements, Mental Math, Type and Accounts get their own picture instead of the mail envelope.
-- **Battery of more devices:** speakers and headphones that tell it over the hands-free link show it under **My devices** and in **Earbuds**; AirPods show theirs there too.
+- **Battery of more devices:** speakers and headphones that tell it over the hands-free link show it under **My devices** and in **Earbuds** (one that stays silent right after connecting is asked twice more); a Low Energy mouse with the battery service shows it too; AirPods show theirs there too.
 - **Bluetooth search shows names while it searches** instead of only afterwards.
 - **NoBoredGames:** the Games app has its new name, a pixel logo and icon, a face that is bored while the table is empty and wakes up when somebody joins, and a picture for every game.
 - **Backspin is live radio only.** The editions with QR codes that played in Spotify are gone; pick the music and the players, then start.

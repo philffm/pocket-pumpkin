@@ -45,7 +45,7 @@ media = []          # sbc frames received
 counts = {'keycalls': 0, 'suspend': 0, 'start': 0, 'buttons_rsp': 0}
 pairing_log = []
 volumes = []        # what kbt set the speaker's own volume to
-rf = {'frames': [], 'at': b'', 'sent': [], 'closed': 0, 'sco': None}
+rf = {'mute': 1, 'frames': [], 'at': b'', 'sent': [], 'closed': 0, 'sco': None}
 
 def rfc_fcs(p):
     crc = 0xff
@@ -77,7 +77,8 @@ def headset(l, ch, d):   # the hands-free side of a speaker, channel 3
         elif data[0] == 0xe3:
             out(0, 0xef, bytes([0xe1]) + data[1:])
             out(0, 0xef, data)          # and its own modem status
-            say(b'AT+BRSF=895\r')
+            if rf.get('mute'): rf['mute'] -= 1
+            else: say(b'AT+BRSF=895\r')
         return
     if dlci == 6 and data:
         rf['at'] += data
@@ -200,6 +201,7 @@ def mouse_peer(l, cid, d):
             at = struct.unpack('<H', d[1:3])[0]; off = struct.unpack('<H', d[3:5])[0] if op == 0x0c else 0
             v = {0x22: MAP, 0x26: bytes([3, 1]), 0x2a: bytes([2, 1])}.get(at, b'')
             l.send(4, bytes([op + 1]) + v[off:off + 22])
+        elif op == 0x08 and d[5:7] == b'\x19\x2a': l.send(4, bytes([9, 3]) + h(0x31) + bytes([73]))
         elif op == 0x12:
             mouse['subs'].append(struct.unpack('<H', d[1:3])[0]); l.send(4, bytes([0x13]))
 def mouse_on():
@@ -571,8 +573,9 @@ for f in ('buttons', 'volume.want'): os.remove(f)
 open('gain', 'w').write('10\n'); os.write(fifo, pcm[:17640]); pump(0.5)
 check('and its answer noted', 'speaker: takes the volume' in open('kbt.log').read())
 
-# the battery: asked for over hands-free a few seconds after connecting, no call and no voice link
-pump(12, lambda: ('bat|%s|63' % SPK) in state())
+# the battery: asked for over hands-free a few seconds after connecting, no call and no voice link; a silent headset is asked again
+pump(45, lambda: ('bat|%s|' % SPK) in state())
+check('a headset that stayed silent the first time was asked again', rf['mute'] == 0 and ('bat|%s|' % SPK) in state(), repr(state()))
 check('the speaker tells its battery without a call', ('bat|%s|' % SPK) in state() and '+XAPL=iPhone,2' in rf['sent'] and '+CIEV: 2,1' not in rf['sent'], repr(state()) + str(rf['sent']))
 pump(1)
 check('and no call is shown for it', not os.path.exists('d/call'))
@@ -952,6 +955,7 @@ ctl('pair ' + MOUSE)
 pump(12, lambda: line(MOUSE).endswith('|1'))
 check('LE mouse: paired and connected', line(MOUSE) == 'p|%s|le|My Mouse|1' % MOUSE and 'msg|Paired' in state(), repr(state()))
 check('LE mouse: just-works pairing, only its own report listened to', mouse['preq'][1:4] == bytes([3, 0, 1]) and mouse['subs'] == [0x29], repr((mouse['preq'].hex(), mouse['subs'])))
+check('LE mouse: its battery', ('bat|%s|73' % MOUSE) in state(), repr(state()))
 check('LE mouse: kept, as a mouse', any(' m My Mouse' in x for x in open('d/keys', encoding='latin-1').read().split('\n')))
 check('LE mouse: left on, right back, once per press', clicks((1, 0), (1, 0), (0, 0), (2, 0), (0, 0)) == [0x4e, 0, 0x4b, 0])
 check('LE mouse: the wheel, down on and up back', clicks((0, -1), (0, -1), (0, 1), (0, 0)) == [0x4e, 0, 0x4e, 0, 0x4b, 0])

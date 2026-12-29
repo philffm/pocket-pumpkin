@@ -185,6 +185,7 @@ static void rfc_data(const uint8_t *d, int n) {
   if ((control & 0xef) != 0xef) return;
   if (control & 0x10) { call.credits += d[k]; k++; }
   if (k + len > n) return;
+  if (call.batt_only && call.state != C_BATT && len) say("call: %d bytes on %d, first %02x, step %d", len, dlci, dlci ? 0 : d[k], call.state);
   const uint8_t *p = d + k;
   if (dlci == 0) {
     if (len < 2) return;
@@ -286,17 +287,20 @@ static void call_end(const char *why) {
   else call_status(s);
 }
 
-// a few seconds after a speaker or headset is there, once per connection: ask it to tell us its battery
+// a few seconds after a speaker or headset is there: ask it to tell us its battery. One that stays silent (it may still be
+// settling down after connecting) is asked again half a minute and two minutes later.
+static int bat_known(const uint8_t *addr) { for (int i = 0; i < 4; i++) if (bat[i].level && !memcmp(bat[i].addr, addr, 6)) return 1; return 0; }
 static int xm_is_buds(const char *name);
 static void batt_tick(void) {
-  static link_t *seen, *tried;
+  static link_t *seen;
   static uint32_t at;
+  static int tries;
   uint32_t now = now_ms();
   link_t *l = av.l && av.l->used && av.l->encrypted && av.state >= 2 ? av.l : NULL;
-  if (l != seen) { seen = l; at = now + 3000; tried = NULL; }
-  if (!l || tried == l || call.state != C_OFF || (int32_t)(now - at) < 0) return;
+  if (l != seen) { seen = l; at = now + 3000; tries = 0; }
+  if (!l || tries >= 3 || call.state != C_OFF || (int32_t)(now - at) < 0 || (tries && bat_known(l->addr))) return;
   dev_t_ *d = dev_find(l->addr);
-  tried = l;
+  tries++; at = now + (tries == 1 ? 30000 : 120000);
   if (!d || xm_is_buds(d->name) || (aap.c && aap.c->l == l && (aap.level[0] >= 0 || aap.level[1] >= 0))) return;   // those tell it their own way
   call.batt_only = 1; call.l = l; call.sco = 0; call.credits = call.given = call.atn = 0;
   call.state = C_SDP; call.until = now + 8000;
