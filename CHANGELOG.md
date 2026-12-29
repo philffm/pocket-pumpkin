@@ -2,7 +2,7 @@
 
 ## Next
 
-- **Volume changed on the headphones shows on the screen**, and Palm OS keeps the new level. Headphones that take the Kindle's volume report it; others send volume keys. Not tried with a real device yet.
+- **Volume changed on the headphones shows on the screen**, and Palm OS keeps the new level. Headphones that take the Kindle's volume report it; others send volume keys. Tried with a Marshall MAJOR V.
 - **A new entry no longer replaces the newest one** after Palm OS ended without closing its databases.
 - **Date Book:** a day deleted from a repeating event stays deleted.
 - **Fewer crashes:** leaving an app with a second window open, and errors an app catches itself. These four were found and fixed by someone porting to the Kindle 10th generation.
