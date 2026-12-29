@@ -1,0 +1,299 @@
+diff -ru a/src/libpumpkin/Event.c b/src/libpumpkin/Event.c
+--- a/src/libpumpkin/Event.c	2026-12-29 12:37:03.961967173 +0100
++++ b/src/libpumpkin/Event.c	2026-12-29 12:37:03.965968641 +0100
+@@ -376,7 +376,7 @@
+         event->data.keyDown.modifiers |= commandKeyMask;
+         break;
+       }
+-      if (key == 0x282 || key == 0x283) {   // Cmd or the Windows key held: the shortcuts sheet, and let go of
++      if (key >= 0x282 && key <= 0x284) {   // Cmd or the Windows key held: the shortcuts sheet, and let go of; 0x284: the dock's apps key
+         event->data.keyDown.chr = key - 0x282 + 0x1F82;
+         event->data.keyDown.modifiers |= commandKeyMask;
+         break;
+diff -ru a/src/libpumpkin/SystemMgr.c b/src/libpumpkin/SystemMgr.c
+--- a/src/libpumpkin/SystemMgr.c	2026-12-29 12:37:03.961967173 +0100
++++ b/src/libpumpkin/SystemMgr.c	2026-12-29 12:37:03.965968641 +0100
+@@ -205,6 +205,82 @@
+   return deg;
+ }
+ 
++// kindle-palmos: the apps key of the one-row dock (dia.c, key 0x284, chr 0x1F84): the four apps of the dock buttons, drawn over the app in front. A tap on one opens it, a tap elsewhere closes the list.
++static void appsMenu(void) {
++  static const UInt32 defaults[] = { 'date', 'addr', 'todo', 'memo' };
++  static const char *known[] = { "Date Book", "Contacts", "To Do", "Memo" };
++  char names[4][dmDBNameLength];
++  UInt16 prev, err, i, cardNo;
++  Coord W, H, x, y, w = 196, row = 40;
++  Int16 sel = -1, n;
++  RectangleType r;
++  WinHandle old, bits;
++  DmSearchStateType state;
++  EventType e, later[12];
++  UInt16 nl = 0;
++  LocalID db;
++  UInt32 creator, start;
++
++  for (i = 0; i < 4; i++) {
++    creator = PrefGetPreference(prefHard1CharAppCreator + i);
++    if (!creator) creator = defaults[i];
++    StrCopy(names[i], "?");
++    for (n = 0; n < 4 && defaults[n] != creator; n++);
++    if (n < 4) StrCopy(names[i], known[n]);
++    else if (DmGetNextDatabaseByTypeCreator(true, &state, sysFileTApplication, creator, true, &cardNo, &db) == errNone && db)
++      DmDatabaseInfo(0, db, names[i], NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
++  }
++
++  prev = WinSetCoordinateSystem(kCoordinatesStandard);
++  old = WinSetDrawWindow(WinGetDisplayWindow());
++  WinPushDrawState();
++  WinGetDisplayExtent(&W, &H);
++  RctSetRectangle(&r, 0, 0, W, H);
++  WinSetClip(&r);
++  bits = WinSaveBits(&r, &err);
++  WinSetCoordinateSystem(kCoordinatesDouble);
++  WinGetDisplayExtent(&W, &H);
++  RctSetRectangle(&r, 0, 0, W, H);
++  WinSetClip(&r);
++  x = (Coord)((Int32)W * 800 / 1072) - w / 2;   // over its key
++  if (x > W - w - 6) x = W - w - 6;
++  if (x < 6) x = 6;
++  y = H - 4 * row - 14;
++  RctSetRectangle(&r, x, y, w, 4 * row + 8);
++  WinEraseRectangle(&r, 8);
++  WinDrawRectangleFrame(rectangleFrame, &r);
++  RctSetRectangle(&r, x + 1, y + 1, w - 2, 4 * row + 6);
++  WinDrawRectangleFrame(rectangleFrame, &r);
++  FntSetFont(largeBoldFont);
++  for (i = 0; i < 4; i++) {
++    WinDrawChars(names[i], StrLen(names[i]), x + 16, y + 4 + i * row + (row - FntCharHeight()) / 2);
++    if (i) { RctSetRectangle(&r, x + 10, y + 4 + i * row, w - 20, 1); WinDrawRectangle(&r, 0); }
++  }
++  WinSetCoordinateSystem(kCoordinatesStandard);
++
++  for (start = TimGetTicks(); TimGetTicks() - start < 20 * SysTicksPerSecond();) {
++    EvtGetEvent(&e, SysTicksPerSecond());
++    if (e.eType == nilEvent) continue;
++    if (e.eType == penDownEvent) {
++      Coord px = e.screenX * 2, py = e.screenY * 2;
++      UInt32 until = TimGetTicks() + SysTicksPerSecond();
++      if (px >= x && px < x + w && py >= y + 4 && py < y + 4 + 4 * row) sel = (py - y - 4) / row;
++      do { EvtGetEvent(&e, 10); } while (e.eType != penUpEvent && TimGetTicks() < until);   // the app must not see this tap
++      break;
++    }
++    if (e.eType == keyDownEvent && (e.data.keyDown.chr == 0x1F84 || e.data.keyDown.chr == vchrHard6)) break;   // the apps or settings key again: close
++    if (e.eType == penUpEvent) continue;
++    if (nl < 12) later[nl++] = e;
++    if (e.eType == appStopEvent || e.eType == keyDownEvent) break;
++  }
++  if (bits) WinRestoreBits(bits, 0, 0);
++  WinPopDrawState();
++  WinSetDrawWindow(old);
++  WinSetCoordinateSystem(prev);
++  for (i = 0; i < nl; i++) EvtAddEventToQueue(&later[i]);
++  if (sel >= 0) hardButton(sel);
++}
++
+ static void quickSettings(void) {
+   int turn = screenTurn();
+   DmSearchStateType state;
+@@ -393,6 +469,14 @@
+         if (eventP->data.keyDown.chr == 0x1F82 && curCreator != 'Klck') shortcutSheet();   // never on the lock screen
+         handled = true;
+       } else
++      if (eventP->data.keyDown.chr == 0x1F84 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
++        LocalID cur = 0;
++        UInt32 curCreator = 0;
++        SysCurAppDatabase(NULL, &cur);
++        if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
++        if (curCreator != 'Klck') appsMenu();   // never on the lock screen
++        handled = true;
++      } else
+       if (eventP->data.keyDown.chr == 0x1F81 && (eventP->data.keyDown.modifiers & commandKeyMask)) {
+         MenuBarType *bar = MenuGetActiveMenu();
+         EvtEnqueueKey(bar && bar->attr.visible ? vchrMenu : vchrLaunch, 0, commandKeyMask);
+diff -ru a/src/libpumpkin/dia.c b/src/libpumpkin/dia.c
+--- a/src/libpumpkin/dia.c	2026-12-29 12:37:03.961967173 +0100
++++ b/src/libpumpkin/dia.c	2026-12-29 12:37:03.965968641 +0100
+@@ -190,7 +190,13 @@
+   if (dia->dbl && dia->screen_width > 402 && dia->screen_width < dia->height) h = h * dia->screen_width / 402 * 80 / 100;   // upright only; 80 %: keys wider than tall
+   return h;
+ }
+-static int lean(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && !dia->state && dia->taskbar_height != DOCK_H; }
++// kindle-palmos: the dock in one row (PALM/dockrow; System > Settings > Dock: One row), upright only. Its own art (one_img.h,
++// dockgen/onegen.py; libkindle swaps in the sharp pixels): Home, Menu, Find, Page up, Page down, the four apps, Settings, keyboard.
++#include "one_img.h"
++static int dock_row;
++static int one_down = -1;   // the key the pen went down on, -1 none
++static int one_bar(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && dia->taskbar_height == ONE_H; }
++static int lean(dia_t *dia) { return dia->dbl && dia->width == DOCK_W && !dia->state && dia->taskbar_height != DOCK_H && dia->taskbar_height != ONE_H; }
+ #define bar_x bar_edge
+ 
+ static void dock_blit(dia_t *dia, int x0, int y0, int w, int h, int on) {   // region of the strip; on: active
+@@ -341,14 +347,55 @@
+ 
+ static void bar_draw(dia_t *dia);
+ static void dia_draw_dock(dia_t *dia);
++static void one_draw(dia_t *dia);
++static int dock_marks_state(dia_t *dia);
+ 
+ // what is under the keys or, closed, under the app
+ static void foot_draw(dia_t *dia) {
+   if (lean(dia)) lean_draw(dia);
+   else if (kbd_bar(dia)) bar_draw(dia);
++  else if (one_bar(dia)) one_draw(dia);
+   else dia_draw_dock(dia);
+ }
+ 
++static void one_blit(dia_t *dia, int k, int on) {   // one key of the one-row dock, into the strip window
++  const unsigned char *img = one_tab[on][input_last_pad];
++  RGBColorType c, old;
++  int level, x, y;
++
++  for (level = 0; level < 16; level++) {
++    c.index = 0;
++    c.r = c.g = c.b = 255 - (level * 255) / 15;
++    WinSetForeColorRGB(&c, level == 0 ? &old : NULL);
++    for (y = 0; y < ONE_H; y++) for (x = one_edge[k]; x < one_edge[k + 1]; x++) {
++      int i = y * ONE_W + x;
++      int v = (i & 1) ? (img[i >> 1] & 0x0f) : (img[i >> 1] >> 4);
++      if (v == level) WinDrawPixel(x, dia->alpha_height + y);
++    }
++  }
++  WinSetForeColorRGB(&old, NULL);
++}
++
++static void one_draw(dia_t *dia) {   // every key; marked: Home or the apps key for the app in front, and the key held
++  UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
++  WinHandle old = WinSetDrawWindow(dia->wh);
++  int k;
++  WinPushDrawState();
++  for (k = 0; k < 8; k++)
++    one_blit(dia, k, k == one_down || (k == 0 && dia_active == ACTIVE_HOME) || (k == 5 && dia_active >= 0 && dia_active < ACTIVE_HOME));
++  dia->marks_drawn = dock_marks_state(dia);
++  WinPopDrawState();
++  WinSetDrawWindow(old);
++  WinSetCoordinateSystem(prev);
++}
++
++static void one_show(dia_t *dia) {
++  RectangleType rect;
++  one_draw(dia);
++  RctSetRectangle(&rect, 0, dia->alpha_height, DOCK_W, ONE_H);
++  update_area(dia, &rect, dia->height - dia->graffiti_height);
++}
++
+ static void bar_draw(dia_t *dia) {   // the slim bar under the keys or the pad (bar_img.h, made from the dock's pictures by dockgen/bargen.py)
+   UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+   WinHandle old = WinSetDrawWindow(dia->wh);
+@@ -966,12 +1013,12 @@
+ }
+ 
+ static void draw_graffiti_state(dia_t *dia) {
+-  if (lean(dia)) return;
++  if (lean(dia) || one_bar(dia)) return;
+   draw_symbol(dia, dia->graffiti_state, dia->graffiti_state, ICON_SHIFT);
+ }
+ 
+ static void draw_trigger(dia_t *dia) {
+-  if (lean(dia)) return;
++  if (lean(dia) || one_bar(dia)) return;
+   draw_symbol(dia, dia->trigger, dia->state ? TRIGGER_DOWN : TRIGGER_UP, ICON_UP_DOWN);
+   if (dia->wh && dia->dbl && !kbd_bar(dia) && dock_drawn_state != -1 && dock_drawn_state != dia->state) {
+     UInt16 prev = WinSetCoordinateSystem(kCoordinatesDouble);
+@@ -995,7 +1042,7 @@
+   UInt16 prev;
+   WinHandle old;
+   Err err;
+-  int tb = (dia->dbl && dia->width == DOCK_W) ? (bar ? KBD_BAR_H : (!tall && reading) ? (grip ? GRIP_H : KBD_BAR_H) : DOCK_H) : dia->taskbar_height;
++  int tb = (dia->dbl && dia->width == DOCK_W) ? (bar ? KBD_BAR_H : (!tall && reading) ? (grip ? GRIP_H : KBD_BAR_H) : dock_row ? ONE_H : DOCK_H) : dia->taskbar_height;
+   if (a == dia->alpha_height && tb == dia->taskbar_height) return;
+   debug(DEBUG_INFO, "DIA", "strip %s: alpha %d", tall ? "tall (keyboard)" : "flat (Graffiti)", a);
+   dia->alpha_height = a;
+@@ -1119,6 +1166,13 @@
+         if (rf) { if (fscanf(rf, "%d", &deg) != 1) deg = 0; fclose(rf); }
+         dock_full = exists(PALM_DIR "/dockfull");
+         dock_land = dock_full && (deg == 90 || deg == 270);
++        r = exists(PALM_DIR "/dockrow") && deg != 90 && deg != 270;   // on its side: the two-row dock
++        if (r != dock_row && dia->dbl && dia->width == DOCK_W && dia->mode != DIA_MODE_PANEL) {
++          dock_row = r;
++          one_down = -1;
++          dia_resize(dia, dia->state || dia->mode != DIA_MODE_GRAF, dia->state);
++          dia->first = 1;
++        }
+       }
+       {
+         static int told = -1;
+@@ -1155,6 +1209,11 @@
+   }
+ 
+   { int sh = sharp_on(dia); if (sh != dia->sharp_shown) { dia->sharp_shown = sh; dia->first = 1; } }   // kindle-palmos: the switch was turned (or the keyboard closed): the whole strip again
++  if (one_bar(dia) && dia->marks_drawn != dock_marks_state(dia)) {
++    one_show(dia);
++    r = 1;
++  }
++
+   if (dia->first) {
+     // kindle-palmos: cleared here, not at the end: a resize on another thread (the layout changes, an app opens the area) sets it
+     // again while this draws into the window it replaced, and clearing it afterwards lost that request: the new strip stayed unpainted
+@@ -1310,7 +1369,7 @@
+     x = land_col((x + dia->xoff) * 2, dia->screen_width * 2, 2.0 * dia->height * dia->height / (dia->screen_width * DOCK_W), y - (dia->height - DOCK_H) < DOCK_ROW);   // land_col counts in panel pixels, a unit here is two   // the dock on its side: pictures keep their size
+   } else
+   if (dia->screen_width > dia->width && y < dia->height &&
+-      ((dia->dbl && dia->width == DOCK_W && (dock_full || lean(dia)) && y >= (dia->height - dia->taskbar_height)) ||
++      ((dia->dbl && dia->width == DOCK_W && (dock_full || lean(dia) || one_bar(dia)) && y >= (dia->height - dia->taskbar_height)) ||
+        (dia->state && y >= (dia->height - dia->graffiti_height) && (kbd_bar(dia) || y < (dia->height - dia->taskbar_height))))) {
+     x = (x + dia->xoff) * dia->width / dia->screen_width;
+   }
+@@ -1330,6 +1389,52 @@
+     if (x < 0) x = 0; else if (x >= dia->width) x = dia->width - 1;
+   }
+ 
++  // kindle-palmos: the one-row dock. It is lower than the hard buttons' area, so it is looked at first
++  if (one_down >= 0 || (one_bar(dia) && y >= (dia->height - ONE_H) && y < dia->height && x >= 0 && x < dia->width)) {
++    int in = y >= (dia->height - ONE_H) && y < dia->height && x >= 0 && x < dia->width, k;
++    for (k = 0; k < 7 && x >= one_edge[k + 1]; k++);
++    if (down) {
++      if (one_down >= 0) return 0;
++      one_down = k;
++      panel_close(dia);
++      one_show(dia);
++      if (current_task >= 0) {
++        if (k == 0) pumpkin_forward_msg(current_task, MSG_KEYUP, WINDOW_KEY_HOME, 0, 0);
++        else if (k == 1) pumpkin_forward_msg(current_task, MSG_KEYUP, WINDOW_KEY_F5, 0, 0);
++        else if (k == 3 || k == 4) {
++          pumpkin_forward_msg(current_task, MSG_KEYDOWN, k == 3 ? WINDOW_KEY_UP : WINDOW_KEY_DOWN, 0, 0);
++          pumpkin_set_key(k == 3 ? WINDOW_KEY_UP : WINDOW_KEY_DOWN);
++        }
++      }
++      return 0;
++    }
++    k = one_down;
++    one_down = -1;
++    if (one_bar(dia)) one_show(dia);
++    if (current_task >= 0) switch (k) {
++      case 0: pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_HOME, 0, 0); break;
++      case 1: pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F5, 0, 0); break;
++      case 3:
++      case 4:
++        pumpkin_forward_msg(current_task, MSG_KEYUP, k == 3 ? WINDOW_KEY_UP : WINDOW_KEY_DOWN, 0, 0);
++        pumpkin_reset_key(k == 3 ? WINDOW_KEY_UP : WINDOW_KEY_DOWN);
++        break;
++    }
++    if (!in) return -1;   // swiped up from the dock: the app gets the pen up
++    if (k == 2 && current_task >= 0) {
++      pumpkin_forward_msg(current_task, MSG_KEYDOWN, 0x10A, 0, 0);
++      pumpkin_forward_msg(current_task, MSG_KEYUP, 0x10A, 0, 0);
++    } else if (k == 5 && current_task >= 0) {   // the apps: a key of its own (apps handle the settings' key themselves)
++      pumpkin_forward_msg(current_task, MSG_KEYDOWN, 0x284, 0, 0);
++    } else if (k == 6 && current_task >= 0) {
++      pumpkin_forward_msg(current_task, MSG_KEYDOWN, WINDOW_KEY_F6, 0, 0);
++      pumpkin_forward_msg(current_task, MSG_KEYUP, WINDOW_KEY_F6, 0, 0);
++    } else if (k == 7) {
++      dia_set_state(dia, !dia->state);
++    }
++    return 0;
++  }
++
+   if (hard_down >= 0 && (!down || !(y >= (dia->height - dia->button_height) && y < dia->height))) {
+     // the pen left the dock button it went down on (a swipe up from the dock, used by the lock screen):
+     // release the button and let the app have the pen up

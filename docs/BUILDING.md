@@ -180,6 +180,8 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/menutouch.patch` (after shortcuts, it only touches `Menu.c`) makes the rows of the pull-down menus tall enough for a finger: 22 units (about 7 mm), 28 with System > Accessibility > Touch size = Large (`PALM/touchsize`, the same switch as the rows of the apps); on a menu that would not fit the screen the rows shrink to what fits. The text sits in the middle of the row and the window height follows.
 
+`pumpkinos-kindle/onerow.patch` (after landdock) adds the dock in one row (System > Home and lock screen > Dock buttons > Width: One row, the file `PALM/dockrow`): Home, Menu, Find, Page up, Page down, the four apps behind one key, Settings, keyboard, 104 px instead of 203. Its art comes from `dockgen/onegen.py`: copy `dockgen/one_img.h` next to `dia.c`. After running `onegen.py`, move `one_hi.h` and `one_hi2.h` to `libkindle/` and copy `one_img.h` there too. The simulator build also needs `libkindle/one_*.h` next to `libkindlesim.c`. Upright only; on a screen on its side the two-row dock returns.
+
 The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles, kbdfit, kbdhold (crashtrace goes anywhere after the first). Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):

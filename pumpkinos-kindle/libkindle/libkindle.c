@@ -268,7 +268,9 @@ static int kbd_alpha(void) { return kb_wide > 402 ? 188 * kb_wide / 402 * KBD_PC
 #define DOCK_TEX_H_LEAN 158   // a book is open: the flat area 130 + the reading bar 28 (only the bar shows)
 #define DOCK_TEX_H_GRIP 140   // the reading bar folded into its grip of 10
 #define DOCK_TEX_H_AWAY KBD_BAR_H   // a real keyboard: the input area is open but only the bar shows (alpha 0)
-#define SLIM(h) ((h) == DOCK_TEX_H_KBD || (h) == DOCK_TEX_H_LEAN || (h) == DOCK_TEX_H_GRIP || (h) == DOCK_TEX_H_AWAY)   // strips with no dock in them
+#define ONE_ROWS 40   // the dock in one row (dia.c ONE_H): the flat area 130 + 40
+#define DOCK_TEX_H_ONE 170
+#define SLIM(h) ((h) == DOCK_TEX_H_KBD || (h) == DOCK_TEX_H_LEAN || (h) == DOCK_TEX_H_GRIP || (h) == DOCK_TEX_H_AWAY || (h) == DOCK_TEX_H_ONE)   // strips without the two-row dock
 
 static texture_t *window_create_texture(window_t *window, int width, int height) {
   texture_t *t = xcalloc(1, sizeof(texture_t));
@@ -586,6 +588,7 @@ static int hand_dst(int x, int full) {
   int k = cell_of(x, full);
   return k < 0 ? x : x + DOCK_W - 2 * cell_c(k, full);
 }
+#include "one_sharp.h"
 static int dock_sharp(const uint16_t *strip, int tc, int dockRow, uint8_t g, int full, int hi_i, int hiw) {
   int left = dh.left && dockRow < DOCK_ROW;
   int r, on = 0, i, tcs = tc;   // tcs: the strip's own column, tc: where the art has it
@@ -726,7 +729,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   // something else wrote those rows. Here: remember where they are, and log any draw of another texture that reaches them.
   if (t->invert) f->strip_at = now_ms();
   if (t->invert) dock_pick(f->sw);
-  if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_GRIP ? 10 : SLIM(t->height) ? KBD_BAR_H : DOCK_H)) * S) / 1024;
+  if (t->invert) dock_band_top = f->oy + ((y - ty + t->height - (t->height == DOCK_TEX_H_GRIP ? 10 : t->height == DOCK_TEX_H_ONE ? ONE_ROWS : SLIM(t->height) ? KBD_BAR_H : DOCK_H)) * S) / 1024;
   else if (dock_band_top > 0 && py1 > dock_band_top) {
     snprintf(dock_last, sizeof(dock_last), "t=%p %dx%d tx %d ty %d w %d h %d at %d,%d rows %d..%d dark %d", (void *)t, t->width, t->height, tx, ty, w, h, x, y, py0, py1, f->dark);
     debug(DEBUG_INFO, "KINDLE", "dockband overlapped by %s", dock_last);
@@ -748,7 +751,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   static const int cells_read[7] = { 0, 53, 107, 160, 213, 267, 320 }, cells_hw[6] = { 4, 52, 112, 190, 268, 316 }, cells_keys[5] = { 4, 56, 160, 264, 316 };
   const int *cells = NULL;   // the bottom bar's buttons, when it is shown on its side
   int ncells = 0;
-  if ((f->rot == 90 || f->rot == 270) && t->invert && SLIM(t->height) && t->height != DOCK_TEX_H_GRIP) {
+  if ((f->rot == 90 || f->rot == 270) && t->invert && SLIM(t->height) && t->height != DOCK_TEX_H_GRIP && t->height != DOCK_TEX_H_ONE) {
     struct stat st;
     if (t->height == DOCK_TEX_H_LEAN) { cells = cells_read; ncells = 6; }
     else if (stat("vfs/app_card/PALM/hwkbd", &st) == 0) { cells = cells_hw; ncells = 5; }
@@ -758,6 +761,9 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
   if (t->invert && !cells && dh.bar && f->bpp == 8 && (t->height == DOCK_TEX_H_KBD || t->height == DOCK_TEX_H_AWAY || t->height == DOCK_TEX_H_LEAN) &&
       abs((KBD_BAR_H * S) / 1024 - BAR_HI2_H) <= 2)
     barv = bar_which(t->b16 + (size_t)(t->height - KBD_BAR_H) * t->width);
+  one_t one = { 0 };   // the sharp one-row dock
+  if (t->invert && t->height == DOCK_TEX_H_ONE && t->width == DOCK_W && f->bpp == 8)
+    one_look(&one, t->b16 + (size_t)(t->height - ONE_ROWS) * t->width, f->sw, S);
   for (py = py0; py < py1; py++) {
     ly = ((py - f->oy) * 1024) / S;
     if (ly < y) ly = y; else if (ly >= y + h) ly = y + h - 1;
@@ -808,6 +814,7 @@ static int window_draw_texture_rect(window_t *window, texture_t *t, int tx, int 
           hi = dock_sharp(t->b16 + (size_t)top * t->width, tc, dockRow, g, 1, hy * dh.w + c, dh.w);
         }
         if (barRow >= 0 && c < BAR_HI2_W) hi = nib(bar_hi[barv], barRow * BAR_HI2_W + c);
+        if (one.w && tr >= t->height - ONE_ROWS) hi = one_pixel(&one, c, py - f->oy - (((y - ty) + t->height - ONE_ROWS) * S) / 1024);
         g = hi >= 0 ? (uint8_t)(hi * 17) : (uint8_t)(255 - g);
         if (f->dark) g = dark_lut[g];   // the tone curve of the dark tokens (design/tokens.json color_dark), not a plain inversion
         if (f->inverted) g = 255 - g;

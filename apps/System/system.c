@@ -994,7 +994,7 @@ static void drawDock(void) {
   kTitle("System", "Dock");
   y = KTITLE + 4;
   for (i = 0; i < 4; i++) { StrPrintF(label, "Button %d", i + 1); item(800 + i, label, appName(dockNow(i))); }
-  item(B_WIDTH, "Width", fileThere("/PALM/dockfull") ? "Full screen" : "Compact");
+  item(B_WIDTH, "Width", fileThere("/PALM/dockrow") ? "One row" : fileThere("/PALM/dockfull") ? "Full screen" : "Compact");
   item(B_HAND, "Hand", fileThere("/PALM/lefthand") ? "Left" : "Right");
   kText("Left to right; the page keys sit between.", 14, y + 8, stdFont, false);
   kText("Left hand: Home, Menu and Find move to the", 14, y + 28, stdFont, false);
@@ -1052,7 +1052,11 @@ static void setting(UInt16 id) {
     case B_BOLD: toggle("/PALM/boldtext", NULL); flags(); return;
     case B_KBCLOSED: toggle("/PALM/kbopen", NULL); flags(); return;
     case B_SHARPKBD: toggle("/PALM/sharpkbd", NULL); flags(); return;
-    case B_WIDTH: toggle("/PALM/dockfull", NULL); break;
+    case B_WIDTH:   // Compact, Full screen, One row (dia.c: the dock in one row)
+      if (fileThere("/PALM/dockrow")) { VFSFileDelete(vol, "/PALM/dockrow"); VFSFileDelete(vol, "/PALM/dockfull"); }
+      else if (fileThere("/PALM/dockfull")) { VFSFileDelete(vol, "/PALM/dockfull"); writeText("/PALM", "/PALM/dockrow", ""); }
+      else writeText("/PALM", "/PALM/dockfull", "");
+      break;
     case B_HAND: toggle("/PALM/lefthand", NULL); break;
     case B_START: writeText("/PALM", "/PALM/launcher", startWord[(startScreen() + 1) % 4]); break;
     case B_ICONS: writeText("/PALM", "/PALM/iconset", iconWord[(iconStyle() + 1) % 4]); break;
