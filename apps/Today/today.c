@@ -11,11 +11,16 @@
 #include "../agenda.h"
 #include "../sunpos.h"
 #include "../weather.h"
+#include "../desksign.h"
 
 #define CREATOR 'Ktdy'
 
 static Coord eventsTop = -1, eventsBottom = -1, todosTop = -1, todosBottom = -1;
 static char shownSig[220];   // what is on screen: redraw only when it changes (e-ink)
+
+static void signLoad(void);
+static SignState signNow(void);
+static SignSlot slot[SIGN_MAX];
 
 static void signature(char *sig, UInt16 max) {
   char wx[48], days[64];
@@ -24,6 +29,12 @@ static void signature(char *sig, UInt16 max) {
   if (!wqRead("/PALM/Weather/now", wx, sizeof(wx))) wx[0] = 0;
   if (!wqRead("/PALM/Weather/days", days, sizeof(days))) days[0] = 0;
   StrPrintF(sig, "%u.%u %u|%s|%s", dt.day, dt.month, dt.hour, wx, days);   // the hour: past events drop off
+  if (page == 2) {   // only what the sign says
+    SignState s;
+    signLoad();
+    s = signNow();
+    StrPrintF(sig, "%u|%d %d %d|%s", dt.day, s.busy, s.until, s.next, s.slot >= 0 ? slot[s.slot].title : "");
+  }
   if (page == 1) { fullLoad(); StrPrintF(sig + StrLen(sig), "|%lu", fullSum); }
   sig[max - 1] = 0;
 }
@@ -100,7 +111,124 @@ static Coord drawQuoteBlock(Coord y) {
   return y + 30;
 }
 
+// ---- the desk sign (page 2): free or busy for whoever walks by. Titles stay hidden until "Titles" is tapped.
+// While it shows, the idle lock is off (PALM/autolock 0, as ride.sh does); the old value waits in autolock.sign.
+static Boolean signTitles, signHold;   // show what the meeting is; "busy" by hand
+static UInt16 slots;
+
+static void signPut(UInt16 vol, const char *path, const char *text) {
+  FileRef f;
+  UInt32 put;
+  VFSFileDelete(vol, path);
+  if (VFSFileCreate(vol, path) != errNone || VFSFileOpen(vol, path, vfsModeWrite, &f) != errNone) return;
+  VFSFileWrite(f, StrLen(text), text, &put);
+  VFSFileClose(f);
+}
+
+static void signAwake(Boolean on) {
+  UInt16 vol;
+  UInt32 it = vfsIteratorStart;
+  char old[8];
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return;
+  if (on) {
+    if (!wqRead("/PALM/autolock", old, sizeof(old)) || old[0] == '0') return;   // no idle lock set
+    signPut(vol, "/PALM/autolock.sign", old);
+    signPut(vol, "/PALM/autolock", "0");
+  } else {
+    if (!wqRead("/PALM/autolock.sign", old, sizeof(old))) return;
+    signPut(vol, "/PALM/autolock", old);
+    VFSFileDelete(vol, "/PALM/autolock.sign");
+  }
+}
+
+static void signLoad(void) {
+  DmOpenRef db = DmOpenDatabaseByTypeCreator('DATA', 'date', dmModeReadOnly);
+  DateTimeType dt;
+  DateType today;
+  UInt16 i;
+  slots = 0;
+  if (!db) return;
+  TimSecondsToDateTime(TimGetSeconds(), &dt);
+  today.year = dt.year - firstYear; today.month = dt.month; today.day = dt.day;
+  for (i = 0; i < DmNumRecords(db) && slots < SIGN_MAX; i++) {
+    ApptDBRecordType r;
+    MemHandle h;
+    if (ApptGetRecord(db, i, &r, &h) != errNone) continue;
+    if (r.when->startTime.hours != 0xff && (r.repeat ? ApptRepeatsOnDate(&r, today) : DateToDays(r.when->date) == DateToDays(today))) {
+      SignSlot *s = &slot[slots++];
+      s->from = r.when->startTime.hours * 60 + r.when->startTime.minutes;
+      s->to = r.when->endTime.hours * 60 + r.when->endTime.minutes;
+      StrNCopy(s->title, r.description ? r.description : "", sizeof(s->title) - 1);
+      s->title[sizeof(s->title) - 1] = 0;
+    }
+    MemHandleUnlock(h);
+  }
+  DmCloseDatabase(db);
+}
+
+static SignState signNow(void) {
+  DateTimeType dt;
+  TimSecondsToDateTime(TimGetSeconds(), &dt);
+  return signState(slot, slots, dt.hour * 60 + dt.minute);
+}
+
+// FREE and BUSY in block letters, 5 x 7, as wide as the screen
+static void signWord(const char *word, Coord y, Coord unit, Boolean white) {
+  static const char letters[] = "FREBUSY";
+  static const UInt8 glyph[7][7] = {
+    { 31, 16, 16, 30, 16, 16, 16 }, { 30, 17, 17, 30, 20, 18, 17 }, { 31, 16, 16, 30, 16, 16, 31 },
+    { 30, 17, 17, 30, 17, 17, 30 }, { 17, 17, 17, 17, 17, 17, 14 }, { 15, 16, 16, 14, 1, 1, 30 },
+    { 17, 17, 10, 4, 4, 4, 4 } };
+  Coord x = (W - (Coord)(StrLen(word) * 6 - 1) * unit) / 2;
+  UInt16 i, row, col;
+  for (i = 0; word[i]; i++, x += 6 * unit) {
+    const char *p = StrChr(letters, word[i]);
+    if (!p) continue;
+    for (row = 0; row < 7; row++)
+      for (col = 0; col < 5; col++)
+        if (glyph[p - letters][row] & (16 >> col)) kFill(x + col * unit, y + row * unit, unit, unit, !white);
+  }
+}
+
+static void signTime(const char *lead, short minutes, Coord y, FontID font, Boolean inverted) {
+  char line[64], tm[timeStringLength];
+  TimeToAscii(minutes / 60, minutes % 60, PrefGetPreference(prefTimeFormat), tm);
+  StrPrintF(line, "%s %s", lead, tm);
+  if (inverted) WinSetTextColor(UIColorGetTableEntryIndex(UIFieldBackground));
+  kTextC(line, W / 2, y, font);
+  if (inverted) WinSetTextColor(UIColorGetTableEntryIndex(UIObjectForeground));
+}
+
+static void drawSign(void) {
+  SignState s;
+  Boolean busy;
+  Coord unit, top, y;
+  signLoad();
+  s = signNow();
+  busy = s.busy || signHold;
+  kScreen();
+  kFill(0, 0, W, H, false);
+  kClear();
+  unit = (W - 48) / 23;
+  if (unit * 7 > H / 3) unit = H / 21;
+  top = H / 2 - 7 * unit;
+  if (top < 24) top = 24;
+  if (busy) kFill(0, 0, W, top + 7 * unit + top / 2, true);
+  signWord(busy ? "BUSY" : "FREE", top, unit, busy);
+  y = top + 7 * unit + top / 2 + 24;
+  if (signHold) kTextC("Please do not disturb", W / 2, y, largeBoldFont);
+  else if (s.until >= 0) signTime("until", s.until, y, largeBoldFont, false);
+  else kTextC(busy ? "" : "for the rest of the day", W / 2, y, largeBoldFont);
+  y += 40;
+  if (s.busy && s.next >= 0) { signTime("next at", s.next, y, stdFont, false); y += 28; }
+  if (signTitles && s.slot >= 0 && !signHold) kTextC(slot[s.slot].title, W / 2, y, boldFont);
+  kDrawButton(kAdd(1, "Back", 8, H - 34, 80, 30), boldFont);
+  kDrawButton(kAdd(2, signTitles ? "Hide titles" : "Titles", (W - 130) / 2, H - 34, 130, 30), boldFont);
+  kDrawButton(kAdd(3, signHold ? "Calendar" : "Busy now", W - 122, H - 34, 114, 30), boldFont);
+}
+
 static void draw(void) {
+  if (page == 2) { drawSign(); signature(shownSig, sizeof(shownSig)); return; }
   if (page == 1) { { drawFull(); kDrawButton(kAdd(1, "Back", 8, H - 34, 80, 30), boldFont); } signature(shownSig, sizeof(shownSig)); return; }
   DateTimeType dt;
   NextEvent ev[MAXNEXT];
@@ -127,7 +255,7 @@ static void draw(void) {
   kText("Next", 16, y, boldFont, false);
   y += 26;
   if (n == 0) { kText("Nothing in the next 7 days", 16, y, stdFont, false); y += 24; }
-  for (i = 0; i < n && i < 3 && y < H - 90; i++) {
+  for (i = 0; i < n && i < 3 && y < H - 130; i++) {
     DateType today;
     UInt32 dd;
     today.year = dt.year - firstYear; today.month = dt.month; today.day = dt.day;
@@ -142,14 +270,14 @@ static void draw(void) {
   }
   eventsBottom = y;
   n = openTodos(td, 3, &total);
-  if (y < H - 50) {
+  if (y < H - 90) {
     todosTop = y + 4;
     { Coord k; for (k = 12; k < W - 12; k += 6) WinDrawPixel(k, y + 2); }
     y += 10;
     StrPrintF(line, total == 1 ? "1 To Do" : "%u To Dos", total);
     kText(total ? line : "No open To Dos", 16, y, boldFont, false);
     y += 26;
-    for (i = 0; i < n && y < H - 26; i++) {
+    for (i = 0; i < n && y < H - 62; i++) {
       FntSetFont(stdFont);
       WinDrawChars("\x95", 1, 18, y);   // a bullet
       WinDrawTruncChars(td[i].text, StrLen(td[i].text), 34, y, W - 50);
@@ -157,6 +285,7 @@ static void draw(void) {
     }
     todosBottom = y;
   }
+  kDrawButton(kAdd(1, "Desk sign", W - 128, H - 34, 120, 30), boldFont);
   signature(shownSig, sizeof(shownSig));
 }
 
@@ -174,6 +303,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   char sig[220];
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   prev = WinSetCoordinateSystem(kCoordinatesDouble);
+  signAwake(false);   // left over from a sign that was not closed
   FrmGotoForm(MainForm);
   for (;;) {
     kGetEvent(&e, 60 * SysTicksPerSecond());
@@ -193,11 +323,15 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       continue;
     }
     if (e.eType == penDownEvent) {
-      if (page == 1) {
+      if (page) {
         KButton *b = kHit(e.screenX, e.screenY);
-        if (b) { page = 0; draw(); }
+        if (b && b->id == 2 && page == 2) signTitles = !signTitles;
+        else if (b && b->id == 3 && page == 2) signHold = !signHold;
+        else if (b) { if (page == 2) signAwake(false); page = 0; }
+        if (b) draw();
         continue;
       }
+      { KButton *b = kHit(e.screenX, e.screenY); if (b) { page = 2; signAwake(true); draw(); continue; } }
       if (e.screenY >= KTITLE && e.screenY < weatherBottom) { page = 1; draw(); continue; }
       if (e.screenY >= eventsTop && e.screenY < eventsBottom) { launch('date'); continue; }
       if (todosTop >= 0 && e.screenY >= todosTop && e.screenY < todosBottom) { launch('todo'); continue; }
@@ -212,6 +346,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     FrmDispatchEvent(&e);
   }
+  signAwake(false);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;
