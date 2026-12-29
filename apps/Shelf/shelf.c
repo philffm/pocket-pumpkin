@@ -26,6 +26,7 @@ typedef struct { UInt16 app; UInt8 head; UInt16 n; } Item;   // head 0: an app, 
 static Item items[MAXAPPS + 3];
 static UInt16 nitems, pageFirst[MAXAPPS + 4], npages;
 static char query[34];
+static Boolean typing;   // the search field has the keys and the keyboard is up
 #define HEADH 30
 static char status[64];
 static struct { UInt16 cat; char checked[8]; } prefs;
@@ -585,6 +586,17 @@ static void actionButton(UInt16 i, Coord x, Coord y) {
   kDrawButton(b, boldFont);
 }
 
+// when the store's files last changed (index, Unix time): "29 Dec", with the year "29 Dec 2026"; "" when not known
+static const char *dateOf(const App *a, char *out, Boolean year) {
+  static const char *const mon[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+  DateTimeType dt;
+  out[0] = 0;
+  if (!a->changed[0] || !StrAToI(a->changed)) return out;
+  TimSecondsToDateTime((UInt32)StrAToI(a->changed) + 2082844800UL, &dt);
+  if (year) StrPrintF(out, "%d %s %d", dt.day, mon[dt.month - 1], dt.year);
+  else StrPrintF(out, "%d %s", dt.day, mon[dt.month - 1]);
+  return out;
+}
 // the updates, above the list: one bar. "Update all" is in it; the rest of it opens the page with every update
 static void drawBox(void) {
   UInt16 i;
@@ -592,6 +604,7 @@ static void drawBox(void) {
   KButton *b;
   kFrame(6, boxY, W - 12, boxH, 3);
   StrPrintF(t, nupd == 1 ? "%u update" : "%u updates", nupd);
+  { char d[16]; if (dateOf(&apps[upd[0]], d, false)[0]) { StrCat(t, " \xB7 "); StrCat(t, d); } }
   kText(t, 16, boxY + 6, boldFont, false);
   names[0] = 0;
   for (i = 0; i < nupd && StrLen(names) < 60; i++) { if (i) StrCat(names, ", "); StrCat(names, apps[upd[i]].name); }
@@ -624,6 +637,13 @@ static void drawAllUpdates(void) {
   for (i = page * per; i < nupd && i < (page + 1) * per; i++, y += rowH) {
     App *a = &apps[upd[i]];
     kText(a->name, 12, y + 6, boldFont, false);
+    { char d[16], foot[32];   // after the name: the date of this version and what it takes
+      FontID old = FntSetFont(boldFont);
+      Coord x = 12 + FntCharsWidth(a->name, StrLen(a->name)) + 10;
+      FntSetFont(old);
+      dateOf(a, d, false);
+      if (a->kb[0]) StrPrintF(foot, "%s%s%s KB", d, d[0] ? " \xB7 " : "", a->kb); else StrCopy(foot, d);
+      textFit(foot, x, y + 6, W - 116 - x); }
     if (needsSystem(a)) { StrPrintF(sub, "Needs the system update %s", a->needs); textFit(sub, 12, y + 32, W - 130); }
     else textFit(headline(a, sub, sizeof(sub)), 12, y + 32, W - 130);
     actionButton(upd[i], W - 104, y + 14);
@@ -676,10 +696,18 @@ static void drawDetail(void) {
     StrPrintF(t, "Needs the system update %s (System)", a->needs);
     y = wrapped(t, StrLen(t), y + 6, boldFont);
   }
+  if (!a->news[0] && a->changed[0]) {
+    char d[16];
+    StrPrintF(t, "Version of %s", dateOf(a, d, true));
+    y = wrapped(t, StrLen(t), y + 8, stdFont);
+  }
   if (a->news[0]) {
+    char d[16];
+    dateOf(a, d, true);
     y += 8;
     dotted(y);
-    kText("What's new", 12, y + 8, boldFont, false);
+    StrPrintF(t, "What's new%s%s", d[0] ? " \xB7 " : "", d);
+    kText(t, 12, y + 8, boldFont, false);
     y += 36;
     for (p = a->news; *p && y < H - 66; ) {
       const char *e = StrChr(p, '~');
@@ -698,8 +726,13 @@ static void drawDetail(void) {
 #define SEARCHY (KTITLE + 8)
 static Boolean catOpen;
 static void drawHeader(void) {
-  KButton *b = kAdd(120, query[0] ? query : "Search apps", 12, SEARCHY, W - 24, 44);
-  kDrawButton(b, query[0] ? boldFont : stdFont);
+  static char shown[sizeof(query) + 2];
+  Boolean cross = typing || query[0];
+  KButton *b;
+  if (typing) StrPrintF(shown, "%s_", query); else StrCopy(shown, query[0] ? query : "Search apps");
+  if (cross) { b = kAdd(122, "X", W - 56, SEARCHY, 44, 44); kDrawButton(b, boldFont); }   // empties the field and closes it
+  b = kAdd(120, shown, 12, SEARCHY, W - 24 - (cross ? 52 : 0), 44);
+  kDrawButton(b, typing || query[0] ? boldFont : stdFont);
   kViewButton(121, cats[cat]);
 }
 static void drawCats(void) {   // the list that drops down from the title; only it takes taps while open
@@ -707,35 +740,18 @@ static void drawCats(void) {   // the list that drops down from the title; only 
   kViewList(110, cats, NCAT, cat, 200);
 }
 
-static Boolean askText(const char *label, const char *start, char *out, UInt16 room) {
-  FormType *frm, *old = FrmGetActiveForm();
-  FieldType *fld;
-  MemHandle h;
-  Boolean ok;
-  UInt16 button, prev = WinSetCoordinateSystem(kCoordinatesStandard);
-  frm = FrmInitForm(TextForm);
-  FrmSetActiveForm(frm);
-  FrmCopyLabel(frm, TextLabel, label);
-  fld = (FieldType *)FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
-  h = MemHandleNew(room);
-  { char *p = (char *)MemHandleLock(h);
-    StrNCopy(p, start, room - 1); p[room - 1] = 0;
-    MemHandleUnlock(h); }
-  FldSetTextHandle(fld, h);
-  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
-  button = FrmDoDialog(frm);
-  ok = button == TextOK;
-  if (ok) {
-    const char *t = FldGetTextPtr(fld);
-    UInt16 n = 0;
-    for (; t && *t && n < room - 1; t++) out[n++] = (*t == '\n') ? ' ' : *t;
-    while (n && out[n - 1] == ' ') n--;
-    out[n] = 0;
-  }
-  FrmDeleteForm(frm);
-  FrmSetActiveForm(old);
-  WinSetCoordinateSystem(prev);
-  return ok;
+static void stopTyping(void) {
+  if (typing) PINSetInputAreaState(pinInputAreaClosed);
+  typing = false;
+}
+static Boolean typed(WChar c) {   // a key while the shelf shows: it goes into the search field. true when the screen changes
+  UInt16 n = StrLen(query);
+  if (c == '\n' || c == '\r') { if (!typing) return false; stopTyping(); return true; }
+  if (c == '\b') { if (!n) return false; query[n - 1] = 0; }
+  else if (c >= ' ' && c < 0x100 && n + 2 < sizeof(query)) { query[n] = (char)c; query[n + 1] = 0; }
+  else return false;
+  page = 0; status[0] = 0;
+  return true;
 }
 
 // ------------------------------------------------------------------ the start page: a board of tiles
@@ -825,7 +841,10 @@ static void drawHome(Coord top) {
   kText(t, x2 + 12, y + 10, largeBoldFont, false);
   if (nupd) {   // one button; the rest of the block opens the installed apps, where each update has its own
     Coord bw = nupd > 1 ? 130 : 92, by = inst >= 100 ? y + inst - 42 : y + (inst - 34) / 2;
-    StrPrintF(t, nupd == 1 ? "%u update: " : "%u updates: ", nupd);
+    { char d[16];
+      StrPrintF(t, nupd == 1 ? "%u update" : "%u updates", nupd);
+      if (dateOf(&apps[upd[0]], d, false)[0]) { StrCat(t, " \xB7 "); StrCat(t, d); }
+      StrCat(t, ": "); }
     for (i = 0; i < nupd && StrLen(t) < 60; i++) { if (i) StrCat(t, ", "); StrCat(t, apps[upd[i]].name); }
     StrCopy(names, t);
     textFit(names, x2 + 12, y + 42, inst >= 100 ? w - 24 : w - bw - 34);
@@ -852,7 +871,7 @@ static void draw(void) {
   if (allUpd) { drawAllUpdates(); return; }
   drawHeader();
   listTop = SEARCHY + 44 + 8;
-  if (cat == 0 && !query[0] && nstore) {
+  if (cat == 0 && !query[0] && !typing && nstore) {
     boxH = 0; npages = 1; nitems = 0; pageFirst[0] = pageFirst[1] = 0; page = 0;
     drawHome(listTop);
     { KButton *b = kAdd(203, "USB", 8, H - 40, 64, 32); kDrawButton(b, boldFont); }
@@ -968,15 +987,13 @@ static void pen(Coord x, Coord y) {
   }
   if (b) {
     UInt16 id = b->id;
+    if (id == 120) { if (!typing) { typing = true; PINSetInputAreaState(pinInputAreaOpen); draw(); } return; }
+    if (id == 122) { stopTyping(); query[0] = 0; page = 0; draw(); return; }
+    if (id != 201 && id != 202) stopTyping();   // anything but turning the list's pages ends the typing
     if (id >= B_TILE) { detail = &apps[id - B_TILE]; status[0] = 0; draw(); return; }
     if (id >= B_CAT) { cat = id - B_CAT; page = 0; status[0] = 0; draw(); return; }
     if (id >= B_SYSTEM) { openSystem(); return; }
     if (id == 121) { catOpen = true; draw(); return; }
-    if (id == 120) {
-      char q[sizeof(query)];
-      if (askText("Search apps", query, q, sizeof(q))) { StrCopy(query, q); page = 0; }
-      draw(); return;
-    }
     switch (id) {
       case 200: checkNow(); draw(); return;
       case 203: installUsb(); draw(); return;
@@ -1010,7 +1027,7 @@ static void pen(Coord x, Coord y) {
     UInt16 i;
     for (i = pageFirst[page]; i < pageFirst[page + 1]; top += itemH(i), i++)
       if (y < top + itemH(i)) {
-        if (!items[i].head) { detail = &apps[items[i].app]; status[0] = 0; draw(); }
+        if (!items[i].head) { stopTyping(); detail = &apps[items[i].app]; status[0] = 0; draw(); }
         return;
       }
   }
@@ -1038,6 +1055,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == appStopEvent) break;
     if (e.eType == frmLoadEvent) {
       FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetDIAPolicyAttr(frm, frmDIAPolicyCustom);
+      PINSetInputAreaState(pinInputAreaClosed);
       FrmSetActiveForm(frm);
       continue;
     }
@@ -1048,6 +1067,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == penDownEvent) { pen(e.screenX, e.screenY); continue; }
+    if (e.eType == keyDownEvent && !(e.data.keyDown.modifiers & commandKeyMask) && !detail && !allUpd && typed(e.data.keyDown.chr)) { draw(); continue; }
     if (SysHandleEvent(&e)) continue;
     if (kMenu(&e)) continue;
     if (e.eType == menuEvent) {

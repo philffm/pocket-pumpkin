@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- **App Shelf search** is typed right into the field, the list following each letter; no dialog. A Bluetooth keyboard can just start typing, and X empties the field.
+- **App Shelf updates show their date and size**, in the list of updates and on an app's page.
+
 ## 1.7: chess, a one-row dock, page turners, and seven new apps in App Shelf
 
 - **The one-row dock is now the default** (not where the full screen dock or the left hand was chosen). Dock buttons > Width brings back the two rows.
