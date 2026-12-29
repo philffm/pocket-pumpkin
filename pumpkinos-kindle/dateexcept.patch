@@ -1,0 +1,11 @@
+--- a/src/DateBook/DateDB.c
++++ b/src/DateBook/DateDB.c
+@@ -650,7 +650,7 @@
+ 			DateType *dt = &dest->exceptions->exception;
+ 			dt[i].year = src->w[index] >> 9;
+ 			dt[i].month = (src->w[index] >> 5) & 0x0F;
+-			dt[i].month = src->w[index++] & 0x1F;
++			dt[i].day = src->w[index++] & 0x1F;
+ 		}
+ 	} else {
+ 		dest->exceptions = NULL;

@@ -182,6 +182,8 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/onerow.patch` (after landdock) adds the dock in one row (System > Home and lock screen > Dock buttons > Width: One row, the file `PALM/dockrow`): Home, Menu, Find, Page up, Page down, the four apps behind one key, Settings, keyboard, 104 px with Resolution Sharp instead of 152 (139 instead of 203 with Retro). Its art comes from `dockgen/onegen.py`: copy `dockgen/one_img.h` next to `dia.c`. After running `onegen.py`, move `one_hi.h` to `one_hi4.h` to `libkindle/` and copy `one_img.h` there too. The simulator build also needs `libkindle/one_*.h` next to `libkindlesim.c`. On a screen on its side the row runs along the long edge.
 
+`pumpkinos-kindle/dateexcept.patch` and `pumpkinos-kindle/keepsafe.patch` go on top of all of those: fixes in PumpkinOS itself. A deleted day of a repeating event is read back right; a new record never takes the ID of the newest one; closing all forms no longer walks freed memory; `ErrTry` / `ErrThrow` jump back and carry the error code. Apps must be built against the patched headers too (`libpit/sys.h`).
+
 The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles, kbdfit, kbdhold (crashtrace goes anywhere after the first). Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):

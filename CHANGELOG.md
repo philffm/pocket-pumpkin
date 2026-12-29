@@ -2,6 +2,9 @@
 
 ## Next
 
+- **A new entry no longer replaces the newest one** after Palm OS ended without closing its databases.
+- **Date Book:** a day deleted from a repeating event stays deleted.
+- **Fewer crashes:** leaving an app with a second window open, and errors an app catches itself. These four were found and fixed by someone porting to the Kindle 10th generation.
 - **App Shelf search** is typed right into the field, the list following each letter; no dialog. A Bluetooth keyboard can just start typing, and X empties the field.
 - **App Shelf updates show their date and size**, in the list of updates and on an app's page.
 - **The one-row dock is sharp on every screen**: it is drawn for the size at hand instead of coming from pictures made for a few sizes. On a Paperwhite turned on its side it was stretched.

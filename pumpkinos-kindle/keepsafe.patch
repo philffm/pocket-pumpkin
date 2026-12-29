@@ -1,0 +1,88 @@
+diff -ru a/src/libpit/sys.c b/src/libpit/sys.c
+--- a/src/libpit/sys.c
++++ b/src/libpit/sys.c
+@@ -3509,6 +3509,7 @@
+ #endif
+ }
+ 
++#undef sys_setjmp
+ int sys_setjmp(sys_jmp_buf env) {
+ #if !defined(KERNEL)
+   return setjmp(env);
+diff -ru a/src/libpit/sys.h b/src/libpit/sys.h
+--- a/src/libpit/sys.h
++++ b/src/libpit/sys.h
+@@ -471,6 +471,11 @@
+ sys_size_t sys_getpagesize(void);
+ 
+ int sys_setjmp(sys_jmp_buf env);
++#if !defined(KERNEL)
++// kindle-palmos: setjmp must run in the function that is jumped back to. Inside sys_setjmp it saved a frame that was gone
++// by the time of the jump, and every ErrLongJump and ErrThrow crashed.
++#define sys_setjmp(env) setjmp(env)
++#endif
+ 
+ void sys_longjmp(sys_jmp_buf env, int val);
+ 
+diff -ru a/src/libpumpkin/Form.c b/src/libpumpkin/Form.c
+--- a/src/libpumpkin/Form.c
++++ b/src/libpumpkin/Form.c
+@@ -2412,12 +2412,14 @@
+ 
+ void FrmCloseAllForms(void) {
+   frm_module_t *module = (frm_module_t *)pumpkin_get_local_storage(frm_key);
+-  FormList *p, *q;
++  FormList *p, *q, *r;
+   EventType event;
+ 
+   debug(DEBUG_TRACE, "Form", "FrmCloseAllForms");
+   WinEraseWindow();
+ 
++  // kindle-palmos: an entry leaves the list before it is freed. It used to stay in it, and the close handler of the next
++  // form (FrmGetFormPtr) walked through freed memory: leaving an app with a second form open could end Palm OS.
+   for (p = module->list; p;) {
+     debug(DEBUG_TRACE, "Form", "FrmCloseAllForms form %d", p->formP->formId);
+     q = p->next;
+@@ -2428,10 +2430,13 @@
+     if (!FrmDispatchEventInternal(p->formP, &event)) {
+       // An app (HandyShopper) may call FrmDeleteForm inside the frmCloseEvent handler,
+       // so we can not free(p) here
+-      xfree(p);
++      for (r = module->list; r && r != p && r->next != p; r = r->next) ;
++      if (r == p) module->list = q; else if (r) r->next = p->next;
++      if (r) xfree(p);
+     }
+ 
+-    p = q;
++    for (r = module->list; r && r != q; r = r->next) ;   // the handler may have deleted the next form as well
++    p = r;
+   }
+   module->currentForm = NULL;
+   MenuSetActiveMenu(NULL);
+diff -ru a/src/libpumpkin/storage.c b/src/libpumpkin/storage.c
+--- a/src/libpumpkin/storage.c
++++ b/src/libpumpkin/storage.c
+@@ -1519,8 +1536,10 @@
+           }
+         }
+       }
+-      if (db->uniqueIDSeed < max) {
+-        db->uniqueIDSeed = max;
++      // kindle-palmos: the seed is the next free ID (DmAttachRecord uses it, then counts). It was set to the highest ID
++      // in use, and the next new record took that ID and wrote over the file of the newest one.
++      if (db->uniqueIDSeed <= max) {
++        db->uniqueIDSeed = max + 1;
+       }
+       r = 0;
+       vfs_close(f);
+diff -ru a/src/libpumpkin/ErrorBase.c b/src/libpumpkin/ErrorBase.c
+--- a/src/libpumpkin/ErrorBase.c
++++ b/src/libpumpkin/ErrorBase.c
+@@ -22,6 +22,7 @@
+   if ((p = ErrExceptionList()) != NULL) {
+     if ((e = (ErrExceptionType *)(*p)) != NULL) {
+       *p = e->nextP;
++      e->err = err;   // kindle-palmos: ErrCatch reads it; without this it was always 0
+       ErrLongJump(e->state, err);
+     }
+   }
