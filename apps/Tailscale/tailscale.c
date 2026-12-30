@@ -115,7 +115,7 @@ static void draw(void) {
   if (!StrCompare(ts, "none") || !StrNCompare(ts, "error ", 6)) {
     if (ts[0] == 'e') para(ts + 6, boldFont);
     para("Reach this Kindle from your own devices, also away from home.", boldFont);
-    para("The program is an add-on of about 6 MB. It is not part of Pocket Pumpkin and runs only when you switch it on.", stdFont);
+    para("The program comes from Tailscale itself (pkgs.tailscale.com, about 36 MB). It is not part of Pocket Pumpkin and runs only when you switch it on.", stdFont);
     button(B_GET, "Download", 6, 110);
     return;
   }

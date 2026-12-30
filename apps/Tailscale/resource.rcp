@@ -22,7 +22,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
   TITLE "About"
-  MESSAGE "Switches the Tailscale client on this Kindle. Unofficial: not made or endorsed by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.\n\nThe client is BSD-3-Clause. This app: GPL-3.0."
+  MESSAGE "Switches the Tailscale client on this Kindle. Unofficial: not made or endorsed by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.\n\nThe client is Tailscale's, BSD-3-Clause. This app: GPL-3.0."
   BUTTONS "OK"
 END
 

@@ -23,6 +23,4 @@ cp LICENSE /tmp/out/
 tar cf - -C /tmp/out combined LICENSE
 IN
 tar xf "$OUT/build.tar" -C "$OUT" && rm "$OUT/build.tar"
-# what the Kindle's app downloads (its sha256 is in pumpkinos-kindle/tailscale.sh)
-gzip -9 -n -c "$OUT/combined" > "$OUT/tailscale-kindle-$VERSION.gz"
-ls -l "$OUT"; shasum -a 256 "$OUT/tailscale-kindle-$VERSION.gz"
+ls -l "$OUT"

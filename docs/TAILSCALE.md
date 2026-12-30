@@ -16,8 +16,9 @@ by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.
 ## Set up
 
 1. Lock SSH first (see below).
-2. Open **Tailscale** and tap **Download**. It fetches the program (about 6 MB, 15 MB unpacked), checks its SHA-256
-   and puts it into `pumpkin/tailscale/` on the drive.
+2. Open **Tailscale** and tap **Download**. The Kindle fetches Tailscale's own ARM build from
+   [pkgs.tailscale.com](https://pkgs.tailscale.com/stable/) (about 36 MB, 70 MB unpacked), checks its SHA-256 and puts
+   `tailscale` and `tailscaled` into `pumpkin/tailscale/` on the drive. Pocket Pumpkin does not ship or re-host it.
 3. Switch **Tailscale** on.
 4. Scan the QR code with your phone's camera and sign in. The Kindle shows up in your tailnet as `kindle`.
 
@@ -25,11 +26,16 @@ by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.
 turn off key expiry for the Kindle, so that it does not ask again after some months. The app's menu has
 **Sign out of the tailnet**.
 
-### Building the program yourself
+### Without the download button
 
-`sh tools/tailscale/build.sh` (needs Docker) builds the same file from Tailscale's published source; copy
-`combined` to `pumpkin/tailscale/combined` over USB instead of tapping Download. Its BSD-3-Clause license is written
-next to it.
+Get `tailscale_<version>_arm.tgz` from [pkgs.tailscale.com](https://pkgs.tailscale.com/stable/) on a computer, unpack
+it and copy `tailscale` and `tailscaled` into `pumpkin/tailscale/` over USB.
+
+### A smaller one (optional)
+
+`sh tools/tailscale/build.sh` (needs Docker) builds client and daemon as one file of about 15 MB from Tailscale's
+published source. Copy `combined` to `pumpkin/tailscale/combined`; it is then used instead of the two files. Its
+BSD-3-Clause license is written next to it.
 
 ## Before you sign in: lock SSH
 
@@ -43,7 +49,7 @@ security > SSH sign-in** to **Key**.
 |---|---|
 | Off | the daemon ends and its memory is free again |
 | Start with Palm OS | on again at the next start; otherwise it ends with a reboot |
-| Memory | about 20 MB |
+| Memory | about 20 MB with the small build; the official one is not measured yet |
 | Names | the Kindle does not use MagicDNS: programs on it reach other devices by their 100.x address |
 | Sleep | a sleeping Kindle has no Wi-Fi and cannot be reached |
 | State and keys | `/var/local/tailscale` on the Kindle, not on the drive |
