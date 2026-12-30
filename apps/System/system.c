@@ -62,6 +62,10 @@ enum { B_UPDATE = 1, B_AUTO, B_EXIT, B_BT, B_SOUNDS, B_SSH, B_BACK, B_BTON, B_AD
 #define B_RDONE 4616   // the last page of a Reset (page 32): Set up now / Exit to Kindle
 #define B_REXIT 4617
 #define B_WDLK 4500    // its looks (4500+j)
+#define B_TS 4801     // Connections > Tailscale (page 26; tailscale.sh through shelf.sh)
+#define B_TSON 4802
+#define B_TSAUTO 4803
+static char tsState[96], tsAuto[4];   // PALM/System/info: "none", "off", "starting", "login URL", "on ADDRESS"
 #define B_MAPS 4701   // Storage and offline > Offline maps (page 23): the offline map packs of every app
 #define B_MPGET 4710   // + i: Get or Update that pack of the list
 #define B_MPDEL 4730   // + i: Remove it (asks once more)
@@ -145,6 +149,8 @@ static Boolean load(void) {   // true when something on the screen changed
   keyValue(info, "wifi", wifi, sizeof(wifi));
   keyValue(info, "ssh", ssh, sizeof(ssh));
   keyValue(info, "sshauth", sshauth, sizeof(sshauth));
+  keyValue(info, "ts", tsState, sizeof(tsState));
+  keyValue(info, "tsauto", tsAuto, sizeof(tsAuto));
   keyValue(info, "radio", radio, sizeof(radio));
   keyValue(info, "model", model, sizeof(model));
   { char *caps = readAll("/PALM/System/caps"), v[4];   // device.sh: "name 0|1"; a name not there is shown
@@ -190,7 +196,11 @@ static Boolean load(void) {   // true when something on the screen changed
   }
   if (info) MemPtrFree(info);
   StrPrintF(s, "%s|%s|%s|%s|%s|%d%d|%u|%s|%d%s|%u%u%s|%s%d%s", state, autoMode, version, storage, wifi, battery, charging, nnotes, ssh, btOn, btConn, npaired, nfound, btPin, radio, fileThere("/PALM/flightmode"), sshauth);
-  if (!StrCompare(s, sig)) return false;
+  // Tailscale has its own, so that the long line above stays within sig
+  { static char tsSig[112]; char t[112];
+    StrPrintF(t, "%s|%s", tsState, tsAuto);
+    if (!StrCompare(s, sig) && !StrCompare(t, tsSig)) return false;
+    StrCopy(tsSig, t); }
   StrCopy(sig, s);
   return true;
 }
@@ -253,6 +263,7 @@ static void mpEnter(void);
 static void drawWdStyle(void);
 static void drawWdLock(void);
 static void drawCast(void);
+static void drawTs(void);
 static Boolean scLoad(void);
 static Boolean scOn;
 static void back(void);
@@ -280,6 +291,7 @@ static void drawPage(void) {
   if (page == 17) { drawKbd(); return; }
   if (page == 18) { drawScreen(); return; }
   if (page == 19) { drawCast(); return; }
+  if (page == 26) { drawTs(); return; }
   if (page == 20) { drawWidgets(); return; }
   if (page == 21) { drawWdStyle(); return; }
   if (page == 22) { drawWdLock(); return; }
@@ -738,6 +750,7 @@ static void drawGroup(void) {
     LOOK(item(B_RESET, "Reset OS", ">"));
   } else if (page == 13) {   // Connections
     LOOK(item(B_WIFI, "Wi-Fi", !wifi[0] ? "...  >" : !StrCompare(wifi, "CONNECTED") ? "connected  >" : "not connected  >"));
+    if (tsState[0]) LOOK(item(B_TS, "Tailscale", !StrNCompare(tsState, "on ", 3) ? "connected  >" : !StrNCompare(tsState, "login ", 6) ? "sign in  >" : !StrCompare(tsState, "none") ? "not installed  >" : "off  >"));
     if (!noBT) LOOK(item(B_BT, "Bluetooth", btOn == 0 ? "off  >" : btConn[0] ? "connected  >" : "nothing connected  >"));
     scLoad();
     LOOK(item(B_SCREEN, "Screen in browser", scOn ? "On  >" : "Off  >"));
@@ -2002,6 +2015,41 @@ static void drawCast(void) {
   back();
 }
 
+static void drawTs(void) {
+  Boolean on = !StrNCompare(tsState, "on ", 3), login = !StrNCompare(tsState, "login ", 6), starting = !StrCompare(tsState, "starting");
+  kTitle("System", "Tailscale");
+  y = KTITLE + 8;
+  if (!StrCompare(tsState, "none")) {
+    kbText("Not installed. It is an add-on: the file tailscale/combined in the pumpkin folder on the drive.");
+    back();
+    return;
+  }
+  if (!tsState[0] || !StrCompare(tsState, "...")) kText("\x85", 14, y, boldFont, false);
+  else { kToggleRow(B_TSON, "Tailscale", on ? "Connected" : login ? "Waiting for your sign-in" : starting ? "Starting\x85" : "Off", y, on || login || starting); }
+  y += kRowH;
+  kToggleRow(B_TSAUTO, "Start with Palm OS", NULL, y, tsAuto[0] == '1');
+  y += kRowH + 4;
+  if (on) {
+    char v[64];
+    row("Address", tsState + 3);
+    StrPrintF(v, "root@%s", tsState + 3);
+    row("SSH", v);
+  } else if (login) {   // scan it with the phone and sign in there; no key is stored on the Kindle
+    static uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(7)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(7)];
+    kbText("Scan with your phone and sign in there:");
+    if (qrcodegen_encodeText(tsState + 6, tmp, code, qrcodegen_Ecc_LOW, 1, 7, qrcodegen_Mask_AUTO, true)) {
+      UInt16 size = qrcodegen_getSize(code), cx, cy, m = 4;
+      RectangleType r;
+      Coord room = H - 48 - y - 6, ox, oy = y + 4;
+      while (m > 1 && size * m > room) m--;
+      ox = (W - size * m) / 2;
+      for (cy = 0; cy < size; cy++) for (cx = 0; cx < size; cx++)
+        if (qrcodegen_getModule(code, cx, cy)) { RctSetRectangle(&r, ox + cx * m, oy + cy * m, m, m); WinDrawRectangle(&r, 0); }
+    }
+  }
+  back();
+}
+
 static void openPage(UInt8 p) {
   restartSure = false;
   if (p != page) lookFrom = 0;   // a page opens at its first part
@@ -2351,6 +2399,7 @@ static void goBack(void) {   // Done, the Esc key, a swipe to the right and a ta
   else if (page == 23 && !callerCr) openPage(25);
   else if (page == 30) openPage(12);
   else if (page == 19) openPage(18);
+  else if (page == 26) openPage(13);
   else if (page == 20) openPage(15);
   else if (page == 21 || page == 22) openPage(20);
   else if (grpFrom && (page == 0 || (page >= 10 && page <= 15))) { UInt8 p = grpFrom; grpFrom = 0; lookFrom = 0; openPage(p); }
@@ -2472,6 +2521,9 @@ static void tap(Coord x, Coord yy) {
     case B_MAPS: ret = 25; openPage(23); mpEnter(); draw(); break;
     case B_STORAGE: stFrom = page; openPage(24); stScan(); draw(); break;
     case B_WDEVERY: wdEvery = wdEvery == 0 ? 5 : wdEvery == 5 ? 15 : wdEvery == 15 ? 60 : 0; wdSave(); draw(); break;
+    case B_TS: request("info"); openPage(26); draw(); break;
+    case B_TSON: request(StrNCompare(tsState, "off", 3) ? "tsoff" : "tson"); StrCopy(tsState, "..."); draw(); break;
+    case B_TSAUTO: request(tsAuto[0] == '1' ? "tsnoauto" : "tsauto"); StrCopy(tsAuto, tsAuto[0] == '1' ? "0" : "1"); draw(); break;
     case B_CAST: scSend("cast find"); openPage(19); draw(); break;
     case B_CASTFIND: scSend("cast find"); break;
     case B_SCKEEP: writeText("/PALM/Screen", "/PALM/Screen/request", fileThere("/PALM/Screen/keep") ? "keep off" : "keep on"); SysTaskDelay(SysTicksPerSecond()); draw(); break;
@@ -2574,6 +2626,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
+      // the sign-in happens on the phone and the daemon takes a moment: ask again until it is settled
+      if (page == 26 && (!tsState[0] || !StrCompare(tsState, "...") || !StrCompare(tsState, "starting") || !StrNCompare(tsState, "login ", 6))) request("info");
       if (page == 23 && mpPoll()) draw();
       if (page == 24 && stAgain && TimGetSeconds() >= stAgain) { stAgain = 0; stScan(); draw(); }
       if (page == 16 && qInfo) { qInfo--; request("info"); }   // the radio after a tap on Wi-Fi or Flight mode

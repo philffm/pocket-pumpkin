@@ -472,6 +472,7 @@ DEVEOF
   WXPID=$!
   # Shelf: more apps from the repository (waits for the Shelf app's requests)
   ./shelf.sh &
+  [ -f ./tailscale.sh ] && { sh ./tailscale.sh boot >> ./shelf.log 2>&1 & }
   SHPID=$!
   # Home Control (Home Assistant): only works while that app is open and homeassistant.conf exists
   ./ha.sh &

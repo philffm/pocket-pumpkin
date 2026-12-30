@@ -277,6 +277,8 @@ system_info() {
   radio=$(echo $(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)); case $radio in 0|1) ;; *) radio='?';; esac   # 0: flight mode
   { echo "version $(current)"; echo "storage ${free:-?}"; echo "wifi ${wifi:-unknown}"; echo "radio $radio"; echo "ssh $(ssh_state)"; [ -n "$(ko_dir)" ] && echo "sshauth $(ssh_auth)"
     # the device (device.sh, through run.sh) and what it has (PALM/System/caps, "name 0|1" lines), when known
+    # Tailscale (tailscale.sh), steered from System
+    [ -f ./tailscale.sh ] && { echo "ts $(sh ./tailscale.sh state)"; echo "tsauto $([ -f "$HOME_P/tailscale/auto" ] && echo 1 || echo 0)"; }
     [ -n "$DEV_NAME" ] && echo "model $DEV_NAME"
     [ -s ./vfs/app_card/PALM/System/caps ] && echo "caps $(awk '{ printf "%s%s=%s", (NR > 1 ? " " : ""), $1, $2 }' ./vfs/app_card/PALM/System/caps)"
   } > ./vfs/app_card/PALM/System/info
@@ -383,6 +385,10 @@ while :; do
         info) system_info;;
         sshon) ssh_on; sleep 1; system_info;;
         sshoff) ssh_off; sleep 1; system_info;;
+        tson) sh ./tailscale.sh on; system_info;;
+        tsoff) sh ./tailscale.sh off; system_info;;
+        tsauto) sh ./tailscale.sh auto 1; system_info;;
+        tsnoauto) sh ./tailscale.sh auto 0; system_info;;
         sshkey) ssh_set auth key; sleep 1; system_info;;
         sshopen) ssh_set auth open; sleep 1; system_info;;
         sshpass) ssh_set auth password; sleep 1; system_info;;
