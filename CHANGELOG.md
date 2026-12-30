@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Quick settings in the corner.** On the roomy resolutions the dock's settings key now opens a card above itself, with the app still around it; a tap beside it closes it. On the left for a left-handed dock.
 - **Tailscale, optional.** The new app **Tailscale** downloads the client, switches it on, signs in with a QR code and can start it with Palm OS. See [docs/TAILSCALE.md](docs/TAILSCALE.md). Unofficial, not affiliated with Tailscale Inc.
 
 ## 1.7.1: fix, a new entry could replace the newest one

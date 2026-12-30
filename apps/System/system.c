@@ -253,6 +253,9 @@ static void mpEnter(void);
 static void drawWdStyle(void);
 static void drawWdLock(void);
 static void drawCast(void);
+static Boolean fromDock, corner;
+static Coord cornerHeight(void);
+static void drawCorner(void);
 static Boolean scLoad(void);
 static Boolean scOn;
 static void back(void);
@@ -264,6 +267,8 @@ static void drawPage(void) {
   Boolean avail = !StrNCompare(state, "available ", 10), ready = !StrNCompare(state, "ready ", 6);
   kScreen();
   kRowH = fileThere("/PALM/touchsize") ? 56 : KT_ROW;
+  corner = page == 16 && fromDock && W >= 500 && H >= cornerHeight() + 8;
+  if (corner) { kClear(); drawCorner(); return; }
   kFill(0, 0, W, H, false);
   kClear();
   if (page == 1) { drawBT(); return; }
@@ -836,11 +841,16 @@ static Int16 warmNow(void) {   // the warm light level: run.sh writes PALM/warm_
 // where the bars of the last drawing are, for the tap (a bar step is where the pen is): the light's, the warmth's, how many steps the light has
 static Coord qLx0 = QBX, qLbw = 0, qWx0 = 0, qWbw = 0;
 static Int16 qLsteps = 12;
+static Coord qVx0 = QBX, qVbw = 0;   // and the volume's
+// the corner card (roomy resolutions, opened by the dock's key over an app): its place, for the taps beside it
+static Coord cornerX, cornerY;
+#define CORNER_W 284
 // - and +, and a bar whose steps can be tapped, in a strip wpx wide from x0 (the whole width, or half of it with the warm light next to it); y is not moved
 static void qStepAt(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 idMinus, UInt16 idBar, Coord x0, Coord wpx) {
   Coord x, bx = x0 + 44 + 8, bw = wpx - 2 * (44 + 8), i, by = y + 22;
   char t[16];
   KButton *b;
+  if (idBar == 1215) { qVx0 = bx; qVbw = bw; }
   kText(label, x0, y + 2, boldFont, false);
   StrPrintF(t, "%d / %d", val, max);
   kText(t, x0 + wpx - kTextW(t, boldFont), y + 2, boldFont, false);
@@ -2019,6 +2029,53 @@ static void openPage(UInt8 p) {
   sig[0] = 0;
 }
 
+// ------------------------------------------------------------------ the same as a card above the dock's key, the app around it
+#define CTH 52   // a tile of the card
+static void cTile(UInt16 id, Coord x, const char *name, const char *value, Boolean on) {
+  Coord w = (CORNER_W - 24) / 2;
+  kAdd(id, "", x, y, w, CTH);
+  if (on) kFill(x, y, w, CTH, true);
+  kFrame(x, y, w, CTH, 2);
+  qText(name, x + 8, y + 5, w - 16, boldFont, on);
+  qText(value, x + 8, y + 28, w - 16, stdFont, on);
+}
+static Coord cornerHeight(void) { return 8 + 3 * (CTH + 6) + (noLight ? 0 : hasWarm ? 128 : 64) + 64 + 40 + 6; }
+static void drawCorner(void) {
+  Coord h = cornerHeight(), x0, x1, x2;
+  Boolean n;
+  KButton *b;
+  if (qvol < 0) { char k[8]; firstLine("/PALM/Audio/volume", k, sizeof(k)); qvol = k[0] ? StrAToI(k) : 60; if (qvol > 100) qvol = 100; }
+  cornerX = fileThere("/PALM/lefthand") ? 4 : W - CORNER_W - 4;
+  cornerY = H - h - 4;
+  x0 = cornerX;
+  x1 = x0 + 8;
+  x2 = x1 + (CORNER_W - 24) / 2 + 8;
+  kFill(x0, cornerY, CORNER_W, h, false);   // only the card: the app stays around it
+  kFrame(x0, cornerY, CORNER_W, h, 3);
+  y = cornerY + 8;
+  cTile(1200, x1, "Wi-Fi", !StrCompare(radio, "0") ? "Flight mode" : !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
+  if (!noBT) cTile(1201, x2, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
+  y += CTH + 6;
+  n = fileThere("/PALM/flightmode");
+  cTile(1209, x1, "Flight mode", n ? "On" : "Off", n);
+  n = quietEnd() > TimGetSeconds() - 2082844800UL;
+  cTile(1205, x2, "Quiet hour", n ? "On" : "Off", n);
+  y += CTH + 6;
+  n = fileThere("/PALM/dark");
+  cTile(1202, x1, "Dark mode", n ? "On" : "Off", n);
+  n = fileThere("/PALM/powersave");
+  cTile(1204, x2, "Power saving", n ? "On" : "Off", n);
+  y += CTH + 6;
+  qLx0 = x1 + 52; qLbw = CORNER_W - 16 - 104; qLsteps = 12; qWbw = 0;
+  if (!noLight) {
+    qStepAt("Light", lightNow(), 24, 12, 1210, 1214, x1, CORNER_W - 16); y += 64;
+    if (hasWarm) { qWx0 = qLx0; qWbw = qLbw; qStepAt("Warmth", warmNow(), 24, 6, 1218, 1220, x1, CORNER_W - 16); y += 64; }
+  }
+  qStepAt("Volume", qvol, 100, 10, 1212, 1215, x1, CORNER_W - 16); y += 64;
+  { static char label[12]; StrPrintF(label, "Turn %d\260", screenTurn()); b = kAdd(1216, label, x1, y, (CORNER_W - 24) / 2, 36); kDrawButton(b, boldFont); }
+  b = kAdd(B_BACK + 2000, "Settings", x2, y, (CORNER_W - 24) / 2, 36); b->inv = true; kDrawButton(b, boldFont);
+}
+
 static void quickTap(UInt16 id, Coord x) {
   char t[8];
   Int16 v;
@@ -2057,7 +2114,7 @@ static void quickTap(UInt16 id, Coord x) {
       v = qvol + (id == 1213 ? 10 : -10); v = v < 0 ? 0 : v > 100 ? 100 : v; qvol = v;
       StrPrintF(t, "volume %d", v); audio(t); return;
     case 1214: case 1215: {   // a step of a bar: 2, 4 ... 24 for the light (4, 8 ... with a warm light next to it), 10, 20 ... 100 for the volume
-      Int16 steps = id == 1214 ? qLsteps : 10, step = (Int16)((Int32)(x - (id == 1214 ? qLx0 : QBX)) * steps / (id == 1214 ? qLbw : W - 2 * QBX)) + 1;
+      Int16 steps = id == 1214 ? qLsteps : 10, step = (Int16)((Int32)(x - (id == 1214 ? qLx0 : qVx0)) * steps / (id == 1214 ? qLbw : qVbw > 0 ? qVbw : 1)) + 1;
       step = step < 1 ? 1 : step > steps ? steps : step;
       if (id == 1214) { StrPrintF(t, "%d", step * (24 / steps)); writeText("/PALM", "/PALM/light", t); }
       else { qvol = step * 10; StrPrintF(t, "volume %d", qvol); audio(t); }
@@ -2361,6 +2418,7 @@ static void goBack(void) {   // Done, the Esc key, a swipe to the right and a ta
 static void tap(Coord x, Coord yy) {
   KButton *b = kHit(x, yy);
   char line[40];
+  if (corner && page == 16 && (x < cornerX || x >= cornerX + CORNER_W || yy < cornerY)) { closing = true; return; }   // beside the card: back to the app
   if (yy < KTITLE && !b && !ddFor && page != 4 && page != 16 && page != 31 && page != 32) { goBack(); return; }   // a tap on the title bar goes back, like Done
   if (ddFor) {   // the list is open: an entry, or anywhere else to close it
     if (b && b->id == B_DD + 30) { if (ddPage) ddPage--; }
