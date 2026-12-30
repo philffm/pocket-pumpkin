@@ -14,3 +14,9 @@ for n in pumpkinos-kindle keyfx kbdhid homekey shortcuts readbar kbdbar keys rot
 done
 cp -r "$P/libkindle" "$P/libkindlesim" src/
 cp "$P/pumpkin_kindle.lua" "$P/pumpkin_sim.lua" script/
+# generated headers that are kept outside the folders that include them
+cp "$P"/kbd/*.h "$P"/dockgen/lean_img.h "$P"/dockgen/one_img.h src/libpumpkin/
+cp "$P"/libkindle/dock_img.h src/libpumpkin/   # newer than the one in the main patch
+# bar_img.h too, without its sixth picture (bar_read): that one is libkindle's sharp copy, libpumpkin takes lean_img.h's
+sed '/^static const unsigned char bar_read\[/,/};/d' "$P/dockgen/bar_img.h" > src/libpumpkin/bar_img.h
+cp "$P"/libkindle/dock*.h "$P"/libkindle/one*.h src/libkindlesim/
