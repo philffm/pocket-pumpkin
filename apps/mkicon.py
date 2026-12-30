@@ -4,7 +4,12 @@ from PIL import Image, ImageDraw
 out, kind = sys.argv[1], sys.argv[2]
 def draw(d, s):   # s = scale: 1 for 25x22, 2 for 50x44 (drawn at 4x and reduced)
     k = 4 * s; L = lambda *p: [v * k for v in p]; w = max(1, int(1.6 * k))
-    if kind == 'notepad':
+    if kind == 'tailnet':   # a computer and a handheld, joined
+        d.rounded_rectangle(L(2, 3, 14, 12), radius=1 * k, outline=0, width=w)
+        d.line(L(1, 15, 15, 15), fill=0, width=w)
+        d.rounded_rectangle(L(17, 8, 23, 20), radius=1 * k, outline=0, width=w)
+        d.line(L(8, 15, 8, 19, 17, 19), fill=0, width=w, joint='curve')
+    elif kind == 'notepad':
         d.rounded_rectangle(L(5, 2, 20, 20), radius=2 * k, outline=0, width=w)
         d.line(L(8, 8, 10, 6, 12, 9, 14, 6, 16, 8), fill=0, width=w, joint='curve')
         d.line(L(8, 13, 17, 13), fill=0, width=w); d.line(L(8, 16, 14, 16), fill=0, width=w)

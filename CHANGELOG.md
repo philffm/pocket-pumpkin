@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- **Tailscale, optional.** The new app **Tailscale** downloads the client, switches it on, signs in with a QR code and can start it with Palm OS. See [docs/TAILSCALE.md](docs/TAILSCALE.md). Unofficial, not affiliated with Tailscale Inc.
+
 ## 1.7.1: fix, a new entry could replace the newest one
 
 - **A new entry no longer replaces the newest one** after Palm OS ended without closing its databases.

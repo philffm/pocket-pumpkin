@@ -1,7 +1,8 @@
 #!/bin/sh
-# Tailscale on the Kindle, steered from System (shelf.sh). An add-on: the program is not part of the package, it is
+# Tailscale on the Kindle, steered by the Tailscale app (through shelf.sh). An add-on: the program is not part of the package, it is
 # one file, tailscale/combined (client and daemon), under pumpkin/ on the drive. State and keys stay off the drive.
-#   tailscale.sh state      "none" (not installed), "off", "starting", "login URL" or "on ADDRESS"
+#   tailscale.sh state      "none" (not installed), "installing", "error TEXT", "off", "starting", "login URL" or "on ADDRESS"
+#   tailscale.sh install    downloads the program, checks it and puts it in place
 #   tailscale.sh on|off     off also ends the daemon, which gives its memory back
 #   tailscale.sh auto 0|1   start it with Palm OS
 #   tailscale.sh boot       run.sh at start: on, when "auto" is chosen
@@ -12,6 +13,9 @@ AUTO=$H/tailscale/auto
 T=${TS_DIR:-/var/local/tailscale}
 SOCK=/var/run/tailscale.sock
 LOG=/var/tmp/tailscale-up.log
+NOTE=/var/tmp/tailscale.install   # "installing" or "error TEXT" while there is no program
+URL=${TS_URL:-https://github.com/philffm/pocket-pumpkin/releases/download/tailscale-1.106.6/tailscale-kindle-1.106.6.gz}
+SUM=${TS_SUM:-925cf4ef6150f2e96f883c5fc8140281dd8c83c3a72710af2df37239e824af37}
 
 ts() { "$T/tailscale" --socket=$SOCK "$@"; }
 running() { pidof tailscaled >/dev/null 2>&1; }
@@ -27,7 +31,11 @@ daemon() {   # the one file picks its role from the name it is called by
 }
 
 state() {
-  installed || { echo none; return; }
+  if ! installed; then
+    [ -c /dev/net/tun ] || { echo "error This Kindle has no tunnel device: Tailscale does not run on it."; return; }
+    if [ -s $NOTE ]; then cat $NOTE; else echo none; fi
+    return
+  fi
   running || { echo off; return; }
   j=$(ts status --json --peers=false 2>/dev/null)
   b=$(printf '%s\n' "$j" | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -1)
@@ -40,6 +48,18 @@ state() {
     Stopped) echo off ;;
     *) echo starting ;;
   esac
+}
+
+install() {
+  installed && return 0
+  echo installing > $NOTE
+  mkdir -p "$H/tailscale"
+  tmp=$H/tailscale/download.gz
+  if ! curl -fsSL --max-time 900 -o "$tmp" "$URL"; then echo "error The download did not work. Is Wi-Fi on?" > $NOTE
+  elif [ "$(sha256sum "$tmp" | cut -c1-64)" != "$SUM" ]; then echo "error The download was damaged. Try again." > $NOTE
+  elif ! gunzip -c "$tmp" > "$BIN.new" || ! mv "$BIN.new" "$BIN"; then echo "error Could not unpack it. Is the drive full?" > $NOTE
+  else rm -f $NOTE; fi
+  rm -f "$tmp" "$BIN.new"
 }
 
 on() {
@@ -61,9 +81,10 @@ off() {
 case ${1:-state} in
   state) state ;;
   on) on ;;
+  install) install ;;
   off) off ;;
   auto) mkdir -p "$H/tailscale"; if [ "${2:-0}" = 1 ]; then : > "$AUTO"; else rm -f "$AUTO"; fi ;;
   boot) [ -f "$AUTO" ] && on ;;
   logout) installed && daemon && ts logout ;;
-  *) echo "usage: tailscale.sh state|on|off|auto 0|1|boot|logout" >&2; exit 2 ;;
+  *) echo "usage: tailscale.sh state|install|on|off|auto 0|1|boot|logout" >&2; exit 2 ;;
 esac

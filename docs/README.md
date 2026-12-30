@@ -22,6 +22,7 @@
 ## Apps
 - Reading: [READER.md](READER.md), [WIKI.md](WIKI.md), [DICT.md](DICT.md), [HIGHLIGHTS.md](HIGHLIGHTS.md), [KNOWLEDGE.md](KNOWLEDGE.md), [NEWS.md](NEWS.md), [VIDEOTEXT.md](VIDEOTEXT.md).
 - Services: [ACCOUNTS.md](ACCOUNTS.md), [NEXTCLOUD.md](NEXTCLOUD.md), [MAIL.md](MAIL.md), [CHAT.md](CHAT.md), [MESH.md](MESH.md), [MASTODON.md](MASTODON.md), [HOMEASSISTANT.md](HOMEASSISTANT.md), [PHONE.md](PHONE.md), [CLAUDE-APP.md](CLAUDE-APP.md), [SHELF-SOURCES.md](SHELF-SOURCES.md).
+- Remote access (optional): [TAILSCALE.md](TAILSCALE.md).
 - Sound and Bluetooth: [LISTEN.md](LISTEN.md), [AUDIO.md](AUDIO.md), [BLUETOOTH.md](BLUETOOTH.md).
 - On the road and safety: [DEPARTURES.md](DEPARTURES.md) (Transit), [OFFGRID.md](OFFGRID.md), [TRAVEL.md](TRAVEL.md), [EMERGENCY.md](EMERGENCY.md), [BODY.md](BODY.md).
 - Together and games: [FAMILY.md](FAMILY.md), [GAMES.md](GAMES.md), [MAHJONG.md](MAHJONG.md), [GAMEBOY.md](GAMEBOY.md).
