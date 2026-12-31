@@ -54,6 +54,24 @@ if pub and when.isdigit() and pub.group(1) != version and '--urgent' not in sys.
     if hours < MINGAP:
         sys.exit(f'release.py: {pub.group(1)} went out {hours:.1f} hours ago; the next number waits until {MINGAP} hours have passed '
                  f'(collect the changes under "## Next" in CHANGELOG.md), or use --urgent for a fix to a crash, lost data or a broken start')
+# The staging folder must hang together, before anything is written (1.8 shipped a new System app in base/ only, and
+# updates install the copy in vfs/app_install/):
+pp = os.path.join(staging, 'pumpkin')
+def read(*f):
+    with open(os.path.join(pp, *f), 'rb') as h: return h.read()
+wrong = []
+base = os.path.join(pp, 'base')
+for n in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+    if os.path.exists(os.path.join(pp, 'vfs', 'app_install', n)) and read('base', n) != read('vfs', 'app_install', n):
+        wrong.append(f'base/{n} and vfs/app_install/{n} differ')
+if os.path.exists(os.path.join(pp, 'run.sh')):   # what run.sh reads in must come with it
+    for n in sorted(set(re.findall(rb'(?:^|[;&|{]|then)\s*\. (?:\./|"\$P/)([A-Za-z0-9_./-]+\.sh)', read('run.sh'), re.M))):
+        if not os.path.exists(os.path.join(pp, n.decode())): wrong.append(f'run.sh reads {n.decode()}, which is missing')
+if wrong: sys.exit('release.py: the staging folder is not consistent:\n  ' + '\n  '.join(wrong))
+# what differs from the repository is only listed: it is meant when a change waits for its binary
+differ = [n for n in sorted(os.listdir(os.path.join(repo, 'pumpkinos-kindle'))) if n.endswith(('.sh', '.lua'))
+          and os.path.exists(os.path.join(pp, n)) and read(n) != open(os.path.join(repo, 'pumpkinos-kindle', n), 'rb').read()]
+if differ: print('release.py: not as in the repository:', ', '.join(differ))
 open(os.path.join(staging, 'pumpkin', 'VERSION'), 'w').write(version + '\n')
 name = 'pumpkin-kindle-armhf.tar.gz'
 pkg = os.path.join(repo, 'dist', name)

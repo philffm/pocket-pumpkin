@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- **A bad update takes itself back.** When a new version does not start, the version before returns by itself. It protects the updates after the one that brings it.
+
 ## 1.8.1: fix, the System app in 1.8 and staying sharp after turning
 
 - **The System app of 1.8 now arrives with the update.** The 1.8 package still installed the System app of 1.7.1, so Wi-Fi, Bluetooth and Settings on the quick settings card did not open their pages.

@@ -23,6 +23,15 @@ Nothing downloads before you tap Install. A failed download or a wrong checksum 
 
 A package that can't be read or unpacked changes nothing either: the old `run.sh` starts again with the old `VERSION`, System says *update could not be unpacked* (`pumpkin-update.tgz.failed`, read once by `shelf.sh`) and offers the update again. Files are merged into `pumpkin/` and `extensions/`, never replaced as folders, so your data and other KUAL extensions stay.
 
+### A new version is on trial
+
+Before the files are moved into place, the ones being replaced are copied to `/mnt/us/pumpkin-update.old/` (program files, never your data under `vfs/`). A package whose `run.sh` does not parse is not installed at all. After the move, `pumpkin/update.trial` marks the new version as on trial (`rollback.sh`):
+
+- **It is kept** once Palm OS has run for 90 seconds, or ended the normal way. The copy is then removed.
+- **The old version comes back** when Palm OS dies before that, when its programs no longer load, or when two starts never got that far (a hang you ended with the power button). System then says that the new version did not start. It is still offered afterwards.
+
+This works from the second update on: the copy is made by the version that installs, so the update that brings `rollback.sh` itself is not yet covered. A `run.sh` that parses but goes wrong before it reaches Palm OS is not caught either.
+
 ### Certificates
 
 The update (`latest.txt` and the package), App Shelf's lists and apps, and the programs Listen and Phone fetch (ffmpeg, baresip, with `SHA256SUMS`) are downloaded only with the server's certificate checked (`tlsget.sh`, `vget`). There is no second try without the check (`curl -k`): the SHA-256 that checks a download comes from the same server, so on a hostile Wi-Fi a forged certificate would otherwise deliver code that runs as root. When the check fails, System says *certificate not verified, no update*, App Shelf *the server's certificate could not be verified*, and `shelf.log` *Update server certificate could not be verified; not updating*; nothing is downloaded or installed.

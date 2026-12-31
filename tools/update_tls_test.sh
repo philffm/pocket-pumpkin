@@ -115,7 +115,7 @@ update() {  # update PACKAGE [PATH prefix]: run do_update on a drive with an old
 }
 ok "unpack" "$(update good.tgz)" "new 9.9 newbin data other"
 ok "unpack: extension" "$(cat "$T/d/extensions/palmos/menu.json")" "menu"
-ok "unpack: no leftovers" "$(ls "$T/d" | tr '\n' ' ')" "extensions pumpkin "
+ok "unpack: only the old copy stays" "$(ls "$T/d" | tr '\n' ' ')" "extensions pumpkin pumpkin-update.old "
 head -c 300 "$FAKE/srv/good.tgz" > "$FAKE/srv/cut.tgz"
 ok "truncated" "$(update cut.tgz)" "returned 1 1.0 oldbin data other"
 ok "truncated: said once" "$(cat "$T/d/pumpkin-update.tgz.failed")" "error: update package damaged, not installed"
@@ -132,6 +132,37 @@ grep -q 'update: unpacking failed (tar 1), nothing changed' "$T/d/pumpkin/shelf.
 pkg stray.tgz etc
 ok "outside pumpkin/" "$(update stray.tgz)" "returned 1 1.0 oldbin data other"
 ok "outside: not written" "$([ -e "$T/d/etc" ] && echo there || echo absent)" "absent"
+
+# ---- rollback.sh: a new version is on trial until Palm OS has run with it
+# a package that brings rollback.sh and a changed base app
+s=$T/stage-rb; rm -rf "$s"; mkdir -p "$s/pumpkin/bin" "$s/pumpkin/base" "$s/pumpkin/vfs/app_install" "$s/extensions/palmos"
+printf 'echo new > "%s/ran"\n' "$T" > "$s/pumpkin/run.sh"; echo 9.9 > "$s/pumpkin/VERSION"; echo newbin > "$s/pumpkin/bin/tool"
+cp "$SRC/rollback.sh" "$s/pumpkin/"; echo newapp > "$s/pumpkin/base/System.prc"; echo newapp > "$s/pumpkin/vfs/app_install/System.prc"; echo menu > "$s/extensions/palmos/menu.json"
+(cd "$s" && tar czf "$FAKE/srv/rb.tgz" pumpkin extensions)
+# install rb.tgz over an old 1.0, then add the old base app to the copy (the test's old drive has none)
+rbsetup() { update rb.tgz >/dev/null; mkdir -p "$T/d/pumpkin-update.old/pumpkin/base"; echo oldapp > "$T/d/pumpkin-update.old/pumpkin/base/System.prc"; rm -f "$T/d/pumpkin/vfs/app_install/System.prc"; }
+rb() { (cd "$T/d/pumpkin" && . ./rollback.sh && eval "$1"); }
+state() { echo "$(cat "$T/d/pumpkin/VERSION") $(cat "$T/d/pumpkin/bin/tool") $(cat "$T/d/pumpkin/vfs/mine") $([ -f "$T/d/pumpkin/update.trial" ] && echo trial || echo settled)"; }
+rbsetup
+ok "trial starts" "$(cat "$T/d/pumpkin/update.trial")" "9.9 0"
+ok "old copy kept" "$(cat "$T/d/pumpkin-update.old/pumpkin/bin/tool") $(cat "$T/d/pumpkin-update.old/pumpkin/VERSION")" "oldbin 1.0"
+ok "no data in the copy" "$([ -e "$T/d/pumpkin-update.old/pumpkin/vfs" ] && echo there || echo absent)" "absent"
+printf 'x pit stopping\n' > "$T/log.ok"; : > "$T/log.died"
+rb 'trial_start; trial_end 0 "'"$T"'/log.died"'
+ok "normal end confirms" "$(state)" "9.9 newbin data settled"
+ok "confirmed: copy gone" "$([ -e "$T/d/pumpkin-update.old" ] && echo there || echo gone)" "gone"
+rbsetup; rb 'trial_start; trial_end 137 "'"$T"'/log.ok"'
+ok "killed after stopping confirms" "$(state)" "9.9 newbin data settled"
+rbsetup; rb 'trial_start; trial_end 139 "'"$T"'/log.died" && trial_back'
+ok "a crash goes back" "$(state)" "1.0 oldbin data settled"
+ok "back: old run.sh" "$(cat "$T/d/pumpkin/run.sh")" "$(printf 'echo old > "%s/ran"' "$T")"
+ok "back: old app installs again" "$(cat "$T/d/pumpkin/vfs/app_install/System.prc")" "oldapp"
+ok "back: said" "$(cat "$T/d/pumpkin-update.tgz.failed")" "error: 9.9 did not start, the version before is back"
+rbsetup; ok "hang: first start" "$(rb 'trial_start && echo back || echo run')" "run"
+ok "hang: second start" "$(rb 'trial_start && echo back || echo run')" "run"
+ok "hang: third goes back" "$(rb 'trial_start && echo back || echo run')" "back"
+pkg broken.tgz; printf 'if then\n' > "$T/stage-broken.tgz/pumpkin/run.sh"; (cd "$T/stage-broken.tgz" && tar czf "$FAKE/srv/broken.tgz" pumpkin extensions)
+ok "a run.sh that does not parse" "$(update broken.tgz)" "old 1.0 oldbin data other"
 
 # shelf.sh shows the failure run.sh left
 mkdir -p "$T/s2"; echo "error: update could not be unpacked" > "$T/pumpkin-update.tgz.failed"

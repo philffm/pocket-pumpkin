@@ -7,9 +7,12 @@ export LD_LIBRARY_PATH="$PWD/bin"
 export LIBC_FATAL_STDERR_=1   # a crash message from the C library goes to the log, not to a terminal nobody sees
 export PUMPKIN_ROTLAST="$PWD/rotate.last"   # the way up the screen was last used, for the screens before Palm OS
 [ -r ./pause.sh ] && . ./pause.sh || pause() { sleep "$1"; }   # a wait that starts no program (see pause.sh)
+# a software update on trial (rollback.sh, docs/UPDATES.md)
+[ -r ./rollback.sh ] && . ./rollback.sh || { trial_start() { return 1; }; trial_end() { return 1; }; trial_watch() { :; }; trial_back() { return 1; }; trial_on() { return 1; }; }
 # A build for another kind of firmware cannot start (the package here needs hard-float, 5.16.3 and later): say so
 # before the Kindle screen is paused
 if ! LD_TRACE_LOADED_OBJECTS=1 ./pumpkin >/dev/null 2>&1; then
+  trial_on && trial_back && PUMPKIN_UPDATED=1 exec sh ./run.sh
   echo "Palm OS cannot run on this Kindle: this build needs firmware 5.16.3 or later. See docs/COMPATIBILITY.md" >&2
   exit 1
 fi
@@ -318,12 +321,22 @@ if mkdir -p "$N"; then
   [ "$(cat /tmp/pumpkin-update.rc 2>/dev/null)" = 0 ] && [ -s "$N/pumpkin/run.sh" ] && [ -s "$N/pumpkin/VERSION" ] && ok=1
 fi
 [ -n "$ok" ] || log "unpacking failed (tar $(cat /tmp/pumpkin-update.rc 2>/dev/null)), nothing changed"
+# a package whose scripts don't even parse never replaces a working one
+[ -n "$ok" ] && { sh -n "$N/pumpkin/run.sh" && { [ ! -f "$N/pumpkin/rollback.sh" ] || sh -n "$N/pumpkin/rollback.sh"; } || { log "the new run.sh is broken, nothing changed"; ok=; }; }
+if [ -n "$ok" ]; then
+  # what gets replaced is kept until the new version has run (rollback.sh); your data under vfs/ is not part of it
+  O=$R/pumpkin-update.old; rm -rf "$O" "$P/update.trial"
+  (cd "$N" && find . ! -type d) | grep -v '^\./pumpkin/vfs/' | while IFS= read -r f; do
+    [ -f "$R/$f" ] || continue
+    mkdir -p "$O/${f%/*}" && cp "$R/$f" "$O/$f" || exit 1
+  done || { log "no room to keep the old version, nothing changed"; ok=; rm -rf "$O"; }
+fi
 if [ -n "$ok" ]; then
   (cd "$N" && find . -type d) | while IFS= read -r d; do mkdir -p "$R/$d"; done
   { (cd "$N" && find . ! -type d) | grep -vx -e ./pumpkin/run.sh -e ./pumpkin/VERSION; echo ./pumpkin/run.sh; echo ./pumpkin/VERSION; } > "$L.files"
   while IFS= read -r f; do mv -f "$N/$f" "$R/$f" || { log "could not move $f into place, the old run.sh and VERSION stay"; ok=; break; }; done < "$L.files"
 fi
-if [ -n "$ok" ]; then log "installed $(cat "$P/VERSION")"
+if [ -n "$ok" ]; then log "installed $(cat "$P/VERSION")"; [ -f "$P/rollback.sh" ] && echo "$(cat "$P/VERSION") 0" > "$P/update.trial"
 else echo "error: update could not be unpacked" > "$UPD.failed"; fi
 rm -rf "$N" "$L" "$L.files" /tmp/pumpkin-update.rc
 EOF
@@ -337,6 +350,17 @@ EOF
 }
 
 if encrypted && [ ! -s "$KEY" ]; then vault_unlock || exit 0; fi
+
+# the version on trial did not start: the old files are back (trial_back), start them as after an update
+do_rollback() {
+  trial_back || return 1
+  kill $PWPID 2>/dev/null
+  pkill -f "lipc-wait-event -m com.lab126.powerd goingToScreenSaver" 2>/dev/null
+  rm -f "$FIFO"
+  trap - EXIT INT TERM
+  export PUMPKIN_KODIR="$KODIR"
+  PUMPKIN_UPDATED=1 exec sh "$P/run.sh"
+}
 
 while :; do
   # where Palm OS runs: pumpkin/ itself, or the unlocked copy in RAM
@@ -607,7 +631,14 @@ DEVEOF
     back) BACKED=1 ;;
   esac
   rm -f /tmp/bootui.choice
-  [ -n "$BACKED" ] || run_pumpkin "$PLOG" -d 1 -f "$PLOG" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+  ROLLBACK=
+  if [ -n "$BACKED" ]; then :
+  elif trial_start; then ROLLBACK=1   # two starts with the new version never got through
+  else
+    trial_watch
+    run_pumpkin "$PLOG" -d 1 -f "$PLOG" -s libscriptlua ./script/pumpkin_kindle.lua "$@"
+    trial_end $? "$PLOG" && ROLLBACK=1
+  fi
 
   kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   [ -n "${MACPID:-}" ] && { kill "$MACPID" 2>/dev/null; wait "$MACPID" 2>/dev/null; }   # the Mac closes its disk first
@@ -659,6 +690,7 @@ DEVEOF
   pkill -f audio.sh 2>/dev/null; stop_sound
   LAUNCH=$(cat vfs/app_card/PALM/Kindle/launch 2>/dev/null); rm -f vfs/app_card/PALM/Kindle/launch
   encrypted && vault_seal
+  [ -n "$ROLLBACK" ] && do_rollback
   [ -n "$BACKED" ] && break   # BACK on the start screen: the Kindle comes back (cleanup)
   # System > Reset OS (reset.sh): after the passphrase, everything you made goes; 2 = the passphrase was cancelled, nothing changed
   case "$LAUNCH" in reset|reset-all) . "$P/reset.sh"; do_reset "$LAUNCH"; [ $? = 2 ] && break; continue ;; esac
