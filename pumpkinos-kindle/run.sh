@@ -207,7 +207,7 @@ stop_sound() {  # the player audio.sh started (its own process group), also one 
 }
 stop_sound
 cleanup() {
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $SHOMEPID $ACCPID $RSPID $MPPID $PWPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $AUPID $PHPID $MDPID $MLPID $CLPID $CRPID $KBPID 2>/dev/null
   [ -n "${MACPID:-}" ] && { kill "$MACPID" 2>/dev/null; wait "$MACPID" 2>/dev/null; }   # the Mac closes its disk first
   stop_sound
   pkill -f quiet.sh 2>/dev/null; pkill -f power.sh 2>/dev/null
@@ -501,6 +501,9 @@ DEVEOF
   # Home Control (Home Assistant): only works while that app is open and homeassistant.conf exists
   ./ha.sh &
   HAPID=$!
+  # the smart home layer (Listen: At home): only works while that page is open
+  ./smarthome.sh &
+  SHOMEPID=$!
   # Accounts: checks and stores the accounts (/mnt/us/accounts); waits for the app's requests
   ./accounts.sh &
   ACCPID=$!
@@ -640,7 +643,7 @@ DEVEOF
     trial_end $? "$PLOG" && ROLLBACK=1
   fi
 
-  kill $NCPID $WXPID $SHPID $HAPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
+  kill $NCPID $WXPID $SHPID $HAPID $SHOMEPID $ACCPID $RSPID $MPPID $MDPID $MLPID $CLPID $AUPID $PHPID $BTPID $SVPID $PSPID $LIGHTPID $ALPID $QTPID $DPPID $WKPID $HLPID $WFPID $SRPID $RDPID $BKPID $BXPID $MNPID $USPID $CRPID $KBPID 2>/dev/null
   [ -n "${MACPID:-}" ] && { kill "$MACPID" 2>/dev/null; wait "$MACPID" 2>/dev/null; }   # the Mac closes its disk first
   pkill -f ncsync.sh 2>/dev/null
   pkill -f weather.sh 2>/dev/null
@@ -651,6 +654,7 @@ DEVEOF
   pkill btmusic 2>/dev/null
   pkill -f shelf.sh 2>/dev/null
   pkill -f ha.sh 2>/dev/null
+  pkill -f smarthome.sh 2>/dev/null
   pkill -f accounts.sh 2>/dev/null
   pkill -f create.sh 2>/dev/null
   pkill -f keyboard.sh 2>/dev/null

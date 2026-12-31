@@ -22,10 +22,12 @@
 #define ABASE "/PALM/Audio"
 #define MAXR 160
 static UInt16 vol = 0xffff;
+#include "../smarthome.h"
 #include "mpdview.h"   // Speakers: the MPD remote (ids 1-5 and 200-202)
 
-enum { V_LIB, V_RADIO, V_POD, V_SPK, V_N };   // the number is saved: add new ones at the end
-static const char *viewName[V_N] = { "Library", "Radio", "Podcasts", "Speakers" };
+enum { V_LIB, V_RADIO, V_POD, V_SPK, V_HOME, V_N };   // the number is saved: add new ones at the end
+static const char *viewName[V_N] = { "Library", "Radio", "Podcasts", "Speakers", "At home" };
+#define remoteView() (view == V_SPK || view == V_HOME)   // pages of their own: no line of what plays
 enum { L_NC, L_LOCAL, L_FAV, L_QUEUE, L_N };
 static const char *libName[L_N] = { "Nextcloud", "Offline", "Favorites", "Up next" };
 static const char *libReq[L_N] = { "open nc", "open local", "open fav", "open queue" };
@@ -263,7 +265,7 @@ static Boolean vis;   // the picture in place of the player (visuals.h)
 static Boolean picShown(void) { return vis && ((view == V_LIB && libPlay) || (view == V_RADIO && radPlay)); }   // not for episodes
 static const char *shownStatus(void) {   // the status line's text source, or NULL where there is none
   if (view == V_LIB || (view == V_RADIO && radPlay)) return playerShown() && isBusy(aStatus) ? aStatus : NULL;
-  if (view == V_SPK || (view == V_POD && (psub == P_PLAYER || psub == P_SYNC))) return NULL;
+  if (remoteView() || (view == V_POD && (psub == P_PLAYER || psub == P_SYNC))) return NULL;
   return isBusy(lStatus) ? lStatus : NULL;
 }
 static UInt32 hs(UInt32 h, const char *s) { while (*s) h = h * 31 + (UInt8)*s++; return h * 31 + 1; }
@@ -309,13 +311,13 @@ static UInt8 loadAll(void) {
     { char dev[48]; btDev(dev); h = hs(h, dev); }
     h = hashOf(LBASE "/playing", h); h = hashOf(LBASE "/sleep", h); h = hn(h, exists(LBASE "/canresume"));
     if ((st = shownStatus()) != NULL) c = hs(c, st);   // in place of the artist: redrawn on its own
-  } else if (view != V_SPK) {   // the line of what plays
+  } else if (!remoteView()) {   // the line of what plays
     c = hs(hs(hs(c, nTitle), nArtist), nState);
     c = hn(hn(c, exists(LBASE "/playing")), exists(LBASE "/canresume"));
     if (!StrNCompare(aStatus, "error", 5)) c = hs(c, aStatus);
   }
   if (!playerShown() && (st = shownStatus()) != NULL) c = hs(c, st);
-  if (view != V_SPK) c = hn(c, heartOn() && nFav);   // the heart: drawn again on its own (drawChrome)
+  if (!remoteView()) c = hn(c, heartOn() && nFav);   // the heart: drawn again on its own (drawChrome)
   if (savingShown()) c = hs(hs(c, saving), space);   // the saving line: on its own too, it ticks while albums come
   if (h != sigL) { sigL = h; sigC = c; return 2; }
   if (c != sigC) { sigC = c; return 1; }
@@ -1150,6 +1152,10 @@ static void drawPopup(void) {   // the lists of the library and its music folder
   kListRow(B_TV, tvName[tv], x, sy + h, w, h, tv != 0);   // stays open: a tap again for the next one
 }
 
+#include "homeview.h"   // At home: the radios and speakers
+// the tab is there when smarthome.sh says a system is set up
+static Boolean atHome(void) { return exists("/PALM/SmartHome/available") || view == V_HOME; }
+
 static void draw(void) {
   Coord y;
   kScreen();
@@ -1164,14 +1170,20 @@ static void draw(void) {
   y = KTITLE + 6;
   if (picShown()) drawPic();   // the picture: no tabs, no trail (Controls, or the line of what plays, go back)
   else {
-  { UInt8 i; Coord tw = W / V_N;   // the four views, as tabs
-    for (i = 0; i < V_N; i++) {
-      KButton *k = kAdd((UInt16)(B_TAB + i), viewName[i], 4 + i * tw, y, tw - 4, 34);
+  { UInt8 i, n = atHome() ? V_N : V_HOME; Coord x = 4, rest = W - 4, w;   // the views, as tabs, each as wide as its word needs
+    for (i = 0; i < n; i++) rest -= kTextW(viewName[i], stdFont) + 4;
+    for (i = 0; i < n; i++) {
+      KButton *k;
+      w = kTextW(viewName[i], stdFont) + rest / (n - i);
+      rest -= rest / (n - i);
+      k = kAdd((UInt16)(B_TAB + i), viewName[i], x, y, w, 34);
       k->on = i == view; kDrawButton(k, stdFont);
+      x += w + 4;
     }
     y += 42; mOff = 42; }
   perPg = 1;
   if (view == V_SPK) mDrawAll();
+  else if (view == V_HOME) hDraw(y);
   else {
     if (view == V_LIB) drawLib(y);
     else if (view == V_RADIO) drawRadio(y);
@@ -1186,7 +1198,7 @@ static void draw(void) {
 }
 // only the line of what plays and the status line changed: those two, not the page
 static void drawChrome(void) {
-  if (view == V_SPK) return;
+  if (remoteView()) return;
   if (picShown()) { drawMini(true); return; }   // under the picture: only the line of what plays
   if (playerShown()) {
     if (plY >= 0) { kFill(plX, plY, W - plX - 12, 24, false); playerLine(); }
@@ -1204,6 +1216,7 @@ static void drawChrome(void) {
 static void openView(UInt8 v) {
   view = v; page = 0; pgDepth = 0; popup = false; libPlay = false; radPlay = false; pend = false; fmode = 0; party = false;
   if (v == V_SPK) { mActive(true); mLoad(); } else mActive(false);
+  hActive(v == V_HOME); hOpen[0] = 0;
   if (v == V_LIB) areq(libReq[lib]);
   if (v == V_POD && (psub == P_EPS || psub == P_FOUND)) psub = P_LIST;
   if (v == V_RADIO && psub > 1) psub = 0;   // a Podcasts page (Sync, the player) is not the radio search
@@ -1230,6 +1243,7 @@ static void awaitList(void) { UInt16 t; for (t = 0; t < 7 && !listReady(); t++) 
 // in your Files (pick, pick <i>, up, use), Remove stops using one (rmfolder <i>), Done goes back to Nextcloud's list
 static void openFolders(void) {
   if (view == V_SPK) mActive(false);
+  if (view == V_HOME) hActive(false);
   view = V_LIB; lib = L_NC; fmode = 1; page = 0; pgDepth = 0; libPlay = false; pend = false; nrows = 0;
   areq("folders"); awaitList();
 }
@@ -1347,14 +1361,18 @@ static void tap(Coord x, Coord y) {
     loadAll(); draw();
     return;
   }
-  if (view == V_SPK && !(b && (b->id == B_TRIGGER || (b->id >= B_TAB && b->id < B_TAB + V_N)))) { mTap(x, y); return; }
+  if (remoteView() && !(b && (b->id == B_TRIGGER || (b->id >= B_TAB && b->id < B_TAB + V_N)))) {
+    if (view == V_SPK) mTap(x, y);
+    else if (hTap(b)) draw();
+    return;
+  }
   if (!b) {
     Int16 i = rowAt(x, y);
     if (i < 0) return;
     tapRow((UInt16)i, x >= W - 64, x);
   } else switch (b->id) {
     case B_TRIGGER: popup = true; draw(); return;   // the whole page: the press ring goes with it
-    case B_TAB: case B_TAB + 1: case B_TAB + 2: case B_TAB + 3: if (b->id - B_TAB != view) openView((UInt8)(b->id - B_TAB)); break;
+    case B_TAB: case B_TAB + 1: case B_TAB + 2: case B_TAB + 3: case B_TAB + 4: if (b->id - B_TAB != view) openView((UInt8)(b->id - B_TAB)); break;
     case B_BTSET: openBluetooth(); return;
     case B_PREV: if (page) page--; break;
     case B_NEXT: if (page + 1 < pages) page++; break;
@@ -1508,6 +1526,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == nilEvent) {
       if (outOpen) { if (hashOf(ABASE "/speakers", 0) != outSeen) draw(); continue; }
       if (kMenuOpen() || popup || eqOpen) continue;   // nothing is drawn over an open menu, the popup or the sound window
+      if (view == V_HOME) { if (hStale()) draw(); continue; }
       if (view == V_SPK) { if (mLoad()) draw(); else if (!showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress(); }
       else {
         UInt8 ch = loadAll();
@@ -1565,6 +1584,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   lightBack();
   VFSFileDelete(vol, ABASE "/active");
   mActive(false);
+  hActive(false);
   FrmCloseAllForms();
   WinSetCoordinateSystem(prev);
   return 0;

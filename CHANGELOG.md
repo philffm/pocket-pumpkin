@@ -2,6 +2,8 @@
 
 ## Next
 
+- Listen: a new tab, At home, for the radios and speakers of your smart home (SmartRadio server or Home Assistant):
+  on and off, volume, mode and station keys (docs/SMARTHOME.md).
 - AirPlay: Listen can play on a speaker on your network that asks for no password (Sound > Play on).
   The quick settings show where the sound plays; the sliders there open the speakers and search at once.
 

@@ -45,13 +45,16 @@ has d/detail '^smartradio|d1|now||Some FM|A song$' "what plays"
 has d/detail '^smartradio|d1|preset|0|Some FM|1$' "a station key"
 has d/sources '^ha|.*|Home Assistant|ok$' "Home Assistant listed"
 
-printf 'set smartradio d1 volume 9\nset smartradio d1 power 0\nset smartradio d1 preset 2\nset ha light.desk power toggle\nset ha scene.night run 1\n' > "$T/d/request"
+printf 'set smartradio d1 volume 9\nset smartradio d1 power 0\nset smartradio d1 preset 2\nset ha light.desk power toggle\nset ha scene.night run 1\nset ha media_player.tv volume 5\n' > "$T/d/request"
 run
 has posts '^/api/radios/d1/volume - {"value": 9}$' "volume, without the token"
 has posts '^/api/radios/d1/power - {"on": false}$' "power off"
 has posts '^/api/radios/d1/preset - {"key": 2}$' "station key"
 has posts '^/api/services/light/toggle Bearer secret-token {"entity_id": "light.desk"}$' "toggle a light"
 has posts '^/api/services/scene/turn_on Bearer secret-token ' "run a scene"
+has posts '"volume_level": 0.05}$' "a media player's volume"
+has d/detail '^smartradio|d1|mode|2|Internet|1$' "the mode in use"
+[ -f "$T/d/available" ] && echo "ok   says a system is set up" || { echo "FAIL available"; fails=1; }
 
 : > "$T/posts"
 printf 'set smartradio ../x volume 9\nset smartradio d1 volume 9;id\nset ha light.desk;id power 1\nset ha lock.door power 0\nrm -rf /\n' > "$T/d/request"

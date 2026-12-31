@@ -48,7 +48,7 @@ ha_api() {   # METHOD /path [json]; the token never leaves this script
   curl -fsS -m 20 -k -X "$1" -H "Authorization: Bearer $HA_TOKEN" -H 'Content-Type: application/json' ${3:+-d "$3"} "$HA_URL$2"
 }
 # one line a device, already in our shape; "|" in a name would shift the fields
-HA_TEMPLATE='{% macro c(x) %}{{ x|string|replace("|","/")|replace("\n"," ") }}{% endmacro %}{% for a in areas() %}{% for e in area_entities(a) %}{% set d = e.split(".")[0] %}{% set dc = state_attr(e, "device_class") %}{% if (d in ["light","switch","fan","cover","script"] or (d == "sensor" and dc in ["temperature","humidity","power"])) and not is_hidden_entity(e) %}ha|{{ e }}|{{ {"light":"light","switch":"switch","fan":"switch","cover":"cover","script":"scene","sensor":"sensor"}[d] }}|{{ c(area_name(a)) }}|{{ c(state_attr(e, "friendly_name") or e) }}|{% if d == "sensor" %}|{{ c(states(e)) }}|{{ c(state_attr(e, "unit_of_measurement") or "") }}|{% elif d == "script" %}|||run{% else %}{{ "on" if states(e) in ["on","open"] else "off" }}|||power{% endif %}
+HA_TEMPLATE='{% macro c(x) %}{{ x|string|replace("|","/")|replace("\n"," ") }}{% endmacro %}{% for a in areas() %}{% for e in area_entities(a) %}{% set d = e.split(".")[0] %}{% set dc = state_attr(e, "device_class") %}{% if (d in ["light","switch","fan","cover","script","media_player"] or (d == "sensor" and dc in ["temperature","humidity","power"])) and not is_hidden_entity(e) %}ha|{{ e }}|{{ {"light":"light","switch":"switch","fan":"switch","cover":"cover","script":"scene","sensor":"sensor","media_player":"speaker"}[d] }}|{{ c(area_name(a)) }}|{{ c(state_attr(e, "friendly_name") or e) }}|{% if d == "sensor" %}|{{ c(states(e)) }}|{{ c(state_attr(e, "unit_of_measurement") or "") }}|{% elif d == "script" %}|||run{% elif d == "media_player" %}{% set s = states(e) %}{{ "offline" if s in ["unavailable","unknown"] else "off" if s in ["off","standby"] else "on" }}|{% if state_attr(e, "volume_level") is not none %}{{ (state_attr(e, "volume_level") * 100)|round|int }}{% endif %}|100|power,volume,mute{% else %}{{ "on" if states(e) in ["on","open"] else "off" }}|||power{% endif %}
 {% endif %}{% endfor %}{% endfor %}{% for s in states.scene %}ha|{{ s.entity_id }}|scene||{{ c(s.name) }}||||run
 {% endfor %}'
 ha_read() {   # -> $D/ha.devices
@@ -66,6 +66,12 @@ ha_set() {   # id what value
     power:1:cover) svc=cover/open_cover;;
     power:0:cover) svc=cover/close_cover;;
     run:1:scene|run:1:script) svc=$dom/turn_on;;
+    power:1:media_player) svc=$dom/turn_on;;
+    power:0:media_player) svc=$dom/turn_off;;
+    volume:*:media_player) number "$3" && [ "$3" -le 100 ] || return 1
+      ha_api POST /api/services/media_player/volume_set "{\"entity_id\": \"$1\", \"volume_level\": $(($3 / 100)).$(($3 % 100 / 10))$(($3 % 10))}" >/dev/null 2>>"${SH_LOG:-./smarthome.log}"; return;;
+    mute:[01]:media_player) [ "$3" = 1 ] && m=true || m=false
+      ha_api POST /api/services/media_player/volume_mute "{\"entity_id\": \"$1\", \"is_volume_muted\": $m}" >/dev/null 2>>"${SH_LOG:-./smarthome.log}"; return;;
     *) return 1;;
   esac
   ha_api POST "/api/services/$svc" "{\"entity_id\": \"$1\"}" >/dev/null 2>>"${SH_LOG:-./smarthome.log}"
@@ -85,8 +91,9 @@ sr_read() {   # -> $D/smartradio.devices, $D/smartradio.detail
   LC_ALL=C awk -F'|' '$1 == "R" { s = $4 != 1 ? "offline" : $5 == 1 ? "on" : "off"
       print "smartradio|" $2 "|speaker||" $3 "|" s "|" $10 "|" $11 "|" ($4 == 1 ? "power,volume,mute,mode,preset" : "") }' "$D/sr.tmp" | latin > "$D/smartradio.devices"
   LC_ALL=C awk -F'|' 'BEGIN { p = "smartradio|" }
+    $1 == "R" { cur[$2] = $6 }
     $1 == "R" { if ($8 != "" || $9 != "") print p $2 "|now||" $8 "|" $9; if ($12 == 1) print p $2 "|mute||Muted|1" }
-    $1 == "M" { print p $2 "|mode|" $3 "|" $4 "|" }
+    $1 == "M" { print p $2 "|mode|" $3 "|" $4 "|" ($3 == cur[$2] ? 1 : "") }
     $1 == "P" { print p $2 "|preset|" $3 "|" $4 "|" $5 }
     $1 == "A" { print p $2 "|air||" $3 "|" $4 }' "$D/sr.tmp" | latin > "$D/smartradio.detail"
 }
@@ -118,6 +125,7 @@ refresh() {
   cat "$D"/smartradio.detail 2>/dev/null > "$D/detail.new"
   for f in sources devices detail; do cmp -s "$D/$f.new" "$D/$f" && rm -f "$D/$f.new" || mv "$D/$f.new" "$D/$f"; done
   rm -f "$D/ha.tmp" "$D/sr.tmp"
+  if [ -n "$any" ]; then : > "$D/available"; else rm -f "$D/available"; fi
   if [ -z "$any" ]; then echo "setup" > "$D/status"
   elif [ -n "$bad" ]; then echo "error: $bad didn't answer (address, token, Wi-Fi?)" > "$D/status"
   else echo "ok $(date +%H:%M)" > "$D/status"; fi
@@ -154,6 +162,8 @@ step() {   # requests first; else a look every ~30 s ($1 counts the 2 s rounds)
 }
 
 mkdir -p "$D"
+# the apps show their page for it only where a system is set up (the address files; accounts are taken over when read)
+if [ -f "$SR_CONF" ] || [ -f "${HA_CONF:-/mnt/us/homeassistant.conf}" ]; then : > "$D/available"; fi
 [ -n "$SH_ONCE" ] && { step 0; exit 0; }   # for tests: one round
 log "smarthome started"
 n=0
