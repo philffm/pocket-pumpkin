@@ -597,9 +597,13 @@ static const char *dateOf(const App *a, char *out, Boolean year) {
   else StrPrintF(out, "%d %s", dt.day, mon[dt.month - 1]);
   return out;
 }
+// the names of the apps with an update, after what is in t already, as many as fit into its max bytes
+static void addNames(char *t, UInt16 max) {
+  UInt16 i;
+  for (i = 0; i < nupd && StrLen(t) + StrLen(apps[upd[i]].name) + 3 <= max; i++) { if (i) StrCat(t, ", "); StrCat(t, apps[upd[i]].name); }
+}
 // the updates, above the list: one bar. "Update all" is in it; the rest of it opens the page with every update
 static void drawBox(void) {
-  UInt16 i;
   char t[64], names[100];
   KButton *b;
   kFrame(6, boxY, W - 12, boxH, 3);
@@ -607,7 +611,7 @@ static void drawBox(void) {
   { char d[16]; if (dateOf(&apps[upd[0]], d, false)[0]) { StrCat(t, " \xB7 "); StrCat(t, d); } }
   kText(t, 16, boxY + 6, boldFont, false);
   names[0] = 0;
-  for (i = 0; i < nupd && StrLen(names) < 60; i++) { if (i) StrCat(names, ", "); StrCat(names, apps[upd[i]].name); }
+  addNames(names, sizeof(names));
   textFit(names, 16, boxY + 28, W - 160);
   if (nupd > 1) { b = kAdd(B_UPDALL, "Update all", W - 142, boxY + 8, 128, 40); kDrawButton(b, boldFont); }
   else actionButton(upd[0], W - 112, boxY + 8);
@@ -849,8 +853,8 @@ static void drawHome(Coord top) {
       StrPrintF(t, nupd == 1 ? "%u update" : "%u updates", nupd);
       if (dateOf(&apps[upd[0]], d, false)[0]) { StrCat(t, " \xB7 "); StrCat(t, d); }
       StrCat(t, ": "); }
-    for (i = 0; i < nupd && StrLen(t) < 60; i++) { if (i) StrCat(t, ", "); StrCat(t, apps[upd[i]].name); }
-    StrCopy(names, t);
+    StrCopy(names, t);   // into the longer one: in t[64] a long name went past the end, and Palm OS crashed here at every start of the shelf
+    addNames(names, sizeof(names));
     textFit(names, x2 + 12, y + 42, inst >= 100 ? w - 24 : w - bw - 34);
     if (nupd > 1) { KButton *b = kAdd(B_UPDALL, "Update all", x2 + w - bw - 10, by, bw, 34); b->inv = true; kDrawButton(b, boldFont); }
     else actionButton(upd[0], x2 + w - bw - 10, by);

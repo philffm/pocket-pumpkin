@@ -1,0 +1,46 @@
+--- a/src/libpumpkin/Field.c
++++ b/src/libpumpkin/Field.c
+@@ -212,6 +212,7 @@
+     fieldBackHigh = fieldBack = 0;
+ 
+     if (draw) {
++      InsPtSetHeight(InsPtGetHeight());   // kindle-palmos: takes the caret away now; later it would cut into letters drawn meanwhile
+       fieldBack = UIColorGetTableEntryIndex(fldP->attr.editable ? UIFieldBackground : UIFormFill);
+       fieldLine = UIColorGetTableEntryIndex(UIFieldTextLines);
+       fieldText = UIColorGetTableEntryIndex(UIFieldText);
+@@ -306,7 +307,7 @@
+         if (!posFound && setPos && module->penDownY >= y && module->penDownY < y + th && module->penDownX >= x && module->penDownX < x + tw) {
+           wtof = FntWidthToOffset(&fldP->text[i], n, module->penDownX - x, NULL, &w);
+           insPtEnable = FldCheckInsPt(fldP, x, y, w, th, row, bottom);
+-          fldP->pos = i + wtof - 1;
++          fldP->pos = i + wtof;   // kindle-palmos: where the caret is drawn (it was one less: typed one letter too far left, and before the text at its start)
+           posFound = true;
+         }
+ 
+@@ -627,8 +628,9 @@
+   Boolean r = false;
+ 
+   if (fldP->selFirstPos < fldP->selLastPos) {
+-    FldDelete(fldP, fldP->selFirstPos, fldP->selLastPos);
+-    FldSetInsertionPoint(fldP, fldP->selFirstPos);
++    UInt16 first = fldP->selFirstPos;   // kindle-palmos: FldDelete forgets it: what was typed over a selection went to the start of the text
++    FldDelete(fldP, first, fldP->selLastPos);
++    FldSetInsertionPoint(fldP, first);
+     FldSetSelection(fldP, 0, 0);
+     r = true;
+   }
+@@ -1047,11 +1049,10 @@
+ 
+   fldP = FldCheckField(fldP);
+   if (fldP && fldP->magic == FIELD_MAGIC) {
+-    if (pos >= fldP->textLen) {
+-      pos = fldP->textLen > 0 ? fldP->textLen - 1 : 0;
+-    }
++    // kindle-palmos: the end of the text is a place too (the caret stopped before the last letter)
++    if (pos > fldP->textLen) pos = fldP->textLen;
+     FldSetInsertionPoint(fldP, pos);
+-    FldSetScrollPosition(fldP, pos);
++    FldSetScrollPosition(fldP, pos < fldP->textLen ? pos : fldP->textLen > 0 ? fldP->textLen - 1 : 0);
+   }
+ }
+ 

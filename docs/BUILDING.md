@@ -186,6 +186,8 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/quickcard.patch` (after keepsafe) draws the quick settings as a card above the dock's key on the roomy resolutions, over the app and without starting System; the card itself is `pumpkinos-kindle/quickcard/quickcard.h` (copy it to `src/libpumpkin/`). Its gear buttons and "Settings" start System on the page named in `PALM/quick`.
 
+`pumpkinos-kindle/caret.patch`, `guards.patch`, `dialogs.patch` and `untimed.patch` go last, in that order. They are fixes in PumpkinOS itself, sent in by someone who built this project for the Kindle 10th generation: the cursor in text fields; crashes in tables, the keyboard and Graffiti; taps under the open keyboard reaching the hidden dock; dialogs, categories and records kept after a crash; untimed events in Date Book.
+
 The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles, kbdfit, kbdhold (crashtrace goes anywhere after the first). Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):

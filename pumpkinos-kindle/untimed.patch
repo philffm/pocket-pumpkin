@@ -1,0 +1,144 @@
+--- a/src/DateBook/DateAgenda.c
++++ b/src/DateBook/DateAgenda.c
+@@ -28,6 +28,9 @@
+ #include "DateTime.h"
+ #include "ToDoDB.h"
+ 
++// kindle-palmos: which time is earlier. An untimed event has -1, before all others; TimeToInt is unsigned here and made it the last
++#define TimeOrder(time) ((Int16)TimeToInt(time))
++
+ extern void ECApptDBValidate (DmOpenRef dbP);
+ 
+ 
+@@ -903,7 +906,7 @@
+ 		apptsP = MemHandleLock (apptsH);
+ 		for (i = 0; i < Agenda.apptCount; i++)
+ 			{
+-			if (TimeToInt (apptsP[i].endTime) < TimeToInt (time))
++			if (TimeOrder (apptsP[i].endTime) < TimeOrder (time))
+ 				Agenda.apptTopVisibleIndex = i;
+ 			}
+ 
+--- a/src/DateBook/DateDay.c
++++ b/src/DateBook/DateDay.c
+@@ -50,6 +50,9 @@
+ #include "DateAlarm.h"
+ #include "Datebook.h"
+ 
++// kindle-palmos: which time is earlier. An untimed event has -1, before all others; TimeToInt is unsigned here and made it the last
++#define TimeOrder(time) ((Int16)TimeToInt(time))
++
+ #if WRISTPDA
+ 
+ // Note View
+@@ -5078,7 +5081,7 @@
+ 	appts = MemHandleLock (ApptsH);
+ 	for (i = 0; i < NumAppts; i++)
+ 		{
+-		if (TimeToInt (appts[i].endTime) < TimeToInt (time))
++		if (TimeOrder (appts[i].endTime) < TimeOrder (time))
+ 			TopVisibleAppt = i;
+ 		}
+ 
+@@ -5289,7 +5292,7 @@
+ 		
+ 		for (i = 0; i < maxTimeBarColumns; i++)
+ 			{
+-			if (TimeToInt (appts[apptIndex].startTime) >= TimeToInt (endTime[i]))
++			if (TimeOrder (appts[apptIndex].startTime) >= TimeOrder (endTime[i]))
+ 				{
+ 				endTime[i] = appts[apptIndex].endTime;
+ 				if (i+1 > numColumns)
+@@ -5407,7 +5410,7 @@
+ 			else
+ 				WinSetForeColor(UIColorGetTableEntryIndex(UIWarning));
+ 			
+-			if (TimeToInt (appts[apptIndex].startTime) >= TimeToInt (endTime[i]))
++			if (TimeOrder (appts[apptIndex].startTime) >= TimeOrder (endTime[i]))
+ 				{
+ 				endTime[i] = appts[apptIndex].endTime;
+ 				
+@@ -5442,8 +5445,8 @@
+ 					{
+ 					// There may be more the one time slot with the time
+ 					// we're searching for, get the last one.
+-					if (TimeToInt (appts[apptIndex].endTime) <=
+-						 TimeToInt (appts[j].startTime))
++					if (TimeOrder (appts[apptIndex].endTime) <=
++						 TimeOrder (appts[j].startTime))
+ 						break;
+ 					}
+ 
+@@ -5666,7 +5669,7 @@
+ 
+ 			// Don't let the new appointment overlap the next appointment.
+ 		if (((apptIndex+1) < NumAppts) &&
+-			 (TimeToInt(when.endTime) > TimeToInt(appts[apptIndex+1].startTime)))
++			 (TimeOrder(when.endTime) > TimeOrder(appts[apptIndex+1].startTime)))
+ 			{
+ 			when.endTime = appts[apptIndex+1].startTime;
+ 			appts[apptIndex].endTime = when.endTime;
+@@ -5677,7 +5680,7 @@
+ 		// do it here.  We'll redraw the row on the tblSelect event.
+ 		if (((apptIndex+1) == NumAppts) ||
+ 			 (((apptIndex+1) < NumAppts) &&
+-				(TimeToInt(when.endTime) < TimeToInt(appts[apptIndex+1].startTime))))
++				(TimeOrder(when.endTime) < TimeOrder(appts[apptIndex+1].startTime))))
+ 			{
+ 			redraw = true;
+ 			TblMarkRowInvalid (table, row);
+@@ -6497,12 +6500,12 @@
+ 				// the start-time of the current event and an end-time after the 
+ 				// the start-time of the current event, adjust the end-time of the 
+ 				// empty time such that it is equal to the start of the current event.
+-			 	if (TimeToInt (appts[j].startTime) < TimeToInt (apptsOnly[i].startTime) &&
+-			 		 TimeToInt (appts[j].endTime)   > TimeToInt (apptsOnly[i].startTime))
++			 	if (TimeOrder (appts[j].startTime) < TimeOrder (apptsOnly[i].startTime) &&
++			 		 TimeOrder (appts[j].endTime)   > TimeOrder (apptsOnly[i].startTime))
+ 			 		appts[j].endTime = apptsOnly[i].startTime;
+ 			 	}
+ 			
+-			if (TimeToInt (appts[j].startTime) > TimeToInt (apptsOnly[i].startTime))
++			if (TimeOrder (appts[j].startTime) > TimeOrder (apptsOnly[i].startTime))
+ 				{
+ 				// Make room for the empty time slot we're about to add.
+ 				MemMove (&appts[j+1], &appts[j], (NumAppts-j) * sizeof (ApptInfoType));
+@@ -6538,7 +6541,7 @@
+ 				// We're found the position to insert the empty time slot when we find 
+ 				// an appointment with a start-time greater than the end-time of the 
+ 				// current event.
+-				if (TimeToInt (appts[j].startTime) > TimeToInt (apptsOnly[i].endTime))
++				if (TimeOrder (appts[j].startTime) > TimeOrder (apptsOnly[i].endTime))
+ 					{
+ 					// Make room for the empty time slot we're about to add.
+ 					MemMove (&appts[j+1], &appts[j], (NumAppts-j) * sizeof (ApptInfoType));
+@@ -6564,7 +6567,7 @@
+ 					endTime.minutes = 55;
+ 					}
+ 	
+-				if (j < NumAppts && TimeToInt(endTime) > TimeToInt(appts[j+1].startTime))
++				if (j < NumAppts && TimeOrder(endTime) > TimeOrder(appts[j+1].startTime))
+ 					endTime = appts[j+1].startTime;
+ 		
+ 	
+@@ -6616,9 +6619,9 @@
+ 		while (( ! CompressDayView) || (height + lineHeight <= tableHeight))
+ 			{
+ 			if ((i < NumAppts) &&
+-				 (TimeToInt (next) >= TimeToInt (appts[i].startTime)))
++				 (TimeOrder (next) >= TimeOrder (appts[i].startTime)))
+ 				{
+-				if (TimeToInt (next) <= TimeToInt (appts[i].endTime) &&
++				if (TimeOrder (next) <= TimeOrder (appts[i].endTime) &&
+ 					(appts[i].endTime.hours >= DayStartHour))
+ 					{
+ 					next = appts[i].endTime;
+@@ -6648,7 +6651,7 @@
+ 				next.hours++;
+ 				next.minutes = 0;
+ 				if ( (i+1 < NumAppts) &&
+-					  (TimeToInt (next) > TimeToInt (appts[i+1].startTime)))
++					  (TimeOrder (next) > TimeOrder (appts[i+1].startTime)))
+ 					next = appts[i+1].startTime;
+ 	
+ 				appts[i].endTime = next;

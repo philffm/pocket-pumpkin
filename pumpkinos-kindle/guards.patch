@@ -1,0 +1,174 @@
+--- a/src/MemoPad/MemoMain.c
++++ b/src/MemoPad/MemoMain.c
+@@ -2349,6 +2349,7 @@
+ 	DmFindRecordByID (MemoDB, uniqueID, &CurrentRecord);
+ 
+ 	EditViewLoadRecord (FrmGetActiveForm ());
++	FldDrawField (fld);   // kindle-palmos: the next memo was loaded but stayed blank
+ 	FldGrabFocus (fld);
+ 
+ }
+--- a/src/libpumpkin/Event.c
++++ b/src/libpumpkin/Event.c
+@@ -761,11 +761,26 @@
+ }
+ 
+ // timeout: time in us to wait before an event is returned (evtWaitForever means wait indefinitely).
++// kindle-palmos: a pen up acts on the forms as soon as it is read (FrmTrackPenUp). With a quick tap it was read while the pen down, or what the
++// form made of it (control, row, list entered), was still waiting: a check box reported its old state (Date Book put the alarm off again), and
++// an app that used up "row entered" still got "row selected", for a row that had changed. So the pen up stays unread until those are done.
++static Boolean penDownWaiting(evt_module_t *module) {
++  int i;
++  for (i = 0; i < module->numEvents; i++) {
++    switch (module->events[(module->idxOut + i) % MAX_EVENTS].eType) {
++      case penDownEvent: case ctlEnterEvent: case tblEnterEvent: case lstEnterEvent: case fldEnterEvent: case sclEnterEvent:
++      case frmTitleEnterEvent: case frmGadgetEnterEvent: return true;
++      default: break;
++    }
++  }
++  return false;
++}
++
+ void EvtGetEventUs(EventType *event, Int32 timeoutUs) {
+   evt_module_t *module = (evt_module_t *)pumpkin_get_local_storage(evt_key);
+ 
+   MemSet(event, sizeof(EventType), 0);
+-  EvtPumpEvents(0);
++  if (!penDownWaiting(module)) EvtPumpEvents(0);
+ 
+   if (module->numEvents == 0) FrmKindleAutoInput();   // kindle-palmos: Graffiti only while a field has the focus
+ 
+--- a/src/libpumpkin/Form.c
++++ b/src/libpumpkin/Form.c
+@@ -2449,12 +2449,22 @@
+ // Send a frmSaveEvent to all open forms.
+ // XXX how can I send the event to all forms if the event has no data ?
+ void FrmSaveAllForms(void) {
++  frm_module_t *module = (frm_module_t *)pumpkin_get_local_storage(frm_key);
++  FormList *p, *q, *r;
+   EventType event;
+ 
+   debug(DEBUG_TRACE, "Form", "FrmSaveAllForms");
+-  MemSet(&event, sizeof(EventType), 0);
+-  event.eType = frmSaveEvent;
+-  EvtAddEventToQueue(&event);
++
++  // kindle-palmos: the forms get the event right here, as on a Palm. It used to go into the queue, which nobody reads any
++  // more when an app is closing: Date Book and To Do List never removed the entry whose text had been deleted.
++  for (p = module->list; p;) {
++    q = p->next;
++    MemSet(&event, sizeof(EventType), 0);
++    event.eType = frmSaveEvent;
++    FrmDispatchEventInternal(p->formP, &event);
++    for (r = module->list; r && r != q; r = r->next) ;   // the handler may have deleted the next form
++    p = r;
++  }
+ }
+ 
+ Boolean FrmPointInTitle(const FormType *formP, Coord x, Coord y) {
+--- a/src/libpumpkin/Table.c
++++ b/src/libpumpkin/Table.c
+@@ -539,6 +539,18 @@
+ //debug(1, "XXX", "tblEnterEvent in table select row=%d col=%d", eventP->data.tblEnter.row, eventP->data.tblEnter.column);
+         TblMarkRowInvalid(tableP, eventP->data.tblEnter.row);
+         TblDrawTableIfInvalid(tableP, true);
++        // kindle-palmos: the cursor goes where the tap was, as in a field outside a table (it always went before the first letter)
++        i = tableP->currentRow * tableP->numColumns + tableP->currentColumn;
++        item = &tableP->items[i];
++        if (tableP->attr.editing && (item->itemType == textTableItem || item->itemType == textWithNoteTableItem || item->itemType == narrowTextTableItem) &&
++            RctPtInRectangle(eventP->screenX, eventP->screenY, &tableP->currentField.rect)) {
++          MemSet(&event, sizeof(EventType), 0);
++          event.eType = penDownEvent;
++          event.penDown = true;
++          event.screenX = eventP->screenX;
++          event.screenY = eventP->screenY;
++          FldHandleEvent(&tableP->currentField, &event);
++        }
+         handled = true;
+       }
+       break;
+@@ -949,9 +961,10 @@
+     if (row < tableP->numRows-1) {
+       for (i = tableP->numRows-1; i > row; i--) {
+ //debug(1, "XXX", "TblInsertRow move attrs row %d to %d", row + i - 1, row + i);
+-        MemMove(&tableP->rowAttrs[row + i], &tableP->rowAttrs[row + i - 1], sizeof(TableRowAttrType));
++        // kindle-palmos: i already counts from the top of the table; adding row to it wrote past the end of the table
++        MemMove(&tableP->rowAttrs[i], &tableP->rowAttrs[i - 1], sizeof(TableRowAttrType));
+         for (j = 0; j < tableP->numColumns; j++) {
+-          MemMove(&tableP->items[(row + i) * tableP->numColumns + j], &tableP->items[(row + i - 1) * tableP->numColumns + j], sizeof(TableItemType));
++          MemMove(&tableP->items[i * tableP->numColumns + j], &tableP->items[(i - 1) * tableP->numColumns + j], sizeof(TableItemType));
+         }
+       }
+       //MemSet(&tableP->rowAttrs[row], sizeof(TableRowAttrType), 0);
+@@ -981,7 +994,7 @@
+     if (row < tableP->numRows-1) {
+       MemMove(&aux, &tableP->rowAttrs[row], sizeof(TableRowAttrType));
+       for (i = row; i < tableP->numRows-1; i++) {
+-        MemMove(&tableP->rowAttrs[row], &tableP->rowAttrs[row+1], sizeof(TableRowAttrType));
++        MemMove(&tableP->rowAttrs[i], &tableP->rowAttrs[i+1], sizeof(TableRowAttrType));   // kindle-palmos: was always the same row
+       }
+       MemMove(&tableP->rowAttrs[i], &aux, sizeof(TableRowAttrType));
+ 
+--- a/src/libpumpkin/dia.c
++++ b/src/libpumpkin/dia.c
+@@ -887,6 +887,7 @@
+   RectangleType rect;
+   UInt16 prev;
+ 
++  if (!dia->bounds || i < 0) { key_skipped = -1; return; }   // kindle-palmos: the keys were put away while one was held
+   if (key_skipped == i) { key_skipped = -1; return; }
+   if (!key_highlight()) { key_skipped = i; return; }
+   if (sharp_on(dia)) { sharp_key(dia, i, key_highlight()); return; }
+@@ -1149,6 +1150,7 @@
+   switch (mode) {
+     case DIA_MODE_GRAF:
+       dia->bounds = NULL;
++      dia->sel = -1;   // kindle-palmos: no key can be held any more
+       break;
+     case DIA_MODE_LOWER:
+       dia->bounds = dia->bounds_lower;
+@@ -1164,6 +1166,7 @@
+       break;
+     case DIA_MODE_PANEL:
+       dia->bounds = NULL;
++      dia->sel = -1;   // kindle-palmos: no key can be held any more
+       break;
+   }
+ 
+@@ -1396,12 +1399,7 @@
+     if (dia->graffiti) dia->wp->destroy_texture(dia->w, dia->graffiti);
+     if (dia->surface) surface_destroy(dia->surface);
+ 
+-    if (dia->lower_wh) WinDeleteWindow(dia->lower_wh, false);
+-    if (dia->upper_wh) WinDeleteWindow(dia->upper_wh, false);
+-    if (dia->number_wh) WinDeleteWindow(dia->number_wh, false);
+-    if (dia->alt_wh) WinDeleteWindow(dia->alt_wh, false);
+-    if (dia->graffiti_wh) WinDeleteWindow(dia->graffiti_wh, false);
+-    if (dia->wh) WinDeleteWindow(dia->wh, false);
++    // kindle-palmos: its windows go with the heap (pumpkin_global_finish); the window module has already ended here, WinDeleteWindow must not be called
+ 
+     xfree(dia);
+     r = 0;
+@@ -1604,8 +1602,10 @@
+     }
+     r = 0;
+ 
+-  } else if (y >= (dia->height - dia->button_height) && y < dia->height && x >= 3 && x < dia->width - 2) {
++  } else if (!(kbd_bar(dia) && dia->state) && y >= (dia->height - dia->button_height) && y < dia->height && x >= 3 && x < dia->width - 2) {
+     // hard button area
++    // kindle-palmos: not with the keyboard or the pad open: the bar under them is lower than the dock, whose buttons (invisible then) took the
++    // taps on the lower part of the last row of keys and opened an app
+     i = dock_hit(dia, x);
+     if (down && i >= 0) panel_close(dia);
+ 
+--- a/src/libpumpkin/grail.c
++++ b/src/libpumpkin/grail.c
+@@ -144,7 +144,7 @@
+ 
+   if (destlen >= 2) {
+     dest[0] = points[0];
+-    dest[1] = points[n - 1];
++    dest[1] = points[n > 0 ? n - 1 : 0];   // kindle-palmos: a tap has no points at all
+   }
+ 
+   return 2;

@@ -418,6 +418,7 @@ static Boolean btWas, btHad;
 static RectangleType btBtn, conBtn, wfBtn;
 static UInt32 wfAsked; static Boolean wfWas;   // the Wi-Fi button was tapped: "one moment" until the state changes (at most 10 s)
 static UInt32 netRead = 0;
+static UInt32 btSoon;       // until then the Bluetooth icon is looked at every second, 0: only with the rest
 
 static UInt32 numOf(const char *p) { UInt32 v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); return v; }
 static Boolean readNet(NetInfo *n) {
@@ -658,7 +659,9 @@ static void draw(void) {
   placeLine(mode == L_WRITE && !allApps);
   G_Clear();
   drawBattery();
-  if (!netRead) { readNet(&net); readBt(); }
+  if (!netRead) readNet(&net);
+  readBt();   // Bluetooth may just have been switched in the quick settings; the switch takes a few seconds, so look again soon
+  btSoon = TimGetTicks() + 8 * SysTicksPerSecond();
   drawNetIcon();
   if (mode != L_CLASSIC) {
     G_Frame(topBtn.topLeft.x, topBtn.topLeft.y, topBtn.extent.x, 12);
@@ -1393,6 +1396,12 @@ static Boolean MainHandler(EventType *e) {
       }
       if (netOpen) { if (TimGetTicks() - netRead >= SysTicksPerSecond()) { netRefresh(); drawNetIcon(); drawNetPanel(); } }
       else if (TimGetTicks() - netRead >= SysTicksPerSecond() * 15 && netRefresh()) drawNetIcon();
+      else if (btSoon) {
+        Boolean on = bt.on, had = bt.name[0] != 0;
+        if (TimGetTicks() >= btSoon) btSoon = 0;
+        readBt();
+        if (bt.on != on || (bt.name[0] != 0) != had) drawNetIcon();
+      }
       { Boolean was = cardY >= 0; char old[32], oldN[8]; StrCopy(old, updState); StrCopy(oldN, meshN);   // shelf.sh found an update, or got further; Mesh counted new messages
         if (updCard() != was || StrCompare(old, updState) || StrCompare(oldN, meshN)) draw(); }
       { static char shownDep[96]; char t[96];   // the next connection moved on
@@ -1537,7 +1546,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     FrmGotoForm(MainForm);
     do {
       // the clock in the title, the modem panel; a short wait when changes are still to be collected
-      EvtGetEvent(&e, pushDue || openSoon ? SysTicksPerSecond() / 2 : netOpen ? SysTicksPerSecond() : SysTicksPerSecond() * 20);
+      EvtGetEvent(&e, pushDue || openSoon ? SysTicksPerSecond() / 2 : netOpen || btSoon ? SysTicksPerSecond() : SysTicksPerSecond() * 20);
       // A stop made by the Home key (marked by SysHandleEvent, homekey.patch) is never Home's: several presses while another app was
       // busy leave spare ones behind, and obeying one here ended Palm OS
       if (e.eType == appStopEvent && e.screenX == HOME_KEY_STOP) { MemSet(&e, sizeof(e), 0); e.eType = nilEvent; continue; }   // cleared whole: a shutdown stop only sets eType

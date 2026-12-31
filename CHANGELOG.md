@@ -2,6 +2,14 @@
 
 ## Next
 
+- Fixes from a build for the Kindle 10th generation, thank you:
+  - App Shelf no longer ends Palm OS when many updates are waiting.
+  - To Do List no longer crashes on New with a task selected in the middle of the list.
+  - The lower part of the last key row no longer opens an app, and the cursor goes where you tap.
+  - Edit Categories: New, Rename and Delete work.
+  - Entries and typed text are no longer lost after a crash.
+  - The dock no longer stops reacting after a dialog. Blank memos, made-up hours in Date Book and the slow Bluetooth icon on Home are fixed.
+
 - **A bad update takes itself back.** When a new version does not start, the version before returns by itself. It protects the updates after the one that brings it.
 
 ## 1.8.1: fix, the System app in 1.8 and staying sharp after turning
