@@ -1,6 +1,10 @@
-version 1.8.1
+version 1.8.2
 file pumpkin-kindle-armhf.tar.gz
-size 9277832
-sha256 99dc88aa49ca302c1976d286c0b20ffd5845402fa3f0b05cf699d347469a2921
-- The System app of 1.8 now arrives with the update. The 1.8 package still installed the System app of 1.7.1, so Wi-Fi, Bluetooth and Settings on the quick settings card did not open their pages
-- Upright stays sharp after turning back. With Resolution on More space, a Palm OS start while the screen was on its side picked Larger, and it stayed coarse after turning upright until the next start
+size 9347369
+sha256 9ba8d2fd60d3bed85ce20259de8979c2f79f8874c9deff8428f3f5ef1167a535
+- Fixed: App Shelf no longer ends Palm OS when many updates wait, and entries are no longer lost after a crash. More fixes from a build for the Kindle 10th generation, thank you
+- Every app from the dock: the apps key has All apps, with the categories and their apps opening to the left
+- AirPlay: play on a speaker that asks for no password; choose it in the quick settings. Get the new Listen in App Shelf
+- At home in Listen: your radios and speakers with on and off, volume and stations (docs/SMARTHOME.md). Get the new Listen in App Shelf
+- A bad update takes itself back. When a new version does not start, the version before returns by itself
+- Also fixed: To Do List no longer crashes on New with a task selected in the middle, Edit Categories works, the dock keeps reacting after a dialog, and the cursor goes where you tap

@@ -1,22 +1,14 @@
 # Changelog
 
-## Next
+## 1.8.2: fix, crashes and lost entries; AirPlay, At home and every app from the dock
 
-- The dock's apps key reaches every app: All apps opens the categories to the left, and left of those their apps.
-- Listen: a new tab, At home, for the radios and speakers of your smart home (SmartRadio server or Home Assistant):
-  on and off, volume, mode and station keys (docs/SMARTHOME.md).
-- AirPlay: Listen can play on a speaker on your network that asks for no password (Sound > Play on).
-  The quick settings show where the sound plays; the sliders there open the speakers and search at once.
-
-- Fixes from a build for the Kindle 10th generation, thank you:
-  - App Shelf no longer ends Palm OS when many updates are waiting.
-  - To Do List no longer crashes on New with a task selected in the middle of the list.
-  - The lower part of the last key row no longer opens an app, and the cursor goes where you tap.
-  - Edit Categories: New, Rename and Delete work.
-  - Entries and typed text are no longer lost after a crash.
-  - The dock no longer stops reacting after a dialog. Blank memos, made-up hours in Date Book and the slow Bluetooth icon on Home are fixed.
-
-- **A bad update takes itself back.** When a new version does not start, the version before returns by itself. It protects the updates after the one that brings it.
+- **Fixed:** App Shelf no longer ends Palm OS when many updates wait, and entries are no longer lost after a crash. More fixes from a build for the Kindle 10th generation, thank you.
+- **Every app from the dock:** the apps key has All apps, with the categories and their apps opening to the left.
+- **AirPlay:** play on a speaker that asks for no password; choose it in the quick settings. Get the new Listen in App Shelf.
+- **At home in Listen:** your radios and speakers with on and off, volume and stations (docs/SMARTHOME.md). Get the new Listen in App Shelf.
+- **A bad update takes itself back.** When a new version does not start, the version before returns by itself.
+  It protects the updates after this one.
+- Also fixed: To Do List no longer crashes on New with a task selected in the middle, Edit Categories works, the dock keeps reacting after a dialog, and the cursor goes where you tap.
 
 ## 1.8.1: fix, the System app in 1.8 and staying sharp after turning
 
