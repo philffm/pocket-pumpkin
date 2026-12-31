@@ -23,6 +23,8 @@
 #   pause | resume | toggle | next | prev | stop | volume <0-100>
 #   sound <name> [<event> [<percent>]]  a system sound (chime, beep, startup, click, pop); <event> is checked
 #                              against Sounds, <percent> makes it quieter than the set volume (the alarm)
+#   airplay scan | use <address> <port> <name> | off   send the sound to an AirPlay speaker without password and
+#                              encryption (bin/raopsend; PALM/Audio/speakers: "address|port|name", airplay: the chosen)
 #   bt on|off|scan|pair <mac>|confirm|connect <mac>|disconnect <mac>|forget <mac>|refresh
 #   wifi on|off              the Wi-Fi radio (Home: tap the signal in the title bar)
 # and read PALM/Audio/now ("key: value": state, title, artist, source, elapsed, duration, index, count, volume),
@@ -140,11 +142,63 @@ own_open() {
 # Not the alarm: that one rings on the Kindle.
 NOWEB= WEB=
 web_up() { [ -z "$NOWEB" ] && [ -s /tmp/pumpkin-screen.listen ] && kill -0 "$(cat /tmp/pumpkin-screen.listen)" 2>/dev/null; }
+# ------------------------------------------------------------------ AirPlay
+# One sender stays for as long as a speaker is chosen and there is sound: it plays silence between songs, so the
+# speaker is not switched back and forth. It asks the speaker's address to send packets back, so the firewall
+# lets that one address in while it runs. Sounds of the system and the alarm stay on the Kindle.
+AIRFIFO=/tmp/audio-air.fifo AIRPID= AIRIP= AIRIDLE=0
+RAOP=./bin/raopsend
+air_up() { [ -n "$AIRPID" ] && kill -0 $AIRPID 2>/dev/null; }
+air_rule() {   # -I|-D address
+  command -v iptables >/dev/null || return 0
+  iptables $1 INPUT -i "${DEV_WIFI_IF:-wlan0}" -p udp -s "$2" -j ACCEPT 2>/dev/null
+}
+air_close() {
+  [ -n "$AIRPID" ] && { kill $AIRPID 2>/dev/null; wait $AIRPID 2>/dev/null; exec 9>&-; }
+  [ -n "$AIRIP" ] && air_rule -D "$AIRIP"
+  AIRPID= AIRIP=; rm -f $AIRFIFO
+}
+air_want() { [ -z "$NOWEB" ] && [ -s "$D/airplay" ] && [ -x $RAOP ] && ! web_up; }
+air_open() {
+  air_want || return 1
+  air_up && return 0
+  air_close
+  IFS='|' read -r aip aport aname < "$D/airplay"
+  case $aip in ''|*[!0-9.]*) return 1;; esac
+  case $aport in ''|*[!0-9]*) return 1;; esac
+  AIRIP=$aip; air_rule -I "$aip"
+  echo "$VOL" > $OWNGAIN
+  mkfifo $AIRFIFO && exec 9<>$AIRFIFO || { air_close; return 1; }
+  $RAOP -f $OWNGAIN "$aip" "$aport" <&9 2>>./audio.log 9>&- & AIRPID=$!
+  sleep 1
+  air_up || { status "error: the AirPlay speaker did not take the sound"; air_close; return 1; }
+  log "sound over AirPlay"
+}
+airplay() {   # scan | use "<address> <port> <name>" | off
+  case $1 in
+    scan) [ -x $RAOP ] || { status "error: AirPlay is not installed"; return; }
+          status "busy looking for speakers"
+          air_look; status ok;;
+    use)  aip=${2%% *}; arest=${2#* }; aport=${arest%% *}; aname=${arest#* }
+          case $aip in ''|*[!0-9.]*) return;; esac
+          case $aport in ''|*[!0-9]*) return;; esac
+          air_close; printf '%s|%s|%s\n' "$aip" "$aport" "$aname" > "$D/airplay";;
+    off)  air_close; rm -f "$D/airplay";;
+  esac
+  if [ "$STATE" = play ]; then if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; fi   # moves over
+  now
+}
+air_look() {   # answers come from port 5353 to the port asked from
+  command -v iptables >/dev/null && iptables -I INPUT -i "${DEV_WIFI_IF:-wlan0}" -p udp --sport 5353 -j ACCEPT 2>/dev/null
+  $RAOP -l 2>>./audio.log | latin > "$D/speakers.tmp"; mv "$D/speakers.tmp" "$D/speakers"
+  command -v iptables >/dev/null && iptables -D INPUT -i "${DEV_WIFI_IF:-wlan0}" -p udp --sport 5353 -j ACCEPT 2>/dev/null
+}
 sinkcmd() {   # the end of a pipe: 16-bit stereo at $AR
-  if web_up; then echo "cat > /tmp/pumpkin-screen.audio"; elif kbt_up; then echo "cat > /tmp/kbt.audio"; elif own_up; then echo "cat > $OWNFIFO"; else printf '%s -q %s' "$GST" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')"; fi
+  if [ -n "$TOAIR" ] && air_up; then echo "cat > $AIRFIFO"; elif web_up; then echo "cat > /tmp/pumpkin-screen.audio"; elif kbt_up; then echo "cat > /tmp/kbt.audio"; elif own_up; then echo "cat > $OWNFIFO"; else printf '%s -q %s' "$GST" "$(printf %s "$SINK" | sed 's/audio\/x-raw-int[^ ]*/"&"/')"; fi
 }
 if [ -d $LOCK ] && ! kill -0 "$(cat $LOCK/pid 2>/dev/null)" 2>/dev/null; then pkill btmusic 2>/dev/null; [ -s /tmp/kbt.pid ] && kill "$(cat /tmp/kbt.pid)" 2>/dev/null; rm -f /tmp/kbt.pid; start_amazon; rm -rf $LOCK; fi
-trap 'halt; own_close' EXIT   # the player runs on its own: without halt it outlives Palm OS
+pkill raopsend 2>/dev/null
+trap 'halt; own_close; air_close' EXIT   # the player runs on its own: without halt it outlives Palm OS
 trap 'exit 1' INT TERM HUP
 # the firmware's GStreamer has no wavparse or audioconvert: raw 16-bit stereo goes straight into mixersink, at 48 kHz (what it plays; 44.1 kHz came out too fast and high)
 SINK="fdsrc fd=0 ! audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,signed=true,endianness=1234 ! mixersink"
@@ -196,7 +250,7 @@ now() {
   if [ "$STATE" = play ]; then el=$(( $(date +%s) - T0 )); elif [ "$STATE" = pause ]; then el=$(( PAUSED - T0 )); fi
   [ $el -lt 0 ] && el=0
   { echo "state: $STATE"; echo "title: $TITLE"; echo "artist: $ARTIST"; echo "source: $SRC"; echo "elapsed: $el"; echo "duration: $DUR"
-    echo "index: $IDX"; echo "count: $COUNT"; echo "volume: $VOL"; isfav && echo "fav: 1"; own_up && echo "via: own"; } > "$D/now.tmp"
+    echo "index: $IDX"; echo "count: $COUNT"; echo "volume: $VOL"; isfav && echo "fav: 1"; if air_up; then echo "via: airplay"; elif own_up; then echo "via: own"; fi; } > "$D/now.tmp"
   mv "$D/now.tmp" "$D/now"
 }
 # favourites: $D/favorites holds queue lines (kind|ref|title|artist): songs and radio stations alike
@@ -258,8 +312,8 @@ start() {  # start <offset seconds>: the queue entry $IDX
   if [ -n "$tone" ]; then
     if [ -x "$CACHE/ffmpeg2" ] || tool ffmpeg2; then ff="$CACHE/ffmpeg2 -v error -nostdin"; tone=,$tone; else tone=; fi
   fi
-  web_up || own_open
-  if web_up; then AR=44100; vf=$(gain); elif own_up; then AR=44100; vf=1.00; echo "$VOL" > $OWNGAIN; else AR=48000; vf=$(gain); fi   # ours sets the volume itself
+  web_up || air_open || own_open
+  if web_up; then AR=44100; vf=$(gain); elif air_up; then AR=44100; vf=1.00; echo "$VOL" > $OWNGAIN; elif own_up; then AR=44100; vf=1.00; echo "$VOL" > $OWNGAIN; else AR=48000; vf=$(gain); fi   # ours sets the volume itself
   dec="-af volume=$vf$tone -ac 2 -ar $AR -f s16le pipe:1"
   DUR=0 later=
   case $kind in
@@ -282,7 +336,7 @@ start() {  # start <offset seconds>: the queue entry $IDX
   esac
   DUR=${DUR:-0}
   [ "$kind" = radio ] || [ "$kind" = pod ] || [ "$kind" = clip ] || songtags "$ref"
-  printf '%s | %s\n' "$src" "$(sinkcmd)" > /tmp/audio-pipe.sh
+  printf '%s | %s\n' "$src" "$(TOAIR=1; sinkcmd)" > /tmp/audio-pipe.sh
   setsid sh /tmp/audio-pipe.sh >/dev/null 2>>/tmp/audio-gst.log &
   PID=$!; echo "$PID" > /tmp/audio-play.pid   # it has its own process group: run.sh stops it if this script can't
   STATE=play; T0=$(( $(date +%s) - off ))
@@ -304,7 +358,7 @@ songtags() {  # songtags PATH: the song's own title and artist, when it has them
 HWVOL=0; lipc-set-prop com.lab126.audiomgrd speakerVolume 100 2>/dev/null
 gain() { if [ $HWVOL = 1 ]; then echo 1.00; else awk -v v="$VOL" 'BEGIN { printf "%.2f", v / 100 }'; fi; }
 volume() { VOL=$1; echo "$VOL" > "$D/volume"
-  if own_up && ! web_up; then echo "$VOL" > $OWNGAIN   # btmusic reads it: no gap
+  if { air_up || own_up; } && ! web_up; then echo "$VOL" > $OWNGAIN   # the sender reads it: no gap
   elif [ $HWVOL = 1 ]; then lipc-set-prop com.lab126.audiomgrd speakerVolume "$VOL" 2>>./audio.log
   elif [ "$STATE" = play ] && [ "$SRC" != radio ]; then start $(( $(date +%s) - T0 )); elif [ "$STATE" = play ]; then start 0; fi; now; }
 
@@ -837,6 +891,7 @@ bt() {
 rm -f "$D/saving" /tmp/audio-bt-scan /tmp/audio-bt-pin "$D/.keepqueue" "$D/.keepqueue.run" "$D/party" "$D/.partytable"
 [ -d "$MUSIC" ] && find "$MUSIC" -type f -name '*.part' -exec rm -f {} \; 2>/dev/null   # half downloads of a stop
 if [ -x $CACHE/btmusic ]; then touch "$D/ownstack"; else rm -f "$D/ownstack"; fi   # System offers the choice
+if [ -x $RAOP ]; then touch "$D/raop"; else rm -f "$D/raop"; fi                     # Listen offers "Play on"
 status ok; now
 sound startup startup
 log "audio started (gst: ${GST:-none})"
@@ -886,6 +941,7 @@ while :; do
         bt) set -- $a $b; bt "$@";;
         wifi) case $a in on) lipc-set-prop com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1; rm -f /tmp/quiet-wifi-off;; off) lipc-set-prop com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1;; esac;;
         stack) stack "$a";;
+        airplay) airplay "$a" "$b";;
       esac
     done 3< "$D/request.run"
     rm -f "$D/request.run"
@@ -906,6 +962,10 @@ while :; do
     OWNPID=; OWNFAIL=$(date +%s); own_close
     [ "$STATE" = play ] && { sleep 4; if [ "$SRC" = radio ]; then start 0; else start $(( $(date +%s) - T0 )); fi; }
   fi
+  if [ -n "$AIRPID" ] && ! air_up; then   # the AirPlay speaker left: don't come out somewhere else by surprise
+    [ "$STATE" = play ] && { halt; STATE=stop; now; }; air_close; status "error: the AirPlay speaker stopped"
+  fi
+  if air_up && [ "$STATE" != play ]; then AIRIDLE=$((AIRIDLE + 1)); [ $AIRIDLE -gt 90 ] && air_close; else AIRIDLE=0; fi
   if [ -n "$OWNHELD" ] && [ "$STATE" != play ]; then IDLE=$((IDLE + 1)); [ $IDLE -gt 1800 ] && own_close; else IDLE=0; fi
   if [ -f "$D/.tagged" ]; then   # the tags of a song that already plays
     t=$(cat "$D/.tagged"); rm -f "$D/.tagged"

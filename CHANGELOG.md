@@ -2,6 +2,8 @@
 
 ## Next
 
+- AirPlay: Listen can play on a speaker on your network that asks for no password (Sound > Play on).
+
 - Fixes from a build for the Kindle 10th generation, thank you:
   - App Shelf no longer ends Palm OS when many updates are waiting.
   - To Do List no longer crashes on New with a task selected in the middle of the list.
@@ -204,7 +206,6 @@
 - **A touched key shows only its outline** (no fill) by default; System > Accessibility > Key press: Nothing, Outline, Filled.
 - **Umlaut menu on the sharp keyboard.** Holding a key shows its variants on the sharp keyboard too; the plain one no longer shows through, and no ring stays on the held key.
 - **App Shelf lists every app on the Installed tab** (also those not from the store: created, USB, Palm's own) so each can be removed; the apps the Kindle needs are left out.
-
 
 ## 1.4.3: Games for the evening, world map
 
@@ -521,13 +522,11 @@
 - **Release tool.** `release.py` refuses a version that is not higher than the one in `dist/latest.txt` (`--force` overrides).
 - **System.** Install on a software update opens the What's new page while the package loads, with a bar; when it is ready the page offers Install, and only that tap restarts Palm OS (the question to restart no longer pops up on this page). The page shows up to 8 notes, each with up to two sentences.
 
-
 ## 0.90: Wiki facts and one item per thing in Knowledge, plus the seven fixes of 0.89.2 (not yet tried on a device)
 
 - **Facts in Wiki.** A newly loaded article starts with a Facts block from its infobox, as Wikipedia shows it: Type, Place of origin, Main ingredients, and so on (up to 8 lines). Articles kept before need to be loaded again.
 - **The same thing, once.** Wiki keeps the Wikidata item of an article (`q` line in `art/<n>.meta`, which now also holds the facts, at the top). Knowledge draws two kept articles with the same item (two languages, Wikipedia and the city guide) as one square, and the facts count as words of that item.
 - Includes everything of 0.89.2 below.
-
 
 ## 0.89.2: Seven bug fixes from a code review (patch; not yet tried on a device)
 

@@ -250,6 +250,12 @@ static void btDev(char *dev) {   // the speaker the sound goes to (PALM/Audio/bt
   dev[0] = 0;
   if (f) { for (p = f; *p; ) { if (!StrNCompare(p, "connected ", 10)) { p += 10; copyField(&p, dev, 48, '\n'); break; } while (*p && *p != '\n') p++; if (*p) p++; } MemPtrFree(f); }
 }
+static void airName(char *name) {   // the chosen AirPlay speaker (PALM/Audio/airplay "address|port|name"), "" for none
+  char t[112], a[24], *p = t;
+  name[0] = 0;
+  firstLine(ABASE "/airplay", t, sizeof(t));
+  if (t[0]) { copyField(&p, a, sizeof(a), '|'); copyField(&p, a, sizeof(a), '|'); copyField(&p, name, 48, '\n'); }
+}
 static const char *busyOr(const char *st, const char *other);
 static Boolean isBusy(const char *s) { return !StrNCompare(s, "busy", 4) || !StrNCompare(s, "error", 5) || !StrNCompare(s, "setup", 5); }
 static Boolean playerShown(void) { return (view == V_POD && psub == P_PLAYER) || (view == V_LIB && libPlay) || (view == V_RADIO && radPlay); }
@@ -828,7 +834,8 @@ static void drawPlayer(Coord y) {
   { char bt[64], dev[48];
     btDev(dev);
     speaker(12, sy + 2);
-    StrPrintF(bt, "Sound to: %s", dev[0] ? dev : "no speaker connected");
+    { char air[48]; airName(air);
+      if (air[0]) StrPrintF(bt, "Sound to: %s (AirPlay)", air); else StrPrintF(bt, "Sound to: %s", dev[0] ? dev : "no speaker connected"); }
     FntSetFont(stdFont); fit(bt, 42, sy + 1, W - 54);
     kAdd(B_EQ, "", 0, sy - 2, W, 26);
     if (twoLines) { fit("Bluetooth settings  >", 42, sy + 23, W - 54); kAdd(B_BTSET, "", 0, sy + 20, W, 28); } }   // a link: System > Bluetooth
@@ -867,6 +874,8 @@ static void picNext(void) {   // the next picture: only its area and its name, n
 static const char *kEqKey[] = { "flat", "bass", "treble", "voice" }, *kEqName[] = { "Flat", "Bass", "Treble", "Voice" };
 static const Int16 kEqBands[4][3] = { { 0, 0, 0 }, { 6, 0, 0 }, { 0, 0, 6 }, { 0, 4, 0 } };
 static Boolean eqOpen;
+static Boolean outOpen;     // "Play on": this Kindle or an AirPlay speaker (audio.sh, bin/raopsend)
+static UInt32 outSeen;
 static Int16 eqVal[3], eqPreset;   // -1: your own
 static void eqLoad(void) {
   char t[32], *p;
@@ -910,10 +919,19 @@ static void drawEq(void) {
   kFill(EQX, EQY, EQW, 30, true);
   kText("Sound", EQX + 10, EQY + 6, boldFont, true);
   btDev(dev);
-  StrPrintF(t, "Sound to: %s", dev[0] ? dev : "no speaker connected");
+  { char air[48]; airName(air);
+    if (air[0]) StrPrintF(t, "Sound to: %s (AirPlay)", air); else StrPrintF(t, "Sound to: %s", dev[0] ? dev : "no speaker connected"); }
   FntSetFont(boldFont); fit(t, EQX + 10, EQY + 38, EQW - 20);
-  kFrame(EQX + 10, EQY + 58, EQW - 20, 28, 2);   // the link: System > Bluetooth, where speakers and headphones are added
-  kText("Bluetooth settings  >", EQX + 10 + (EQW - 20 - kTextW("Bluetooth settings  >", boldFont)) / 2, EQY + 63, boldFont, false);
+  if (exists(ABASE "/raop")) {   // AirPlay is installed: two halves
+    Coord half = (EQW - 28) / 2;
+    char air[48]; airName(air);
+    kFrame(EQX + 10, EQY + 58, half, 28, 2); FntSetFont(boldFont); fit("Bluetooth  >", EQX + 18, EQY + 63, half - 16);
+    StrPrintF(t, "%s  >", air[0] ? air : "Play on");
+    kFrame(EQX + 18 + half, EQY + 58, half, 28, 2); fit(t, EQX + 26 + half, EQY + 63, half - 16);
+  } else {
+    kFrame(EQX + 10, EQY + 58, EQW - 20, 28, 2);   // the link: System > Bluetooth, where speakers and headphones are added
+    kText("Bluetooth settings  >", EQX + 10 + (EQW - 20 - kTextW("Bluetooth settings  >", boldFont)) / 2, EQY + 63, boldFont, false);
+  }
   FntSetFont(stdFont); fit("Volume: the adjust icon in the dock.", EQX + 10, EQY + 90, EQW - 20);
   for (i = 0; i < 4; i++) {
     Coord x = EQX + 4 + i * (pw + 4);
@@ -947,11 +965,70 @@ static void openBluetooth(void) {
   if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, 'Ksys', true, &card, &id) == errNone && id)
     SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
 }
+// "Play on": this Kindle first, then the speakers audio.sh found (PALM/Audio/speakers "address|port|name")
+#define OUTN 5
+static UInt16 outList(char who[OUTN][96], char names[OUTN][48]) {
+  char *f = readAll(ABASE "/speakers"), *p, a[24], port[8];
+  UInt16 n = 0;
+  if (!f) return 0;
+  for (p = f; *p && n < OUTN; ) {
+    copyField(&p, a, sizeof(a), '|'); copyField(&p, port, sizeof(port), '|'); copyField(&p, names[n], 48, '\n');
+    if (a[0] && port[0] && names[n][0]) { StrPrintF(who[n], "%s %s %s", a, port, names[n]); n++; }
+  }
+  MemPtrFree(f);
+  return n;
+}
+static void drawOut(void) {
+  static char who[OUTN][96], names[OUTN][48];
+  char air[48];
+  UInt16 i, n = outList(who, names);
+  airName(air);
+  kFill(EQX - 3, EQY - 3, EQW + 6, EQH + 6, true);
+  kFill(EQX, EQY, EQW, EQH, false);
+  kFill(EQX, EQY, EQW, 30, true);
+  kText("Play on", EQX + 10, EQY + 6, boldFont, true);
+  for (i = 0; i <= n; i++) {
+    Coord y = EQY + 40 + i * 40;
+    Boolean on = i ? !StrCompare(air, names[i - 1]) : !air[0];
+    kFrame(EQX + 10, y, EQW - 20, 34, 2);
+    if (on) kFill(EQX + 12, y + 2, EQW - 24, 30, true);
+    kText(i ? names[i - 1] : "This Kindle", EQX + 20, y + 8, boldFont, on);
+  }
+  FntSetFont(stdFont);
+  if (!n) fit("No speaker found yet. Tap Search.", EQX + 10, EQY + 90, EQW - 20);
+  kFrame(EQX + 10, EQD, 100, 34, 2);
+  kText("Search", EQX + 60 - kTextW("Search", boldFont) / 2, EQD + 8, boldFont, false);
+  kFrame(EQX + EQW - 110, EQD, 100, 34, 2);
+  kText("Done", EQX + EQW - 60 - kTextW("Done", boldFont) / 2, EQD + 8, boldFont, false);
+  outSeen = hashOf(ABASE "/speakers", 0);
+}
+static void openOut(void) {
+  outOpen = true;
+  if (!exists(ABASE "/speakers")) areq("airplay scan");
+}
+static Boolean outTap(Coord x, Coord y) {   // false when the window closed
+  static char who[OUTN][96], names[OUTN][48];
+  char line[128];
+  UInt16 n = outList(who, names), i;
+  if (x < EQX || x >= EQX + EQW || y < EQY || y >= EQY + EQH) return false;
+  if (y >= EQD) {
+    if (x < EQX + 120) { areq("airplay scan"); return true; }
+    return false;
+  }
+  if (y < EQY + 40) return true;
+  i = (y - EQY - 40) / 40;
+  if (i > n) return true;
+  if (!i) areq("airplay off"); else { StrPrintF(line, "airplay use %s", who[i - 1]); areq(line); }
+  return false;
+}
 // a tap while the window is open: false when it closed (Done, or a tap outside it)
 static Boolean eqTap(Coord x, Coord y) {
   Coord pw = (EQW - 20) / 4, cw = EQW / 3, cell = eqCell();
   if (x < EQX || x >= EQX + EQW || y < EQY || y >= EQY + EQH || y >= EQD) return false;
-  if (y >= EQY + 58 && y < EQY + 86 && x >= EQX + 10 && x < EQX + EQW - 10) { openBluetooth(); return false; }
+  if (y >= EQY + 58 && y < EQY + 86 && x >= EQX + 10 && x < EQX + EQW - 10) {
+    if (x >= EQX + EQW / 2 && exists(ABASE "/raop")) openOut(); else openBluetooth();
+    return false;
+  }
   if (y >= EQP && y < EQP + 32) {
     UInt16 i = (x - EQX - 4) / (pw + 4), k;
     if (i < 4) { eqPreset = i; for (k = 0; k < 3; k++) eqVal[k] = kEqBands[i][k]; eqSave(); }
@@ -1068,7 +1145,8 @@ static void drawPopup(void) {   // the lists of the library and its music folder
   kAdd(B_SOUND, "", x, sy, w, h);   // the sound window
   { Coord sx = x + 14 + kTextW("Sound\x85", boldFont) + 6;
     kText("Sound\x85", x + 14, sy + (h - 20) / 2, boldFont, false);
-    FntSetFont(stdFont); fit(dev[0] ? dev : "no speaker", sx, sy + (h - 20) / 2, x + w - 8 - sx); }
+    { char air[48]; airName(air);
+      FntSetFont(stdFont); fit(air[0] ? air : dev[0] ? dev : "no speaker", sx, sy + (h - 20) / 2, x + w - 8 - sx); } }
   kListRow(B_TV, tvName[tv], x, sy + h, w, h, tv != 0);   // stays open: a tap again for the next one
 }
 
@@ -1103,6 +1181,7 @@ static void draw(void) {
   }
   if (popup) { kClear(); drawPopup(); }   // only the list can be hit while it is open
   if (eqOpen) { kClear(); drawEq(); }     // the sound window: its taps are found by place (eqTap)
+  if (outOpen) { kClear(); drawOut(); }
   drawnAt = TimGetSeconds();
 }
 // only the line of what plays and the status line changed: those two, not the page
@@ -1249,6 +1328,11 @@ static void tap(Coord x, Coord y) {
   KButton *b = kHit(x, y);
   char line[300], words[256], was[8 + 64];
   StrCopy(was, nState); StrCopy(was + 8, nTitle);
+  if (outOpen) {
+    if ((outOpen = outTap(x, y)) != false) return;
+    loadAll(); draw();
+    return;
+  }
   if (eqOpen) {   // the sound window lies over the page: a tap in it changes it (only it is drawn again), outside or Done closes it
     if ((eqOpen = eqTap(x, y)) != false) { drawEq(); return; }
     loadAll(); draw();
@@ -1422,6 +1506,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     }
     if (e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
+      if (outOpen) { if (hashOf(ABASE "/speakers", 0) != outSeen) draw(); continue; }
       if (kMenuOpen() || popup || eqOpen) continue;   // nothing is drawn over an open menu, the popup or the sound window
       if (view == V_SPK) { if (mLoad()) draw(); else if (!showQueue && progY >= 0 && !StrCompare(state, "play") && TimGetSeconds() - progAt >= 15) drawProgress(); }
       else {
