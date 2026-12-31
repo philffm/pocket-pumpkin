@@ -43,10 +43,10 @@ try:
     # reclaim: the same name after a quiet moment gives the same seat (10 s: just check the table does not grow)
     st = state(a['id']); check('two players', len(st['players']) == 2)
     # likes: a jukebox, the most liked game is next; a game that starts uses its likes up
-    st = state(a['id']); check('no likes at first', st['likes'] == [0] * 8 and st['next'] == -1, str(st['likes']))
+    st = state(a['id']); check('no likes at first', st['likes'] == [0] * 9 and st['next'] == -1, str(st['likes']))
     raw('/api/like', id=a['id'], game='tilewords'); raw('/api/like', id=b['id'], game='tilewords'); raw('/api/like', id=b['id'], game='fourrow')
-    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
-    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0, 0, 0], str(st['likes']))
+    st = state(a['id']); check('likes counted, most liked is next', st['likes'] == [1, 2, 0, 0, 0, 0, 0, 0, 0] and st['next'] == 1 and st['mine'] == 2, str(st))
+    raw('/api/like', id=b['id'], game='tilewords'); st = state(a['id']); check('a second tap takes the like back', st['likes'] == [1, 1, 0, 0, 0, 0, 0, 0, 0], str(st['likes']))
     # a heart reaches the phones that are waiting for a change, not only the one that tapped
     v = state(a['id'])['v']
     w = socket.create_connection(('127.0.0.1', P)); w.settimeout(3)
@@ -60,7 +60,7 @@ try:
             d += c
         got = json.loads(d.split(b'\r\n\r\n', 1)[1].decode('utf-8'))['likes']
     except Exception as e: got = repr(e)
-    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0, 0, 0], str(got)); w.close()
+    check('a like wakes the other phones', got == [1, 1, 1, 0, 0, 0, 0, 0, 0], str(got)); w.close()
     raw('/api/like', id=a['id'], game='talk')
     check('unknown game refused', raw('/api/like', id=a['id'], game='gomoku').get('error') == 'unknown game')
     raw('/api/like', id=b['id'], game='chess'); check('chess can be hearted', state(a['id'])['likes'][7] == 1)
@@ -244,6 +244,49 @@ try:
 except Exception as e:
     check('no exception in backspin', False, repr(e))
 shutil.rmtree(d, ignore_errors=True)
+p.terminate(); err += p.communicate()[1].decode()
+# Bingo: a card each, people say yes on their own phone, nobody twice per card more than twice; my year: questions drawn
+p = subprocess.Popen([exe, str(P), wl], stderr=subprocess.PIPE); time.sleep(1.2)
+def bg(pl_, **k): return raw('/api/bingo', id=pl_['id'], **k)
+try:
+    a = raw('/api/join', name='Ann'); b = raw('/api/join', name='Ben'); c = raw('/api/join', name='Cy')
+    raw('/api/like', id=b['id'], game='bingo'); check('bingo can be hearted', state(a['id'])['likes'][8] == 1)
+    check('bingo starts', 'error' not in raw('/api/new', id=a['id'], game='bingo', lang='de', mode='0'))
+    sa, sb = state(a['id']), state(b['id'])
+    check('a card of 16 each, in German', sa['game'] == 'bingo' and len(sa['card']) == 16 and len(set(sa['card'])) == 16 and sa['lang'] == 'de' and sa['card'] != sb['card'], str(sa)[:200])
+    check('hearts used up', sa['likes'][8] == 0)
+    check('claim for somebody else asks them', bg(a, op='claim', sq='0', who='2').get('error') is None and state(a['id'])['asks'][0] == 2 and state(b['id'])['asked'][0][:2] == [1, 0], str(state(b['id']).get('asked')))
+    check('only the one asked answers', bg(c, op='yes', sq='0', who='1').get('error') == 'nobody asked you that')
+    bg(b, op='yes', sq='0', who='1'); sa = state(a['id'])
+    check('yes fills the square', sa['marks'][0] == 2 and sa['asks'][0] == 0 and [x['score'] for x in sa['players'] if x['name'] == 'Ann'] == [1], str(sa['marks']))
+    bg(a, op='claim', sq='1', who='2')
+    check('nobody more than twice on a card', bg(a, op='claim', sq='2', who='2').get('error') == 'that person is on your card twice already')
+    bg(c, op='claim', sq='5', who='1'); bg(a, op='no', sq='5', who='3')
+    check('no clears it', state(c['id'])['asks'][5] == 0 and state(c['id'])['marks'][5] == 0 and 'not me' in state(c['id'])['msg'])
+    check('yourself counts at once', bg(a, op='claim', sq='2', who='1').get('error') is None and state(a['id'])['marks'][2] == 1)
+    bg(b, op='yes', sq='1', who='1'); bg(a, op='claim', sq='3', who='3'); bg(c, op='yes', sq='3', who='1')
+    st = state(a['id']); check('four in a row: bingo', st['winner'] == 1 and 'has bingo' in st['msg'], str(st['marks']) + st['msg'])
+    check('the game is over for moves', bg(b, op='claim', sq='0', who='1').get('error') == 'the game is over')
+    check('junk is refused', all('error' in bg(a, op=o, sq=q, who=w) for o, q, w in (('claim', '99', '1'), ('claim', '-1', '1'), ('zap', '0', '1'))))
+    bg(a, op='mode', who='1'); st = state(a['id'])
+    check('my year: new cards, one question drawn', st['mode'] == 1 and st['winner'] == 0 and st['no'] == 1 and st['cur'] and all(m == 0 for m in st['marks']), str(st)[:200])
+    i = [k for k, o in enumerate(st['open']) if o == 0]
+    if i: check('a question not drawn cannot be ticked', bg(a, op='tick', sq=str(i[0])).get('error') == 'that one has not been drawn yet')
+    for _ in range(30):
+        st = state(a['id']); k = [k for k, o in enumerate(st['open']) if o == 2]
+        if k: bg(a, op='tick', sq=str(k[0])); break
+        bg(a, op='next')
+    st = state(a['id']); check('the first to tick tells', st['teller'] == 1 and sum(st['marks']) == 1, str(st)[:300])
+    raw('/api/remove', id=a['id'], name='Ben'); st = state(c['id'])
+    check('somebody leaves: seats and cards close up', st['me'] == 2 and len(st['card']) == 16 and st['game'] == 'bingo', str(st)[:200])
+    for _ in range(30): bg(a, op='next')
+    check('the questions run out', state(a['id'])['left'] == 0)
+    raw('/api/new', id=a['id'], game='none'); raw('/api/new', id=a['id'], game='bingo', lang='en', mode='')
+    check('no mode given: the kind played last', state(a['id'])['mode'] == 1)
+    raw('/api/new', id=a['id'], game='none'); raw('/api/new', id=a['id'], game='bingo', lang='en', mode='0')
+    check('mode 0 from the table: people', state(a['id'])['mode'] == 0 and state(a['id'])['lang'] == 'en')
+except Exception as e:
+    check('no exception in bingo', False, repr(e))
 p.terminate(); err += p.communicate()[1].decode()
 # the party jukebox: a guest sends a number and nothing else
 jd = tempfile.mkdtemp()

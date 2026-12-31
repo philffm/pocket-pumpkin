@@ -17,16 +17,18 @@
 #define B_BACK  3
 #define B_CODE  4
 #define B_END   5
-#define B_GAME  10   // + 0..7: Start a game from the lobby
+#define B_GAME  10   // + 0..8: Start a game from the lobby
 #define B_EN    20
 #define B_DE    21
 #define B_LBACK 22
 #define B_AGAIN 23
 #define B_GENRE 24
+#define B_PEOPLE 25   // Bingo's kind, on the language question
+#define B_YEAR  26
 #define B_KIND  40   // .. B_KIND + 13
 #define B_PREV  60   // the list of games, a page back and on
 #define B_NEXT  61
-#define NGAMES  8
+#define NGAMES  9
 
 static UInt16 vol = 0xffff;
 static char url[96], wifi[40], note[40], shown[160];
@@ -37,6 +39,8 @@ static Int16 chk, lastMove[2];   // Chess: the king is attacked; the last move's
 static Int16 turn, over, nbrows, npers;
 // the party games (Most likely to, Would you rather, Imposter): round, phase (0 answering/talking, 1 vote, 2 result, 3 end), who has answered
 static Int16 pround, prounds, pphase, pdone, pof, ptally[4], pcaught, nord;
+static Int16 bmode, bpick;   // Bingo: 0 people, 1 my year (bpick: the kind chosen before the start); bteller: who tells the drawn question
+static char bteller[22];
 static Int16 syear;   // Backspin: the year, artist and title once they are revealed
 static char sartist[80], stitle[80];
 static char ssong[4][120];   // Backspin's end screen: the last songs, "year|title|artist"
@@ -107,7 +111,7 @@ static UInt16 hintSeat;
 static UInt32 tableSig(const char *s) { UInt32 h = 5381; for (; *s; s++) h = h * 33 + (UInt8)*s; return h; }
 static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games after every change
   char *data, *p, ln[200];   // a card line is "card " and up to 140 bytes of question
-  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; for (nord = 0; nord < NGAMES; nord++) likes[nord] = 0; chk = 0; lastMove[0] = lastMove[1] = -1; syear = 0; nsong = 0; sartist[0] = stitle[0] = pprompt[0] = 0; nord = nbrows = npers = 0; pround = prounds = pphase = pdone = pof = pcaught = 0; ptally[0] = ptally[1] = ptally[2] = ptally[3] = 0; pprompt[0] = popta[0] = poptb[0] = pcat[0] = podd[0] = pwords[0] = 0; hintStr[0] = 0; hintSeat = 0;
+  game[0] = tmsg[0] = card[0] = deckName[0] = 0; turn = over = cardNo = 0; for (nord = 0; nord < NGAMES; nord++) likes[nord] = 0; chk = 0; lastMove[0] = lastMove[1] = -1; syear = 0; nsong = 0; sartist[0] = stitle[0] = pprompt[0] = 0; nord = nbrows = npers = 0; pround = prounds = pphase = pdone = pof = pcaught = 0; ptally[0] = ptally[1] = ptally[2] = ptally[3] = 0; pprompt[0] = popta[0] = poptb[0] = pcat[0] = podd[0] = pwords[0] = 0; hintStr[0] = 0; hintSeat = 0; bmode = 0; bteller[0] = 0;
   StrCopy(shownTable, "");
   if ((data = readAll(BASE "/table")) == NULL) return;
   StrPrintF(shownTable, "%lx", tableSig(data));
@@ -136,6 +140,8 @@ static void loadTable(void) {   // PALM/Games/table, written by pumpkin-games af
     else if (!StrNCompare(ln, "odd ", 4)) { StrNCopy(podd, ln + 4, sizeof podd - 1); podd[sizeof podd - 1] = 0; }
     else if (!StrNCompare(ln, "words ", 6)) { StrNCopy(pwords, ln + 6, sizeof pwords - 1); pwords[sizeof pwords - 1] = 0; }
     else if (!StrNCompare(ln, "caught ", 7)) pcaught = StrAToI(ln + 7);
+    else if (!StrNCompare(ln, "bmode ", 6)) bmode = StrAToI(ln + 6);
+    else if (!StrNCompare(ln, "teller ", 7)) { StrNCopy(bteller, ln + 7, sizeof bteller - 1); bteller[sizeof bteller - 1] = 0; }
     else if (!StrNCompare(ln, "note ", 5)) { StrNCopy(pprompt, ln + 5, sizeof pprompt - 1); pprompt[sizeof pprompt - 1] = 0; }
     else if (!StrNCompare(ln, "song ", 5) && nsong < 4) { StrNCopy(ssong[nsong], ln + 5, sizeof ssong[0] - 1); ssong[nsong++][sizeof ssong[0] - 1] = 0; }
     else if (!StrNCompare(ln, "year ", 5)) syear = StrAToI(ln + 5);
@@ -280,6 +286,34 @@ static Coord frameText(const char *head, const char *text, Coord y) {   // a fra
   kText(head, 16 + pad, y + 10, stdFont, false);
   for (k = 0; k < n; k++) kText(ln[k], 16 + pad, y + pad + 22 + k * lh, largeBoldFont, false);
   return y + bh + 14;
+}
+static void drawBingo(void) {   // the cards stay on the phones; here the drawn question (my year) and how far everybody is
+  KButton *b;
+  Coord y = KTITLE + 14, x = 24;
+  Int16 i;
+  char t[60];
+  if (bmode && pprompt[0]) {
+    y = frameText("Drawn", pprompt, y);
+    if (bteller[0]) { StrPrintF(t, "%s tells first.", bteller); kText(t, 16, y, largeBoldFont, false); y += 40; }
+    else { kText("On your card and something to tell? Tick it.", 16, y, boldFont, false); y += 34; }
+  } else if (!bmode) {
+    kText("Find somebody for every square.", 16, y, largeBoldFont, false); y += 40;
+    kText("They say yes on their own phone.", 16, y, stdFont, false); y += 24;
+    kText("Nobody more than twice on a card.", 16, y, stdFont, false); y += 34;
+  }
+  kFill(16, y, W - 32, 1, true); y += 12;
+  kText("Squares filled, four in a line win", 16, y, boldFont, false); y += 28;
+  for (i = 0; i < npers; i++) {
+    if (pers[i].seat < 1 || pers[i].seat > 4) continue;
+    StrPrintF(t, "%s %d", pers[i].name, pers[i].score);
+    if (x + kTextW(t, largeFont) > W - 16) { x = 24; y += 34; }
+    kText(t, x, y, largeFont, false); x += kTextW(t, largeFont) + 24;
+  }
+  kTextC(tmsg[0] ? tmsg : "The phones hold the cards.", W / 2, H - 98, over ? largeBoldFont : stdFont);
+  b = kAdd(B_CODE, "Join code", 24, H - 64, (W - 64) / 2, 48);
+  kDrawButton(b, boldFont);
+  b = kAdd(B_END, over ? "Back to the games" : "End game", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48);
+  b->on = over; kDrawButton(b, boldFont);
 }
 static void drawParty(void) {   // the question on the table, who has answered, the result; the answers themselves stay on the phones
   KButton *b;
@@ -458,9 +492,9 @@ static void drawBoard(void) {
 
 // the lobby: the join code on the left (on top when the screen is upright), who is at the table, and the games, the ones the phones
 // voted for most first. Start asks for the language here; the phones only join and vote.
-static const char *GNAME[NGAMES] = { "Four in a Row", "Tilewords", "Tell me more", "Most likely to", "Would you rather", "Imposter", "Backspin", "Chess" };
-static const char *GSUB[NGAMES] = { "two players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "3 to 4 players", "sound on phones", "two players" };
-static const char *GKEY[NGAMES] = { "fourrow", "tilewords", "talk", "likely", "rather", "spy", "backspin", "chess" };
+static const char *GNAME[NGAMES] = { "Four in a Row", "Tilewords", "Tell me more", "Most likely to", "Would you rather", "Imposter", "Backspin", "Chess", "Bingo" };
+static const char *GSUB[NGAMES] = { "two players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "3 to 4 players", "sound on phones", "two players", "2 to 4 players" };
+static const char *GKEY[NGAMES] = { "fourrow", "tilewords", "talk", "likely", "rather", "spy", "backspin", "chess", "bingo" };
 static Int16 minPlayers(Int16 g) { return g == 6 ? 1 : g == 5 ? 3 : 2; }
 static void drawLanguage(void) {
   Coord y = KTITLE + (H - KTITLE) / 2 - 130, bw = (W - 72) / 2;
@@ -470,6 +504,11 @@ static void drawLanguage(void) {
   kTextC("The phones show the letters and words in it.", W / 2, y + 74, stdFont);
   b = kAdd(B_EN, "English", 24, y + 120, bw, 96); b->on = true; kDrawButton(b, largeBoldFont);
   b = kAdd(B_DE, "Deutsch", 48 + bw, y + 120, bw, 96); kDrawButton(b, largeBoldFont);
+  if (pickGame == 8) {   // Bingo: which kind
+    kTextC("Find people for the squares, or tell your year?", W / 2, y + 236, stdFont);
+    b = kAdd(B_PEOPLE, "People", 24, y + 266, bw, 56); b->on = bpick == 0; kDrawButton(b, boldFont);
+    b = kAdd(B_YEAR, "My year", 48 + bw, y + 266, bw, 56); b->on = bpick == 1; kDrawButton(b, boldFont);
+  }
   b = kAdd(B_LBACK, "Back to the games", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
 }
 static const char *const KNAME[14] = { "Any", "70s", "80s", "90s", "00s", "10s", "Rock", "Pop", "Hip-Hop", "Schlager", "Deutsch", "English", "Français", "Español" };
@@ -500,7 +539,7 @@ static void face(const char *const *f, Coord cx, Coord y, Coord unit) { pixels(f
 static void drawLobby(Boolean running) {
   Boolean wide = W > H;
   Coord y = KTITLE + 10, lw = wide ? W * 2 / 5 : W, rx = wide ? lw + 14 : 16, rw = W - rx - 14, qb = wide ? H - 140 : y + (H - KTITLE) / 4;
-  Int16 ord[NGAMES] = { 6, 0, 7, 1, 2, 3, 4, 5 }, i, j, fit;   // Backspin first; hearts move a game up
+  Int16 ord[NGAMES] = { 6, 0, 7, 8, 1, 2, 3, 4, 5 }, i, j, fit;   // Backspin first; hearts move a game up
   Coord rh;
   char t[100];
   KButton *b;
@@ -651,6 +690,12 @@ static void draw(void) {
       drawSong();
       return;
     }
+    if (!StrCompare(game, "bingo")) {
+      if (bmode) StrPrintF(hd, "my year, question %d", pround); else StrCopy(hd, "people");
+      kTitle("Bingo", hd);
+      drawBingo();
+      return;
+    }
     if (party) {
       StrPrintF(hd, "round %d of %d", pround, prounds);
       kTitle(!StrCompare(game, "likely") ? "Most likely to" : !StrCompare(game, "rather") ? "Would you rather" : "Imposter", hd);
@@ -760,9 +805,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       }
       else if (b && (b->id == B_EN || b->id == B_DE) && pickGame >= 0) {
         char l[40];
-        StrPrintF(l, "game %s %s\n", GKEY[pickGame], b->id == B_EN ? "en" : "de");
+        if (pickGame == 8) StrPrintF(l, "game %s %s %d\n", GKEY[pickGame], b->id == B_EN ? "en" : "de", bpick);
+        else StrPrintF(l, "game %s %s\n", GKEY[pickGame], b->id == B_EN ? "en" : "de");
         ask(l); pickGame = -1;
       }
+      else if (b && (b->id == B_PEOPLE || b->id == B_YEAR) && pickGame == 8) { bpick = b->id == B_YEAR; draw(); }
       else if (b && (b->id == B_PREV || b->id == B_NEXT)) { if (!b->off) { page += b->id == B_NEXT ? 1 : -1; draw(); } }
       else if (b && b->id == B_GENRE) { changing = true; draw(); }
       else if (b && b->id >= B_KIND && b->id < B_KIND + 14 && changing) {

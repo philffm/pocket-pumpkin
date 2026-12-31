@@ -89,6 +89,12 @@ h1 .how{background:none;color:var(--ink);border:0;font-size:14px;font-weight:700
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--paper);border-top:3px solid var(--ink);padding:16px 16px 24px;max-height:70vh;overflow:auto}
 .sheet h2{margin-top:0}.sheet p{margin:0 0 14px;line-height:1.45}.sheet button{width:100%}
 .errcard{border-color:var(--acc)}.errcard p{margin:6px 0 0}
+/* Bingo: 4 x 4 squares; filled is done, dashed is asked and not answered yet, the pumpkin ring is the one just drawn */
+.bgc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0}
+.bgc button{min-height:clamp(76px,22vw,112px);padding:5px;border-radius:8px;background:var(--paper);color:var(--ink);border:2px solid var(--ink);font-size:clamp(11px,3.1vw,14px);font-weight:600;line-height:1.18;text-align:left;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;overflow:hidden;hyphens:auto;-webkit-hyphens:auto;word-break:break-word;opacity:1}
+.bgc button.on{background:var(--ink);color:var(--paper)}.bgc button.ask{border-style:dashed}.bgc button.shut{border-color:var(--dim);color:var(--mute);font-weight:400}
+.bgc button.now{box-shadow:0 0 0 3px var(--acc)}.bgc button.sel{box-shadow:0 0 0 3px var(--acc);border-color:var(--acc)}.bgc button.line{box-shadow:inset 0 0 0 3px var(--paper),inset 0 0 0 5px var(--ink)}
+.bgc button i{font-style:normal;font-weight:800;font-size:12px}.bgc button.on .dot{border-color:var(--paper)}.bgc button.on .s1,.bgc button.on .s4{background:var(--paper)}.bgc button.on .s2{background:var(--ink)}   /* the shapes stay the same on a filled square */
 .answer{text-align:center}.bigyear{font-size:76px;font-weight:700;line-height:1.1;margin:6px 0}.songtitle{font-size:28px;font-weight:700}
 </style></head><body><main id="app"></main><audio id="snd" preload="none"></audio>
 <script>
@@ -126,7 +132,7 @@ function seatDot(n){return '<span class="dot s'+n+'"></span>'}
 function players(){
   return '<div class="pl">'+S.players.map(function(p,i){
     var t=S.turn==p.seat&&S.game!='none'&&!S.winner&&!S.over;
-    return '<span class="chip'+(t?' turn':'')+'">'+seatDot(S.game=='chess'&&p.seat>0&&p.seat<3?3-p.seat:p.seat)+esc(p.name)+(S.game=='tilewords'&&p.seat?' · '+p.score:'')+((p.seat==0||((S.game=='fourrow'||S.game=='chess')&&p.seat>2))?' (watching)':'')+(!mayRemove(p)?'':RMI===i?' <button class="x ask" onclick="rm('+i+')">Remove?</button>':' <button class="x" onclick="rm('+i+')" aria-label="Remove '+esc(p.name)+'">×</button>')+'</span>'
+    return '<span class="chip'+(t?' turn':'')+'">'+seatDot(S.game=='chess'&&p.seat>0&&p.seat<3?3-p.seat:p.seat)+esc(p.name)+((S.game=='tilewords'||S.game=='bingo')&&p.seat?' · '+p.score:'')+((p.seat==0||((S.game=='fourrow'||S.game=='chess')&&p.seat>2))?' (watching)':'')+(!mayRemove(p)?'':RMI===i?' <button class="x ask" onclick="rm('+i+')">Remove?</button>':' <button class="x" onclick="rm('+i+')" aria-label="Remove '+esc(p.name)+'">×</button>')+'</span>'
   }).join('')+'</div>'
 }
 var RMI=-1;
@@ -143,13 +149,14 @@ function join(){
   }).catch(function(){JOINING=false;ERR='The Kindle does not answer';draw()})
 }
 function start(g,l){apiOr('/api/new','id='+hostId()+'&game='+g+'&lang='+(l||'en')+'&deck=4').then(function(r){ERR=r.error||'';pend=[];sel=-1;draw()})}
-var TITLES={chess:'Chess',fourrow:'Four in a Row',tilewords:'Tilewords',talk:'Tell me more',likely:'Most likely to',rather:'Would you rather',spy:'Imposter',backspin:'Backspin'};
+var TITLES={bingo:'Bingo',chess:'Chess',fourrow:'Four in a Row',tilewords:'Tilewords',talk:'Tell me more',likely:'Most likely to',rather:'Would you rather',spy:'Imposter',backspin:'Backspin'};
 function title(){   // the game on the table names the page
   var right=S&&S.game=='backspin'&&S.no?'Round '+S.no:'',how=S&&RULES[S.game]&&S.me>=0&&ME;
   return '<h1><b>'+((S&&TITLES[S.game])||'NoBoredGames')+'</b><span>'+right+(how?'<button class="how" onclick="HOW=S.game;draw()">How to play</button>':'')+'</span></h1>'
 }
 // How to play: opens by itself the first time this phone sees a game, then from the title
-var RULES={chess:'Tap a piece, then one of the marked squares. White begins. The game is over at checkmate; with no move left and no check it is a draw. A pawn that reaches the far side can become a queen, rook, bishop or knight. Everybody after the first two watches.',fourrow:'Take turns dropping a disc into a column. Four of yours in a row wins: across, up and down, or diagonal. Everybody after the first two watches.',
+var RULES={bingo:'Four squares in a line win: across, down or diagonal. Two kinds. People: every square says something about somebody. Ask around, tap the square and the person it fits; they say yes on their own phone. Nobody fills more than two squares of your card. My year: the host draws a question. Is it on your card and do you have something to tell? Tick it. The first to tick tells.',
+  chess:'Tap a piece, then one of the marked squares. White begins. The game is over at checkmate; with no move left and no check it is a draw. A pawn that reaches the far side can become a queen, rook, bishop or knight. Everybody after the first two watches.',fourrow:'Take turns dropping a disc into a column. Four of yours in a row wins: across, up and down, or diagonal. Everybody after the first two watches.',
   tilewords:'Drag letters from your rack onto the board, then tap Play. Every word must touch the letters already there; the first one covers the star. Rare letters and the marked squares score more. Stuck? Pass.',
   talk:'Whoever is up reads the question out and answers it. The others ask one more thing, then tap Next person. Everybody may swap one card.',
   likely:'Read the line and tap the person at the table it fits best. Nobody sees whom you picked. When everybody has picked, the points are shown.',
@@ -184,6 +191,7 @@ function draw(){
   else if(S.game=='talk')h+=drawTalk();
   else if(S.game=='likely'||S.game=='rather'||S.game=='spy')h+=drawParty();
   else if(S.game=='backspin')h+=drawSong();
+  else if(S.game=='bingo')h+=drawBingo();
   else h+=drawTW();
   if(S.game!='tilewords')h+='<div class="msg'+(ERR?' err':'')+'">'+esc(ERR||S.msg||'')+'</div>';
   if(S.game!='none'&&(S.game!='tilewords'||S.over))h+=nextBox();
@@ -343,10 +351,10 @@ function drawSong(){   // Backspin: the phones are the speakers; the one who is 
   }
   return h
 }
-var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'},{id:'likely',name:'Most likely to',sub:'point at a friend, 2 to 4 players'},{id:'rather',name:'Would you rather',sub:'pick a side and guess the table, 2 to 4 players'},{id:'spy',name:'Imposter',sub:'one has a different word, 3 to 4 players'},{id:'backspin',name:'Backspin',sub:'hear a song and place it in time; the phones are the speakers'},{id:'chess',name:'Chess',sub:'two players, the others watch'}];
+var GAMES=[{id:'fourrow',name:'Four in a Row',sub:'two players, the others watch'},{id:'tilewords',name:'Tilewords',sub:'words on a shared board, 2 to 4 players'},{id:'talk',name:'Tell me more',sub:'questions that start a conversation, 2 to 4 players'},{id:'likely',name:'Most likely to',sub:'point at a friend, 2 to 4 players'},{id:'rather',name:'Would you rather',sub:'pick a side and guess the table, 2 to 4 players'},{id:'spy',name:'Imposter',sub:'one has a different word, 3 to 4 players'},{id:'backspin',name:'Backspin',sub:'hear a song and place it in time; the phones are the speakers'},{id:'chess',name:'Chess',sub:'two players, the others watch'},{id:'bingo',name:'Bingo',sub:'find people for the squares, or tell your year, 2 to 4 players'}];
 function like(g){apiOr('/api/like','id='+ME+'&game='+g).then(function(r){ERR=r.error||'';draw()})}
 function hub(){   // the jukebox: everybody hearts what they would like to play, the most liked goes first
-  var order=[6,0,7,1,2,3,4,5].sort(function(a,b){return S.likes[b]-S.likes[a]}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
+  var order=[6,0,7,8,1,2,3,4,5].sort(function(a,b){return S.likes[b]-S.likes[a]}),h='<div class="card"><h2 style="margin-top:0">What shall we play?</h2>';
   order.forEach(function(i){
     var g=GAMES[i],on=S.mine&(1<<i),btns='';
     h+='<div class="g"><div class="n"><b>'+g.name+'</b><small>'+g.sub+'</small></div><button class="heart'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" aria-label="Heart '+g.name+(S.likes[i]?', '+S.likes[i]:'')+'" onclick="like(\''+g.id+'\')">&#9829;'+(S.likes[i]?' '+S.likes[i]:'')+'</button>'+btns+'</div>'
@@ -360,7 +368,7 @@ function hub(){   // the jukebox: everybody hearts what they would like to play,
 function nextBox(){   // under a running game: what the table wants after it
   var h='';
   if(S.next>=0){var g=GAMES[S.next];h='<div class="next">Next up: <b>'+g.name+'</b> &#9829; '+S.likes[S.next]+'<button class="heart'+(S.mine&(1<<S.next)?' on':'')+'" style="margin-left:10px;min-height:44px;min-width:44px;padding:4px 10px" aria-label="Heart '+g.name+'" onclick="like(\''+g.id+'\')">&#9829;</button></div>'}
-  else if(S.players.length>1){var o=S.game=='backspin'?0:S.game=='chess'?1:S.game=='fourrow'?7:S.game=='tilewords'?0:S.game=='talk'?3:S.game=='likely'?4:S.game=='rather'?5:3;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:44px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
+  else if(S.players.length>1){var o=S.game=='backspin'?0:S.game=='chess'?1:S.game=='fourrow'?7:S.game=='tilewords'?0:S.game=='talk'?3:S.game=='likely'?4:S.game=='rather'?5:S.game=='bingo'?2:3;h='<div class="next">After this: <button class="heart'+(S.mine&(1<<o)?' on':'')+'" style="min-height:44px;padding:4px 10px" onclick="like(\''+GAMES[o].id+'\')">&#9829; '+GAMES[o].name+'</button></div>'}
   return h
 }
 function drawFR(){
@@ -456,6 +464,55 @@ function drawParty(){   // Most likely to, Would you rather, Imposter: the quest
   if(S.phase==2&&host)h+='<button onclick="partyApi(\'/api/step\')">'+(S.round>=S.rounds?'Finish':'Next round')+'</button>';
   if(S.phase==2&&!host)h+='<p><small>Waiting for '+esc(S.lead||'the host')+' to go on.</small></p>';
   if(S.phase==3)h+='<h2>Final scores</h2>'+seated.slice().sort(function(a,b){return b.score-a.score}).map(function(p){return '<div class="g"><div class="n"><b>'+esc(p.name)+'</b></div><b>'+p.score+'</b></div>'}).join('')+(host?'<button class="ghost" onclick="start(\'none\')">Back to the games</button>':'');
+  return h
+}
+// Bingo: my card, and the questions the others put to me. People: tap a square, then the person it fits. My year: the
+// host draws; a drawn question on my card can be ticked.
+var BSEL=-1;
+function bingoApi(q){apiOr('/api/bingo','id='+ME+'&'+q).then(function(r){ERR=r.error||'';draw()})}
+function bgTap(i){
+  if(S.winner)return;
+  if(S.mode==1){if(S.marks[i])bingoApi('op=drop&sq='+i);else if(S.open[i])bingoApi('op=tick&sq='+i);else{ERR='that one has not been drawn yet';draw()}return}
+  BSEL=BSEL==i?-1:i;ERR='';draw()
+}
+function bgClaim(w){var i=BSEL;BSEL=-1;bingoApi('op=claim&sq='+i+'&who='+w)}
+function bgLines(m){var L=[[0,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15],[0,4,8,12],[1,5,9,13],[2,6,10,14],[3,7,11,15],[0,5,10,15],[3,6,9,12]],on={};L.forEach(function(l){if(l.every(function(k){return m[k]}))l.forEach(function(k){on[k]=1})});return on}
+function drawBingo(){
+  var host=S.boss,seated=S.players.filter(function(x){return x.seat>0&&x.seat<5}),h='',w=S.players.filter(function(p){return p.seat==S.winner})[0];
+  if(w)h+='<div class="winner"><h2>Bingo!</h2><div>'+esc(w.name)+(S.winner==S.me?' (you)':'')+'</div></div>';
+  if(S.mode==1){
+    if(S.cur)h+='<div class="card tcard"><small>Drawn &middot; question '+S.no+'</small><div style="margin-top:6px">'+esc(S.cur)+'</div></div>';
+    h+='<p><small>'+(S.teller?seatName(S.teller)+' tells first.':'On your card, and something to tell? Tick it.')+'</small></p>'
+  }else h+='<div class="next">'+(S.me>0&&S.me<5?'Find somebody who&hellip;':'Everybody is finding people for their squares.')+'</div>';
+  (S.asked||[]).forEach(function(a){
+    h+='<div class="card" style="margin:8px 0"><b>'+seatName(a[0])+'</b> asks: is this you?<div class="tcard" style="font-size:20px;margin:6px 0 10px">'+esc(a[2])+'</div><div class="row"><button onclick="bingoApi(\'op=yes&who='+a[0]+'&sq='+a[1]+'\')">Yes, that is me</button><button class="ghost" onclick="bingoApi(\'op=no&who='+a[0]+'&sq='+a[1]+'\')">No</button></div></div>'
+  });
+  if(S.card){
+    var lit=bgLines(S.marks);
+    h+='<div class="bgc" lang="'+S.lang+'">';
+    S.card.forEach(function(t,i){
+      var m=S.marks[i],a=S.asks[i],cls=m?'on':a?'ask':'';
+      if(S.mode==1&&!m)cls=S.open[i]==2?'now':S.open[i]?'':'shut';
+      if(i==BSEL)cls+=' sel';if(lit[i])cls+=' line';
+      var who=S.mode==0&&(m||a)?'<i>'+seatDot(m||a)+(m==S.me?'you':seatName(m||a))+(a?' ?':'')+'</i>':'';
+      h+='<button class="'+cls+'" aria-pressed="'+(m?'true':'false')+'" onclick="bgTap('+i+')">'+esc(t)+who+'</button>'
+    });
+    h+='</div>';
+    if(BSEL>=0&&S.mode==0&&!S.winner){
+      if(S.marks[BSEL]||S.asks[BSEL])h+='<p><small>'+(S.asks[BSEL]?'Waiting for '+seatName(S.asks[BSEL])+' to say yes.':'Filled.')+'</small></p><button class="ghost" onclick="var i=BSEL;BSEL=-1;bingoApi(\'op=drop&sq=\'+i)">Take it back</button>';
+      else{
+        h+='<h2>Who is it?</h2><div class="dk">';
+        seated.forEach(function(p){var n=0;S.card.forEach(function(_,k){if(S.marks[k]==p.seat||S.asks[k]==p.seat)n++});
+          h+='<button class="ghost" '+(n>=2?'disabled':'')+' onclick="bgClaim('+p.seat+')">'+seatDot(p.seat)+(p.seat==S.me?'Me':esc(p.name))+(n>=2?' (twice)':'')+'</button>'});
+        h+='</div>'
+      }
+    }else if(S.mode==0&&!S.winner)h+='<p><small>Tap a square, then the person it fits. Nobody more than twice.</small></p>'
+  }else h+='<p><small>You are watching: the table has four cards.</small></p>';
+  if(host){
+    if(S.mode==1&&!S.winner)h+='<button style="width:100%;margin:6px 0" '+(S.left?'':'disabled')+' onclick="bingoApi(\'op=next\')">'+(S.left?'Draw the next question':'No questions left')+'</button>';
+    if(S.winner)h+='<button style="width:100%;margin:6px 0" onclick="BSEL=-1;bingoApi(\'op=again\')">New cards</button>';
+    h+='<h2>Kind</h2><div class="dk"><button class="ghost'+(S.mode==0?' on':'')+'" onclick="BSEL=-1;bingoApi(\'op=mode&who=0\')">People</button><button class="ghost'+(S.mode==1?' on':'')+'" onclick="BSEL=-1;bingoApi(\'op=mode&who=1\')">My year</button></div><p><small>Another kind deals new cards.</small></p>'
+  }
   return h
 }
 function turnName(){var p=S.players.filter(function(x){return x.seat==S.turn})[0];return p?esc(p.name):'…'}
