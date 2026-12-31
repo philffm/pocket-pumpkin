@@ -891,6 +891,16 @@ static void snapshot(void) {
     fprintf(f, "bmode %d\nround %d %d\n", bg_mode, bg_no, bg_no + bg_left_n());
     if (bg_mode && bg_drawn) fprintf(f, "prompt %s\n", bg_text(bg_order[bg_drawn - 1]));
     for (i = 0; i < np; i++) if (bg_teller && pl[i].seat == bg_teller) fprintf(f, "teller %s\n", pl[i].name);
+    if (bg_mode) {   // for a big screen: the questions drawn before this one, the last six, oldest first
+      int was[YEAR_N], n = 0;
+      for (i = 0; i + 1 < bg_drawn; i++) if (bg_wanted(bg_order[i])) was[n++] = bg_order[i];
+      for (i = n > 6 ? n - 6 : 0; i < n; i++) fprintf(f, "drawn %d %s\n", i + 1, bg_text(was[i]));
+    }
+    for (r = 1; r <= 4; r++) if (bk_seated(r)) {   // each card's filled squares, one bit per square
+      int m = 0;
+      for (c = 0; c < BGN; c++) if (bg_mark[r][c]) m |= 1 << c;
+      fprintf(f, "bgmarks %d %d\n", r, m);
+    }
   }
   if (game == G_TALK) fprintf(f, "card %s\ndeck %s\ncardno %d\n", TALK_Q[tk_lang][tk_cd][tk_ci], TALK_DECK[tk_lang][tk_cd], tk_no);
   if (game == G_LIKELY || game == G_RATHER || game == G_SPY) {
@@ -965,6 +975,13 @@ static void serve(int fd, char *buf, ssize_t n, int local) {   // buf holds one 
       if (game == G_SONG && !strcmp(g, "backspin") && !strncmp(c, "to-", 3)) { bk_change(c + 3); jlen = 0; J("{\"ok\":1}"); reply_json(fd, "200 OK"); close(fd); wake(); return; } }   // another genre, same game
     { char g[12], c[12]; param(body, "game", g, sizeof g); if (!strcmp(g, "backspin")) { param(body, "lang", c, sizeof c); bk_choose(c); } }   // Backspin's "language" is the genre
     path = "/api/new";
+  }
+  if (local && !strcmp(path, "/api/knext")) {   // the table's own screen draws Bingo's next question (it sits at no seat itself)
+    static char next[] = "op=next";
+    player_t *l = lead();
+    if (!l) { reply_err(fd, "nobody at the table yet"); close(fd); return; }
+    snprintf(id, sizeof id, "%s", l->id);
+    body = next; path = "/api/bingo";
   }
   if (!strcmp(path, "/api/join")) {
     player_t *p; int s, used[8] = {0}, i;

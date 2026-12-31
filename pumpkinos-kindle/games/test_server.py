@@ -246,7 +246,8 @@ except Exception as e:
 shutil.rmtree(d, ignore_errors=True)
 p.terminate(); err += p.communicate()[1].decode()
 # Bingo: a card each, people say yes on their own phone, nobody twice per card more than twice; my year: questions drawn
-p = subprocess.Popen([exe, str(P), wl], stderr=subprocess.PIPE); time.sleep(1.2)
+bd = tempfile.mkdtemp()
+p = subprocess.Popen([exe, str(P), wl, 'out=' + bd + '/table'], stderr=subprocess.PIPE); time.sleep(1.2)
 def bg(pl_, **k): return raw('/api/bingo', id=pl_['id'], **k)
 try:
     a = raw('/api/join', name='Ann'); b = raw('/api/join', name='Ben'); c = raw('/api/join', name='Cy')
@@ -270,6 +271,10 @@ try:
     check('junk is refused', all('error' in bg(a, op=o, sq=q, who=w) for o, q, w in (('claim', '99', '1'), ('claim', '-1', '1'), ('zap', '0', '1'))))
     bg(a, op='mode', who='1'); st = state(a['id'])
     check('my year: new cards, one question drawn', st['mode'] == 1 and st['winner'] == 0 and st['no'] == 1 and st['cur'] and all(m == 0 for m in st['marks']), str(st)[:200])
+    raw('/api/knext'); st = state(a['id'])
+    check('the table screen draws the next question', st['no'] == 2, str(st.get('no')))
+    time.sleep(0.3); tb = open(bd + '/table').read()
+    check('the table file has the drawn ones and the cards', 'drawn 1 ' in tb and 'bgmarks 1 ' in tb and 'prompt ' in tb, tb[-300:])
     i = [k for k, o in enumerate(st['open']) if o == 0]
     if i: check('a question not drawn cannot be ticked', bg(a, op='tick', sq=str(i[0])).get('error') == 'that one has not been drawn yet')
     for _ in range(30):
