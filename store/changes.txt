@@ -1,5 +1,6 @@
 # What Shelf shows under "What's new", newest first: id|system release|one short sentence.
 # Add a line whenever an app's file in apps/ changes; make_index.py puts the last three into index.txt.
+games|1.8|Play without phones: question games, Imposter and a Bingo card right on the Kindle.
 search|1.7.1|A deleted day of a repeating event stays deleted.
 departures|1.7.1|A fix for repeating events.
 desk|1.7.1|A fix for repeating events.
