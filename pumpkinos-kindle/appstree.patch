@@ -1,0 +1,94 @@
+--- a/src/libpumpkin/SystemMgr.c
++++ b/src/libpumpkin/SystemMgr.c
+@@ -205,82 +205,6 @@
+   return deg;
+ }
+ 
+-// kindle-palmos: the apps key of the one-row dock (dia.c, key 0x284, chr 0x1F84): the four apps of the dock buttons, drawn over the app in front. A tap on one opens it, a tap elsewhere closes the list.
+-static void appsMenu(void) {
+-  static const UInt32 defaults[] = { 'date', 'addr', 'todo', 'memo' };
+-  static const char *known[] = { "Date Book", "Contacts", "To Do", "Memo" };
+-  char names[4][dmDBNameLength];
+-  UInt16 prev, err, i, cardNo;
+-  Coord W, H, x, y, w = 196, row = 40;
+-  Int16 sel = -1, n;
+-  RectangleType r;
+-  WinHandle old, bits;
+-  DmSearchStateType state;
+-  EventType e, later[12];
+-  UInt16 nl = 0;
+-  LocalID db;
+-  UInt32 creator, start;
+-
+-  for (i = 0; i < 4; i++) {
+-    creator = PrefGetPreference(prefHard1CharAppCreator + i);
+-    if (!creator) creator = defaults[i];
+-    StrCopy(names[i], "?");
+-    for (n = 0; n < 4 && defaults[n] != creator; n++);
+-    if (n < 4) StrCopy(names[i], known[n]);
+-    else if (DmGetNextDatabaseByTypeCreator(true, &state, sysFileTApplication, creator, true, &cardNo, &db) == errNone && db)
+-      DmDatabaseInfo(0, db, names[i], NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+-  }
+-
+-  prev = WinSetCoordinateSystem(kCoordinatesStandard);
+-  old = WinSetDrawWindow(WinGetDisplayWindow());
+-  WinPushDrawState();
+-  WinGetDisplayExtent(&W, &H);
+-  RctSetRectangle(&r, 0, 0, W, H);
+-  WinSetClip(&r);
+-  bits = WinSaveBits(&r, &err);
+-  WinSetCoordinateSystem(kCoordinatesDouble);
+-  WinGetDisplayExtent(&W, &H);
+-  RctSetRectangle(&r, 0, 0, W, H);
+-  WinSetClip(&r);
+-  x = (Coord)((Int32)W * 800 / 1072) - w / 2;   // over its key
+-  if (x > W - w - 6) x = W - w - 6;
+-  if (x < 6) x = 6;
+-  y = H - 4 * row - 14;
+-  RctSetRectangle(&r, x, y, w, 4 * row + 8);
+-  WinEraseRectangle(&r, 8);
+-  WinDrawRectangleFrame(rectangleFrame, &r);
+-  RctSetRectangle(&r, x + 1, y + 1, w - 2, 4 * row + 6);
+-  WinDrawRectangleFrame(rectangleFrame, &r);
+-  FntSetFont(largeBoldFont);
+-  for (i = 0; i < 4; i++) {
+-    WinDrawChars(names[i], StrLen(names[i]), x + 16, y + 4 + i * row + (row - FntCharHeight()) / 2);
+-    if (i) { RctSetRectangle(&r, x + 10, y + 4 + i * row, w - 20, 1); WinDrawRectangle(&r, 0); }
+-  }
+-  WinSetCoordinateSystem(kCoordinatesStandard);
+-
+-  for (start = TimGetTicks(); TimGetTicks() - start < 20 * SysTicksPerSecond();) {
+-    EvtGetEvent(&e, SysTicksPerSecond());
+-    if (e.eType == nilEvent) continue;
+-    if (e.eType == penDownEvent) {
+-      Coord px = e.screenX * 2, py = e.screenY * 2;
+-      UInt32 until = TimGetTicks() + SysTicksPerSecond();
+-      if (px >= x && px < x + w && py >= y + 4 && py < y + 4 + 4 * row) sel = (py - y - 4) / row;
+-      do { EvtGetEvent(&e, 10); } while (e.eType != penUpEvent && TimGetTicks() < until);   // the app must not see this tap
+-      break;
+-    }
+-    if (e.eType == keyDownEvent && (e.data.keyDown.chr == 0x1F84 || e.data.keyDown.chr == vchrHard6)) break;   // the apps or settings key again: close
+-    if (e.eType == penUpEvent) continue;
+-    if (nl < 12) later[nl++] = e;
+-    if (e.eType == appStopEvent || e.eType == keyDownEvent) break;
+-  }
+-  if (bits) WinRestoreBits(bits, 0, 0);
+-  WinPopDrawState();
+-  WinSetDrawWindow(old);
+-  WinSetCoordinateSystem(prev);
+-  for (i = 0; i < nl; i++) EvtAddEventToQueue(&later[i]);
+-  if (sel >= 0) hardButton(sel);
+-}
+-
+ #include "quickcard.h"
+ 
+ static void quickSettings(void) {
+@@ -482,7 +406,7 @@
+         UInt32 curCreator = 0;
+         SysCurAppDatabase(NULL, &cur);
+         if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
+-        if (curCreator != 'Klck') appsMenu();   // never on the lock screen
++        if (curCreator != 'Klck') appsTree();   // never on the lock screen
+         handled = true;
+       } else
+       if (eventP->data.keyDown.chr == 0x1F81 && (eventP->data.keyDown.modifiers & commandKeyMask)) {

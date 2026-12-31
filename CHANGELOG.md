@@ -2,6 +2,7 @@
 
 ## Next
 
+- The dock's apps key reaches every app: All apps opens the categories to the left, and left of those their apps.
 - Listen: a new tab, At home, for the radios and speakers of your smart home (SmartRadio server or Home Assistant):
   on and off, volume, mode and station keys (docs/SMARTHOME.md).
 - AirPlay: Listen can play on a speaker on your network that asks for no password (Sound > Play on).

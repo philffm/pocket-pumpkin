@@ -380,3 +380,5 @@ static int quickCard(void) {
   for (i = 0; i < nl; i++) EvtAddEventToQueue(&later[i]);
   return go;
 }
+
+#include "appstree.h"
