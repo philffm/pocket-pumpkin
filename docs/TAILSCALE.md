@@ -11,7 +11,7 @@ by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.
 - A Kindle with `/dev/net/tun`. Seen on the 11th generation (kernel 4.9.77); other models are not checked
   (`sh tools/tunprobe.sh` on the Kindle tells, and changes nothing).
 - A [Tailscale](https://tailscale.com) account.
-- A Pocket Pumpkin from the release after 1.7.1, and the **Tailscale** app from App Shelf.
+- Pocket Pumpkin 1.8 or newer, and the **Tailscale** app from App Shelf.
 
 ## Set up
 

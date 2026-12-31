@@ -1,8 +1,8 @@
 # Changelog
 
-## Next
+## 1.8: quick settings in the corner, and Tailscale (minor, a new app)
 
-- **Quick settings in the corner.** On the roomy resolutions the dock's settings key opens a card above itself, drawn over the app like the apps list: no app is started and the screen is hardly refreshed. Wi-Fi and Bluetooth have their settings button; a tap beside the card closes it. On the left for a left-handed dock.
+- **Quick settings in the corner.** On the roomy resolutions the dock's settings key opens a card above itself, drawn over the app like the apps list: no app is started. Wi-Fi and Bluetooth have their settings button; a tap beside the card closes it. On the left for a left-handed dock.
 - **Tailscale, optional.** The new app **Tailscale** downloads the client, switches it on, signs in with a QR code and can start it with Palm OS. See [docs/TAILSCALE.md](docs/TAILSCALE.md). Unofficial, not affiliated with Tailscale Inc.
 
 ## 1.7.1: fix, a new entry could replace the newest one

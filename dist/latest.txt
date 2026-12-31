@@ -1,12 +1,6 @@
-version 1.7.1
+version 1.8
 file pumpkin-kindle-armhf.tar.gz
-size 9265531
-sha256 4b880653c2855bbc6a2bb13a11eb2b32f262b69073505d2b48bd6cf2a6297c9a
-- A new entry no longer replaces the newest one after Palm OS ended without closing its databases
-- Date Book: a day deleted from a repeating event stays deleted
-- Fewer crashes: leaving an app with a second window open, and errors an app catches itself. These four were found and fixed by someone porting to the Kindle 10th generation
-- More headsets and speakers can tell their battery: a Marshall MAJOR V now does (tried). Two more published ways are understood, Google Fast Pair and the AT+XEVENT report; neither is tried with a real device that uses it
-- Volume changed on the headphones shows on the screen, and Palm OS keeps the new level. Headphones that take the Kindle's volume report it; others send volume keys
-- The one-row dock is sharp on every screen: it is drawn for the size at hand instead of coming from pictures made for a few sizes. On a Paperwhite turned on its side it was stretched
-- App Shelf on small screens no longer draws its tiles over one another
-- App Shelf search is typed right into the field, the list following each letter; no dialog. A Bluetooth keyboard can just start typing, and X empties the field
+size 9277982
+sha256 b3f6ed8b0be738cfbc683172d4ae022f06907fe7ef398acff92e8e6a9d8dd9b0
+- Quick settings in the corner. On the roomy resolutions the dock's settings key opens a card above itself, drawn over the app like the apps list: no app is started
+- Tailscale, optional. The new app Tailscale downloads the client, switches it on, signs in with a QR code and can start it with Palm OS
