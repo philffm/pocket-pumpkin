@@ -1,6 +1,6 @@
-version 1.8
+version 1.8.1
 file pumpkin-kindle-armhf.tar.gz
-size 9277982
-sha256 b3f6ed8b0be738cfbc683172d4ae022f06907fe7ef398acff92e8e6a9d8dd9b0
-- Quick settings in the corner. On the roomy resolutions the dock's settings key opens a card above itself, drawn over the app like the apps list: no app is started
-- Tailscale, optional. The new app Tailscale downloads the client, switches it on, signs in with a QR code and can start it with Palm OS
+size 9277832
+sha256 99dc88aa49ca302c1976d286c0b20ffd5845402fa3f0b05cf699d347469a2921
+- The System app of 1.8 now arrives with the update. The 1.8 package still installed the System app of 1.7.1, so Wi-Fi, Bluetooth and Settings on the quick settings card did not open their pages
+- Upright stays sharp after turning back. With Resolution on More space, a Palm OS start while the screen was on its side picked Larger, and it stayed coarse after turning upright until the next start

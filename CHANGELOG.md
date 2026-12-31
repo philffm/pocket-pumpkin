@@ -1,7 +1,8 @@
 # Changelog
 
-## Next
+## 1.8.1: fix, the System app in 1.8 and staying sharp after turning
 
+- **The System app of 1.8 now arrives with the update.** The 1.8 package still installed the System app of 1.7.1, so Wi-Fi, Bluetooth and Settings on the quick settings card did not open their pages.
 - **Upright stays sharp after turning back.** With Resolution on More space, a Palm OS start while the screen was on its side picked Larger, and it stayed coarse after turning upright until the next start. The grid no longer depends on how the screen is turned at start.
 
 ## 1.8: quick settings in the corner, and Tailscale (minor, a new app)
