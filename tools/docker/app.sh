@@ -9,7 +9,7 @@ ln -sf libc-2.20.so $K/libc.so
 [ -x /work/PumpkinOS/tools/pilrc ] || { mkdir -p /work/PumpkinOS/tools /work/PumpkinOS/bin; make -s -C $S/pilrc HOSTCC=gcc; make -s -C $S/prcbuild HOSTCC=gcc; } > /work/tools.log 2>&1
 make -s -C $S/libpumpkin launch_serde.c notif_serde.c >> /work/tools.log 2>&1
 cp /repo/apps/*.h $S/; rm -rf $S/$A; cp -r /repo/apps/$A $S/$A
-case $A in Tailscale) cp /repo/apps/NCSync/qrcodegen.[ch] $S/$A/;; System|Lock|Emergency) cp /repo/apps/NCSync/qrcodegen.[ch] /repo/apps/emergency.h $S/$A/; cp /repo/apps/emergency.h $S/;; esac
+case $A in Games) cp /repo/pumpkinos-kindle/games/party.h /repo/pumpkinos-kindle/games/talk.h $S/$A/;; Tailscale) cp /repo/apps/NCSync/qrcodegen.[ch] $S/$A/;; System|Lock|Emergency) cp /repo/apps/NCSync/qrcodegen.[ch] /repo/apps/emergency.h $S/$A/; cp /repo/apps/emergency.h $S/;; esac
 mkdir -p /work/PumpkinOS/vfs/app_install
 cd $S/$A
 make MACHINE=armv7l BITS=32 CC=$T-gcc-9 AR=$T-ar STRIP=$T-strip ERROR= \

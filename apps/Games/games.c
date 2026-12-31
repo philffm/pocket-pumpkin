@@ -9,6 +9,8 @@
 #include "../kui.h"
 #include "qrcodegen.h"
 #include "pixelart.h"
+#include "party.h"   // the questions of the party games and Bingo, the same as the server's (pumpkinos-kindle/games)
+#include "talk.h"    // Tell me more's cards
 #include "language.h"   // the Unicode plug-in: the German questions of Tell me more and names with umlauts are UTF-8
 
 #define BASE "/PALM/Games"
@@ -495,16 +497,18 @@ static void drawBoard(void) {
 static const char *GNAME[NGAMES] = { "Four in a Row", "Tilewords", "Tell me more", "Most likely to", "Would you rather", "Imposter", "Backspin", "Chess", "Bingo" };
 static const char *GSUB[NGAMES] = { "two players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "2 to 4 players", "3 to 4 players", "sound on phones", "two players", "2 to 4 players" };
 static const char *GKEY[NGAMES] = { "fourrow", "tilewords", "talk", "likely", "rather", "spy", "backspin", "chess", "bingo" };
+static Boolean soloList, soloLang;   // playing on this Kindle alone: below, before draw()
+static Boolean soloGame(Int16 g);
 static Int16 minPlayers(Int16 g) { return g == 6 ? 1 : g == 5 ? 3 : 2; }
 static void drawLanguage(void) {
   Coord y = KTITLE + (H - KTITLE) / 2 - 130, bw = (W - 72) / 2;
   KButton *b;
   kTextC("Which language do we play in?", W / 2, y, largeBoldFont);
   kTextC(GNAME[pickGame], W / 2, y + 44, boldFont);
-  kTextC("The phones show the letters and words in it.", W / 2, y + 74, stdFont);
+  kTextC(soloLang ? "The questions are in it." : "The phones show the letters and words in it.", W / 2, y + 74, stdFont);
   b = kAdd(B_EN, "English", 24, y + 120, bw, 96); b->on = true; kDrawButton(b, largeBoldFont);
   b = kAdd(B_DE, "Deutsch", 48 + bw, y + 120, bw, 96); kDrawButton(b, largeBoldFont);
-  if (pickGame == 8) {   // Bingo: which kind
+  if (pickGame == 8 && !soloLang) {   // Bingo: which kind (on this Kindle alone it is my year)
     kTextC("Find people for the squares, or tell your year?", W / 2, y + 236, stdFont);
     b = kAdd(B_PEOPLE, "People", 24, y + 266, bw, 56); b->on = bpick == 0; kDrawButton(b, boldFont);
     b = kAdd(B_YEAR, "My year", 48 + bw, y + 266, bw, 56); b->on = bpick == 1; kDrawButton(b, boldFont);
@@ -589,8 +593,8 @@ static void drawLobby(Boolean running) {
       if (likes[g]) StrPrintF(t, "%s (%d)", GNAME[g], likes[g]); else StrCopy(t, GNAME[g]);
       fitText(t, tx, y + (rh - 24) / 2, rw - bwid - 38, boldFont);
     }
-    b = kAdd(B_GAME + g, "Start", rx + rw - bwid, y + 1, bwid, rh - 6);
-    b->on = i == 0; b->off = npers < minPlayers(g);
+    b = kAdd(B_GAME + g, npers < minPlayers(g) && soloGame(g) ? "Here" : "Start", rx + rw - bwid, y + 1, bwid, rh - 6);
+    b->on = i == 0 && npers >= minPlayers(g); b->off = npers < minPlayers(g) && !soloGame(g);
     kDrawButton(b, boldFont);
     kFill(rx, y + rh - 2, rw, 1, true);
     y += rh;
@@ -601,7 +605,7 @@ static void drawLobby(Boolean running) {
     b = kAdd(B_NEXT, ">", rx + rw - 96, py, 96, 44); b->off = page == pages - 1; kDrawButton(b, largeBoldFont);
     StrPrintF(t, "%d of %d", page + 1, pages);
     kTextC(t, rx + rw / 2, py + 12, boldFont);
-  } else if (y + 24 < H - 68) { if (npers < 2) kText("Needs two at the table (Imposter: three).", rx, y + 2, stdFont, false); else kText("Phones heart what they want to play.", rx, y + 2, stdFont, false); }
+  } else if (y + 24 < H - 68) { if (npers < 2) kText("Too few phones: Here plays on this Kindle.", rx, y + 2, stdFont, false); else kText("Phones heart what they want to play.", rx, y + 2, stdFont, false); }
 }
 
 static void scoreRows(Coord y, Coord step) {   // everybody, with six boxes for their cards
@@ -674,12 +678,213 @@ static void drawSong(void) {   // Backspin: who is up and how far everybody is; 
   b = kAdd(B_GENRE, "Genre", 40 + (W - 80) / 3, H - 64, (W - 80) / 3, 48); kDrawButton(b, boldFont);
   b = kAdd(B_END, "End", 56 + 2 * (W - 80) / 3, H - 64, (W - 80) / 3, 48); kDrawButton(b, boldFont);
 }
+static void draw(void);
+// ---- On this Kindle alone: no Wi-Fi, no phones. Joining stays the main way (Start the table); these are for when nobody
+// has a phone at hand. The questions are the server's (party.h, talk.h, copied next to this file when it is built).
+// Four in a Row and Backspin have apps of their own, which this starts.
+#define B_SOLO   70   // + a game: on this Kindle (the list, or a Start in the lobby with too few phones)
+#define B_ALONE  79   // the start screen: Play on this Kindle
+#define B_SNEXT  80
+#define B_SEND   81
+#define B_SDECK  82
+#define B_SSHOW  83
+#define B_SHIDE  84
+#define B_SWHO   85
+#define B_SAGAIN 86
+#define B_SN     90   // + 3..8: how many play Imposter
+#define B_SQ    100   // + 0..15: a square of the Bingo card
+static Int16 solo = -1, slang;   // the game played here (an index of GNAME), the language of its questions
+static Boolean soloList, soloLang;   // the list of games for here; the language question for one of them
+static char snote[80];
+static Int16 sord[TALK_DECKS * TALK_PER], sno, slen, sdeck = -1;   // the order of the questions and where we are
+static Int16 sn = 4, si, simp, sstep;   // Imposter: players, whose turn to look, the imposter, the step
+static Int16 scard[16], sdrawn; static UInt16 smark; static Boolean sbingo;   // Bingo: the card (questions), how many are drawn, the ticks
+static Boolean soloGame(Int16 g) { return g != 1 && g != 7; }   // Tilewords and Chess need the phones
+static void shuffle(Int16 *a, Int16 n) { Int16 i; for (i = 0; i < n; i++) a[i] = i; for (i = n - 1; i > 0; i--) { Int16 j = (Int16)(SysRandom(0) % (UInt32)(i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } }
+static void soloOrder(void) {   // a fresh order, the questions do not come twice until all have come
+  Int16 i;
+  (void)BINGO_T;
+  if (solo == 2) {
+    if (sdeck < 0) { slen = TALK_DECKS * TALK_PER; shuffle(sord, slen); }
+    else { slen = TALK_PER; shuffle(sord, slen); for (i = 0; i < slen; i++) sord[i] += sdeck * TALK_PER; }
+  } else { slen = solo == 3 ? LIKELY_N : solo == 4 ? RATHER_N : solo == 5 ? SPY_N : YEAR_N; shuffle(sord, slen); }
+  sno = 0;
+}
+static void soloNext(void) { if (++sno >= slen) soloOrder(); }
+static Boolean bgLine(void) {
+  static const UInt8 L[10][4] = { {0,1,2,3},{4,5,6,7},{8,9,10,11},{12,13,14,15},{0,4,8,12},{1,5,9,13},{2,6,10,14},{3,7,11,15},{0,5,10,15},{3,6,9,12} };
+  Int16 k, i;
+  for (k = 0; k < 10; k++) { for (i = 0; i < 4 && (smark >> L[k][i] & 1); i++) continue; if (i == 4) return true; }
+  return false;
+}
+static Boolean bgDrawn(Int16 q) { Int16 i; for (i = 0; i < sdrawn; i++) if (sord[i] == q) return true; return false; }
+static void soloStart(Int16 g, Int16 lang) {
+  solo = g; slang = lang; soloList = soloLang = false; snote[0] = 0;
+  soloOrder();
+  if (g == 5) sstep = 0;
+  if (g == 8) { Int16 k[YEAR_N], i; shuffle(k, YEAR_N); for (i = 0; i < 16; i++) scard[i] = k[i]; sdrawn = 1; smark = 0; sbingo = false; }
+}
+static void openApp(UInt32 creator, const char *name) {   // the game's own app; it comes back to the launcher
+  LocalID id; UInt16 card; DmSearchStateType st;
+  if (DmGetNextDatabaseByTypeCreator(true, &st, sysFileTApplication, creator, true, &card, &id) != errNone) { StrPrintF(snote, "Get %s from App Shelf first.", name); soloList = true; return; }
+  SysUIAppSwitch(card, id, sysAppLaunchCmdNormalLaunch, NULL);
+}
+static void soloPick(Int16 g) {   // a game for here: the two with an app start it, the others ask the language first
+  if (g == 0) openApp('F4Rw', "Four in a Row");
+  else if (g == 6) openApp('Kbsp', "Backspin");
+  else { pickGame = g; soloLang = true; soloList = false; }
+}
+static void drawSoloList(void) {
+  static const Int16 ord[7] = { 2, 3, 4, 5, 8, 0, 6 };
+  static const char *const SUB[NGAMES] = { "its own app: you and the Kindle, or two", "", "a question to talk about, pass it on", "everybody points at somebody", "hands up for one side",
+    "pass the Kindle round, find who has another word", "its own app, with live radio", "", "my year: one card for everybody" };
+  Coord y = KTITLE + 10, rh = 44, bwid = 84;
+  Int16 i;
+  KButton *b;
+  kTitle("On this Kindle", NULL);
+  kText(snote[0] ? snote : "No phones? Play here, passed around.", 16, y, boldFont, false); y += 30;
+  if (H - 72 - y < 7 * rh) rh = (H - 72 - y) / 7;
+  for (i = 0; i < 7; i++) {
+    Int16 g = ord[i];
+    pixels(GICON[g], 11, 16, y + (rh - 2 - 22) / 2, 2);
+    fitText(GNAME[g], 46, y, W - 46 - bwid - 24, boldFont);
+    if (rh >= 40) fitText(SUB[g], 46, y + 19, W - 46 - bwid - 24, stdFont);
+    b = kAdd(B_SOLO + g, "Start", W - 16 - bwid, y + 1, bwid, rh - 6); kDrawButton(b, boldFont);
+    kFill(16, y + rh - 2, W - 32, 1, true);
+    y += rh;
+  }
+  b = kAdd(B_LBACK, "Back", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
+}
+static void soloButtons(const char *go, Boolean goOff) {   // the bottom row: End, and the one thing to do next
+  Coord bw = (W - 64) / 2;
+  KButton *b = kAdd(B_SEND, "End", 24, H - 64, bw, 48); kDrawButton(b, boldFont);
+  b = kAdd(B_SNEXT, go, 40 + bw, H - 64, bw, 48); b->on = !goOff; b->off = goOff; kDrawButton(b, boldFont);
+}
+static void drawSolo(void) {
+  static char lab[48], t[160];
+  Coord y = KTITLE + 14, bw = (W - 64) / 2;
+  KButton *b;
+  if (solo == 2) {   // Tell me more: the card, big; the deck can change
+    Int16 c = sord[sno], d = c / TALK_PER;
+    kTitle("Tell me more", "on this Kindle");
+    y = frameText(TALK_DECK[slang][d], TALK_Q[slang][d][c % TALK_PER], y);
+    if (y + 24 < H - 124) kText("Read it out and answer. Then pass the Kindle on.", 16, y, stdFont, false);
+    StrPrintF(lab, "Deck: %s", sdeck < 0 ? (slang ? "alle" : "all") : TALK_DECK[slang][sdeck]);
+    b = kAdd(B_SDECK, lab, 24, H - 124, W - 48, 48); kDrawButton(b, boldFont);
+    soloButtons("Next card", false);
+  } else if (solo == 3) {
+    kTitle("Most likely to", "on this Kindle");
+    y = frameText(slang ? "Wer w\xc3\xbcrde am ehesten \xe2\x80\xa6" : "Who is most likely to \xe2\x80\xa6", LIKELY_T[slang][sord[sno]], y);
+    if (y + 50 < H - 64) { kText("On three, everybody points at somebody.", 16, y, boldFont, false); y += 26;
+      kText("Whoever gets the most fingers says why not.", 16, y, stdFont, false); }
+    soloButtons("Next question", false);
+  } else if (solo == 4) {
+    char *o;
+    StrNCopy(t, RATHER_T[slang][sord[sno]], sizeof t - 1); t[sizeof t - 1] = 0;
+    o = StrChr(t, '|'); if (o) *o++ = 0; else o = t;
+    kTitle("Would you rather", "on this Kindle");
+    y = frameText(slang ? "Was w\xc3\xa4re dir lieber?" : "Would you rather", t, y);
+    y = frameText(slang ? "oder" : "or", o, y);
+    if (y + 24 < H - 64) kText("Hands up for the first, then for the second.", 16, y, stdFont, false);
+    soloButtons("Next question", false);
+  } else if (solo == 5) {   // Imposter: the word goes round, one player has another
+    char *w, *odd;
+    StrNCopy(t, SPY_T[slang][sord[sno]], sizeof t - 1); t[sizeof t - 1] = 0;
+    w = StrChr(t, '|'); *w++ = 0; odd = StrChr(w, '|'); *odd++ = 0;
+    kTitle("Imposter", "on this Kindle");
+    if (sstep == 0) {
+      Int16 n;
+      kTextC("How many play?", W / 2, y + 10, largeBoldFont);
+      kTextC("Everybody gets the same word, except one.", W / 2, y + 52, stdFont);
+      for (n = 3; n <= 8; n++) {
+        static char nl[6][3];
+        Int16 k = n - 3; Coord cw = (W - 48 - 2 * 12) / 3;
+        StrPrintF(nl[k], "%d", n);
+        b = kAdd(B_SN + n, nl[k], 24 + (k % 3) * (cw + 12), y + 96 + (k / 3) * 76, cw, 64); b->on = n == sn; kDrawButton(b, largeBoldFont);
+      }
+      soloButtons("Deal the words", false);
+    } else if (sstep == 1) {
+      StrPrintF(lab, "Player %d of %d", si + 1, sn);
+      kTextC(lab, W / 2, y + 40, largeBoldFont);
+      kTextC("Take the Kindle. Nobody else looks.", W / 2, y + 90, stdFont);
+      b = kAdd(B_SSHOW, "Show my word", 24, y + 140, W - 48, 64); b->on = true; kDrawButton(b, largeBoldFont);
+      b = kAdd(B_SEND, "End", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
+    } else if (sstep == 2) {
+      StrPrintF(lab, "Player %d", si + 1);
+      kText(lab, 16, y, boldFont, false); y += 30;
+      y = frameText(t, si == simp ? odd : w, y);
+      kText("Remember it, then hide it.", 16, y, stdFont, false);
+      b = kAdd(B_SHIDE, si + 1 < sn ? "Hide and pass on" : "Hide: everybody has one", 24, H - 64, W - 48, 48); b->on = true; kDrawButton(b, boldFont);
+    } else if (sstep == 3) {
+      kText("Everybody has a word.", 16, y, largeBoldFont, false); y += 44;
+      kText("Player 1 begins: in turn, say one word", 16, y, stdFont, false); y += 24;
+      kText("that fits. Not too clear: one of you", 16, y, stdFont, false); y += 24;
+      kText("has another word and should not notice.", 16, y, stdFont, false); y += 36;
+      kText("Then, on three, point at the imposter.", 16, y, boldFont, false);
+      b = kAdd(B_SWHO, "Show the imposter", 24, H - 124, W - 48, 48); b->on = true; kDrawButton(b, boldFont);
+      b = kAdd(B_SEND, "End", 24, H - 64, W - 48, 48); kDrawButton(b, boldFont);
+    } else {
+      StrPrintF(lab, "Player %d", simp + 1);
+      y = frameText("The imposter was", lab, y);
+      StrPrintF(lab, "Everybody: %s", w); kText(lab, 16, y, largeFont, false); y += 34;
+      StrPrintF(lab, "Imposter: %s", odd); kText(lab, 16, y, largeFont, false);
+      b = kAdd(B_SAGAIN, "New round", 40 + bw, H - 64, bw, 48); b->on = true; kDrawButton(b, boldFont);
+      b = kAdd(B_SEND, "End", 24, H - 64, bw, 48); kDrawButton(b, boldFont);
+    }
+  } else if (solo == 8) {   // Bingo, my year: one card for everybody; a drawn question that somebody tells about is ticked
+    char ln[4][64]; Int16 n, k, r, c, cur = sord[sdrawn - 1], lines;
+    Coord top, gw, gh, cw, ch, lh;
+    StrPrintF(lab, "question %d of %d", sdrawn, YEAR_N);
+    kTitle("Bingo", lab);
+    y = KTITLE + 8;
+    n = wrapText(YEAR_T[slang][cur], W - 32, largeBoldFont, ln, 2);
+    for (k = 0; k < n; k++) { kText(ln[k], 16, y, largeBoldFont, false); y += 30; }
+    kText(sbingo ? "Bingo! Four in a line." : "On the card? Who has a story tells it, then tap it.", 16, y + 2, sbingo ? boldFont : stdFont, false);
+    top = y + 30; gw = W - 32; gh = H - 76 - top; cw = (gw - 3 * 6) / 4; ch = (gh - 3 * 6) / 4;
+    { FontID old = FntSetFont(stdFont); lh = FntLineHeight(); FntSetFont(old); }
+    lines = (ch - 8) / lh; if (lines > 4) lines = 4; if (lines < 1) lines = 1;
+    for (r = 0; r < 4; r++) for (c = 0; c < 4; c++) {
+      Int16 i = r * 4 + c, q = scard[i]; Boolean on = smark >> i & 1, open = bgDrawn(q);
+      Coord x = 16 + c * (cw + 6), yy = top + r * (ch + 6), m = q == cur && !on ? 4 : open || on ? 2 : 1;
+      kFill(x, yy, cw, ch, true);
+      if (!on) kFill(x + m, yy + m, cw - 2 * m, ch - 2 * m, false);
+      n = wrapText(YEAR_T[slang][q], cw - 10, stdFont, ln, lines);
+      for (k = 0; k < n; k++) kText(ln[k], x + 5, yy + 4 + k * lh, stdFont, on);
+      kAdd(B_SQ + i, "", x, yy, cw, ch);
+    }
+    soloButtons(sdrawn < YEAR_N ? "Next question" : "No questions left", sdrawn >= YEAR_N);
+  }
+}
+static Boolean soloTap(KButton *b) {   // true: the tap was for the game played here
+  if (!b) return false;
+  if (b->id == B_SEND) { solo = -1; pickGame = -1; soloList = true; draw(); return true; }
+  if (solo == 5) {
+    if (b->id >= B_SN + 3 && b->id <= B_SN + 8) { sn = b->id - B_SN; draw(); return true; }
+    if (b->id == B_SNEXT || b->id == B_SAGAIN) { if (b->id == B_SAGAIN) soloNext(); simp = (Int16)(SysRandom(0) % (UInt32)sn); si = 0; sstep = 1; draw(); return true; }
+    if (b->id == B_SSHOW) { sstep = 2; draw(); return true; }
+    if (b->id == B_SHIDE) { if (++si >= sn) sstep = 3; else sstep = 1; draw(); return true; }
+    if (b->id == B_SWHO) { sstep = 4; draw(); return true; }
+    return false;
+  }
+  if (solo == 8) {
+    if (b->id >= B_SQ && b->id < B_SQ + 16) { Int16 i = b->id - B_SQ; if (bgDrawn(scard[i]) && !sbingo) { smark ^= 1 << i; sbingo = bgLine(); draw(); } return true; }
+    if (b->id == B_SNEXT && sdrawn < YEAR_N) { sdrawn++; draw(); return true; }
+    return false;
+  }
+  if (b->id == B_SDECK && solo == 2) { sdeck = sdeck >= TALK_DECKS - 1 ? -1 : sdeck + 1; soloOrder(); draw(); return true; }
+  if (b->id == B_SNEXT) { soloNext(); draw(); return true; }
+  return false;
+}
+
 static void draw(void) {
   KButton *b;
   Coord y;
   kScreen();
   kFill(0, 0, W, H, false);
   kClear();
+  if (solo >= 0) { drawSolo(); return; }
+  if (soloLang) { kTitle("On this Kindle", NULL); drawLanguage(); return; }
+  if (soloList) { drawSoloList(); return; }
   if (changing && !StrCompare(game, "backspin") && pphase < 3) { kTitle("Backspin", NULL); drawKinds(); }
   else if (playing() && !codeView && !wifiPage) {
     char hd[60];
@@ -747,8 +952,8 @@ static void draw(void) {
     b = kAdd(B_WIFI, wifi[0] ? (wpass[0] ? "Wi-Fi code" : "Wi-Fi: password") : "Wi-Fi code", 24, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
     b = kAdd(B_POWER, "Stop the table", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);
   } else {
-    b = kAdd(B_POWER, "Start the table", 24, H - 64, W - 48, 48);
-    kDrawButton(b, boldFont);
+    b = kAdd(B_ALONE, "On this Kindle", 24, H - 64, (W - 64) / 2, 48); kDrawButton(b, boldFont);   // no phones: played here
+    b = kAdd(B_POWER, "Start the table", 40 + (W - 64) / 2, H - 64, (W - 64) / 2, 48); b->on = true; kDrawButton(b, boldFont);
   }
 }
 
@@ -769,6 +974,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
   { language_t *ul = LanguageInit(langUTF8); if (ul) LanguageSelect(ul); }
+  SysRandom(TimGetTicks());
   load();
   loadTable();
   loadPass();
@@ -788,11 +994,17 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     if (e.eType == frmOpenEvent || e.eType == winDisplayChangedEvent || e.eType == frmUpdateEvent) { draw(); continue; }
     if (e.eType == nilEvent) {
       if (startedAt && TimGetTicks() - startedAt > 20 * SysTicksPerSecond()) { startedAt = 0; if (!changed()) { draw(); continue; } }   // nothing came: stop waiting
-      if (changed()) { load(); loadTable(); if (tableOn || note[0]) startedAt = 0; draw(); }
+      if (changed()) { load(); loadTable(); if (tableOn || note[0]) startedAt = 0; if (solo < 0 && !soloList && !soloLang) draw(); }   // a game here is not redrawn for the phones
       continue;
     }
     if (e.eType == penDownEvent) {
       KButton *b = kHit(e.screenX, e.screenY);
+      if (solo >= 0) { soloTap(b); continue; }
+      if (b && b->id == B_ALONE) { soloList = true; snote[0] = 0; draw(); continue; }
+      if (soloList && b && b->id >= B_SOLO && b->id < B_SOLO + NGAMES) { soloPick(b->id - B_SOLO); draw(); continue; }
+      if (soloList && b && b->id == B_LBACK) { soloList = false; draw(); continue; }
+      if (soloLang && b && (b->id == B_EN || b->id == B_DE)) { soloStart(pickGame, b->id == B_DE); pickGame = -1; draw(); continue; }
+      if (soloLang && b && b->id == B_LBACK) { soloLang = false; pickGame = -1; soloList = true; draw(); continue; }
       if (b && b->id == B_POWER) {
         if (tableOn) ask("off\n");
         else { ask("on\n"); startedAt = TimGetTicks(); if (!startedAt) startedAt = 1; draw(); }
@@ -801,7 +1013,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       else if (b && b->id == B_END) { ask("game none\n"); pickGame = -1; }   // the table answers with the lobby
       else if (b && b->id >= B_GAME && b->id < B_GAME + NGAMES) {
         Int16 g = b->id - B_GAME;
-        if (npers >= minPlayers(g)) { if (g == 0 || g == 7) { char l[32]; StrPrintF(l, "game %s en\n", GKEY[g]); ask(l); } else { pickGame = g; draw(); } }   // the others ask which language
+        if (npers < minPlayers(g) && soloGame(g)) { soloPick(g); draw(); }   // too few phones: on this Kindle
+        else if (npers >= minPlayers(g)) { if (g == 0 || g == 7) { char l[32]; StrPrintF(l, "game %s en\n", GKEY[g]); ask(l); } else { pickGame = g; draw(); } }   // the others ask which language
       }
       else if (b && (b->id == B_EN || b->id == B_DE) && pickGame >= 0) {
         char l[40];
