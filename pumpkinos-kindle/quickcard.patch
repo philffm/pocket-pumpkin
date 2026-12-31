@@ -1,0 +1,25 @@
+--- a/src/libpumpkin/SystemMgr.c	2026-12-31 01:03:46.828670658 +0000
++++ b/src/libpumpkin/SystemMgr.c	2026-12-31 01:03:46.831670728 +0000
+@@ -281,6 +281,8 @@
+   if (sel >= 0) hardButton(sel);
+ }
+ 
++#include "quickcard.h"
++
+ static void quickSettings(void) {
+   int turn = screenTurn();
+   DmSearchStateType state;
+@@ -294,7 +296,13 @@
+   SysCurAppDatabase(NULL, &cur);
+   if (cur) DmDatabaseInfo(0, cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &curCreator);
+   if (curCreator == 'Klck' || curCreator == 'Ksys') return;   // never from the lock screen
++  int card = quickCard();   // on the roomy resolutions: a card drawn here, nothing is started (quickcard.h)
++  if (card == 0) {
++    if (hardNested == 0 && (screenTurn() % 180) != (turn % 180)) SysUIAppSwitch(0, cur, sysAppLaunchCmdNormalLaunch, NULL);
++    return;
++  }
+   if ((f = fopen("vfs/app_card/PALM/quick", "w")) == NULL) return;
++  if (card > 0) fputc(card, f);   // the page its gear button or "Settings" asked for
+   fclose(f);
+   { UInt32 result = 0;   // not SysUIAppSwitch: it would start a hard button's app here, on top of the app underneath
+     hardNested++;
