@@ -436,7 +436,7 @@ static UInt16 holdNow(void) {
 // Pixel style (PALM/pixelstyle, read by the start script when Palm OS starts; docs/SHARP.md): Sharp, the default, 2 x 2 panel pixels for each
 // (smaller controls, more on screen, no blur from scaling), or Retro, the older 402 x 544 grid. What runs now shows in the height: Retro's is 468 at most, Sharp's 648.
 static const char *const pxName[2] = { "Larger", "More space" };
-static const char *const pxHelp = "More space: smaller controls, more on screen. Applies after the next start. Turned screens are Larger.";
+static const char *const pxHelp = "More space: smaller controls, more on screen. Applies after the next start.";
 static UInt16 pxStyle(void) {
   char w[8];
   firstLine("/PALM/pixelstyle", w, sizeof(w));

@@ -46,8 +46,8 @@ for s in pumpkin_kindle.lua pumpkin_sim.lua; do
   check $s 1072x1448 "  sharp  " - "536 660"    # spaces around it
   check $s 1072x1448 sharp 0 "536 660"
   check $s 1072x1448 sharp 180 "536 660"        # upside down: the same grid
-  check $s 1072x1448 sharp 90 "402 480"         # turned at start: Retro
-  check $s 1072x1448 sharp 270 "402 480"
+  check $s 1072x1448 sharp 90 "536 660"         # turned at start: the same grid, so upright is sharp again
+  check $s 1072x1448 sharp 270 "536 660"
   check $s 1072x1448 retro 90 "402 480"
   check $s 1264x1680 - - "632 776"
   check $s 1264x1680 retro - "409 480"

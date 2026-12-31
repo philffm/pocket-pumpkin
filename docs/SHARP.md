@@ -8,15 +8,14 @@ Sharp is "smaller and more on screen", not "the same, but sharper". It is not fo
 
 ## How to switch
 
-**System ▸ Settings ▸ Display ▸ Resolution**: *Larger* (Retro) or *More space* (Sharp). The list says: "More space: smaller controls, more on screen. Applies after the next start. Turned screens are Larger." The grid is chosen once, when Palm OS starts, so the row shows "More space, next start" (or "Larger, next start") until Palm OS has been started again (Home menu ▸ Exit, then start it again, or restart the Kindle).
+**System ▸ Settings ▸ Display ▸ Resolution**: *Larger* (Retro) or *More space* (Sharp). The list says: "More space: smaller controls, more on screen. Applies after the next start." The grid is chosen once, when Palm OS starts, so the row shows "More space, next start" (or "Larger, next start") until Palm OS has been started again (Home menu ▸ Exit, then start it again, or restart the Kindle).
 
 ## How it works
 
 1. System writes one word to `PALM/pixelstyle` (`pumpkin/vfs/app_card/PALM/pixelstyle`): `retro` or `sharp`.
-2. The start script (`script/pumpkin_kindle.lua`; `pumpkin_sim.lua` in the simulator) reads it before Palm OS starts, with `PALM/rotate`, and picks the grid in `pixel_grid()`:
+2. The start script (`script/pumpkin_kindle.lua`; `pumpkin_sim.lua` in the simulator) reads it before Palm OS starts, and picks the grid in `pixel_grid()`:
    - `retro`: **Retro**, exactly the numbers of before (`width = (544 * panel width) // panel height`, `height = 480`)
    - a missing file, an empty one, `sharp` or any other word (**Sharp, the default**): `width = panel width // 2`, `height = panel height // 2 - 64` (the 64 is the dock and input area), unless
-     - the screen is turned 90° or 270° at start: Retro (see "Turned screens" below)
      - the app area would be lower than 480 (Palm apps need that much): Retro
    - It prints the choice (`pixel style: sharp, 536x660`, or why it is Retro) to `pumpkin.log`.
 3. `pixelstyle.patch` (on top of the other PumpkinOS patches, see BUILDING.md): libos keeps a height other than 480 and adds the input area's 64; dia.c puts the input area at the bottom of the window's full height (`dia_set_height`). With Retro's 480 neither does anything.
@@ -37,8 +36,8 @@ Sharp is "smaller and more on screen", not "the same, but sharper". It is not fo
 
 Turning (Quick settings ▸ Turn, `PALM/rotate`) changes only the logical **width** while Palm OS runs; the height is fixed when it starts. So:
 
-- **Turned at start** (90 or 270 in `PALM/rotate` when Palm OS starts): Sharp falls back to Retro, which turned is 736 × 544 at 1.97, almost even.
-- **Turned while running in Sharp**: the screen becomes 976 × 724 at 1.48, uneven, until the next start (which then picks Retro, as above). Upside down (180) keeps Sharp.
+- **Turned at start** (90 or 270 in `PALM/rotate` when Palm OS starts): the grid is the same as upright, so turning back gives the sharp 2× screen again.
+- **Turned in Sharp**: the screen is 976 × 724 at 1.48, uneven. Upside down (180) keeps 2×.
 
 An exact 2× landscape grid (1448 × 1072 → 724 × 536) was looked at and not built, for two reasons: (1) it would leave 536 − 64 = **472** for apps, below the 480 that Palm apps need and that Sharp never goes under; (2) PumpkinOS would have to change the logical height of a running system (the window, the input area and every open form), not only the width as `rotate.patch` does today. That is a much larger change than the rest of Sharp together.
 
@@ -71,12 +70,12 @@ DESIGN.md asks for touch targets of at least 34 × 34 (about 8 mm). Sharp makes 
 ## Limits and what is left
 
 - **Not measured**: the e-ink refresh and the speed (the logical screen has 1.77 × as many pixels to draw and convert) and touch at 5.8 mm buttons. The refresh logic works in panel pixels and doesn't care about the grid; in the simulator Quick settings sent one refresh more in Sharp.
-- **Turned while running** stays at 1.48 until the next start (above).
+- **Turned** screens are at 1.48 in Sharp (above).
 - **Same physical size as Retro, but sharp** would need every size in 41 apps to scale by 4/3 (453 of 526 `kAdd` sizes are literals) and a 4/3 font set: 15–20 days, and the result shows no more than Retro does. Not planned.
 - **On-screen keyboard and the BT keyboard bar** are stretched to the panel width as in Retro, at 75 % of Retro's height.
 - Every new screen should be looked at in both styles (and on the 1264 × 1680 Paperwhite).
 
 ## Testing
 
-- `sh tools/pixelstyle_test.sh` runs both start scripts under a desktop Lua with fake `PALM/pixelstyle` and `PALM/rotate` files and three panel sizes, and checks the grid handed to Palm OS (Retro exactly as before; Sharp; turned; too small; unknown words).
+- `sh tools/pixelstyle_test.sh` runs both start scripts under a desktop Lua with fake `PALM/pixelstyle` and `PALM/rotate` files and three panel sizes, and checks the grid handed to Palm OS (Retro exactly as before; Sharp; turned at start; too small; unknown words).
 - In the simulator: write `sharp` to `vfs/app_card/PALM/pixelstyle` and start `pumpkin_sim.lua`; `SIM_PANEL=WxH` for other panels.
