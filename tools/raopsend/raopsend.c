@@ -4,6 +4,7 @@
 //     -f: a file holding the volume as 0..100, looked at once a second (0 is mute)
 //   raopsend -l          looks for speakers on the network: lines "address|port|name", only those without password
 //                        and encryption
+//   raopsend -b <type>   looks for any service, for example _home-assistant._tcp: "address|port|name"
 // The sound goes out as Apple Lossless frames that are not compressed. It arrives about 2 seconds later.
 // Build: cc -O2 -o raopsend raopsend.c        Kindle: zig cc -target arm-linux-musleabihf -Os -static -s ...
 #include <arpa/inet.h>
@@ -136,15 +137,21 @@ static int dnsName(const uint8_t *p, int len, int at, char *out, int max) {
 }
 typedef struct { char inst[256], target[256], ip[20]; int port, open; } Speaker;
 typedef struct { char name[256], ip[20]; } Host;
-static int list(void) {
+static int list(const char *type) {   // NULL: speakers
   static Speaker sp[24]; static Host hosts[32]; static int nsp, nh;
   int s = socket(AF_INET, SOCK_DGRAM, 0);
   struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(5353) };
   inet_pton(AF_INET, "224.0.0.251", &to.sin_addr);
   uint8_t q[64] = { 0, 0, 0, 0, 0, 1 };
   int n = 12;
-  const char *parts[] = { "_raop", "_tcp", "local" };
-  for (int i = 0; i < 3; i++) { int l = strlen(parts[i]); q[n++] = l; memcpy(q + n, parts[i], l); n += l; }
+  char full[96], suffix[100];
+  snprintf(full, sizeof(full), "%s.local", type ? type : "_raop._tcp");
+  snprintf(suffix, sizeof(suffix), ".%s", full);
+  for (const char *a = full; *a; ) {
+    int l = strcspn(a, ".");
+    if (l < 1 || l > 63 || n + l + 6 > (int)sizeof(q)) return 1;
+    q[n++] = l; memcpy(q + n, a, l); n += l; a += l; if (*a == '.') a++;
+  }
   q[n++] = 0; be16(q + n, 12); be16(q + n + 2, 0x8001); n += 4;   // PTR, "answer me directly"
   double end = mono() + 3, again = 0;
   while (mono() < end) {
@@ -168,7 +175,7 @@ static int list(void) {
         snprintf(hosts[nh].ip, sizeof(hosts[nh].ip), "%u.%u.%u.%u", p[at], p[at + 1], p[at + 2], p[at + 3]);
         nh++;
       } else if (type == 33 || type == 16) {   // SRV, TXT: of one speaker
-        if (strstr(name, "._raop._tcp.local")) {
+        if (strstr(name, suffix)) {
           int i = 0;
           while (i < nsp && strcmp(sp[i].inst, name)) i++;
           if (i == nsp && nsp < 24) { snprintf(sp[i].inst, sizeof(sp[i].inst), "%s", name); sp[i].open = -1; nsp++; }
@@ -194,12 +201,12 @@ static int list(void) {
   }
   close(s);
   for (int i = 0; i < nsp; i++) {
-    if (sp[i].open != 1 || !sp[i].port) continue;
+    if ((!type && sp[i].open != 1) || !sp[i].port) continue;
     for (int k = 0; k < nh; k++) {
       if (strcmp(hosts[k].name, sp[i].target) || !strcmp(hosts[k].ip, "127.0.0.1")) continue;
       char *nm = strchr(sp[i].inst, '@'), *tail;
       nm = nm ? nm + 1 : sp[i].inst;
-      if ((tail = strstr(nm, "._raop._tcp.local")) != NULL) *tail = 0;
+      if ((tail = strstr(nm, suffix)) != NULL) *tail = 0;
       for (char *c = nm; *c; c++) if (*c == '|' || (unsigned char)*c < 32) *c = ' ';   // it goes into a shell's line
       printf("%s|%d|%.60s\n", hosts[k].ip, sp[i].port, nm);
       break;
@@ -261,9 +268,9 @@ int main(int argc, char **argv) {
   double volume = -15;
   const char *volFile = NULL;
   int o, percent = -1;
-  while ((o = getopt(argc, argv, "r:v:f:l")) != -1) {
+  while ((o = getopt(argc, argv, "r:v:f:lb:")) != -1) {
     if (o == 'r') inRate = atoi(optarg); else if (o == 'v') volume = atof(optarg); else if (o == 'f') volFile = optarg;
-    else if (o == 'l') return list(); else die("usage: raopsend [-r rate] [-v dB] [-f file] host port");
+    else if (o == 'l') return list(NULL); else if (o == 'b') return list(optarg); else die("usage: raopsend [-r rate] [-v dB] [-f file] host port");
   }
   if (volFile && (percent = readVolume(volFile)) >= 0) volume = dbOf(percent);
   if (argc - optind != 2 || inRate < 8000 || inRate > 192000) die("usage: raopsend [-r rate] [-v dB] host port");

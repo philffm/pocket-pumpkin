@@ -15,6 +15,7 @@
 typedef struct {
   int wifi, flight, bt, noBT, noLight, hasWarm, quiet, dark, saving, light, warm, volume, turn;   // wifi: connected; bt: -1 unknown
   char bt_name[32];
+  int hasAir; char air[40];   // AirPlay is installed; the chosen speaker, "" for this Kindle
 } qc_state_t;
 
 static int qc_line(const char *name, char *out, int max) {   // the first line of a file under PALM
@@ -112,6 +113,10 @@ static void qc_read(qc_state_t *s) {
   s->volume = qc_line("Audio/volume", v, sizeof(v)) && v[0] ? atoi(v) : 60;
   if (s->volume > 100) s->volume = 100;
   s->turn = screenTurn();
+  s->hasAir = qc_there("Audio/raop");
+  { char t[112], *p;   // "address|port|name"
+    if (qc_line("Audio/airplay", t, sizeof(t)) && (p = strchr(t, '|')) != NULL && (p = strchr(p + 1, '|')) != NULL)
+      snprintf(s->air, sizeof(s->air), "%s", p + 1); }
 }
 
 static void qc_box(Coord x, Coord y, Coord w, Coord h, int filled) {   // rounded; an outline 2 thick unless filled
@@ -157,6 +162,16 @@ static void qc_tile(Coord x, Coord y, const char *name, const char *value, int o
   }
 }
 
+static void qc_sliders(Coord gx, Coord y, int on) {
+  int k;
+  qc_bar(gx, y + 7, 2, QC_TH - 14, on);
+  for (k = 0; k < 3; k++) {
+    Coord ly = y + 12 + k * 12;
+    qc_bar(gx + 10, ly + 2, 26, 2, on);
+    qc_bar(gx + 12 + (k == 1 ? 12 : k == 2 ? 4 : 18), ly - 1, 6, 8, on);
+  }
+}
+
 static void qc_step(Coord x, Coord y, const char *name, int val, int max, int steps) {   // "-", a bar, "+"
   Coord w = QC_W - 16, bx = x + 52, bw = w - 104, sx, i;
   char t[16];
@@ -176,7 +191,7 @@ static void qc_step(Coord x, Coord y, const char *name, int val, int max, int st
 }
 
 static Coord qc_height(const qc_state_t *s) {
-  return 8 + 3 * (QC_TH + 6) + (s->noLight ? 0 : s->hasWarm ? 128 : 64) + 64 + 36 + 8;
+  return 8 + (3 + (s->hasAir ? 1 : 0)) * (QC_TH + 6) + (s->noLight ? 0 : s->hasWarm ? 128 : 64) + 64 + 36 + 8;
 }
 
 static void qc_draw(const qc_state_t *s, Coord cx, Coord cy) {
@@ -198,6 +213,14 @@ static void qc_draw(const qc_state_t *s, Coord cx, Coord cy) {
   qc_tile(x1, y, "Dark mode", s->dark ? "On" : "Off", s->dark, 0);
   qc_tile(x2, y, "Power saving", s->saving ? "On" : "Off", s->saving, 0);
   y += QC_TH + 6;
+  if (s->hasAir) {   // one wide tile: where the sound plays, with the sliders to the speakers
+    int on = s->air[0] != 0;
+    qc_box(x1, y, QC_W - 16, QC_TH, on);
+    qc_text("Play on", x1 + 8, y + 5, QC_W - 16 - QC_GEAR - 14, boldFont, on);
+    qc_text(on ? s->air : "This Kindle", x1 + 8, y + 28, QC_W - 16 - QC_GEAR - 14, stdFont, on);
+    qc_sliders(x1 + QC_W - 16 - QC_GEAR, y, on);
+    y += QC_TH + 6;
+  }
   if (!s->noLight) {
     qc_step(x1, y, "Light", s->light, 24, 12); y += 64;
     if (s->hasWarm) { qc_step(x1, y, "Warmth", s->warm, 24, 6); y += 64; }
@@ -252,6 +275,15 @@ static int qc_tap(qc_state_t *s, Coord x, Coord y) {
     return 0;
   }
   y -= 3 * (QC_TH + 6);
+  if (s->hasAir) {
+    if (y < QC_TH + 6) {
+      if (!s->air[0] || x - 8 >= QC_W - 16 - QC_GEAR) return 'a';   // to the speakers, the search runs at once
+      qc_ask("airplay off");
+      remove(QC_PALM "Audio/airplay");
+      return 0;
+    }
+    y -= QC_TH + 6;
+  }
   for (k = 0; k < 3; k++) {   // 0 light, 1 warmth, 2 volume
     int max = k == 2 ? 100 : 24, steps = k == 0 ? 12 : k == 1 ? 6 : 10, d = k == 2 ? 10 : 2;
     if ((k == 0 && s->noLight) || (k == 1 && (s->noLight || !s->hasWarm))) continue;

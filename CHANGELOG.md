@@ -3,6 +3,7 @@
 ## Next
 
 - AirPlay: Listen can play on a speaker on your network that asks for no password (Sound > Play on).
+  The quick settings show where the sound plays; the sliders there open the speakers and search at once.
 
 - Fixes from a build for the Kindle 10th generation, thank you:
   - App Shelf no longer ends Palm OS when many updates are waiting.

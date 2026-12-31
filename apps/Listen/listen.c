@@ -1004,7 +1004,7 @@ static void drawOut(void) {
 }
 static void openOut(void) {
   outOpen = true;
-  if (!exists(ABASE "/speakers")) areq("airplay scan");
+  areq("airplay scan");   // at once, every time
 }
 static Boolean outTap(Coord x, Coord y) {   // false when the window closed
   static char who[OUTN][96], names[OUTN][48];

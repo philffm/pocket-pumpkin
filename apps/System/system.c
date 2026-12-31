@@ -230,6 +230,7 @@ static void drawAddPage(void);
 static void drawSounds(void);
 static void drawSettings(void);
 static void drawQuick(void);
+static void drawPlayOn(void);
 static void bar(Boolean exit_, const char *label);
 static void drawGroup(void);
 static void drawReset(void);
@@ -267,6 +268,7 @@ static void drawPage(void) {
   kFill(0, 0, W, H, false);
   kClear();
   if (page == 1) { drawBT(); return; }
+  if (page == 33) { drawPlayOn(); return; }
   if (page == 2) { drawAddPage(); return; }
   if (page == 3) { drawSounds(); return; }
   if (page == 4) { drawSettings(); return; }
@@ -900,7 +902,86 @@ static Int16 screenTurn(void) {   // how far the picture is turned (libkindle re
   deg = k[0] ? StrAToI(k) : 0;
   return deg == 90 || deg == 180 || deg == 270 ? deg : 0;
 }
+// ------------------------------------------------------------------ Play on: this Kindle or an AirPlay speaker (audio.sh)
+// The search starts when the page opens. PALM/Audio/raop: AirPlay is installed; speakers: "address|port|name";
+// airplay: the chosen one, as a line of speakers.
+#define AIRMAX 6
+static UInt32 airSum;
+static void airName(char *name) {   // the chosen speaker, "" for this Kindle
+  char t[112], *p;
+  name[0] = 0;
+  firstLine("/PALM/Audio/airplay", t, sizeof(t));
+  if ((p = StrChr(t, '|')) != NULL && (p = StrChr(p + 1, '|')) != NULL) { StrNCopy(name, p + 1, 47); name[47] = 0; }
+}
+static UInt16 airList(char who[AIRMAX][96], char names[AIRMAX][48]) {
+  char *f = readAll("/PALM/Audio/speakers"), *p, *a, *b, *e;
+  UInt16 n = 0;
+  if (!f) return 0;
+  for (p = f; *p && n < AIRMAX; p = e) {
+    if ((e = StrChr(p, '\n')) != NULL) *e++ = 0; else e = p + StrLen(p);
+    if ((a = StrChr(p, '|')) == NULL || (b = StrChr(a + 1, '|')) == NULL || !b[1]) continue;
+    *a = 0; *b = 0;
+    StrNCopy(names[n], b + 1, 47); names[n][47] = 0;
+    if (StrLen(p) + StrLen(a + 1) + StrLen(names[n]) + 3 <= 96) { StrPrintF(who[n], "%s %s %s", p, a + 1, names[n]); n++; }
+  }
+  MemPtrFree(f);
+  return n;
+}
+static Boolean airSearching(void) { char t[40]; firstLine("/PALM/Audio/status", t, sizeof(t)); return !StrNCompare(t, "busy looking for speakers", 25); }
+static Boolean airChanged(void) {
+  static const char *file[3] = { "/PALM/Audio/speakers", "/PALM/Audio/airplay", "/PALM/Audio/status" };
+  UInt32 h = 0;
+  UInt16 i;
+  char *f, *p;
+  for (i = 0; i < 3; i++) if ((f = readAll(file[i])) != NULL) { for (p = f; *p; p++) h = h * 31 + (UInt8)*p; h = h * 31 + 7; MemPtrFree(f); }
+  if (h == airSum) return false;
+  airSum = h;
+  return true;
+}
+static void drawPlayOn(void) {
+  static char who[AIRMAX][96], names[AIRMAX][48];
+  char air[48];
+  KButton *b;
+  UInt16 i, n;
+  airChanged();
+  n = airList(who, names);
+  airName(air);
+  kTitle("System", "Play on");
+  y = KTITLE + 8;
+  for (i = 0; i <= n; i++) {
+    b = kAdd(1230 + i, i ? names[i - 1] : "This Kindle", 12, y, W - 24, 40);
+    b->inv = i ? !StrCompare(air, names[i - 1]) : !air[0];
+    kDrawButton(b, boldFont);
+    y += 46;
+  }
+  if (airSearching()) kText("Looking for speakers\x85", 14, y + 4, stdFont, false);
+  else if (!n) kText("No speaker found.", 14, y + 4, stdFont, false);
+  kText("AirPlay speakers without password.", 14, y + 26, stdFont, false);
+  back();
+  b = kAdd(1239, "Search again", W - 152, H - 42, 140, 34); kDrawButton(b, boldFont);
+}
+static void airTap(UInt16 id) {
+  static char who[AIRMAX][96], names[AIRMAX][48];
+  char line[120];
+  UInt16 n = airList(who, names);
+  if (id == 1239) audio("airplay scan");
+  else if (id == 1230) { audio("airplay off"); VFSFileDelete(vol, "/PALM/Audio/airplay"); }
+  else if (id - 1230 <= n) {
+    char *p;
+    audio((StrPrintF(line, "airplay use %s", who[id - 1231]), line));
+    StrCopy(line, who[id - 1231]);   // shown as chosen at once; audio.sh writes the same
+    if ((p = StrChr(line, ' ')) != NULL) { *p = '|'; if ((p = StrChr(p + 1, ' ')) != NULL) *p = '|'; }
+    writeText("/PALM/Audio", "/PALM/Audio/airplay", line);
+  }
+}
+
+static void airTile(Coord x) {   // the gear opens the speakers
+  char air[48];
+  airName(air);
+  qTile(1221, 1222, x, "Play on", air[0] ? air : "This Kindle", air[0] != 0);
+}
 static void drawQuick(void) {
+  static Boolean airTight;
   Coord w = (W - 36) / 2;
   UInt16 n;
   char v[28];
@@ -920,7 +1001,12 @@ static void drawQuick(void) {
     qTile(1205, 0, 12 + w + 12, "Quiet hour", v, n); }
   y += QH + 6;
   qTile(1202, 0, 12, "Dark mode", fileThere("/PALM/dark") ? "On" : "Off", fileThere("/PALM/dark"));
-  qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
+  // AirPlay is installed: a tile for where the sound plays. It needs a row of its own only when the last row is full,
+  // and where the screen has none left it takes the place of Bold text (which is in Settings too)
+  { Boolean air = fileThere("/PALM/Audio/raop"), full = hasWarm || (!noBT && fileThere("/PALM/Audio/ownstack"));
+    airTight = air && full && y + 3 * (QH + 6) + (hasWarm && !noBT && fileThere("/PALM/Audio/ownstack") ? QH + 6 : 0) > H - 180; }
+  if (airTight) airTile(12 + w + 12);
+  else qTile(1203, 0, 12 + w + 12, "Bold text", fileThere("/PALM/boldtext") ? "On" : "Off", fileThere("/PALM/boldtext"));
   y += QH + 6;
   qTile(1204, 0, 12, "Power saving", fileThere("/PALM/powersave") ? "On" : "Off", fileThere("/PALM/powersave"));
   n = !noBT && fileThere("/PALM/Audio/ownstack");
@@ -930,6 +1016,10 @@ static void drawQuick(void) {
     Int16 wl = warmNow();
     if (n) y += QH + 6;
     qTile(1217, 0, n ? 12 : 12 + w + 12, "Warm light", wl ? "On" : "Off", wl > 0);   // on or off only: the level is the Warmth bar's, so moving it redraws the tile only when it crosses 0
+  }
+  if (!airTight && fileThere("/PALM/Audio/raop")) {
+    if (n || hasWarm) { y += QH + 6; airTile(12); }
+    else airTile(12 + w + 12);   // the free place next to Power saving
   }
   // the controls at the bottom, in reach of the thumb: Light (and Warmth next to it), Volume under it, then the buttons; the tiles above are tapped now and then
   y = H - 180;
@@ -2012,6 +2102,7 @@ static void openPage(UInt8 p) {
   else VFSFileDelete(vol, "/PALM/Wifi/active");
   if (p == 8) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Share"); VFSFileCreate(vol, "/PALM/Share/active"); shareInit = false; shareOld[0] = 0; }
   else VFSFileDelete(vol, "/PALM/Share/active");
+  if (p == 33) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); audio("airplay scan"); }   // search at once
   if (p == 1 || p == 2) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/Audio"); VFSFileCreate(vol, "/PALM/Audio/active"); audio("bt refresh"); }
   else VFSFileDelete(vol, "/PALM/Audio/active");
   if (p == 17 || p == 1 || (p == 2 && kbOne)) { VFSDirCreate(vol, "/PALM"); VFSDirCreate(vol, "/PALM/BtState"); VFSFileCreate(vol, "/PALM/BtState/active"); kbSum = 0; kbLoad(); }
@@ -2030,6 +2121,10 @@ static void quickTap(UInt16 id, Coord x) {
       qInfo = 6; return;
     case 1209: toggle("/PALM/flightmode", NULL); qInfo = 6; return;
     case 1207: ret = 16; openPage(7); return;
+    case 1221:   // on: back to this Kindle; off: choose a speaker
+      if (fileThere("/PALM/Audio/airplay")) { audio("airplay off"); VFSFileDelete(vol, "/PALM/Audio/airplay"); return; }
+      ret = 16; openPage(33); return;
+    case 1222: ret = 16; openPage(33); return;
     case 1208: ret = 16; openPage(1); return;
     case 1201: audio(btOn == 0 ? "bt on" : "bt off"); btOn = btOn == 0; return;
     case 1202: toggle("/PALM/dark", NULL); return;
@@ -2357,7 +2452,7 @@ static void goBack(void) {   // Done, the Esc key, a swipe to the right and a ta
   else if (page == 21 || page == 22) openPage(20);
   else if (grpFrom && (page == 0 || (page >= 10 && page <= 15))) { UInt8 p = grpFrom; grpFrom = 0; lookFrom = 0; openPage(p); }
   else if (page == 4) { EventType q; MemSet(&q, sizeof(q), 0); q.eType = appStopEvent; EvtAddEventToQueue(&q); return; }
-  else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 15 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7) ? ret : 0);   // the dock pages sit under Settings
+  else openPage(page == 0 || page == 16 ? 4 : page == 8 ? 7 : page == 6 ? 5 : page == 5 ? 15 : page >= 10 ? 4 : page == 4 ? 0 : (page == 1 || page == 3 || page == 7 || page == 33) ? ret : 0);   // the dock pages sit under Settings
   load(); draw(); return;
 }
 static void tap(Coord x, Coord yy) {
@@ -2374,6 +2469,7 @@ static void tap(Coord x, Coord yy) {
   if (mapsTap(b->id)) { draw(); return; }
   if (storageTap(b->id)) { draw(); return; }
   if (page == 16 && b->id >= 1200 && b->id < 1230) { quickTap(b->id, x); draw(); return; }
+  if (page == 33 && b->id >= 1230 && b->id <= 1239) { airTap(b->id); draw(); return; }
   if (page == 16 && b->id == B_BACK + 2000) { fromDock = false; openPage(4); draw(); return; }
   if (b->id == B_VIEW || isMenu(b->id)) { openMenu(b->id, b->r.topLeft.y); draw(); return; }
   if (b->id >= 300 && b->id < 300 + MAXD) { StrPrintF(line, "bt connect %s", paired[b->id - 300].mac); audio(line); draw(); return; }
@@ -2539,7 +2635,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
     char where[8];
     firstLine("/PALM/quick", where, sizeof(where));
     VFSFileDelete(vol, "/PALM/quick");
-    directPage = where[0] == 'w' ? 7 : where[0] == 'b' ? 1 : where[0] == 's' ? 4 : 0;
+    directPage = where[0] == 'w' ? 7 : where[0] == 'b' ? 1 : where[0] == 's' ? 4 : where[0] == 'a' ? 33 : 0;
     openPage(directPage ? directPage : 16);
   }
   else if (fileThere("/PALM/Reset/done")) openPage(32);
@@ -2583,6 +2679,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
       if ((page == 18 || page == 13) && scLoad()) draw();
       if (page == 19 && castLoad()) draw();
       if (page == 23 && mpPoll()) draw();
+      if (page == 33 && airChanged()) draw();
       if (page == 24 && stAgain && TimGetSeconds() >= stAgain) { stAgain = 0; stScan(); draw(); }
       if (page == 16 && qInfo) { qInfo--; request("info"); }   // the radio after a tap on Wi-Fi or Flight mode
       if (page != 7 && page != 8 && page != 17 && page != 18 && page != 19 && page != 23 && page != 24 && load()) {
