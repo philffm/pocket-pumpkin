@@ -8,7 +8,7 @@ rm -rf /work/PumpkinOS; mkdir -p /work/PumpkinOS; cd /work/PumpkinOS
 curl -fsSL "https://codeload.github.com/migueletto/PumpkinOS/tar.gz/$REV" | tar xz --strip-components=1
 for n in pumpkinos-kindle keyfx kbdhid homekey shortcuts readbar kbdbar keys rotate pixelstyle puzzles crashtrace \
          kbdfit kbdhold kbdholdnear kbdrepeat kbdclosed keyoutline sharpkbd keyfxdefault lefthand sharpalt splitrow \
-         pagekeys landdock menutouch onerow dateexcept keepsafe; do
+         pagekeys landdock menutouch onerow dateexcept keepsafe quickbehind; do
   if out=$(patch -p1 --no-backup-if-mismatch < "$P/$n.patch" 2>&1); then echo "ok   $n$(printf '%s' "$out" | grep -q -E 'fuzz|offset' && echo ' (moved)' || true)"
   else echo "FAIL $n"; printf '%s\n' "$out" | grep -E 'FAILED|malformed|No such' | head -5; exit 1; fi
 done

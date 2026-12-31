@@ -184,6 +184,8 @@ The first attempt (the Mu emulator built with zig: `Makefile`, `setup.sh`, `pump
 
 `pumpkinos-kindle/dateexcept.patch` and `pumpkinos-kindle/keepsafe.patch` go on top of all of those: fixes in PumpkinOS itself. A deleted day of a repeating event is read back right; a new record never takes the ID of the newest one; closing all forms no longer walks freed memory; `ErrTry` / `ErrThrow` jump back and carry the error code. Apps must be built against the patched headers too (`libpit/sys.h`).
 
+`pumpkinos-kindle/quickbehind.patch` (after keepsafe) keeps the app visible around the quick settings card: the screen underneath is copied into the new screen of System, which the dock's key starts on top of it (`pumpkin_behind`, libpumpkin only).
+
 The full order on a fresh upstream tree: pumpkinos-kindle, keyfx, kbdhid, homekey, shortcuts, keys, rotate, readbar, kbdbar, pixelstyle, puzzles, kbdfit, kbdhold (crashtrace goes anywhere after the first). Then copy `dockgen/bar_img.h` and `dockgen/lean_img.h` next to `dia.c`. The `bar_img.h` in the main patch is older and lacks the `bar_hw_*` tables that dia.c uses.
 
 `pumpkinos-kindle/screen/screen.c` is System > Connections > Screen in browser, a static program that goes into the package as `bin/pumpkin-screen` (`screen.sh` starts it, `libkindle/remote.h` reads what the page sends):

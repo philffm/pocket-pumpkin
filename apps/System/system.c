@@ -253,7 +253,7 @@ static void mpEnter(void);
 static void drawWdStyle(void);
 static void drawWdLock(void);
 static void drawCast(void);
-static Boolean fromDock, corner;
+static Boolean fromDock, corner, cardGone;
 static Coord cornerHeight(void);
 static void drawCorner(void);
 static Boolean scLoad(void);
@@ -267,7 +267,8 @@ static void drawPage(void) {
   Boolean avail = !StrNCompare(state, "available ", 10), ready = !StrNCompare(state, "ready ", 6);
   kScreen();
   kRowH = fileThere("/PALM/touchsize") ? 56 : KT_ROW;
-  corner = page == 16 && fromDock && W >= 500 && H >= cornerHeight() + 8;
+  corner = page == 16 && fromDock && W >= 500 && H >= cornerHeight() + 8 && !cardGone;
+  if (page != 16) cardGone = true;
   if (corner) { kClear(); drawCorner(); return; }
   kFill(0, 0, W, H, false);
   kClear();
@@ -844,7 +845,8 @@ static Int16 qLsteps = 12;
 static Coord qVx0 = QBX, qVbw = 0;   // and the volume's
 // the corner card (roomy resolutions, opened by the dock's key over an app): its place, for the taps beside it
 static Coord cornerX, cornerY;
-#define CORNER_W 284
+#define CORNER_W 368
+// cardGone: a full page was drawn over the app, so from then on the quick settings are the full page
 // - and +, and a bar whose steps can be tapped, in a strip wpx wide from x0 (the whole width, or half of it with the warm light next to it); y is not moved
 static void qStepAt(const char *label, Int16 val, Int16 max, Int16 steps, UInt16 idMinus, UInt16 idBar, Coord x0, Coord wpx) {
   Coord x, bx = x0 + 44 + 8, bw = wpx - 2 * (44 + 8), i, by = y + 22;
@@ -2031,13 +2033,23 @@ static void openPage(UInt8 p) {
 
 // ------------------------------------------------------------------ the same as a card above the dock's key, the app around it
 #define CTH 52   // a tile of the card
-static void cTile(UInt16 id, Coord x, const char *name, const char *value, Boolean on) {
-  Coord w = (CORNER_W - 24) / 2;
-  kAdd(id, "", x, y, w, CTH);
+static void cTile(UInt16 id, UInt16 gearId, Coord x, const char *name, const char *value, Boolean on) {
+  Coord w = (CORNER_W - 24) / 2, tw = gearId ? w - QGEAR : w;
+  kAdd(id, "", x, y, tw, CTH);
   if (on) kFill(x, y, w, CTH, true);
   kFrame(x, y, w, CTH, 2);
-  qText(name, x + 8, y + 5, w - 16, boldFont, on);
-  qText(value, x + 8, y + 28, w - 16, stdFont, on);
+  qText(name, x + 8, y + 5, tw - 14, boldFont, on);
+  qText(value, x + 8, y + 28, tw - 14, stdFont, on);
+  if (gearId) {   // straight to its page, as on the full quick settings
+    Coord gx = x + tw, k;
+    kAdd(gearId, "", gx, y, QGEAR, CTH);
+    kFill(gx, y + 7, 2, CTH - 14, !on);
+    for (k = 0; k < 3; k++) {
+      Coord ly = y + 12 + k * 12;
+      kFill(gx + 10, ly + 2, 26, 2, !on);
+      kFill(gx + 12 + (k == 1 ? 12 : k == 2 ? 4 : 18), ly - 1, 6, 8, !on);
+    }
+  }
 }
 static Coord cornerHeight(void) { return 8 + 3 * (CTH + 6) + (noLight ? 0 : hasWarm ? 128 : 64) + 64 + 40 + 6; }
 static void drawCorner(void) {
@@ -2053,18 +2065,18 @@ static void drawCorner(void) {
   kFill(x0, cornerY, CORNER_W, h, false);   // only the card: the app stays around it
   kFrame(x0, cornerY, CORNER_W, h, 3);
   y = cornerY + 8;
-  cTile(1200, x1, "Wi-Fi", !StrCompare(radio, "0") ? "Flight mode" : !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
-  if (!noBT) cTile(1201, x2, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
+  cTile(1200, 1207, x1, "Wi-Fi", !StrCompare(radio, "0") ? "Flight mode" : !StrCompare(wifi, "CONNECTED") ? "Connected" : "Offline", !StrCompare(wifi, "CONNECTED"));
+  if (!noBT) cTile(1201, 1208, x2, "Bluetooth", btOn == 0 ? "Off" : btConn[0] ? btConn : "On", btOn != 0);
   y += CTH + 6;
   n = fileThere("/PALM/flightmode");
-  cTile(1209, x1, "Flight mode", n ? "On" : "Off", n);
+  cTile(1209, 0, x1, "Flight mode", n ? "On" : "Off", n);
   n = quietEnd() > TimGetSeconds() - 2082844800UL;
-  cTile(1205, x2, "Quiet hour", n ? "On" : "Off", n);
+  cTile(1205, 0, x2, "Quiet hour", n ? "On" : "Off", n);
   y += CTH + 6;
   n = fileThere("/PALM/dark");
-  cTile(1202, x1, "Dark mode", n ? "On" : "Off", n);
+  cTile(1202, 0, x1, "Dark mode", n ? "On" : "Off", n);
   n = fileThere("/PALM/powersave");
-  cTile(1204, x2, "Power saving", n ? "On" : "Off", n);
+  cTile(1204, 0, x2, "Power saving", n ? "On" : "Off", n);
   y += CTH + 6;
   qLx0 = x1 + 52; qLbw = CORNER_W - 16 - 104; qLsteps = 12; qWbw = 0;
   if (!noLight) {
